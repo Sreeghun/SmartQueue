@@ -10,17 +10,23 @@ OPERATION = UUID(int=2)
 REQUEST = DeliveryRequest(TENANT, OPERATION, "synthetic-recipient", "Synthetic content")
 
 
-@pytest.mark.parametrize("adapter", [MockWhatsAppAdapter(), MockVoiceAdapter()])
+@pytest.fixture(autouse=True)
+def development_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SMARTQUEUE_ENV", "test")
+
+
+@pytest.mark.parametrize("adapter", [MockWhatsAppAdapter, MockVoiceAdapter])
 def test_mock_is_repeatable_and_scoped(
-    adapter: MockWhatsAppAdapter | MockVoiceAdapter,
+    adapter: type[MockWhatsAppAdapter] | type[MockVoiceAdapter],
 ) -> None:
-    receipt = adapter.deliver(REQUEST)
+    delivery = adapter()
+    receipt = delivery.deliver(REQUEST)
     assert receipt.provider_id.startswith(f"mock-{receipt.channel}-")
-    assert receipt == type(adapter)().deliver(REQUEST)
-    assert receipt != adapter.deliver(
+    assert receipt == adapter().deliver(REQUEST)
+    assert receipt != delivery.deliver(
         DeliveryRequest(UUID(int=3), OPERATION, REQUEST.destination, REQUEST.content)
     )
-    assert receipt != adapter.deliver(
+    assert receipt != delivery.deliver(
         DeliveryRequest(TENANT, UUID(int=3), REQUEST.destination, REQUEST.content)
     )
 
@@ -39,3 +45,18 @@ def test_mock_failure_raises_redacted_error(
     assert REQUEST.content not in str(error.value)
     assert REQUEST.destination not in repr(REQUEST)
     assert REQUEST.content not in repr(REQUEST)
+
+
+@pytest.mark.parametrize("adapter", [MockWhatsAppAdapter, MockVoiceAdapter])
+@pytest.mark.parametrize("environment", [None, "production", "unknown"])
+def test_mock_rejects_production_or_invalid_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+    adapter: type[MockWhatsAppAdapter] | type[MockVoiceAdapter],
+    environment: str | None,
+) -> None:
+    if environment is None:
+        monkeypatch.delenv("SMARTQUEUE_ENV", raising=False)
+    else:
+        monkeypatch.setenv("SMARTQUEUE_ENV", environment)
+    with pytest.raises(RuntimeError, match="SMARTQUEUE_ENV|development or test"):
+        adapter()

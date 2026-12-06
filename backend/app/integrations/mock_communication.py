@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
+from ..environment import runtime_environment
 from .communication import (
     Channel,
     CommunicationUnavailable,
@@ -14,6 +15,10 @@ from .communication import (
 @dataclass(frozen=True, slots=True)
 class _MockAdapter:
     unavailable: bool = False
+
+    def __post_init__(self) -> None:
+        if runtime_environment() == "production":
+            raise RuntimeError("Mock communication adapters require development or test mode.")
 
     def _deliver(self, request: DeliveryRequest, channel: Channel) -> DeliveryReceipt:
         if self.unavailable:

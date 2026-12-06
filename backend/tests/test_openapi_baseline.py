@@ -74,3 +74,10 @@ def test_implemented_operation_matches_approved_openapi(method: str, path: str) 
         assert json_body(actual["responses"][code], generated) == json_body(
             expected["responses"][code], baseline,
         )
+
+
+def test_create_tenant_schema_defaults_timezone_only_in_request() -> None:
+    schemas = app.openapi()["components"]["schemas"]
+    assert schemas["CreateTenant"]["properties"]["timezone"]["default"] == "Asia/Kolkata"
+    assert "timezone" not in schemas["CreateTenant"]["required"]
+    assert "timezone" in schemas["TenantResponse"]["required"]

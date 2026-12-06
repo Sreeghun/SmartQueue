@@ -100,6 +100,32 @@ def test_tenant_duplicate_slug_conflicts_without_creating_membership(client: Tes
     assert client.get("/api/v1/tenants", headers=outsider).json()["items"] == []
 
 
+def test_tenant_creation_defaults_timezone_and_validates_explicit_zone(client: TestClient) -> None:
+    owner = authenticate(client)
+    implicit = tenant_payload()
+    implicit.pop("timezone")
+    defaulted = client.post("/api/v1/tenants", headers=owner, json=implicit)
+    assert defaulted.status_code == 201
+    assert defaulted.json()["timezone"] == "Asia/Kolkata"
+
+    explicit = client.post(
+        "/api/v1/tenants", headers=owner, json=tenant_payload() | {"timezone": "Asia/Kathmandu"},
+    )
+    assert explicit.status_code == 201
+    assert explicit.json()["timezone"] == "Asia/Kathmandu"
+    tenants = client.get("/api/v1/tenants", headers=owner).json()["items"]
+    assert {item["id"]: item["timezone"] for item in tenants} == {
+        defaulted.json()["id"]: "Asia/Kolkata",
+        explicit.json()["id"]: "Asia/Kathmandu",
+    }
+
+    for invalid_zone in ("Invalid/Zone", "", None):
+        invalid = client.post(
+            "/api/v1/tenants", headers=owner, json=tenant_payload() | {"timezone": invalid_zone},
+        )
+        assert invalid.status_code == 422
+
+
 def test_otp_is_one_use_and_throttled(client: TestClient) -> None:
     identifier = identity()
     challenge_id = challenge(client, identifier)

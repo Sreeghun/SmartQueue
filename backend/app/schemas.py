@@ -55,7 +55,7 @@ class CreateTenant(ApiSchema):
     name: str = Field(min_length=1, max_length=160)
     slug: str = Field(min_length=1, max_length=100, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
     category: str = Field(min_length=1, max_length=80)
-    timezone: str = Field(min_length=1, max_length=128)
+    timezone: str = Field(default="Asia/Kolkata", min_length=1, max_length=128)
 
     @field_validator("name", "category", mode="before")
     @classmethod
@@ -74,6 +74,7 @@ class CreateTenant(ApiSchema):
 
 class TenantResponse(CreateTenant):
     id: UUID
+    timezone: str = Field(min_length=1, max_length=128)
     status: Literal["active", "pending", "suspended"]
     role: Role
     model_config = ConfigDict(from_attributes=True, extra="forbid")

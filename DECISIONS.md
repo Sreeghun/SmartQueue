@@ -1,12 +1,12 @@
 # Decision log
 Confirmed: multi-tenant SaaS, mobile + WhatsApp + voice + walk-in/kiosk, dark/light black-purple UI, parallel workstreams, central queue engine, stack in ARCHITECTURE.md.
-Proposed defaults requiring review: FIFO with audited overrides, Asia/Kolkata default timezone, UUID IDs, transactional outbox, optimistic versioning, local Docker Compose. Open: authentication/OTP provider, voice and AI provider, payments/push/hosting, appointment capacity policy, exact subscription tiers, retention/consent, pilot partner, performance targets, dependency versions. No paid services authorized. Record decisions with date, rationale and affected contracts.
+The approved engineering defaults are recorded below. Open: authentication/OTP provider, voice and AI provider, payments/push/hosting, appointment capacity policy, exact subscription tiers, retention/consent, pilot partner, performance targets, dependency versions. No paid services authorized. Record decisions with date, rationale and affected contracts.
 
 ## 2026-12-06 Foundation review
 
 - Contract proposals: tenant selector plus server-side authorization, cursor pagination, request IDs, action-bound AI confirmations and actor-scoped idempotency. Affects all API consumers. Review exact permission matrix, OTP/session/CSRF and refresh/revocation, customer-account linking and kiosk provisioning, public discovery and guest booking, webhook signatures, and WebSocket cursor transport and payloads before their implementation.
 - Initial HTTP list omits pause/resume and audited priority changes. Initial WebSocket list omits serving, cancellation, rejoin and resume. Resolve endpoint and event names, event ordering and reconnect gaps before M2/M3. Resource versions and replay cursors serve different purposes.
-- Ordering, overrides, rejoin, call-next retry semantics and appointment capacity/cutoffs affect transactions and require explicit policy review before M2. Proposed FIFO among eligible tokens and Asia/Kolkata default remain review items.
+- The later approval settled FIFO with audited overrides and Asia/Kolkata. Rejoin, call-next retry semantics and appointment capacity/cutoffs still affect transaction design and need review.
 - Select and lock clean-room app dependencies after checking Node/Python compatibility. Decide local native or container service setup and CI hosting. Provider, retention, consent, performance targets and pilot decisions remain open. No paid provisioning approved.
 
 ## M1 contract baseline
@@ -27,3 +27,9 @@ The project owner approved FIFO among eligible tokens with authorized, audited p
 The tenant creation request can omit timezone and receives Asia/Kolkata. Responses continue to declare timezone as required. Explicit tenant IANA zones remain supported. QA reviewed the contract delta before the shared schema and TypeScript generation were changed.
 
 Use deterministic provider-independent mocks in development and test only. Runtime environment defaults to production, unknown values fail closed, and production rejects mock OTP and mock communications. Live provider activation remains deferred.
+
+## 2026-12-06 Primary integration policy
+
+Use `D:\SmartQueue-AI` on `master` as the visible integration checkpoint. Keep independent development on the seven project worktrees. Review branch tips, uncommitted state and test evidence before integrating verified increments. Perform documentation synchronization in the primary checkout and verify it alongside the code. This prevents a clean primary checkout from displaying a stale specification snapshot while implementation progresses elsewhere.
+
+The Expo SDK 54 build stays on the Metro 0.83 line. A direct image-size override broke Metro's asset file-path API. The upstream Metro 0.83.8 decoder backport and pinned compatible PostCSS and tar patches preserve all-platform export. Moderate transitive tooling advisories remain tracked in the audit log.

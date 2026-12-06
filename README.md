@@ -7,7 +7,7 @@ SmartQueue AI is a multi-tenant queue and appointment platform. The M1 foundatio
 Use Python 3.13 and Node.js 24. On PowerShell, use `npm.cmd` if script execution is restricted.
 
 1. Start PostgreSQL and Redis using the [local services guide](infrastructure/README.md). It includes the database-only option for M1.
-2. Run migrations and start FastAPI using the [backend guide](backend/README.md). Enable mock OTP exclusively against an isolated development database with synthetic identities.
+2. Run migrations and start FastAPI using the [backend guide](backend/README.md). Set `SMARTQUEUE_ENV=development` before explicitly enabling mock OTP against an isolated development database with synthetic identities. The default runtime is production and rejects mocks.
 3. In [apps/web](apps/web), run `npm ci` and `npm run dev` to open the staff shell.
 4. In [apps/mobile](apps/mobile), run `npm ci` and `npm run start` to start Expo.
 
@@ -21,4 +21,4 @@ The two app shells use labeled synthetic fixtures. The backend implements the M1
 - Run the [web browser checks](qa/browser/README.md) against the production web build.
 - Use a disposable test database for migration and backend tests. See the [backend guide](backend/README.md) for the test database environment variable and commands.
 
-See [TASKS.md](TASKS.md) for implementation and verification status, [DECISIONS.md](DECISIONS.md) for decisions and open items, and [ROADMAP.md](ROADMAP.md) for release gates.
+Use `D:\SmartQueue-AI` on `master` for the primary integration checkpoint. See [TASKS.md](TASKS.md) for current work, [DECISIONS.md](DECISIONS.md) for approved choices and open items, [AUDIT_LOG.md](AUDIT_LOG.md) for executed checks, and [ROADMAP.md](ROADMAP.md) for release gates.

@@ -7,3 +7,9 @@ M4 WhatsApp: verified webhook, inbox, tools, templates, handoff. Gate: sandbox t
 M5 Voice: call adapter, multilingual flows, DTMF, handoff. Gate: consent, latency and sandbox tests.
 M6 SaaS: platform admin, subscriptions, usage and payment adapter. Gate: tenant isolation and billing sandbox.
 M7 Production readiness: load/security/recovery, accessibility, monitoring, pilot. Gate: user approval and verified real integrations. Independent work on later tracks may start earlier with mocks; do not bypass gates.
+
+## 2026-12-06 integration checkpoint
+
+M1 is integrated on `master` in `D:\SmartQueue-AI`. Local contract tests, PostgreSQL migration and tenant isolation checks, the web build and browser tests, and Expo exports provide implementation evidence. M1 remains in acceptance review while hosted CI, Compose service startup, Redis runtime, and native device smoke are unverified.
+
+M2 uses the approved FIFO and audited priority rules, transactional outbox and optimistic versioning. Appointment capacity and rejoin policy remain open. Keep the end-to-end booking and concurrency gate in place.

@@ -1,4 +1,20 @@
 # Data model
+
+## Applied M1 migration
+
+Alembic revision [`0001_tenant_auth`](backend/migrations/versions/0001_tenant_auth.py) creates these PostgreSQL tables:
+
+| Table | Implemented data and constraints |
+|---|---|
+| `users` | UUID primary key, unique keyed identity digest, verification timestamp and creation timestamp. |
+| `tenants` | UUID primary key, unique slug, name, category, IANA timezone, checked status and creation timestamp. The tenant API supplies the approved default when the timezone is omitted. |
+| `tenant_memberships` | Composite tenant/user primary key and foreign keys, checked role and membership status, and an index on user, status and tenant. |
+| `otp_challenges` | UUID, keyed identity and requester digests, checked purpose, expiry, consumption time, non-negative attempt count, and indexes for throttling. |
+| `access_sessions` | UUID, user foreign key and index, unique keyed bearer-token digest, expiry and creation timestamps. |
+
+Timestamps use PostgreSQL timezone-aware columns, and the API emits UTC timestamps. Tenant creation and owner membership use one transaction. The schema below covers the remaining target data and transaction requirements.
+
+## Target model and database rules
 Use UUID primary keys, UTC timestamps, foreign keys, tenant-scoped indexes and constraints. Tenant-owned rows include tenant_id; use composite tenant-aware FKs where practical. Enforce membership authorization in every query and consider PostgreSQL RLS as defense in depth. Migrations reversible where safe.
 - tenants: name, slug, category, status, timezone; unique slug.
 - users: identity, verified contact, auth metadata; tenant_memberships: tenant/user/role/status unique pair.

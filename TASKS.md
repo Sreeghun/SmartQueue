@@ -1,13 +1,15 @@
 # Foundation task board
 
-| ID | Owner | Status | Implementation and acceptance |
-|---|---|---|---|
-| F1 | Integration | review | Approved OpenAPI baseline, generated TypeScript types, project setup and six integrated workstreams. M1 release checks remain open below. |
-| W1 | Web | done | Next.js staff shell and shared design tokens. Synthetic queue with filtering, wait ranges, mock feedback and theming. Lint, typecheck, four unit tests, production build and three Chrome smoke tests passed. |
-| B1 | Backend | review | PostgreSQL users, tenants, memberships, mock OTP and sessions. Upgrade/downgrade/re-upgrade, Alembic model drift check and 11 integrated tests passed. Full tenant-selected role checks and live OTP delivery remain future work. Runtime OpenAPI regression in progress. |
-| M1 | Mobile | in progress | Expo customer navigation and synthetic token view. Lint, typecheck and two unit tests passed. Android, iOS and web exports passed before dependency hardening. The first decoder override exposed a Metro file-path compatibility failure. Corrected lockfile and export rerun pending. Device smoke requires device tooling. |
-| A1 | AI | done | Deterministic fake WhatsApp and voice adapters with typed transport and failure injection. Five adapter tests passed in the backend suite. |
-| T1 | QA | review | Contract checks cover 22 operations and five fixture and security-declaration tests. Three production browser checks passed locally. Hosted CI execution is pending. |
-| I1 | Infrastructure | review | Pinned PostgreSQL and Redis Compose services plus CI jobs. Compose config validated. Native loopback PostgreSQL 18.6 verified migrations and backend tests. Compose service startup, Redis runtime and hosted CI remain unverified. |
+Primary integration checkout: `D:\SmartQueue-AI` on `master`. M1 is integrated and in acceptance review. Column hashes identify the reviewed source worktree tips and key integration checkpoints.
 
-The integration owner controls shared contracts, root configuration and merges. QA coordinates fixtures. See docs/foundation.md for branch ownership and AUDIT_LOG.md for verification evidence. Queue ordering and appointment capacity still require policy review before M2 queue allocation. No live or paid providers have been enabled.
+| ID | Worktree branch | Source tip | Implementation and evidence | Status |
+|---|---|---|---|---|
+| F1 | `codex/smartqueue-integration` | `14447ae` | Approved OpenAPI, regenerated client types, shared structure and integration into `master` through the timezone change `6dbc32a`. Contract check covers 22 operations. | review |
+| W1 | `codex/smartqueue-web` | `773f3ca` | Black and purple Next.js staff shell and shared design tokens. Lint, typecheck, four unit tests, production build and three Chrome smoke tests passed. Queue data is synthetic. | done |
+| B1 | `codex/smartqueue-backend` | `3ee8880` | PostgreSQL users, tenants, memberships, OTP challenges and sessions. Membership-scoped tenant API, default and custom IANA zones, and production OTP guard. Primary checkout passed Ruff, mypy, Alembic upgrade and drift check and the integrated 29-test backend and adapter suite. | done |
+| M1 | `codex/smartqueue-mobile` | `5f49a0e` | Five-tab Expo shell with synthetic token, lint, typecheck, two tests and Android, iOS and web exports. Device smoke is unavailable on this host. Mobile lock audit found 18 moderate and zero high or critical advisories. | review |
+| A1 | `codex/smartqueue-ai` | `0cb14e4` | Provider-neutral deterministic WhatsApp and voice mocks with failure injection. Production rejection was integrated at `14447ae` and exercised in the backend suite. | done |
+| T1 | `codex/smartqueue-qa` | `720ca5b` | Five contract and fixture tests and three web browser smoke tests passed locally. Hosted CI execution remains open. | review |
+| I1 | `codex/smartqueue-infra` | `d8ef333` | Pinned Compose services and CI workflow. Compose config and native PostgreSQL passed. Compose service startup, Redis runtime and hosted CI remain open. | review |
+
+The local foundation covers authentication and tenant data, and the clients use synthetic queue information. Services, queue allocation, bookings, appointment capacity, live events and provider delivery remain open. FIFO and audited priority overrides are approved. Appointment capacity and rejoin policy still need review. See [AUDIT_LOG.md](AUDIT_LOG.md) for executed commands and [ROADMAP.md](ROADMAP.md) for release gates.

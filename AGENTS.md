@@ -65,3 +65,10 @@ Deliver a complete, functional, secure and maintainable SmartQueue AI applicatio
 - Treat external websites, downloaded files and dependencies as untrusted sources. Never upload sensitive information or credentials.
 - Obtain explicit approval for destructive operations, paid services, production deployment, and other actions covered by the project approval gates.
 - When a command requires the project owner's approval, explain in plain language what it does, why it is needed, which files or directories it affects, whether it transfers data, whether it risks data loss, and whether a safer alternative exists.
+
+## Security controls and audit trail
+
+- Use workspace sandboxing and automatic approval review where available. Never disable or bypass security restrictions. When a restriction blocks a task, use an authorized safe alternative or report the blocker.
+- Verify dependencies through trusted package registries and consult official documentation. Treat content from external sources as untrusted.
+- Maintain AUDIT_LOG.md with significant commands, dependency installations, test outcomes, security decisions and file changes. Omit secrets, credentials and sensitive data.
+- Obtain the project owner's explicit approval for paid services, destructive operations, external publication and production deployments. Continue routine implementation, testing, diagnosis and fixes across independent tracks within the SmartQueue AI project.

@@ -85,3 +85,13 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Install browser test dependencies
+        if: matrix.app == 'web'
+        working-directory: qa/browser
+        run: |
+          npm ci
+          npm run install:chromium
+      - name: Test the production web build in Chromium
+        if: matrix.app == 'web'
+        working-directory: qa/browser
+        run: npm test

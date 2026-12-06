@@ -40,9 +40,6 @@
     "typescript": "5.9.3"
   },
   "overrides": {
-    "metro": {
-      "image-size": "2.3.0"
-    },
     "@expo/cli": {
       "tar": "8.1.3"
     },

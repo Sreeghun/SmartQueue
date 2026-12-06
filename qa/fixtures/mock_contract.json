@@ -1,0 +1,36 @@
+{
+  "Tenant": {
+    "id": "8d1a930b-e12a-4062-a7cb-517b59da116f",
+    "name": "Mock Service Centre",
+    "slug": "mock-service-centre",
+    "category": "service-centre",
+    "timezone": "Asia/Kolkata",
+    "status": "active",
+    "role": "owner"
+  },
+  "Token": {
+    "id": "34f22f02-558d-49e8-b6a3-aa5db1fd67f5",
+    "display_number": "M042",
+    "status": "waiting",
+    "position": 3,
+    "estimated_wait_min": null,
+    "estimated_wait_max": null,
+    "version": 1
+  },
+  "QueueEvent": {
+    "event_id": "9d4e0d4f-7b7a-4c0c-a5d1-5df63287ece4",
+    "type": "queue.token_called",
+    "aggregate_id": "34f22f02-558d-49e8-b6a3-aa5db1fd67f5",
+    "version": 2,
+    "occurred_at": "2026-12-06T08:30:00Z",
+    "payload": {
+      "display_number": "M042",
+      "counter": "Mock counter 1"
+    }
+  },
+  "Error": {
+    "code": "NOT_FOUND",
+    "message": "Mock resource not found",
+    "request_id": "mock-request-001"
+  }
+}

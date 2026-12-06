@@ -12,3 +12,10 @@ Proposed defaults requiring review: FIFO with audited overrides, Asia/Kolkata de
 ## M1 contract baseline
 
 On 2026-12-06 the project owner approved the OpenAPI draft at integration commit 836e7a0 as the M1 implementation baseline. The permission, session lifecycle, provider, queue policy and later milestone review items remain tracked above. Use synthetic fixtures and local mock delivery where specified. Paid and live services remain disabled.
+
+## 2026-12-06 Implementation choices
+
+- Keep protected PostgreSQL tenant records, mock OTP challenges and sessions persistent from M1. Store contacts, requesters and session tokens as scoped keyed digests. Enable the fixed-code mock only by explicit local configuration. Real delivery, session lifecycle policy and the complete role matrix remain open.
+- Derive TypeScript fixtures from the approved OpenAPI schema. Keep web and mobile UI state separate from transport models. Both shells use labeled synthetic data while their booking and authenticated API integration await the relevant milestones.
+- Verify database migrations with a loopback-only, disposable PostgreSQL installation on Windows, since there was no local Docker engine. Compose remains the reproducible service definition and was validated independently. Hosted CI and Redis service execution are pending.
+- Patch known Python dependency advisories and verify the full suite with warnings treated as errors. Use targeted compatible mobile dependencies to preserve the Expo SDK and retest every bundle. Record remaining dependency findings and compatibility limits in AUDIT_LOG.md.

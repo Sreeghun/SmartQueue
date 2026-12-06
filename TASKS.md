@@ -1,13 +1,13 @@
 # Foundation task board
 
-| ID | Owner | Status | Scope and acceptance |
+| ID | Owner | Status | Implementation and acceptance |
 |---|---|---|---|
-| F1 | Integration | in progress | Completed spec/host inspection, branch setup, parallel requirements review, OpenAPI proposal and ownership plan. M1 contract baseline approved. Integration and verification underway. |
-| W1 | Web | in progress | Shared design tokens and accessible responsive web shell with reviewed synthetic fixtures. Build and accessibility checks. |
-| B1 | Backend | in progress | Auth and tenant API, PostgreSQL migration and tenant isolation tests. Local database prerequisite unresolved. |
-| M1 | Mobile | in progress | Expo navigation and reviewed synthetic fixtures. Typecheck, export/build and device smoke. Android tooling missing. |
-| A1 | AI | in progress | Deterministic fake communication adapters and failure tests. |
-| T1 | QA | in progress | Requirements reviewed and draft contract checks started. Add fixture, role and integration coverage during M1. |
-| I1 | Infrastructure | in progress | Local PostgreSQL/Redis, reproducible dependency setup and CI. Host runtime and Git remote unresolved. |
+| F1 | Integration | review | Approved OpenAPI baseline, generated TypeScript types, project setup and six integrated workstreams. M1 release checks remain open below. |
+| W1 | Web | done | Next.js staff shell and shared design tokens. Synthetic queue with filtering, wait ranges, mock feedback and theming. Lint, typecheck, four unit tests, production build and three Chrome smoke tests passed. |
+| B1 | Backend | review | PostgreSQL users, tenants, memberships, mock OTP and sessions. Upgrade/downgrade/re-upgrade, Alembic model drift check and 11 integrated tests passed. Full tenant-selected role checks and live OTP delivery remain future work. Runtime OpenAPI regression in progress. |
+| M1 | Mobile | in progress | Expo customer navigation and synthetic token view. Lint, typecheck and two unit tests passed. Android, iOS and web exports passed before dependency hardening. The first decoder override exposed a Metro file-path compatibility failure. Corrected lockfile and export rerun pending. Device smoke requires device tooling. |
+| A1 | AI | done | Deterministic fake WhatsApp and voice adapters with typed transport and failure injection. Five adapter tests passed in the backend suite. |
+| T1 | QA | review | Contract checks cover 22 operations and five fixture and security-declaration tests. Three production browser checks passed locally. Hosted CI execution is pending. |
+| I1 | Infrastructure | review | Pinned PostgreSQL and Redis Compose services plus CI jobs. Compose config validated. Native loopback PostgreSQL 18.6 verified migrations and backend tests. Compose service startup, Redis runtime and hosted CI remain unverified. |
 
-The integration owner controls contracts, root configuration and merges. Backend owns generated OpenAPI during M1. QA coordinates shared fixtures. See docs/foundation.md for branch ownership, verification plan and host inspection. Done requires evidence.
+The integration owner controls shared contracts, root configuration and merges. QA coordinates fixtures. See docs/foundation.md for branch ownership and AUDIT_LOG.md for verification evidence. Queue ordering and appointment capacity still require policy review before M2 queue allocation. No live or paid providers have been enabled.

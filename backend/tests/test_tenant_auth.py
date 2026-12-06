@@ -20,6 +20,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         pytest.skip("TEST_DATABASE_URL requires an isolated migrated PostgreSQL database.")
     monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setenv("SMARTQUEUE_SECRET", uuid4().hex + uuid4().hex)
+    monkeypatch.setenv("SMARTQUEUE_ENV", "test")
     monkeypatch.setenv("SMARTQUEUE_ENABLE_MOCK_OTP", "true")
     monkeypatch.setenv("SMARTQUEUE_MOCK_OTP_CODE", MOCK_CODE)
     with TestClient(app, client=(uuid4().hex, 50000)) as test_client:
@@ -153,6 +154,7 @@ def test_expired_otp_is_rejected(client: TestClient) -> None:
 def test_health_and_redacted_validation_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://localhost/synthetic")
     monkeypatch.setenv("SMARTQUEUE_SECRET", uuid4().hex + uuid4().hex)
+    monkeypatch.delenv("SMARTQUEUE_ENV", raising=False)
     monkeypatch.delenv("SMARTQUEUE_ENABLE_MOCK_OTP", raising=False)
     with TestClient(app) as client:
         assert client.get("/healthz").json() == {"status": "ok"}
@@ -168,3 +170,43 @@ def test_health_and_redacted_validation_error(monkeypatch: pytest.MonkeyPatch) -
             "/api/v1/auth/login", json={"channel": "email", "identifier": identity()},
         )
         assert disabled.status_code == 503
+
+
+@pytest.mark.parametrize("environment", [None, "production"])
+def test_mock_otp_in_production_fails_startup(
+    monkeypatch: pytest.MonkeyPatch, environment: str | None,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://localhost/synthetic")
+    monkeypatch.setenv("SMARTQUEUE_SECRET", uuid4().hex + uuid4().hex)
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_MOCK_OTP", "true")
+    monkeypatch.setenv("SMARTQUEUE_MOCK_OTP_CODE", MOCK_CODE)
+    if environment is None:
+        monkeypatch.delenv("SMARTQUEUE_ENV", raising=False)
+    else:
+        monkeypatch.setenv("SMARTQUEUE_ENV", environment)
+    with pytest.raises(RuntimeError, match="Mock OTP is forbidden in production"):
+        with TestClient(app):
+            pass
+
+
+def test_unknown_environment_fails_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://localhost/synthetic")
+    monkeypatch.setenv("SMARTQUEUE_SECRET", uuid4().hex + uuid4().hex)
+    monkeypatch.setenv("SMARTQUEUE_ENV", "local")
+    monkeypatch.delenv("SMARTQUEUE_ENABLE_MOCK_OTP", raising=False)
+    with pytest.raises(RuntimeError, match="SMARTQUEUE_ENV must be development, test, or production"):
+        with TestClient(app):
+            pass
+
+
+@pytest.mark.parametrize("environment", ["development", "test"])
+def test_mock_otp_allowed_in_local_environments(
+    monkeypatch: pytest.MonkeyPatch, environment: str,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://localhost/synthetic")
+    monkeypatch.setenv("SMARTQUEUE_SECRET", uuid4().hex + uuid4().hex)
+    monkeypatch.setenv("SMARTQUEUE_ENV", environment)
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_MOCK_OTP", "true")
+    monkeypatch.setenv("SMARTQUEUE_MOCK_OTP_CODE", MOCK_CODE)
+    with TestClient(app) as client:
+        assert client.get("/healthz").status_code == 200

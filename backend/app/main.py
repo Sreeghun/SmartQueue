@@ -20,6 +20,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from .environment import runtime_environment
 from .models import AccessSession, Membership, OtpChallenge, Tenant, User
 from .schemas import (
     Challenge,
@@ -51,6 +52,11 @@ class ApiError(Exception):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    environment = runtime_environment()
+    mock_otp_enabled = os.environ.get("SMARTQUEUE_ENABLE_MOCK_OTP") == "true"
+    if environment == "production" and mock_otp_enabled:
+        raise RuntimeError("Mock OTP is forbidden in production.")
+
     database_url = os.environ.get("DATABASE_URL", "")
     if not database_url or make_url(database_url).drivername != "postgresql+psycopg":
         raise RuntimeError("DATABASE_URL must use postgresql+psycopg.")
@@ -58,7 +64,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if len(secret) < 32:
         raise RuntimeError("SMARTQUEUE_SECRET must contain at least 32 characters.")
     mock_code = None
-    if os.environ.get("SMARTQUEUE_ENABLE_MOCK_OTP") == "true":
+    if mock_otp_enabled:
         mock_code = os.environ.get("SMARTQUEUE_MOCK_OTP_CODE", "")
         if not re.fullmatch(r"[0-9]{6}", mock_code):
             raise RuntimeError("SMARTQUEUE_MOCK_OTP_CODE must be a synthetic six-digit code.")

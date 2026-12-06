@@ -12,11 +12,14 @@ python -m alembic upgrade head
 python -m uvicorn app.main:app
 ```
 
-The M1 registration and login routes use a **mock OTP** in isolated local development. Set
-`SMARTQUEUE_ENABLE_MOCK_OTP=true` and `SMARTQUEUE_MOCK_OTP_CODE` to a synthetic six-digit value.
-The mock never sends email or SMS. With the mock disabled, OTP endpoints respond with 503 until an
-approved delivery adapter is implemented. Start only against a local database with synthetic users.
-The mock code grants access to any identity on that database.
+The M1 registration and login routes support **mock OTP** for isolated local development. Set
+`SMARTQUEUE_ENV=development` (or `test` for a test environment), `SMARTQUEUE_ENABLE_MOCK_OTP=true`,
+and `SMARTQUEUE_MOCK_OTP_CODE` to a synthetic six-digit value. Use a local database with synthetic
+users because the mock code grants access to any identity on that database.
+
+`SMARTQUEUE_ENV` defaults to `production`. Startup fails if the value is unrecognized or if mock OTP
+is enabled in production. With mock OTP disabled, OTP endpoints respond with 503 until an approved
+delivery adapter is implemented.
 
 `GET /healthz` checks the running process and `GET /readyz` queries the migrated user table.
 `GET /openapi.json` shows the API routes implemented here. The shared M1 review contract also

@@ -1,0 +1,7 @@
+{
+  "name": "@smartqueue/design-tokens",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.cjs",
+  "types": "index.d.ts"
+}

@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+:root { color-scheme: dark; }
+body { margin: 0; background: #08080d; font-family: Inter, system-ui, sans-serif; }
+
+.workspace { background: var(--background); color: var(--text); color-scheme: dark; min-height: 100vh; }
+.workspace[data-theme="light"] { color-scheme: light; }
+.surface { background: var(--surface); border: 1px solid var(--border); }
+.muted { color: var(--muted); }
+.action { border: 1px solid var(--border); border-radius: .625rem; padding: .6rem .8rem; display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; }
+.action:hover { border-color: var(--primary); }
+.action[aria-pressed="true"] { border-color: var(--primary); color: var(--primary); }
+.workspace :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.skip-link { position: absolute; z-index: 1; left: 1rem; top: 1rem; transform: translateY(-200%); background: var(--surface); color: var(--primary); padding: .5rem; }
+.skip-link:focus { transform: none; }
+table { border-collapse: collapse; width: 100%; text-align: left; }
+th, td { border-bottom: 1px solid var(--border); padding: .7rem .85rem; white-space: nowrap; }
+tr:last-child td { border-bottom: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}

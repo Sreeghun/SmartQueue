@@ -28,3 +28,9 @@ No paid or live integrations were activated. All test data was synthetic.
 - Ran the verified standalone Compose CLI against infrastructure/compose.yaml with config --quiet from the primary project root. Configuration passed. No containers, Redis runtime, hosted CI, or native devices were exercised.
 - Added a mandatory primary-checkout integration and documentation process to AGENTS.md. Reconciled the task board, decisions, setup, API and database descriptions, roadmap, testing and design notes with verified implementation. The local Git exclude file hides generated staging and test folders from accidental staging while preserving them on disk. No worktrees were removed, no deployments or external publication took place, and no paid services were enabled.
 - Verified git diff --check, all 20 tracked Markdown files with local link checks, and modification timestamps for the updated files. git cherry master against each project worktree reported no unmatched patches.
+
+## 2026-12-06 — GitHub publication
+
+- Verified `https://github.com/Sreeghun/SmartQueue-AI.git` was reachable and empty with `git ls-remote`, and scanned committed files for common private-key and GitHub/AWS token patterns; no matches were found.
+- Added the `origin` remote and ran `git push --set-upstream origin master`. The push created remote branch `master` from local commit `d53f183` and configured upstream tracking.
+- Only the committed primary `master` history was published. The untracked `.smartqueue-service-smoke-stage/` directory and `docs/m2-queue-contract.md`, and the staged changes in the separate `codex/smartqueue-web` worktree, were not included.

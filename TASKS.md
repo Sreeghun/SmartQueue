@@ -13,3 +13,7 @@ Primary integration checkout: `D:\SmartQueue-AI` on `master`. M1 is integrated a
 | I1 | `codex/smartqueue-infra` | `d8ef333` | Pinned Compose services and CI workflow. Compose config and native PostgreSQL passed. Compose service startup, Redis runtime and hosted CI remain open. | review |
 
 The local foundation covers authentication and tenant data, and the clients use synthetic queue information. Services, queue allocation, bookings, appointment capacity, live events and provider delivery remain open. FIFO and audited priority overrides are approved. Appointment capacity and rejoin policy still need review. See [AUDIT_LOG.md](AUDIT_LOG.md) for executed commands and [ROADMAP.md](ROADMAP.md) for release gates.
+
+## Repository publication
+
+The committed `master` history was pushed to `https://github.com/Sreeghun/SmartQueue-AI.git` on 2026-12-06. Only `master` was published; local untracked files and changes in other worktrees were not included.

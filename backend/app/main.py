@@ -1,0 +1,308 @@
+import base64
+import binascii
+import hashlib
+import hmac
+import os
+import re
+import secrets
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any, Literal
+from uuid import UUID, uuid4
+
+from fastapi import Depends, FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import create_engine, func, select, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from .models import AccessSession, Membership, OtpChallenge, Tenant, User
+from .schemas import (
+    Challenge,
+    CreateTenant,
+    Error,
+    Identity,
+    SessionResponse,
+    TenantPage,
+    TenantResponse,
+    Verify,
+)
+
+API = "/api/v1"
+AUTH_ERROR = "Authentication credentials are invalid or expired."
+OTP_ERROR = "The challenge or verification code is invalid or expired."
+BEARER = HTTPBearer(auto_error=False, scheme_name="session")
+ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status: {"model": Error} for status in (401, 403, 409, 422, 429, 503)
+}
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, code: str, message: str, retry_after: int | None = None):
+        self.status = status
+        self.code = code
+        self.message = message
+        self.retry_after = retry_after
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    database_url = os.environ.get("DATABASE_URL", "")
+    if not database_url or make_url(database_url).drivername != "postgresql+psycopg":
+        raise RuntimeError("DATABASE_URL must use postgresql+psycopg.")
+    secret = os.environ.get("SMARTQUEUE_SECRET", "")
+    if len(secret) < 32:
+        raise RuntimeError("SMARTQUEUE_SECRET must contain at least 32 characters.")
+    mock_code = None
+    if os.environ.get("SMARTQUEUE_ENABLE_MOCK_OTP") == "true":
+        mock_code = os.environ.get("SMARTQUEUE_MOCK_OTP_CODE", "")
+        if not re.fullmatch(r"[0-9]{6}", mock_code):
+            raise RuntimeError("SMARTQUEUE_MOCK_OTP_CODE must be a synthetic six-digit code.")
+    app.state.secret = secret.encode()
+    app.state.mock_code = mock_code
+    app.state.engine = create_engine(database_url, pool_pre_ping=True, hide_parameters=True)
+    try:
+        yield
+    finally:
+        app.state.engine.dispose()
+
+
+app = FastAPI(title="SmartQueue AI", version="0.1.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def request_context(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    request.state.request_id = str(uuid4())
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request.state.request_id
+    if request.url.path.startswith(f"{API}/auth/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.exception_handler(ApiError)
+async def handle_error(request: Request, error: ApiError) -> JSONResponse:
+    headers = {"WWW-Authenticate": "Bearer"} if error.status == 401 else {}
+    if error.retry_after is not None:
+        headers["Retry-After"] = str(error.retry_after)
+    return JSONResponse(
+        Error(code=error.code, message=error.message, request_id=request.state.request_id).model_dump(),
+        status_code=error.status,
+        headers=headers,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation(request: Request, error: RequestValidationError) -> JSONResponse:
+    return await handle_error(request, ApiError(422, "INVALID_INPUT", "Request validation failed."))
+
+
+@app.exception_handler(SQLAlchemyError)
+async def handle_db_error(request: Request, error: SQLAlchemyError) -> JSONResponse:
+    return await handle_error(
+        request, ApiError(503, "DATABASE_UNAVAILABLE", "Database operation unavailable."),
+    )
+
+
+def database(request: Request) -> Iterator[Session]:
+    with Session(request.app.state.engine) as session:
+        yield session
+
+
+Database = Annotated[Session, Depends(database)]
+
+
+def digest(request: Request, scope: str, value: str) -> str:
+    key: bytes = request.app.state.secret
+    return hmac.new(key, f"{scope}:{value}".encode(), hashlib.sha256).hexdigest()
+
+
+def auth_unavailable(request: Request) -> str:
+    code: str | None = request.app.state.mock_code
+    if code is None:
+        raise ApiError(503, "AUTH_UNAVAILABLE", "OTP delivery is unavailable.")
+    return code
+
+
+def advisory_lock(db: Session, hashes: list[str]) -> None:
+    for value in sorted(set(hashes)):
+        key = int.from_bytes(bytes.fromhex(value[:16]), byteorder="big", signed=True)
+        db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+
+
+def start_challenge(
+    request: Request, db: Session, payload: Identity, purpose: Literal["register", "login"],
+) -> Challenge:
+    auth_unavailable(request)
+    now = datetime.now(UTC)
+    identity = digest(request, "identity", f"{payload.channel}:{payload.identifier}")
+    address = request.client.host if request.client else "unknown"
+    requester = digest(request, "otp-requester", address)
+    advisory_lock(db, [identity, requester])
+    recent = now - timedelta(minutes=10)
+    identity_count, latest = db.execute(
+        select(func.count(), func.max(OtpChallenge.created_at)).where(
+            OtpChallenge.identity_digest == identity, OtpChallenge.created_at >= recent,
+        ),
+    ).one()
+    requester_count = db.scalar(
+        select(func.count()).select_from(OtpChallenge).where(
+            OtpChallenge.requester_digest == requester, OtpChallenge.created_at >= recent,
+        ),
+    ) or 0
+    if identity_count >= 5 or requester_count >= 20:
+        raise ApiError(429, "OTP_RATE_LIMIT", "Verification request limit reached.", 600)
+    if latest is not None and (now - latest).total_seconds() < 30:
+        raise ApiError(429, "OTP_RATE_LIMIT", "Verification request limit reached.", 30)
+    challenge = OtpChallenge(
+        id=uuid4(), identity_digest=identity, requester_digest=requester, purpose=purpose,
+        created_at=now, expires_at=now + timedelta(minutes=5),
+    )
+    response = Challenge(
+        challenge_id=challenge.id, expires_at=challenge.expires_at,
+        resend_after=now + timedelta(seconds=30),
+    )
+    db.add(challenge)
+    db.commit()
+    return response
+
+
+@app.post(f"{API}/auth/register", status_code=202, operation_id="register", responses=ERROR_RESPONSES)
+def register(request: Request, payload: Identity, db: Database) -> Challenge:
+    return start_challenge(request, db, payload, "register")
+
+
+@app.post(f"{API}/auth/login", status_code=202, operation_id="login", responses=ERROR_RESPONSES)
+def login(request: Request, payload: Identity, db: Database) -> Challenge:
+    return start_challenge(request, db, payload, "login")
+
+
+@app.post(f"{API}/auth/verify-otp", operation_id="verifyOtp", responses=ERROR_RESPONSES)
+def verify_otp(request: Request, payload: Verify, db: Database) -> SessionResponse:
+    mock_code = auth_unavailable(request)
+    now = datetime.now(UTC)
+    challenge = db.scalar(
+        select(OtpChallenge).where(OtpChallenge.id == payload.challenge_id).with_for_update(),
+    )
+    if challenge is None or challenge.consumed_at is not None or challenge.expires_at <= now:
+        raise ApiError(401, "INVALID_OTP", OTP_ERROR)
+    if challenge.attempts >= 5:
+        raise ApiError(429, "OTP_RATE_LIMIT", "Verification attempt limit reached.", 300)
+    if not secrets.compare_digest(mock_code, payload.code):
+        challenge.attempts += 1
+        db.commit()
+        raise ApiError(401, "INVALID_OTP", OTP_ERROR)
+    advisory_lock(db, [challenge.identity_digest])
+    user = db.scalar(select(User).where(User.identity_digest == challenge.identity_digest))
+    challenge.consumed_at = now
+    if user is None:
+        if challenge.purpose != "register":
+            db.commit()
+            raise ApiError(401, "INVALID_OTP", OTP_ERROR)
+        user = User(identity_digest=challenge.identity_digest, verified_at=now)
+        db.add(user)
+        db.flush()
+    token = secrets.token_urlsafe(32)
+    expires = now + timedelta(minutes=30)
+    user_id = user.id
+    db.add(AccessSession(user_id=user_id, token_digest=digest(request, "session", token),
+                         expires_at=expires))
+    db.commit()
+    return SessionResponse(access_token=token, expires_at=expires, user_id=user_id)
+
+
+def principal(
+    request: Request, db: Database,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(BEARER)],
+) -> UUID:
+    if credentials is None or not re.fullmatch(r"[A-Za-z0-9_-]{43}", credentials.credentials):
+        raise ApiError(401, "INVALID_SESSION", AUTH_ERROR)
+    user_id = db.scalar(
+        select(AccessSession.user_id).where(
+            AccessSession.token_digest == digest(request, "session", credentials.credentials),
+            AccessSession.expires_at > datetime.now(UTC),
+        ),
+    )
+    if user_id is None:
+        raise ApiError(401, "INVALID_SESSION", AUTH_ERROR)
+    return user_id
+
+
+Principal = Annotated[UUID, Depends(principal)]
+
+
+def make_cursor(request: Request, user_id: UUID, tenant_id: UUID) -> str:
+    signature = digest(request, "tenant-cursor", f"{user_id}:{tenant_id}")
+    return base64.urlsafe_b64encode(tenant_id.bytes + bytes.fromhex(signature)).decode()
+
+
+def parse_cursor(request: Request, user_id: UUID, cursor: str) -> UUID:
+    try:
+        raw = base64.b64decode(cursor, altchars=b"-_", validate=True)
+        tenant_id = UUID(bytes=raw[:16])
+        if len(raw) != 48 or not hmac.compare_digest(make_cursor(request, user_id, tenant_id), cursor):
+            raise ValueError("Invalid cursor")
+    except (ValueError, binascii.Error) as exc:
+        raise ApiError(422, "INVALID_CURSOR", "Pagination cursor is invalid.") from exc
+    return tenant_id
+
+
+def tenant_response(tenant: Tenant, role: str) -> TenantResponse:
+    return TenantResponse.model_validate({
+        "id": tenant.id, "name": tenant.name, "slug": tenant.slug, "category": tenant.category,
+        "timezone": tenant.timezone, "status": tenant.status, "role": role,
+    })
+
+
+@app.get(f"{API}/tenants", operation_id="listTenants", responses=ERROR_RESPONSES)
+def list_tenants(
+    request: Request, user_id: Principal, db: Database,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    cursor: Annotated[str | None, Query(max_length=64)] = None,
+) -> TenantPage:
+    query = (
+        select(Tenant, Membership.role).join(Membership, Membership.tenant_id == Tenant.id)
+        .where(Membership.user_id == user_id, Membership.status == "active")
+        .order_by(Tenant.id).limit(limit + 1)
+    )
+    if cursor is not None:
+        query = query.where(Tenant.id > parse_cursor(request, user_id, cursor))
+    rows = db.execute(query).all()
+    return TenantPage(
+        items=[tenant_response(tenant, role) for tenant, role in rows[:limit]],
+        next_cursor=make_cursor(request, user_id, rows[limit - 1][0].id)
+        if len(rows) > limit else None,
+    )
+
+
+@app.post(f"{API}/tenants", status_code=201, operation_id="createTenant", responses=ERROR_RESPONSES)
+def create_tenant(payload: CreateTenant, user_id: Principal, db: Database) -> TenantResponse:
+    tenant = Tenant(id=uuid4(), **payload.model_dump())
+    db.add(tenant)
+    try:
+        db.flush()
+        db.add(Membership(tenant_id=tenant.id, user_id=user_id, role="owner"))
+        response = tenant_response(tenant, "owner")
+        db.commit()
+    except IntegrityError as exc:
+        if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != "tenants_slug_key":
+            raise
+        raise ApiError(409, "TENANT_SLUG_CONFLICT", "Tenant slug is unavailable.") from exc
+    return response
+
+
+@app.get("/healthz")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/readyz", responses={503: {"model": Error}})
+def readiness(db: Database) -> dict[str, str]:
+    db.execute(select(User.id).limit(1))
+    return {"status": "ready"}

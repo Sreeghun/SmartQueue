@@ -1,0 +1,84 @@
+import re
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, TypeAdapter, field_validator, model_validator
+
+Role = Literal["owner", "manager", "receptionist", "counter_staff"]
+EMAIL_ADAPTER: TypeAdapter[str] = TypeAdapter(EmailStr)
+
+
+class ApiSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Error(ApiSchema):
+    code: str
+    message: str
+    request_id: str
+
+
+class Identity(ApiSchema):
+    channel: Literal["email", "sms"]
+    identifier: str = Field(min_length=1, max_length=254, repr=False)
+
+    @model_validator(mode="after")
+    def normalize_identifier(self) -> "Identity":
+        if self.channel == "email":
+            self.identifier = EMAIL_ADAPTER.validate_python(self.identifier).casefold()
+        elif not re.fullmatch(r"\+[1-9][0-9]{7,14}", self.identifier):
+            raise ValueError("Use an E.164 phone number")
+        return self
+
+
+class Verify(ApiSchema):
+    challenge_id: UUID
+    code: str = Field(pattern=r"^[0-9]{6}$", repr=False)
+
+
+class Challenge(ApiSchema):
+    challenge_id: UUID
+    expires_at: datetime
+    resend_after: datetime
+
+
+class SessionResponse(ApiSchema):
+    access_token: str = Field(repr=False)
+    token_type: Literal["Bearer"] = "Bearer"
+    expires_at: datetime
+    user_id: UUID
+
+
+class CreateTenant(ApiSchema):
+    name: str = Field(min_length=1, max_length=160)
+    slug: str = Field(min_length=1, max_length=100, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+    category: str = Field(min_length=1, max_length=80)
+    timezone: str = Field(min_length=1, max_length=128)
+
+    @field_validator("name", "category", mode="before")
+    @classmethod
+    def trim(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("timezone")
+    @classmethod
+    def verify_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ValueError, ZoneInfoNotFoundError) as exc:
+            raise ValueError("Use an IANA timezone") from exc
+        return value
+
+
+class TenantResponse(CreateTenant):
+    id: UUID
+    status: Literal["active", "pending", "suspended"]
+    role: Role
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
+class TenantPage(ApiSchema):
+    items: list[TenantResponse]
+    next_cursor: str | None

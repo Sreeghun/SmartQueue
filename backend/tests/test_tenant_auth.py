@@ -1,0 +1,143 @@
+import os
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from httpx import Response
+from sqlalchemy import create_engine, text
+
+from app.main import app
+
+MOCK_CODE = "640625"
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    database_url = os.environ.get("TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("TEST_DATABASE_URL requires an isolated migrated PostgreSQL database.")
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setenv("SMARTQUEUE_SECRET", uuid4().hex + uuid4().hex)
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_MOCK_OTP", "true")
+    monkeypatch.setenv("SMARTQUEUE_MOCK_OTP_CODE", MOCK_CODE)
+    with TestClient(app, client=(uuid4().hex, 50000)) as test_client:
+        assert test_client.get("/readyz").status_code == 200
+        yield test_client
+
+
+def challenge(client: TestClient, identifier: str) -> str:
+    response = client.post(
+        "/api/v1/auth/register", json={"channel": "email", "identifier": identifier},
+    )
+    assert response.status_code == 202, response.text
+    assert set(response.json()) == {"challenge_id", "expires_at", "resend_after"}
+    for field in ("expires_at", "resend_after"):
+        dt = datetime.fromisoformat(response.json()[field])
+        assert dt.utcoffset() == UTC.utcoffset(dt)
+    return str(response.json()["challenge_id"])
+
+
+def verify(client: TestClient, challenge_id: str, code: str = MOCK_CODE) -> Response:
+    return client.post("/api/v1/auth/verify-otp", json={"challenge_id": challenge_id, "code": code})
+
+
+def identity() -> str:
+    return f"qa+{uuid4().hex}@example.com"
+
+
+def authenticate(client: TestClient) -> dict[str, str]:
+    response = verify(client, challenge(client, identity()))
+    assert response.status_code == 200
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def tenant_payload() -> dict[str, str]:
+    return {
+        "name": "Synthetic service centre",
+        "category": "test",
+        "slug": f"qa-{uuid4().hex}",
+        "timezone": "Asia/Kolkata",
+    }
+
+
+def test_tenant_lists_only_own_memberships_and_cursors_are_bound(client: TestClient) -> None:
+    owner = authenticate(client)
+    outsider = authenticate(client)
+    assert client.get("/api/v1/tenants").status_code == 401
+    created = []
+    for _ in range(2):
+        result = client.post("/api/v1/tenants", headers=owner, json=tenant_payload())
+        assert result.status_code == 201
+        assert result.json()["role"] == "owner"
+        created.append(result.json()["id"])
+    assert client.get("/api/v1/tenants", headers=outsider).json()["items"] == []
+    first = client.get("/api/v1/tenants", headers=owner, params={"limit": 1}).json()
+    params = {"limit": 1, "cursor": first["next_cursor"]}
+    second = client.get("/api/v1/tenants", headers=owner, params=params).json()
+    assert second["next_cursor"] is None
+    assert {first["items"][0]["id"], second["items"][0]["id"]} == set(created)
+    assert client.get("/api/v1/tenants", headers=outsider, params=params).status_code == 422
+
+
+def test_tenant_duplicate_slug_conflicts_without_creating_membership(client: TestClient) -> None:
+    owner = authenticate(client)
+    outsider = authenticate(client)
+    payload = tenant_payload()
+    assert client.post("/api/v1/tenants", headers=owner, json=payload).status_code == 201
+    response = client.post("/api/v1/tenants", headers=outsider, json=payload)
+    assert response.status_code == 409
+    assert set(response.json()) == {"code", "message", "request_id"}
+    assert client.get("/api/v1/tenants", headers=outsider).json()["items"] == []
+
+
+def test_otp_is_one_use_and_throttled(client: TestClient) -> None:
+    identifier = identity()
+    challenge_id = challenge(client, identifier)
+    resend = client.post(
+        "/api/v1/auth/login", json={"channel": "email", "identifier": identifier},
+    )
+    assert resend.status_code == 429
+    assert resend.headers["Retry-After"] == "30"
+    assert verify(client, challenge_id).status_code == 200
+    assert verify(client, challenge_id).status_code == 401
+
+    invalid_challenge = challenge(client, identity())
+    for _ in range(5):
+        assert verify(client, invalid_challenge, "000000").status_code == 401
+    assert verify(client, invalid_challenge).status_code == 429
+
+
+def test_expired_otp_is_rejected(client: TestClient) -> None:
+    challenge_id = challenge(client, identity())
+    engine = create_engine(os.environ["TEST_DATABASE_URL"], hide_parameters=True)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text("UPDATE otp_challenges SET expires_at = now() WHERE id = :id"),
+                {"id": UUID(challenge_id)},
+            )
+    finally:
+        engine.dispose()
+    assert verify(client, challenge_id).status_code == 401
+
+
+def test_health_and_redacted_validation_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://localhost/synthetic")
+    monkeypatch.setenv("SMARTQUEUE_SECRET", uuid4().hex + uuid4().hex)
+    monkeypatch.delenv("SMARTQUEUE_ENABLE_MOCK_OTP", raising=False)
+    with TestClient(app) as client:
+        assert client.get("/healthz").json() == {"status": "ok"}
+        response = client.post(
+            "/api/v1/auth/login", json={"channel": "email", "identifier": "synthetic-private-value"},
+        )
+        assert response.status_code == 422
+        assert set(response.json()) == {"code", "message", "request_id"}
+        assert response.json()["request_id"] == response.headers["X-Request-ID"]
+        assert response.headers["Cache-Control"] == "no-store"
+        assert "synthetic-private-value" not in response.text
+        disabled = client.post(
+            "/api/v1/auth/login", json={"channel": "email", "identifier": identity()},
+        )
+        assert disabled.status_code == 503

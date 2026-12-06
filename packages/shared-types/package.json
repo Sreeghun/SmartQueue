@@ -4,8 +4,8 @@
   "private": true,
   "types": "./index.d.ts",
   "scripts": {
-    "generate": "openapi-typescript ../../docs/openapi.draft.json -o index.d.ts",
-    "check": "openapi-typescript ../../docs/openapi.draft.json -o index.d.ts --check",
+    "generate": "openapi-typescript ../../docs/openapi.draft.json --default-non-nullable false -o index.d.ts",
+    "check": "openapi-typescript ../../docs/openapi.draft.json --default-non-nullable false -o index.d.ts --check",
     "typecheck": "tsc --noEmit --strict index.d.ts"
   },
   "devDependencies": {

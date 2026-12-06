@@ -382,7 +382,8 @@ export interface components {
             name: string;
             slug: string;
             category: string;
-            timezone: string;
+            /** @default Asia/Kolkata */
+            timezone?: string;
         };
         Service: {
             /** Format: uuid */

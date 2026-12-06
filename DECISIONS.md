@@ -19,3 +19,11 @@ On 2026-12-06 the project owner approved the OpenAPI draft at integration commit
 - Derive TypeScript fixtures from the approved OpenAPI schema. Keep web and mobile UI state separate from transport models. Both shells use labeled synthetic data while their booking and authenticated API integration await the relevant milestones.
 - Verify database migrations with a loopback-only, disposable PostgreSQL installation on Windows, since there was no local Docker engine. Compose remains the reproducible service definition and was validated independently. Hosted CI and Redis service execution are pending.
 - Patch known Python dependency advisories and verify the full suite with warnings treated as errors. Use targeted compatible mobile dependencies to preserve the Expo SDK and retest every bundle. Record remaining dependency findings and compatibility limits in AUDIT_LOG.md.
+
+## 2026-12-06 Approved technical defaults
+
+The project owner approved FIFO among eligible tokens with authorized, audited priority overrides, configurable Asia/Kolkata business timezone, UTC timestamps, UUID identifiers, a transactional outbox, optimistic versioning with transactions and unique constraints, and local Docker Compose. These replace the corresponding proposals above. Appointment capacity, rejoin, and later queue and event policy details remain open.
+
+The tenant creation request can omit timezone and receives Asia/Kolkata. Responses continue to declare timezone as required. Explicit tenant IANA zones remain supported. QA reviewed the contract delta before the shared schema and TypeScript generation were changed.
+
+Use deterministic provider-independent mocks in development and test only. Runtime environment defaults to production, unknown values fail closed, and production rejects mock OTP and mock communications. Live provider activation remains deferred.

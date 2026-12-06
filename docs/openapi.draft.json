@@ -2744,14 +2744,14 @@
             "type": "string"
           },
           "timezone": {
-            "type": "string"
+            "type": "string",
+            "default": "Asia/Kolkata"
           }
         },
         "required": [
           "name",
           "slug",
-          "category",
-          "timezone"
+          "category"
         ]
       },
       "Service": {

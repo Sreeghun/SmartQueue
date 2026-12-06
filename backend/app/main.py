@@ -214,7 +214,9 @@ def verify_otp(request: Request, payload: Verify, db: Database) -> SessionRespon
     db.add(AccessSession(user_id=user_id, token_digest=digest(request, "session", token),
                          expires_at=expires))
     db.commit()
-    return SessionResponse(access_token=token, expires_at=expires, user_id=user_id)
+    return SessionResponse(
+        access_token=token, token_type="Bearer", expires_at=expires, user_id=user_id,
+    )
 
 
 def principal(

@@ -46,7 +46,7 @@ class Challenge(ApiSchema):
 
 class SessionResponse(ApiSchema):
     access_token: str = Field(repr=False)
-    token_type: Literal["Bearer"] = "Bearer"
+    token_type: Literal["Bearer"]
     expires_at: datetime
     user_id: UUID
 

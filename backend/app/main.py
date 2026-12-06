@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -21,12 +21,15 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .environment import runtime_environment
-from .models import AccessSession, Membership, OtpChallenge, Tenant, User
+from .models import AccessSession, Membership, OtpChallenge, Service, Tenant, User
 from .schemas import (
     Challenge,
+    CreateService,
     CreateTenant,
     Error,
     Identity,
+    ServicePage,
+    ServiceResponse,
     SessionResponse,
     TenantPage,
     TenantResponse,
@@ -314,3 +317,69 @@ def health() -> dict[str, str]:
 def readiness(db: Database) -> dict[str, str]:
     db.execute(select(User.id).limit(1))
     return {"status": "ready"}
+
+
+SERVICE_ERRORS = ERROR_RESPONSES | {404: {"model": Error}}
+TenantSelector = Annotated[UUID, Header(alias="X-Tenant-ID")]
+
+
+def service_role(db: Session, tenant_id: UUID, user_id: UUID) -> str:
+    role = db.scalar(
+        select(Membership.role).join(Tenant, Tenant.id == Membership.tenant_id).where(
+            Membership.tenant_id == tenant_id, Membership.user_id == user_id,
+            Membership.status == "active", Tenant.status == "active",
+        ).with_for_update(of=[Membership.tenant_id, Tenant.id]),
+    )
+    if role is None:
+        raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+    return role
+
+
+def service_cursor(request: Request, user_id: UUID, tenant_id: UUID, last_id: UUID) -> str:
+    signature = digest(request, "service-cursor", f"{user_id}:{tenant_id}:{last_id}")
+    return base64.urlsafe_b64encode(last_id.bytes + bytes.fromhex(signature)).decode()
+
+
+def parse_service_cursor(request: Request, user_id: UUID, tenant_id: UUID, cursor: str) -> UUID:
+    try:
+        raw = base64.b64decode(cursor, altchars=b"-_", validate=True)
+        last_id = UUID(bytes=raw[:16])
+        if len(raw) != 48 or not hmac.compare_digest(
+            service_cursor(request, user_id, tenant_id, last_id), cursor,
+        ):
+            raise ValueError("Invalid cursor")
+    except (ValueError, binascii.Error) as exc:
+        raise ApiError(422, "INVALID_CURSOR", "Pagination cursor is invalid.") from exc
+    return last_id
+
+
+@app.get(f"{API}/services", operation_id="listServices", responses=SERVICE_ERRORS)
+def list_services(
+    request: Request, user_id: Principal, db: Database, tenant_id: TenantSelector,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    cursor: Annotated[str | None, Query(max_length=64)] = None,
+) -> ServicePage:
+    service_role(db, tenant_id, user_id)
+    query = select(Service).where(Service.tenant_id == tenant_id).order_by(Service.id)
+    if cursor is not None:
+        query = query.where(Service.id > parse_service_cursor(request, user_id, tenant_id, cursor))
+    rows = list(db.scalars(query.limit(limit + 1)))
+    return ServicePage(
+        items=[ServiceResponse.model_validate(row) for row in rows[:limit]],
+        next_cursor=service_cursor(request, user_id, tenant_id, rows[limit - 1].id)
+        if len(rows) > limit else None,
+    )
+
+
+@app.post(f"{API}/services", status_code=201, operation_id="createService", responses=SERVICE_ERRORS)
+def create_service(
+    payload: CreateService, user_id: Principal, db: Database, tenant_id: TenantSelector,
+) -> ServiceResponse:
+    if service_role(db, tenant_id, user_id) not in {"owner", "manager"}:
+        raise ApiError(403, "PERMISSION_DENIED", "Permission denied.")
+    service = Service(id=uuid4(), tenant_id=tenant_id, **payload.model_dump())
+    db.add(service)
+    db.flush()
+    response = ServiceResponse.model_validate(service)
+    db.commit()
+    return response

@@ -72,3 +72,19 @@ class AccessSession(CreatedAt, Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
     token_digest: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Service(CreatedAt, Base):
+    __tablename__ = "services"
+    __table_args__ = (
+        CheckConstraint("duration_min >= 1", name="ck_services_duration"),
+        CheckConstraint("capacity >= 1", name="ck_services_capacity"),
+        CheckConstraint("length(trim(name)) > 0", name="ck_services_name"),
+        Index("ix_services_tenant_id_id", "tenant_id", "id"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    name: Mapped[str] = mapped_column(String(160))
+    duration_min: Mapped[int] = mapped_column()
+    capacity: Mapped[int] = mapped_column()
+    active: Mapped[bool] = mapped_column(server_default="true")

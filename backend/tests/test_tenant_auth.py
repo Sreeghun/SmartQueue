@@ -236,3 +236,48 @@ def test_mock_otp_allowed_in_local_environments(
     monkeypatch.setenv("SMARTQUEUE_MOCK_OTP_CODE", MOCK_CODE)
     with TestClient(app) as client:
         assert client.get("/healthz").status_code == 200
+
+
+
+def test_service_create_list_and_isolation(client: TestClient) -> None:
+    owner = authenticate(client)
+    outsider = authenticate(client)
+    tenant = client.post("/api/v1/tenants", headers=owner, json=tenant_payload()).json()["id"]
+    headers = owner | {"X-Tenant-ID": tenant}
+    payload = {"name": "Consultation", "duration_min": 15, "capacity": 100}
+    assert client.get("/api/v1/services", headers={"X-Tenant-ID": tenant}).status_code == 401
+    created = client.post("/api/v1/services", headers=headers, json=payload)
+    assert created.status_code == 201, created.text
+    assert created.json()["active"] is True
+    assert client.get("/api/v1/services", headers=headers).json()["items"] == [created.json()]
+    other = outsider | {"X-Tenant-ID": tenant}
+    assert client.get("/api/v1/services", headers=other).status_code == 404
+    assert client.post("/api/v1/services", headers=other, json=payload).status_code == 404
+    invalid = client.post("/api/v1/services", headers=headers, json=payload | {"capacity": 0})
+    assert invalid.status_code == 422
+
+
+def test_service_role_and_cursor_scope(client: TestClient) -> None:
+    owner = authenticate(client)
+    tenant = client.post("/api/v1/tenants", headers=owner, json=tenant_payload()).json()["id"]
+    another = client.post("/api/v1/tenants", headers=owner, json=tenant_payload()).json()["id"]
+    headers = owner | {"X-Tenant-ID": tenant}
+    payload = {"name": "Consultation", "duration_min": 15, "capacity": 100}
+    for _ in range(2):
+        assert client.post("/api/v1/services", headers=headers, json=payload).status_code == 201
+    page = client.get("/api/v1/services", headers=headers, params={"limit": 1}).json()
+    assert page["next_cursor"] is not None
+    params = {"limit": 1, "cursor": page["next_cursor"]}
+    second = client.get("/api/v1/services", headers=headers, params=params).json()
+    assert second["next_cursor"] is None
+    assert second["items"][0]["id"] != page["items"][0]["id"]
+    assert client.get(
+        "/api/v1/services", headers=owner | {"X-Tenant-ID": another}, params=params,
+    ).status_code == 422
+    with app.state.engine.begin() as connection:
+        connection.execute(
+            text("UPDATE tenant_memberships SET role = 'receptionist' WHERE tenant_id = :id"),
+            {"id": UUID(tenant)},
+        )
+    assert client.get("/api/v1/services", headers=headers).status_code == 200
+    assert client.post("/api/v1/services", headers=headers, json=payload).status_code == 403

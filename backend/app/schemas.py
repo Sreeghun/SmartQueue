@@ -83,3 +83,25 @@ class TenantResponse(CreateTenant):
 class TenantPage(ApiSchema):
     items: list[TenantResponse]
     next_cursor: str | None
+
+
+class CreateService(ApiSchema):
+    name: str = Field(min_length=1, max_length=160)
+    duration_min: int = Field(ge=1, le=2147483647, strict=True)
+    capacity: int = Field(ge=1, le=2147483647, strict=True)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def trim_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class ServiceResponse(CreateService):
+    id: UUID
+    active: bool
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
+class ServicePage(ApiSchema):
+    items: list[ServiceResponse]
+    next_cursor: str | None

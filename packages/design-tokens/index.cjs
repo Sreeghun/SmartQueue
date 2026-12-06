@@ -29,4 +29,7 @@ const status = Object.freeze({
   cancelled: "#EF4444",
 });
 
-module.exports = Object.freeze({ dark, light, status });
+exports.dark = dark;
+exports.light = light;
+exports.status = status;
+Object.freeze(module.exports);

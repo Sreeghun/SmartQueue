@@ -1,2 +1,23 @@
-# SmartQueue AI — Codex starter kit
-This is a development specification, not a working application. Extract into your existing Git repository (do not overwrite existing work). Open the folder in Codex and paste MASTER_PROMPT.md into a new task. Review the proposed plan and authorize local setup. Use Windows PowerShell or WSL2; inspect node, npm, python, git, Docker and available ports before installing anything. No live credentials are needed for the initial milestone. Commit this specification first. Use development, staging and production environments separately. See TASKS.md for initial ownership and ROADMAP.md for acceptance gates.
+﻿# SmartQueue AI
+
+SmartQueue AI is a multi-tenant queue and appointment platform. The M1 foundation combines a PostgreSQL-backed tenant API, mock OTP authentication, web and Expo shells with synthetic fixtures, deterministic communication mocks, and local development infrastructure.
+
+## Local development
+
+Use Python 3.13 and Node.js 24. On PowerShell, use `npm.cmd` if script execution is restricted.
+
+1. Start PostgreSQL and Redis using the [local services guide](infrastructure/README.md). It includes the database-only option for M1.
+2. Run migrations and start FastAPI using the [backend guide](backend/README.md). Enable mock OTP exclusively against an isolated development database with synthetic identities.
+3. In [apps/web](apps/web), run `npm ci` and `npm run dev` to open the staff shell.
+4. In [apps/mobile](apps/mobile), run `npm ci` and `npm run start` to start Expo.
+
+The two app shells use labeled synthetic fixtures. The backend implements the M1 auth and tenant subset of the [approved API baseline](docs/openapi.draft.json). Queue booking and provider delivery are tracked in later milestones.
+
+## Verification
+
+- Run `python -m pip install -r qa/requirements.lock`, `python docs/check_contract.py`, and `python -m unittest discover -s qa -v` from the repository root.
+- Run `npm ci`, `npm run check`, and `npm run typecheck` from `packages/shared-types`. Regenerate with `npm run generate` after a reviewed API update.
+- Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` from each app directory after its lockfile install.
+- Use a disposable test database for migration and backend tests. See the [backend guide](backend/README.md) for the test database environment variable and commands.
+
+See [TASKS.md](TASKS.md) for implementation and verification status, [DECISIONS.md](DECISIONS.md) for decisions and open items, and [ROADMAP.md](ROADMAP.md) for release gates.

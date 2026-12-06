@@ -1,6 +1,6 @@
 # Foundation checkpoint — 6 December 2026
 
-The integration worktree owns the [OpenAPI review draft](openapi.draft.json), root configuration, decision log, task board and branch integration. Backend, client and QA/infra agents independently reviewed the requirements before drafting. Agree on the draft before implementing API-dependent modules or generating client types. The original API specification remains the requirements baseline.
+The integration worktree owns the [OpenAPI review draft](openapi.draft.json), root configuration, decision log, task board and branch integration. Backend, client and QA/infra agents independently reviewed the requirements before drafting. The project owner approved this draft as the M1 baseline on 2026-12-06. Changes to shared API schemas still require review. The original API specification remains the requirements baseline.
 
 ## Contract behavior
 

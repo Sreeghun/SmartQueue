@@ -1,16 +1,7 @@
-type Status = "waiting" | "called" | "serving" | "completed" | "skipped" | "cancelled";
+import type { components } from "../../../packages/shared-types";
 
 export type MockState = "ready" | "loading" | "empty" | "error" | "unauthorized";
-
-export interface Token {
-  id: string;
-  display_number: string;
-  status: Status;
-  position: number | null;
-  estimated_wait_min: number | null;
-  estimated_wait_max: number | null;
-  version: number;
-}
+export type Token = components["schemas"]["Token"];
 
 export const mockTokens: readonly Token[] = [
   { id: "e10c0aab-00f1-414a-8173-4d9bd8a84038", display_number: "A038", status: "serving", position: null, estimated_wait_min: null, estimated_wait_max: null, version: 3 },

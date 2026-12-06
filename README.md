@@ -1,4 +1,4 @@
-﻿# SmartQueue AI
+# SmartQueue AI
 
 SmartQueue AI is a multi-tenant queue and appointment platform. The M1 foundation combines a PostgreSQL-backed tenant API, mock OTP authentication, web and Expo shells with synthetic fixtures, deterministic communication mocks, and local development infrastructure.
 
@@ -18,6 +18,7 @@ The two app shells use labeled synthetic fixtures. The backend implements the M1
 - Run `python -m pip install -r qa/requirements.lock`, `python docs/check_contract.py`, and `python -m unittest discover -s qa -v` from the repository root.
 - Run `npm ci`, `npm run check`, and `npm run typecheck` from `packages/shared-types`. Regenerate with `npm run generate` after a reviewed API update.
 - Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` from each app directory after its lockfile install.
+- Run the [web browser checks](qa/browser/README.md) against the production web build.
 - Use a disposable test database for migration and backend tests. See the [backend guide](backend/README.md) for the test database environment variable and commands.
 
 See [TASKS.md](TASKS.md) for implementation and verification status, [DECISIONS.md](DECISIONS.md) for decisions and open items, and [ROADMAP.md](ROADMAP.md) for release gates.

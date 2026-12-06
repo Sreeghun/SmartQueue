@@ -27,6 +27,7 @@ jobs:
         run: |
           npm ci
           npm run check
+          npm run typecheck
 
   backend:
     runs-on: ubuntu-24.04
@@ -58,6 +59,7 @@ jobs:
           python -m alembic upgrade head
           python -m alembic downgrade base
           python -m alembic upgrade head
+          python -m alembic check
       - working-directory: backend
         run: |
           python -m pytest

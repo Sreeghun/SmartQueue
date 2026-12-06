@@ -1,0 +1,12 @@
+# Data model
+Use UUID primary keys, UTC timestamps, foreign keys, tenant-scoped indexes and constraints. Tenant-owned rows include tenant_id; use composite tenant-aware FKs where practical. Enforce membership authorization in every query and consider PostgreSQL RLS as defense in depth. Migrations reversible where safe.
+- tenants: name, slug, category, status, timezone; unique slug.
+- users: identity, verified contact, auth metadata; tenant_memberships: tenant/user/role/status unique pair.
+- business_settings: hours, holidays, queue policy, grace period, retention; services: name, duration, capacity, active; counters: label, status; staff_assignments: counter/service/membership.
+- customers: tenant-scoped profile, contact, consent; queues: service, location; queue_sessions: queue, business date, status, next sequence; unique queue/date/session identifier.
+- tokens: session, sequence, display number, customer, source, status, priority, counter, timestamps, version; unique tenant/session/sequence. appointments: service, customer, slot, status, linked token, version; enforce capacity transactionally.
+- conversations, messages, voice_calls: channel, provider IDs, consent, status, redacted metadata; unique provider event/message IDs scoped appropriately.
+- notifications, notification_templates: channel, status, attempts, provider ID; subscriptions, payments: provider references, status, usage; audit_logs: actor, action, target, reason, redacted changes; ai_tool_permissions: tenant/tool/role/enabled.
+- idempotency_records: tenant, actor/channel, operation, key, request hash, response; unique scope/key. outbox_events: event ID, tenant, aggregate, version, payload, delivery state.
+## Transactions
+Lock session row or atomically increment sequence within token transaction; never use MAX+1. Insert token and outbox atomically. Same idempotency key and payload returns original response; changed payload conflicts. Call-next locks eligible row and counter, prevents double assignment. Use optimistic version checks for updates. Appointment capacity must be enforced under concurrent requests. State transitions: waiting -> called -> serving -> completed; waiting/called -> skipped or cancelled; skipped -> waiting by authorized rejoin; terminal states immutable except audited correction workflow to be designed. Queue session pause blocks call-next, not data reads. Validate tenant boundaries and indexes with tests.

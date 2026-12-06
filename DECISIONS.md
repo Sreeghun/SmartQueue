@@ -1,0 +1,3 @@
+# Decision log
+Confirmed: multi-tenant SaaS, mobile + WhatsApp + voice + walk-in/kiosk, dark/light black-purple UI, parallel workstreams, central queue engine, stack in ARCHITECTURE.md.
+Proposed defaults requiring review: FIFO with audited overrides, Asia/Kolkata default timezone, UUID IDs, transactional outbox, optimistic versioning, local Docker Compose. Open: authentication/OTP provider, voice and AI provider, payments/push/hosting, appointment capacity policy, exact subscription tiers, retention/consent, pilot partner, performance targets, dependency versions. No paid services authorized. Record decisions with date, rationale and affected contracts.

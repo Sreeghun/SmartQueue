@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "SmartQueue AI",
+    "slug": "smartqueue-ai",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "com.smartqueue.app"
+    },
+    "ios": {
+      "bundleIdentifier": "com.smartqueue.app",
+      "supportsTablet": true
+    }
+  }
+}

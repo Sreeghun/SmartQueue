@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 from sqlalchemy import create_engine, text
 
 from app.main import app
@@ -79,6 +79,13 @@ def test_tenant_lists_only_own_memberships_and_cursors_are_bound(client: TestCli
     assert second["next_cursor"] is None
     assert {first["items"][0]["id"], second["items"][0]["id"]} == set(created)
     assert client.get("/api/v1/tenants", headers=outsider, params=params).status_code == 422
+    with app.state.engine.begin() as connection:
+        connection.execute(
+            text("UPDATE tenant_memberships SET status = 'inactive' WHERE tenant_id = :id"),
+            {"id": UUID(created[0])},
+        )
+    remaining = client.get("/api/v1/tenants", headers=owner).json()["items"]
+    assert [item["id"] for item in remaining] == [created[1]]
 
 
 def test_tenant_duplicate_slug_conflicts_without_creating_membership(client: TestClient) -> None:
@@ -107,6 +114,26 @@ def test_otp_is_one_use_and_throttled(client: TestClient) -> None:
     for _ in range(5):
         assert verify(client, invalid_challenge, "000000").status_code == 401
     assert verify(client, invalid_challenge).status_code == 429
+
+
+def test_login_returns_session_for_registered_identity(client: TestClient) -> None:
+    identifier = identity()
+    registration = challenge(client, identifier)
+    registered = verify(client, registration)
+    assert registered.status_code == 200
+    with app.state.engine.begin() as connection:
+        connection.execute(
+            text("UPDATE otp_challenges SET created_at = now() - interval '31 seconds' WHERE id = :id"),
+            {"id": UUID(registration)},
+        )
+    login = client.post(
+        "/api/v1/auth/login", json={"channel": "email", "identifier": identifier},
+    )
+    assert login.status_code == 202
+    verified = verify(client, login.json()["challenge_id"])
+    assert verified.status_code == 200
+    assert verified.json()["user_id"] == registered.json()["user_id"]
+    assert verified.json()["access_token"] != registered.json()["access_token"]
 
 
 def test_expired_otp_is_rejected(client: TestClient) -> None:

@@ -1,14 +1,22 @@
-# SmartQueue AI local development launcher (Windows PowerShell 5.1+).
-# Save in D:\SmartQueue-AI\scripts\start-dev.ps1.
-# No global installation, database reset, dependency upgrade or process termination.
+# Winterfell local development launcher (Windows PowerShell 5.1+).
 [CmdletBinding()]
-param([ValidateSet('All','Backend','Web','Mobile','Status')][string]$Mode = 'All')
+param(
+    [ValidateSet('All','Start','Stop','Restart','Backend','Web','Mobile','Status')]
+    [string]$Mode = 'All',
+    [ValidateSet('All','Backend','Web','Mobile')]
+    [string]$Service = 'All',
+    [guid]$LaunchId = [guid]::Empty
+)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $root '.m1-local\backend-venv\Scripts\python.exe'
 $compose = Join-Path $root 'infrastructure\compose.yaml'
 $secretDir = Join-Path $env:LOCALAPPDATA 'SmartQueueAI'
+$launcherState = Join-Path $root '.m1-local\launcher'
+$servicePorts = @{ Backend = 8000; Web = 3000; Mobile = 8081 }
+$serviceUrls = @{ Backend = 'http://127.0.0.1:8000/readyz'; Web = 'http://127.0.0.1:3000/'; Mobile = 'http://127.0.0.1:8081/' }
+. (Join-Path $PSScriptRoot 'dev-process.ps1')
 
 function Assert-Project {
     foreach ($relative in @('backend\alembic.ini','apps\web\package.json','apps\mobile\package.json','infrastructure\compose.yaml')) {
@@ -18,7 +26,8 @@ function Assert-Project {
     }
 }
 function Test-Port([int]$Port) {
-    return [bool](Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue | Select-Object -First 1)
+    return [bool]([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() |
+        Where-Object Port -eq $Port | Select-Object -First 1)
 }
 function Assert-PortFree([int]$Port) {
     if (Test-Port $Port) { throw "Port $Port is already occupied. No process was stopped. Inspect the existing service first." }
@@ -33,13 +42,14 @@ function Assert-NativeSuccess([string]$Action) {
     if ($LASTEXITCODE -ne 0) { throw "$Action failed (exit $LASTEXITCODE)." }
 }
 function Clear-ChildSecrets {
-    foreach ($name in @('DATABASE_URL','TEST_DATABASE_URL','SMARTQUEUE_LOCAL_DB_PASSWORD','SMARTQUEUE_SECRET','SMARTQUEUE_MOCK_OTP_CODE','SMARTQUEUE_ENABLE_MOCK_OTP')) {
+    foreach ($name in @('DATABASE_URL','TEST_DATABASE_URL','SMARTQUEUE_LOCAL_DB_PASSWORD','SMARTQUEUE_SECRET','SMARTQUEUE_MOCK_OTP_CODE','SMARTQUEUE_ENABLE_MOCK_OTP','REDIS_URL')) {
         Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
     }
 }
-function Wait-Http([string]$Url,[int]$Seconds,[switch]$Readiness) {
+function Wait-Http([string]$Url,[int]$Seconds,[switch]$Readiness,[System.Diagnostics.Process]$Process) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     do {
+        if ($Process -and $Process.HasExited) { return $false }
         try {
             $r = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop
             if ($r.StatusCode -eq 200) {
@@ -52,24 +62,86 @@ function Wait-Http([string]$Url,[int]$Seconds,[switch]$Readiness) {
     return $false
 }
 function Show-Status {
-    Write-Host "`nLocal service ports (listener check, not application health):"
-    foreach ($item in @(@{Name='PostgreSQL';Port=5432},@{Name='Redis';Port=6379},@{Name='FastAPI';Port=8000},@{Name='Next.js';Port=3000},@{Name='Mobile static preview';Port=8081})) {
-        $state = if (Test-Port $item.Port) { 'Listening' } else { 'Not listening' }
-        Write-Host ("{0,-23} {1,-5} {2}" -f $item.Name,$item.Port,$state)
+    Write-Host "`nApplication ownership and listeners:"
+    $services = if ($Service -eq 'All') { @('Backend','Web','Mobile') } else { @($Service) }
+    foreach ($name in $services) {
+        $running = $null
+        try {
+            $running = Get-RecordedService $launcherState $PSCommandPath $name
+            $state = if ($running) { "Managed (PID $($running.Id))" } elseif (Test-Port $servicePorts[$name]) { 'Unmanaged listener' } else { 'Stopped' }
+            $health = if ($running) { Wait-Http $serviceUrls[$name] 3 -Readiness:($name -eq 'Backend') -Process $running } else { $null }
+            if ($running) { $state += "; ready: $health" }
+            Write-Host ("{0,-12} {1,-5} {2}" -f $name,$servicePorts[$name],$state)
+        } catch {
+            Write-Warning "${name}: ownership could not be verified."
+        } finally {
+            if ($running) { $running.Dispose() }
+        }
     }
-    if (Test-Port 8000) {
-        $ready = Wait-Http 'http://127.0.0.1:8000/readyz' 3 -Readiness
-        Write-Host "Backend readiness: $ready"
+    foreach ($item in @(@{Name='PostgreSQL';Port=5432},@{Name='Redis';Port=6379})) {
+        $state = if (Test-Port $item.Port) { 'Listening' } else { 'Not listening' }
+        Write-Host ("{0,-12} {1,-5} {2} (port only)" -f $item.Name,$item.Port,$state)
     }
 }
-function Open-Service([string]$Service) {
+function Open-Service([string]$Name) {
+    $running = Get-RecordedService $launcherState $PSCommandPath $Name
+    if ($running) {
+        try {
+            if (-not (Wait-Http $serviceUrls[$Name] 120 -Readiness:($Name -eq 'Backend') -Process $running)) {
+                throw "$Name is managed but did not become ready. Check the logs in $launcherState."
+            }
+            Write-Host "$Name is already running."
+            return
+        } finally { $running.Dispose() }
+    }
+    Assert-PortFree $servicePorts[$Name]
     $shell = (Get-Process -Id $PID).Path
-    # Each service gets its own console. No execution-policy bypass is requested.
-    Start-Process -FilePath $shell -ArgumentList ('-NoProfile -NoExit -File "{0}" -Mode {1}' -f $PSCommandPath,$Service) -WorkingDirectory $root | Out-Null
+    $marker = [guid]::NewGuid()
+    $argsForChild = Get-ServiceCommandArguments $PSCommandPath $Name $marker
+    $logBase = Join-Path $launcherState "$Name-$marker"
+    $child = Start-Process -FilePath $shell -ArgumentList $argsForChild -WorkingDirectory $root -WindowStyle Hidden -PassThru `
+        -RedirectStandardOutput "$logBase.stdout.log" -RedirectStandardError "$logBase.stderr.log"
+    try {
+        $null = $child.Handle
+        $meta = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $($child.Id)" -ErrorAction Stop
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        if ($null -eq $meta -or (Get-ProcessOwnerSid $meta) -cne $sid -or
+            -not ([string]$meta.CommandLine).TrimEnd().EndsWith(" $argsForChild", [StringComparison]::Ordinal)) {
+            throw "$Name child identity could not be validated. It will exit without registering."
+        }
+        $record = @{
+            Service = $Name
+            Pid = $child.Id
+            CreatedUtcTicks = $child.StartTime.ToUniversalTime().Ticks.ToString()
+            OwnerSid = $sid
+            Executable = $child.Path
+            CommandLine = $meta.CommandLine
+            LaunchId = $marker.ToString('D')
+        }
+        [IO.File]::WriteAllText((Get-ServiceStatePath $launcherState $Name), ($record | ConvertTo-Json -Compress))
+        if (-not (Wait-Http $serviceUrls[$Name] 120 -Readiness:($Name -eq 'Backend') -Process $child)) {
+            throw "$Name did not become ready. Review $logBase.stdout.log and $logBase.stderr.log."
+        }
+        Write-Host "$Name ready at $($serviceUrls[$Name])."
+    } finally { $child.Dispose() }
 }
 
 Assert-Project
-switch ($Mode) {
+$job = $null
+$previousEnvironment = @{}
+foreach ($variable in @('DATABASE_URL','TEST_DATABASE_URL','SMARTQUEUE_LOCAL_DB_PASSWORD','SMARTQUEUE_SECRET','SMARTQUEUE_MOCK_OTP_CODE',
+                       'SMARTQUEUE_ENABLE_MOCK_OTP','SMARTQUEUE_ENV','REDIS_URL','SMARTQUEUE_POSTGRES_PORT','SMARTQUEUE_REDIS_PORT','EXPO_NO_TELEMETRY')) {
+    $previousEnvironment[$variable] = [Environment]::GetEnvironmentVariable($variable, 'Process')
+}
+Push-Location $root
+try {
+    if ($LaunchId -ne [guid]::Empty) {
+        if ($Mode -notin @('Backend','Web','Mobile')) { throw 'Invalid managed service mode.' }
+        Wait-ServiceRegistration (Get-ServiceStatePath $launcherState $Mode) $LaunchId $PID
+        if (-not ('ProjectProcessJob' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'ProjectProcessJob.cs') }
+        $job = [ProjectProcessJob]::AttachCurrentProcess()
+    }
+    switch ($Mode) {
     'Status' { Show-Status; break }
     'Backend' {
         Assert-PortFree 8000
@@ -134,28 +206,32 @@ switch ($Mode) {
         Assert-NativeSuccess 'Mobile preview'
         break
     }
-    'All' {
-        foreach ($port in @(8000,3000,8081)) { Assert-PortFree $port }
-        if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw 'Existing backend virtual environment is missing.' }
-        foreach ($name in @('db-password.enc','backend-secret.enc')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $secretDir $name) -PathType Leaf)) { throw "Missing encrypted credential: $name" }
-        }
-        foreach ($path in @('apps\web\node_modules\next','apps\mobile\node_modules\expo')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $root $path))) { throw "Missing dependencies: $path" }
-        }
-        Get-Command npm.cmd,docker -ErrorAction Stop | Out-Null
-        Clear-ChildSecrets
-        Open-Service 'Backend'
-        if (-not (Wait-Http 'http://127.0.0.1:8000/readyz' 120 -Readiness)) { throw 'Backend did not become ready. Inspect its console. No existing processes were stopped.' }
-        Open-Service 'Web'
-        Open-Service 'Mobile'
-        $webReady = Wait-Http 'http://127.0.0.1:3000/' 90
-        $mobileReady = Wait-Http 'http://127.0.0.1:8081/' 90
-        Write-Host "`nBackend: http://127.0.0.1:8000/docs (ready)"
-        Write-Host "Web:     http://127.0.0.1:3000/ (HTTP ready: $webReady)"
-        Write-Host "Mobile:  http://127.0.0.1:8081/ (HTTP ready: $mobileReady)"
-        if (-not ($webReady -and $mobileReady)) { Write-Warning 'Inspect the corresponding service window. No existing processes were stopped.' }
-        Show-Status
+    { $_ -in @('All','Start','Stop','Restart') } {
+        New-Item -ItemType Directory -Force -Path $launcherState | Out-Null
+        $lockPath = Join-Path $launcherState 'controller.lock'
+        try { $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None') }
+        catch { throw 'Could not acquire the launcher lock. Another lifecycle command may be running.' }
+        try {
+            if ($Mode -in @('Stop','Restart')) {
+                $stopping = if ($Service -eq 'All') { @('Mobile','Web','Backend') } else { @($Service) }
+                foreach ($name in $stopping) { Stop-TrackedService $launcherState $PSCommandPath $name }
+            }
+            if ($Mode -ne 'Stop') {
+                Clear-ChildSecrets
+                $starting = if ($Service -eq 'All') { @('Backend','Web','Mobile') } else { @($Service) }
+                foreach ($name in $starting) { Open-Service $name }
+            }
+        } finally { $lock.Dispose() }
         break
+    }
+    }
+} finally {
+    Pop-Location
+    foreach ($variable in $previousEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($variable, $previousEnvironment[$variable], 'Process')
+    }
+    if ($job) {
+        # Closing the last job handle stops this managed wrapper and any surviving children.
+        $job.Dispose()
     }
 }

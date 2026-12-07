@@ -56,3 +56,5 @@ Reception can open a service's waiting list, issue an anonymous token and cancel
 ## Appointment location
 
 Configuration and Rolling schedules let managers choose an active branch and an optional resource from that branch. Calendar and Reception show the assigned branch. Customer slot choices, booking details and appointment offers show the branch display name when one is assigned.
+
+When the selected day has more than one location choice, the customer availability screen shows an accessible location selector. All locations is the default and unassigned times remain available. Changing the location clears the previously selected appointment rather than silently substituting another.

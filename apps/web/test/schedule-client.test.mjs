@@ -28,7 +28,7 @@ test('request preserves structured conflict without fabricating availability', a
   await assert.rejects(request('http://localhost:8000','/schedule/catalog'),e=>e instanceof ApiFailure&&e.code==='SLOT_UNAVAILABLE'&&e.status===409);
 });
 
-import { choices, deadlineValid, groupBusinesses, localDate } from '../../../packages/schedule-client/index.ts';
+import { availableLocations, slotsAtLocation, choices, deadlineValid, groupBusinesses, localDate } from '../../../packages/schedule-client/index.ts';
 const sample = {tenant_id:'tenant-a',professional_id:'p1',service_id:'s1',business:'Demo',professional:'Same name',specialty:'Demo',service:'Demo',available:true,timezone:'Asia/Kolkata',starts_at:'2026-12-08T19:00:00Z'};
 test('group businesses by tenant and filter date in business timezone',()=>{
   const slots=[{...sample,id:'a'},{...sample,id:'b',professional_id:'p2'},{...sample,id:'c',tenant_id:'tenant-b'},{...sample,id:'d',available:false}];
@@ -37,6 +37,18 @@ test('group businesses by tenant and filter date in business timezone',()=>{
   assert.equal(localDate(sample.starts_at,sample.timezone),'2026-12-09');
   assert.deepEqual(choices(groups[0],'s1','p2','2026-12-09').map(s=>s.id),['b']);
   assert.deepEqual(choices(groups[0],'s1','p2','2026-12-08'),[]);
+});
+test('available locations stay scoped to current slots and keep legacy unassigned times',()=>{
+  const north={...sample,id:'north',branch_name:'North'};
+  const south={...sample,id:'south',branch_name:'South'};
+  const legacy={...sample,id:'legacy'};
+  const hidden={...sample,id:'hidden',branch_name:'Hidden',available:false};
+  const slots=[south,north,legacy,hidden,{...north,id:'north-second'}];
+  assert.deepEqual(availableLocations(slots).map(x=>x.label),['North','South','No branch listed']);
+  assert.deepEqual(slotsAtLocation(slots,JSON.stringify('North')).map(s=>s.id),['north','north-second']);
+  assert.deepEqual(slotsAtLocation(slots,'null'),[legacy]);
+  assert.equal(slotsAtLocation(slots,'').length,4);
+  assert.deepEqual(slotsAtLocation(slots,JSON.stringify('Hidden')),[]);
 });
 test('invalid finish-by time never passes selection validation',()=>{
   assert.equal(deadlineValid(sample,''),true);

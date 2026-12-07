@@ -45,6 +45,15 @@ export function groupBusinesses(slots:Slot[]):Slot[][] {
 export function choices(slots:Slot[],service:string,professional:string,day:string):Slot[] {
   return slots.filter(s=>s.available&&(!service||serviceKey(s)===service)&&(!professional||professionalKey(s)===professional)&&(!day||localDate(s.starts_at,s.timezone)===day));
 }
+/** Filter only customer-visible availability; never use private inventory identifiers. */
+export function availableLocations(slots: readonly Slot[]): {value: string; label: string}[] {
+  const names = new Set(slots.filter(slot => slot.available).map(slot => slot.branch_name ?? null));
+  return [...names].sort((a, b) => a === null ? 1 : b === null ? -1 : a.localeCompare(b))
+    .map(name => ({value: JSON.stringify(name), label: name ?? "No branch listed"}));
+}
+export function slotsAtLocation(slots: readonly Slot[], location: string): Slot[] {
+  return slots.filter(slot => slot.available && (!location || JSON.stringify(slot.branch_name ?? null) === location));
+}
 export function deadlineValid(slot:Slot,deadline:string):boolean {
   return !deadline || (Number.isFinite(Date.parse(deadline)) && Date.parse(deadline)>Date.parse(slot.starts_at));
 }

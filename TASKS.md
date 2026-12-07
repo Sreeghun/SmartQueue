@@ -140,4 +140,8 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 - Owners and managers can assign a branch and optional resource when creating individual slots, publishing a batch, or saving a rolling rule in Business Workspace. Receptionists retain unassigned manual slot creation. Customers see the branch display name on the selected time, booking or offer.
 - Migration 0024 and drift checks passed on `smartqueue_test`. Seventeen focused PostgreSQL tests covered manager and tenant scope, manual and batch concurrency, buffered boundaries, rolling generation and legacy booking and offer behavior. Backend lint and types, web and mobile lint/types, the web production build, and 25 client unit tests passed.
 - Headless Chrome with a synthetic mock API verified the three Workspace forms submit branch and resource IDs, exclude archived branch choices, and clear the resource when the branch changes.
-- Cross-branch staff scheduling still uses business-local working hours. Existing archive behavior preserves published slots and bookings. Full post-change backend regression and native-device checks remain open.
+- Cross-branch staff scheduling still uses business-local working hours. Existing archive behavior preserves published slots and bookings. Full post-change backend regression passed on the test database (103 passed, one skipped); native-device checks remain open.
+
+## Phase 1: Customer location filtering
+
+- Web and mobile booking let customers filter the selected day's loaded availability by location. All locations remains the default, and legacy times without a branch remain bookable. Switching location clears the selected time, service, professional, deadline, and risk acceptance before a new selection. The server's booking rules and public API are unchanged.

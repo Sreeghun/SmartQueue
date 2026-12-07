@@ -1,0 +1,136 @@
+"use client";
+
+import {useEffect,useEffectEvent,useRef,useState} from "react";
+import {apiBase,ApiFailure,formatTime,request,tokenLabel} from "../../lib/schedule-api";
+import type {Booking,Session,Slot} from "../../lib/schedule-api";
+
+type Proposal={id:string;booking_id:string;current:Slot;replacement:Slot;expires_at:string;status:string};
+type Attempt={proposal:Proposal;key:string;risk:boolean};
+const endpoint="/schedule/reschedule-proposals";
+const labels:Record<string,string>={pending:"Awaiting your decision",accepted:"Accepted",declined:"Declined",expired:"Expired",superseded:"Booking changed"};
+const at=(slot:Slot)=>formatTime(slot.starts_at,slot.timezone);
+
+export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
+  session:Session;bookings:Booking[];onExpired:()=>void;onAccepted:(booking:Booking,previousId:string)=>void;
+}){
+  const [items,setItems]=useState<Proposal[]|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [review,setReview]=useState("");
+  const [risk,setRisk]=useState(false);
+  const [needsRisk,setNeedsRisk]=useState("");
+  const [notice,setNotice]=useState("");
+  const [error,setError]=useState("");
+  const [loadError,setLoadError]=useState("");
+  const [reload,setReload]=useState(0);
+  const [clock,setClock]=useState(0);
+  const [uncertain,setUncertain]=useState<Attempt|null>(null);
+  const operation=useRef<AbortController|null>(null);
+  const read=useRef<AbortController|null>(null);
+  const retry=useRef<Attempt|null>(null);
+  const expireRead=useEffectEvent(()=>onExpired());
+  const sessionRef=session.session_id;
+
+  useEffect(()=>()=>operation.current?.abort(),[]);
+  useEffect(()=>{
+    if(busy)return;
+    const controller=new AbortController();
+    read.current=controller;
+    async function load(){
+      try{
+        const next=await request<Proposal[]>(apiBase,endpoint,{sessionRef,signal:controller.signal});
+        if(!controller.signal.aborted){setItems(next);setClock(Date.now());setLoadError("");}
+      }catch(cause){
+        if(controller.signal.aborted)return;
+        if(cause instanceof ApiFailure&&cause.status===401){expireRead();return;}
+        setLoadError(cause instanceof Error?cause.message:"Could not load proposed changes.");
+      }
+    }
+    void load();
+    const timer=setInterval(()=>void load(),20000);
+    return()=>{clearInterval(timer);controller.abort();};
+  },[busy,reload,sessionRef]);
+
+  const deadlineRisk=(proposal:Proposal)=>{
+    const deadline=bookings.find(booking=>booking.id===proposal.booking_id)?.deadline;
+    return needsRisk===proposal.id||Boolean(deadline&&Date.parse(proposal.replacement.upper_finish)>Date.parse(deadline));
+  };
+
+  function decide(proposal:Proposal,accept:boolean,replay=false){
+    if(operation.current)return;
+    const previous=retry.current;
+    if(replay){if(!accept||previous?.proposal.id!==proposal.id)return;}
+    else if(previous||proposal.status!=="pending"||Date.parse(proposal.expires_at)<=Date.now()
+      ||(accept&&(review!==proposal.id||(deadlineRisk(proposal)&&!risk))))return;
+
+    const attempt=accept?(previous??{proposal,key:crypto.randomUUID(),risk}):null;
+    const controller=new AbortController();
+    operation.current=controller;
+    read.current?.abort();
+    retry.current=attempt;
+    setBusy(true);setNotice("");setError("");
+    void (async()=>{
+      const path=endpoint+"/"+encodeURIComponent(proposal.id);
+      const options={method:"POST",sessionRef,signal:controller.signal};
+      try{
+        if(attempt){
+          const updated=await request<Booking>(apiBase,path+"/accept",{...options,key:attempt.key,body:{accept_risk:attempt.risk}});
+          if(controller.signal.aborted)return;
+          setItems(old=>old?.map(item=>item.id===proposal.id?{...item,status:"accepted"}:item)??null);
+          setNotice("Appointment changed. Your new reference is "+tokenLabel(updated.token_number)+".");
+          onAccepted(updated,proposal.booking_id);
+        }else{
+          const updated=await request<Proposal>(apiBase,path+"/decline",{...options,body:{}});
+          if(controller.signal.aborted)return;
+          setItems(old=>old?.map(item=>item.id===proposal.id?updated:item)??null);
+          setNotice("Proposal declined. Your current appointment stays booked.");
+        }
+        retry.current=null;setReview("");setRisk(false);setNeedsRisk("");setUncertain(null);
+      }catch(cause){
+        if(controller.signal.aborted)return;
+        if(cause instanceof ApiFailure&&cause.status===401){onExpired();return;}
+        const definitive=cause instanceof ApiFailure&&cause.status<500&&![408,429].includes(cause.status);
+        if(attempt&&!definitive){
+          setUncertain(attempt);setReview("");
+          setError("The server response did not confirm the change. Check this decision before trying again.");
+          return;
+        }
+        retry.current=null;setUncertain(null);
+        if(cause instanceof ApiFailure&&cause.code==="DEADLINE_RISK"){setReview(proposal.id);setNeedsRisk(proposal.id);setRisk(false);}
+        else{setReview("");setRisk(false);}
+        setError(cause instanceof Error?cause.message:"Could not update the proposed appointment.");
+      }finally{
+        if(operation.current===controller)operation.current=null;
+        if(!controller.signal.aborted)setBusy(false);
+      }
+    })();
+  }
+
+  if(!items?.length&&!loadError&&!notice&&!uncertain)return null;
+  return <section className="sq-section" aria-labelledby="proposed-appointment-heading">
+    <div className="sq-section-head"><h2 id="proposed-appointment-heading">Proposed appointment changes</h2>
+      <button type="button" className="sq-outline" disabled={busy} onClick={()=>setReload(n=>n+1)}>Refresh proposed changes</button></div>
+    <p>Your current appointment stays booked unless you accept a new time.</p>
+    {loadError&&<p role="alert" className="sq-error">{loadError}</p>}
+    {error&&<p role="alert" className="sq-error">{error}</p>}
+    {notice&&<p role="status" className="sq-positive">{notice}</p>}
+    {uncertain&&<button type="button" className="sq-outline" disabled={busy} onClick={()=>decide(uncertain.proposal,true,true)}>Check acceptance</button>}
+    <div className="sq-list">{items?.map(proposal=>{
+      const status=proposal.status==="pending"&&Date.parse(proposal.expires_at)<=clock?"expired":proposal.status;
+      return <article key={proposal.id}><div>
+        <p className="sq-kicker">{labels[status]??"No longer available"}</p>
+        <h3>{proposal.current.business} · {proposal.current.service}</h3>
+        <p>Current: {at(proposal.current)} · {proposal.current.professional}{proposal.current.branch_name?" · "+proposal.current.branch_name:""}</p>
+        <p>Proposed: {at(proposal.replacement)} · {proposal.replacement.professional}{proposal.replacement.branch_name?" · "+proposal.replacement.branch_name:""}</p>
+        {status==="pending"&&<p>Respond by {formatTime(proposal.expires_at,proposal.replacement.timezone)}. The new time is not held.</p>}
+        {review===proposal.id&&status==="pending"&&<div>
+          <p>Accepting replaces your current time only if the new appointment can be confirmed.</p>
+          {deadlineRisk(proposal)&&<label className="sq-check"><input type="checkbox" checked={risk} disabled={busy} onChange={e=>setRisk(e.target.checked)}/> I accept that this appointment may finish after my deadline.</label>}
+        </div>}
+      </div>{status==="pending"&&<div className="sq-actions">
+        {review===proposal.id?<button type="button" className="sq-primary" disabled={busy||!!uncertain||(deadlineRisk(proposal)&&!risk)} onClick={()=>decide(proposal,true)}>Accept new time</button>
+          :<button type="button" className="sq-outline" disabled={busy||!!uncertain} onClick={()=>{setReview(proposal.id);setRisk(false);}}>Review proposed time</button>}
+        <button type="button" className="sq-outline" disabled={busy||!!uncertain} onClick={()=>decide(proposal,false)}>Decline and keep current appointment</button>
+      </div>}</article>;
+    })}</div>
+  </section>;
+}

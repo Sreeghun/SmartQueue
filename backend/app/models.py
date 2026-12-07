@@ -299,6 +299,35 @@ class ScheduleBooking(CreatedAt, Base):
     version: Mapped[int] = mapped_column(server_default="1")
 
 
+class RescheduleProposal(CreatedAt, Base):
+    __tablename__ = "reschedule_proposals"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "original_slot_id", "customer_id", "booking_id"],
+            ["schedule_bookings.tenant_id", "schedule_bookings.slot_id",
+             "schedule_bookings.customer_id", "schedule_bookings.id"],
+            name="fk_proposal_original_booking",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "slot_id"], ["schedule_slots.tenant_id", "schedule_slots.id"],
+            name="fk_proposal_replacement_slot",
+        ),
+        CheckConstraint("status IN ('pending', 'accepted', 'declined')", name="ck_proposal_status"),
+        CheckConstraint("booking_version > 0", name="ck_proposal_booking_version"),
+        Index("ix_proposals_customer_created", "customer_id", "created_at"),
+        Index("ix_proposals_booking", "booking_id"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column()
+    booking_id: Mapped[UUID] = mapped_column()
+    original_slot_id: Mapped[UUID] = mapped_column()
+    customer_id: Mapped[UUID] = mapped_column()
+    slot_id: Mapped[UUID] = mapped_column()
+    booking_version: Mapped[int] = mapped_column()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), server_default="pending")
+
+
 class ScheduleEvent(CreatedAt, Base):
     __tablename__ = "schedule_events"
     __table_args__ = (Index("ix_schedule_events_tenant_sequence", "tenant_id", "sequence", unique=True),)

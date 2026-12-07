@@ -1,0 +1,130 @@
+"""Staff-proposed appointment changes through the real PostgreSQL API."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+
+from fastapi.testclient import TestClient
+
+from test_customer_reschedule import book, key, slot
+from test_schedule_api import login, schedule_client as schedule_fixture, setup
+
+schedule_client = schedule_fixture
+SCHEDULE = "/api/v1/schedule"
+PROPOSALS = f"{SCHEDULE}/reschedule-proposals"
+
+
+def offer(c: TestClient, owner: dict[str, str], original: dict, target: str):
+    return c.post(f"{SCHEDULE}/reception-bookings/{original['id']}/proposals", headers=owner,
+                  json={"expected_version": original["version"], "slot_id": target})
+
+
+def test_staff_proposal_needs_customer_consent_and_is_replay_safe(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    other_owner, other_ids = setup(c)
+    customer, outsider = login(c), login(c)
+    now = datetime.now(UTC)
+    start = now + timedelta(days=2)
+    old, first, second = (slot(c, owner, ids, start + timedelta(hours=i)) for i in range(3))
+    foreign = slot(c, other_owner, other_ids, start)
+    original = book(c, customer, old)
+    assert offer(c, other_owner, original, second).status_code == 404
+    assert offer(c, owner, original, foreign).status_code == 404
+    proposed = offer(c, owner, original, first)
+    assert proposed.status_code == 201, proposed.text
+    proposal = proposed.json()
+    assert proposal["status"] == "pending"
+    assert proposal["booking_id"] == original["id"]
+    assert proposal["current"]["id"] == old
+    assert proposal["replacement"]["id"] == first
+    assert now < datetime.fromisoformat(proposal["expires_at"]) <= now + timedelta(hours=24, minutes=1)
+    assert offer(c, owner, original, first).json()["id"] == proposal["id"]
+    assert offer(c, owner, original, second).json()["code"] == "PROPOSAL_ALREADY_PENDING"
+    assert c.get(PROPOSALS, headers=outsider).json() == []
+    assert c.get(PROPOSALS, headers=customer).json()[0]["id"] == proposal["id"]
+    path = f"{PROPOSALS}/{proposal['id']}"
+    assert c.post(f"{path}/accept", headers=key(outsider), json={}).status_code == 404
+    assert c.post(f"{path}/decline", headers=outsider, json={}).status_code == 404
+    assert c.get(f"{SCHEDULE}/bookings", headers=customer).json()[0]["status"] == "confirmed"
+    # A proposal is not a hold: another customer may still reserve the target.
+    asserts_public = c.get(f"{SCHEDULE}/catalog", params={"tenant_id": owner["X-Tenant-ID"]})
+    assert first in [row["id"] for row in asserts_public.json()]
+    book(c, outsider, first)
+    blocked = c.post(f"{path}/accept", headers=key(customer), json={})
+    assert blocked.status_code == 409 and blocked.json()["code"] == "SLOT_UNAVAILABLE"
+    assert c.get(f"{SCHEDULE}/bookings", headers=customer).json()[0]["status"] == "confirmed"
+    assert c.post(f"{path}/decline", headers=customer, json={}).json()["status"] == "declined"
+    assert c.post(f"{path}/decline", headers=customer, json={}).json()["status"] == "declined"
+    assert c.post(f"{path}/accept", headers=key(customer), json={}).json()["code"] == "PROPOSAL_NOT_ACTIVE"
+
+    issued = offer(c, owner, original, second)
+    assert issued.status_code == 201, issued.text
+    path = f"{PROPOSALS}/{issued.json()['id']}/accept"
+    replay = key(customer)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        replies = list(pool.map(lambda _: c.post(path, headers=replay, json={}), range(2)))
+    assert [r.status_code for r in replies] == [201, 201]
+    assert replies[0].json()["id"] == replies[1].json()["id"]
+    assert replies[0].json()["slot"]["id"] == second
+    assert c.post(path, headers=key(customer), json={}).json()["code"] == "PROPOSAL_NOT_ACTIVE"
+    rows = {row["id"]: row for row in c.get(f"{SCHEDULE}/bookings", headers=customer).json()}
+    assert len(rows) == 2
+    assert rows[original["id"]]["status"] == "cancelled"
+    assert rows[replies[0].json()["id"]]["status"] == "confirmed"
+    proposals = {row["id"]: row for row in c.get(PROPOSALS, headers=customer).json()}
+    assert proposals[issued.json()["id"]]["status"] == "accepted"
+
+
+def test_proposal_cannot_override_deadline_or_moved_original(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    customer = login(c)
+    start = datetime.now(UTC) + timedelta(days=2)
+    old, risky, alternative = (slot(c, owner, ids, start + timedelta(hours=i)) for i in range(3))
+    booked = c.post(f"{SCHEDULE}/bookings", headers=key(customer), json={
+        "slot_id": old, "deadline": (start + timedelta(minutes=65)).isoformat(),
+    })
+    assert booked.status_code == 201, booked.text
+    original = booked.json()
+    assert offer(c, owner, original, alternative).json()["code"] == "INVALID_DEADLINE"
+    issued = offer(c, owner, original, risky)
+    assert issued.status_code == 201, issued.text
+    proposal = issued.json()
+    assert proposal["deadline"] == original["deadline"]
+    path = f"{PROPOSALS}/{proposal['id']}/accept"
+    response = c.post(path, headers=key(customer), json={"accept_risk": False})
+    assert response.status_code == 409 and response.json()["code"] == "DEADLINE_RISK"
+    response = c.post(f"{SCHEDULE}/bookings/{original['id']}/reschedule", headers=key(customer), json={
+        "slot_id": alternative, "expected_version": original["version"], "deadline": None,
+    })
+    assert response.status_code == 201, response.text
+    assert c.get(PROPOSALS, headers=customer).json()[0]["status"] == "superseded"
+    assert c.post(path, headers=key(customer), json={"accept_risk": True}).json()["code"] == "STALE_VERSION"
+
+
+
+def test_closure_after_proposal_preserves_booking_and_requires_fresh_acceptance(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    customer = login(c)
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=10, minute=0, second=0, microsecond=0)
+    replacement_start = start + timedelta(days=1)
+    old = slot(c, owner, ids, start)
+    target = slot(c, owner, ids, replacement_start)
+    original = book(c, customer, old)
+    pending = offer(c, owner, original, target)
+    assert pending.status_code == 201, pending.text
+    proposal = pending.json()
+    day = replacement_start.date().isoformat()
+    closed = c.put(f"{SCHEDULE}/appointment-closures", headers=owner, json={"day": day})
+    assert closed.status_code == 200, closed.text
+    path = f"{PROPOSALS}/{proposal['id']}/accept"
+    request = key(customer)
+    denied = c.post(path, headers=request, json={})
+    assert denied.status_code == 409 and denied.json()["code"] == "SLOT_UNAVAILABLE"
+    assert c.get(f"{SCHEDULE}/bookings", headers=customer).json()[0]["status"] == "confirmed"
+    waiting = c.get(PROPOSALS, headers=customer).json()[0]
+    assert waiting["status"] == "pending" and waiting["replacement"]["available"] is False
+    assert c.delete(f"{SCHEDULE}/appointment-closures/{day}", headers=owner).status_code == 200
+    accepted = c.post(path, headers=request, json={})
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["slot"]["id"] == target

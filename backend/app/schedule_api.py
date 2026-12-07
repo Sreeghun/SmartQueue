@@ -16,7 +16,7 @@ from .live_queue_api import require_queue_service
 from .service_capacity import allocation_allowed, effective_walk_in_frequency
 from .models import (
     AppointmentWaitlist, BusinessBranch, CounterAssignment, LiveQueueSession, LiveQueueToken,
-    Professional, RecurringSchedule, ScheduleBooking,
+    Professional, RecurringSchedule, RescheduleProposal, ScheduleBooking,
     ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, ServiceCounter, Tenant,
 )
 from .recurring import NewRecurring, RecurringPolicy, RecurringView, ReviseRecurring, materialize
@@ -115,6 +115,29 @@ class SlotView(ApiSchema):
     estimated_start: datetime
     estimated_finish: datetime
     upper_finish: datetime
+
+
+class IssueRescheduleProposal(ApiSchema):
+    slot_id: UUID
+    expected_version: int = Field(ge=1, le=2147483647, strict=True)
+
+
+class AcceptRescheduleProposal(ApiSchema):
+    accept_risk: bool = Field(default=False, strict=True)
+
+
+class DeclineRescheduleProposal(ApiSchema):
+    pass
+
+
+class RescheduleProposalView(ApiSchema):
+    id: UUID
+    booking_id: UUID
+    current: SlotView
+    replacement: SlotView
+    expires_at: datetime
+    deadline: datetime | None
+    status: str
 
 
 class CallNext(ApiSchema):
@@ -628,7 +651,8 @@ def install_schedule_routes(app: FastAPI) -> None:
     def book(payload: NewBooking, user_id: UUID, db: Session, key: str,
              tenant_id: UUID | None, *, arrived_walk_in: bool = False,
              offer_id: UUID | None = None, offer_version: int | None = None,
-             original_id: UUID | None = None, original_version: int | None = None) -> BookingView:
+             original_id: UUID | None = None, original_version: int | None = None,
+             proposal_id: UUID | None = None) -> BookingView:
         # Serialize self-bookings for this account across tenants before acquiring a tenant lock.
         # This protects overlapping reservations even when the requests target different businesses.
         if tenant_id is None:
@@ -642,7 +666,8 @@ def install_schedule_routes(app: FastAPI) -> None:
                 raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
         lookup = get_slot(db, payload.slot_id, target_tenant)
         selected_tenant = lookup.tenant_id
-        if tenant_id is None and offer_id is None and (not lookup.published or lookup.allocation != "appointment"):
+        if (tenant_id is None and offer_id is None and proposal_id is None
+                and (not lookup.published or lookup.allocation != "appointment")):
             raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
         db.expire(lookup)
         selected_business = None
@@ -658,6 +683,8 @@ def install_schedule_routes(app: FastAPI) -> None:
         if original_id is not None:
             explicit_deadline = "deadline" in payload.model_fields_set
             operation = f"self-reschedule:{original_id}:{original_version}:{explicit_deadline}:"
+        if proposal_id is not None:
+            operation += f"proposal:{proposal_id}:"
         fingerprint = hashlib.sha256((operation + payload.model_dump_json()).encode()).hexdigest()
         previous = db.scalar(select(ScheduleBooking).where(ScheduleBooking.tenant_id == selected_tenant,
                                                            ScheduleBooking.actor_id == user_id,
@@ -673,6 +700,13 @@ def install_schedule_routes(app: FastAPI) -> None:
             zone = ZoneInfo(tenant.timezone)
             if slot.allocation != "walk_in" or slot.starts_at.astimezone(zone).date() != datetime.now(UTC).astimezone(zone).date():
                 raise error(409, "WALK_IN_RESERVE_REQUIRED", "Choose a walk-in reserve for today's business date.")
+        proposal = None
+        if proposal_id is not None:
+            proposal = customer_proposal(db, proposal_id, user_id, for_update=True)
+            if (proposal.tenant_id != selected_tenant or proposal.booking_id != original_id
+                    or proposal.slot_id != slot.id or proposal.booking_version != original_version):
+                raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+            require_pending_proposal(proposal)
         original = None
         deadline = payload.deadline
         if original_id is not None:
@@ -743,6 +777,8 @@ def install_schedule_routes(app: FastAPI) -> None:
             raise error(409, "DEADLINE_RISK", "Estimated completion may exceed the deadline. Select another slot or accept the risk.")
         if offer is not None and offer.expires_at <= datetime.now(UTC):
             raise error(409, "OFFER_EXPIRED", "This offer has expired.")
+        if proposal is not None:
+            require_pending_proposal(proposal)
         # Allocation rolls back with the booking and survives gaps in booking history.
         number = db.execute(
             update(Tenant).where(Tenant.id == selected_tenant)
@@ -763,6 +799,10 @@ def install_schedule_routes(app: FastAPI) -> None:
             offer.version += 1
             waitlist_row.status = "fulfilled"
             waitlist_row.version += 1
+        if proposal is not None:
+            proposal.status = "accepted"
+            audit(db, selected_tenant, user_id, "reschedule_proposal_accepted", proposal.id,
+                  {"booking_id": str(proposal.booking_id), "replacement_booking_id": str(row.id)})
         if original is not None:
             db.add(ScheduleEvent(tenant_id=selected_tenant, actor_id=user_id, booking_id=original.id,
                                  action="rescheduled_from", version=original.version))
@@ -921,6 +961,132 @@ def install_schedule_routes(app: FastAPI) -> None:
             raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
         return book(NewBooking(slot_id=offer.slot_id), user_id, db, key, None,
                     offer_id=offer_id, offer_version=payload.expected_version)
+
+    def customer_proposal(db: Session, proposal_id: UUID, user_id: UUID,
+                          *, for_update: bool = False) -> RescheduleProposal:
+        query = select(RescheduleProposal).where(
+            RescheduleProposal.id == proposal_id, RescheduleProposal.customer_id == user_id)
+        row = db.scalar(query.with_for_update().execution_options(populate_existing=True) if for_update else query)
+        if row is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        return row
+
+    def require_pending_proposal(proposal: RescheduleProposal) -> None:
+        if proposal.status != "pending":
+            raise error(409, "PROPOSAL_NOT_ACTIVE", "This proposal is no longer pending.")
+        if proposal.expires_at <= datetime.now(UTC):
+            raise error(409, "PROPOSAL_EXPIRED", "This proposal has expired.")
+
+    def can_propose(original: ScheduleBooking, slot: ScheduleSlot, now: datetime) -> bool:
+        return (original.status == "confirmed" and original.source == "self"
+                and original.customer_id is not None and original.live_queue_token_id is None
+                and slot.allocation == "appointment" and slot.starts_at > now)
+
+    def proposal_view(db: Session, proposal: RescheduleProposal, original: ScheduleBooking,
+                      views: dict[UUID, SlotView] | None = None) -> RescheduleProposalView:
+        if views is None:
+            current = slot_view(db, get_slot(db, proposal.original_slot_id, proposal.tenant_id))
+            replacement = slot_view(db, get_slot(db, proposal.slot_id, proposal.tenant_id))
+        else:
+            current, replacement = views[proposal.original_slot_id], views[proposal.slot_id]
+        status = proposal.status
+        if status == "pending":
+            now = datetime.now(UTC)
+            if proposal.expires_at <= now:
+                status = "expired"
+            elif (original.version != proposal.booking_version or original.status != "confirmed"
+                  or current.starts_at <= now):
+                status = "superseded"
+        return RescheduleProposalView(
+            id=proposal.id, booking_id=proposal.booking_id, current=current,
+            replacement=replacement, expires_at=proposal.expires_at,
+            deadline=original.deadline, status=status,
+        )
+
+    @app.post("/api/v1/schedule/reception-bookings/{booking_id}/proposals", status_code=201, responses=SERVICE_ERRORS)
+    def issue_reschedule_proposal(booking_id: UUID, payload: IssueRescheduleProposal, user_id: Principal,
+                                  db: Database, tenant_id: TenantSelector) -> RescheduleProposalView:
+        staff(db, tenant_id, user_id, operators)
+        original = db.scalar(select(ScheduleBooking).where(
+            ScheduleBooking.id == booking_id, ScheduleBooking.tenant_id == tenant_id).with_for_update())
+        if original is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        if original.version != payload.expected_version:
+            raise error(409, "STALE_VERSION", "Refresh booking before retrying.")
+        current = get_slot(db, original.slot_id, tenant_id)
+        now = datetime.now(UTC)
+        if not can_propose(original, current, now) or original.customer_id is None:
+            raise error(409, "RESCHEDULE_NOT_ALLOWED", "Only an upcoming customer appointment can receive a proposal.")
+        replacement = get_slot(db, payload.slot_id, tenant_id)
+        if (replacement.id == current.id or replacement.service_id != current.service_id
+                or replacement.allocation != "appointment" or not replacement.published):
+            raise error(422, "INVALID_REPLACEMENT", "Choose a different published appointment for the same service.")
+        existing = db.scalar(select(RescheduleProposal).where(
+            RescheduleProposal.tenant_id == tenant_id, RescheduleProposal.booking_id == original.id,
+            RescheduleProposal.booking_version == original.version,
+            RescheduleProposal.status == "pending", RescheduleProposal.expires_at > now).limit(1))
+        if existing is not None:
+            if existing.slot_id != replacement.id:
+                raise error(409, "PROPOSAL_ALREADY_PENDING", "An appointment change is already pending.")
+            return proposal_view(db, existing, original)
+        if not slot_view(db, replacement).available:
+            raise error(409, "SLOT_UNAVAILABLE", "This slot is no longer available.")
+        if original.deadline is not None and original.deadline <= replacement.starts_at:
+            raise error(422, "INVALID_DEADLINE", "Choose a replacement that starts before the original deadline.")
+        expires_at = min(now + timedelta(hours=24), current.starts_at, replacement.starts_at)
+        if expires_at <= datetime.now(UTC):
+            raise error(409, "SLOT_UNAVAILABLE", "This slot is no longer available.")
+        row = RescheduleProposal(id=uuid4(), tenant_id=tenant_id, booking_id=original.id,
+                                 original_slot_id=current.id, customer_id=original.customer_id,
+                                 slot_id=replacement.id, booking_version=original.version,
+                                 status="pending", expires_at=expires_at)
+        db.add(row)
+        audit(db, tenant_id, user_id, "reschedule_proposal_issued", row.id, {"booking_id": str(original.id)})
+        result = proposal_view(db, row, original)
+        db.commit()
+        return result
+
+    @app.get("/api/v1/schedule/reschedule-proposals", responses=SERVICE_ERRORS)
+    def my_reschedule_proposals(user_id: Principal, db: Database) -> list[RescheduleProposalView]:
+        actionable = ((RescheduleProposal.status == "pending")
+                      & (RescheduleProposal.expires_at > datetime.now(UTC))
+                      & (RescheduleProposal.booking_version == ScheduleBooking.version)
+                      & (ScheduleBooking.status == "confirmed"))
+        rows = db.execute(select(RescheduleProposal, ScheduleBooking).join(
+            ScheduleBooking, ScheduleBooking.id == RescheduleProposal.booking_id).where(
+            RescheduleProposal.customer_id == user_id).order_by(
+            actionable.desc(), RescheduleProposal.created_at.desc(), RescheduleProposal.id).limit(20)).all()
+        if not rows:
+            return []
+        ids = {slot_id for proposal, _ in rows for slot_id in (proposal.slot_id, proposal.original_slot_id)}
+        slots = list(db.scalars(select(ScheduleSlot).where(ScheduleSlot.id.in_(ids))))
+        views = {view.id: view for view in slot_views(db, slots)}
+        return [proposal_view(db, proposal, original, views) for proposal, original in rows]
+
+    @app.post("/api/v1/schedule/reschedule-proposals/{proposal_id}/accept", status_code=201, responses=SERVICE_ERRORS)
+    def accept_reschedule_proposal(proposal_id: UUID, payload: AcceptRescheduleProposal, user_id: Principal,
+                                   db: Database, key: Key) -> BookingView:
+        proposal = customer_proposal(db, proposal_id, user_id)
+        return book(NewBooking(slot_id=proposal.slot_id, accept_risk=payload.accept_risk), user_id, db, key, None,
+                    original_id=proposal.booking_id, original_version=proposal.booking_version, proposal_id=proposal.id)
+
+    @app.post("/api/v1/schedule/reschedule-proposals/{proposal_id}/decline", responses=SERVICE_ERRORS)
+    def decline_reschedule_proposal(proposal_id: UUID, payload: DeclineRescheduleProposal, user_id: Principal,
+                                    db: Database) -> RescheduleProposalView:
+        proposal = customer_proposal(db, proposal_id, user_id)
+        tenant_lock(db, proposal.tenant_id)
+        proposal = customer_proposal(db, proposal_id, user_id, for_update=True)
+        original = db.get(ScheduleBooking, proposal.booking_id)
+        assert original is not None
+        if proposal.status == "declined":
+            return proposal_view(db, proposal, original)
+        require_pending_proposal(proposal)
+        proposal.status = "declined"
+        audit(db, proposal.tenant_id, user_id, "reschedule_proposal_declined", proposal.id,
+              {"booking_id": str(proposal.booking_id)})
+        result = proposal_view(db, proposal, original)
+        db.commit()
+        return result
 
     @app.post("/api/v1/schedule/reception-bookings", status_code=201, responses=SERVICE_ERRORS)
     def reception_book(payload: NewBooking, user_id: Principal, db: Database,

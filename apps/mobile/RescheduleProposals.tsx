@@ -1,0 +1,139 @@
+import {useTheme} from "@react-navigation/native";
+import {useEffect,useRef,useState} from "react";
+import {Pressable,StyleSheet,Text,View} from "react-native";
+import {ApiFailure,formatTime,request,tokenLabel} from "../../packages/schedule-client/index";
+import type {Booking,Slot} from "../../packages/schedule-client/index";
+import {deadlineRisk,proposalDecision,proposalPath,proposalPending} from "./lib/reschedule-proposals";
+import type {Proposal} from "./lib/reschedule-proposals";
+
+type Props={base:string;token:string;bookings:Booking[];onExpired:()=>void;onChanged:(id:string,booking:Booking)=>void};
+type Attempt={proposal:Proposal;key:string;risk:boolean};
+const labels={pending:"Awaiting your decision",accepted:"Accepted",declined:"Declined",expired:"Expired",superseded:"Booking changed"};
+const slotTime=(slot:Slot)=>formatTime(slot.starts_at,slot.timezone)+" · "+slot.professional+(slot.branch_name?" · "+slot.branch_name:"");
+
+function Action({label,onPress,disabled,primary=false,checked}:{label:string;onPress:()=>void;disabled:boolean;primary?:boolean;checked?:boolean}){
+  const {colors}=useTheme();
+  return <Pressable accessibilityRole={checked===undefined?"button":"checkbox"} accessibilityState={{disabled,checked}} disabled={disabled} onPress={onPress}
+    style={[styles.button,{borderColor:checked?colors.primary:colors.border,backgroundColor:primary?"#6846c4":colors.card,opacity:disabled?.48:1}]}>
+    <Text style={{color:primary?"#fff":colors.text,fontWeight:"600"}}>{checked===undefined?"":checked?"✓ ":"○ "}{label}</Text>
+  </Pressable>;
+}
+
+export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Props){
+  const {colors}=useTheme();
+  const [items,setItems]=useState<Proposal[]>([]);
+  const [review,setReview]=useState("");
+  const [risk,setRisk]=useState(false);
+  const [riskRequired,setRiskRequired]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [now,setNow]=useState(Date.now);
+  const [reload,setReload]=useState(0);
+  const [error,setError]=useState("");
+  const [loadError,setLoadError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [uncertain,setUncertain]=useState<Attempt|null>(null);
+  const active=useRef<AbortController|null>(null);
+  const reading=useRef<AbortController|null>(null);
+  const expiration=useRef(onExpired);
+  useEffect(()=>{expiration.current=onExpired;},[onExpired]);
+  useEffect(()=>()=>active.current?.abort(),[]);
+  useEffect(()=>{
+    if(busy)return;
+    const controller=new AbortController();
+    reading.current=controller;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    async function load(){
+      try{
+        const list=await request<Proposal[]>(base,proposalPath,{token,signal:controller.signal});
+        if(!controller.signal.aborted){setItems(list);setLoadError("");setNow(Date.now());}
+      }catch(e){
+        if(controller.signal.aborted)return;
+        if(e instanceof ApiFailure&&e.status===401){expiration.current();return;}
+        setLoadError(e instanceof Error?e.message:"Could not load proposed changes.");
+      }
+      if(!controller.signal.aborted)timer=setTimeout(()=>void load(),20000);
+    }
+    void load();
+    return()=>{controller.abort();clearTimeout(timer);};
+  },[base,token,busy,reload]);
+
+  async function decide(proposal:Proposal,action:"accept"|"decline",replay?:Attempt){
+    if(active.current)return;
+    const requireRisk=riskRequired===proposal.id||deadlineRisk(proposal,bookings);
+    if(!replay&&(uncertain||!proposalPending(proposal,Date.now())||(action==="accept"&&(review!==proposal.id||(requireRisk&&!risk)))))return;
+    if(replay&&replay.proposal.id!==proposal.id)return;
+    const attempt=action==="accept"?(replay??{proposal,key:"staff-move-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2),risk}):null;
+    const controller=new AbortController();
+    active.current=controller;reading.current?.abort();setBusy(true);setError("");setNotice("");
+    const {path,body}=proposalDecision(proposal.id,action,attempt?.risk);
+    const options={method:"POST",token,body,signal:controller.signal};
+    try{
+      if(attempt){
+        const next=await request<Booking>(base,path,{...options,key:attempt.key});
+        if(controller.signal.aborted)return;
+        setItems(old=>old.map(item=>item.id===proposal.id?{...item,status:"accepted"}:item));
+        setNotice("Appointment changed. Your new reference is "+tokenLabel(next.token_number)+".");
+        onChanged(proposal.booking_id,next);
+      }else{
+        const next=await request<Proposal>(base,path,options);
+        if(controller.signal.aborted)return;
+        setItems(old=>old.map(item=>item.id===proposal.id?next:item));
+        setNotice("Proposal declined. Your current appointment stays booked.");
+      }
+      setReview("");setRisk(false);setRiskRequired("");setUncertain(null);
+    }catch(e){
+      if(controller.signal.aborted)return;
+      if(e instanceof ApiFailure&&e.status===401){expiration.current();return;}
+      const definitive=e instanceof ApiFailure&&e.status<500&&![408,429].includes(e.status);
+      if(attempt&&!definitive){setUncertain(attempt);setReview("");setError("The server did not confirm the change. Check this decision before trying another.");return;}
+      setUncertain(null);
+      if(e instanceof ApiFailure&&e.code==="DEADLINE_RISK"){setRiskRequired(proposal.id);setReview(proposal.id);}
+      else setReview("");
+      setRisk(false);
+      setError(e instanceof Error?e.message:"Could not update the proposed appointment.");
+    }finally{
+      if(active.current===controller)active.current=null;
+      if(!controller.signal.aborted)setBusy(false);
+    }
+  }
+
+  if(!items.length&&!loadError&&!notice&&!error&&!uncertain)return null;
+  const text={color:colors.text};
+  return <View style={styles.list}>
+    <Text accessibilityRole="header" style={[text,styles.heading]}>Proposed appointment changes</Text>
+    <Text style={text}>Your current appointment stays booked unless you accept a new time.</Text>
+    <Action label="Refresh proposed changes" disabled={busy} onPress={()=>setReload(n=>n+1)}/>
+    {loadError!==""&&<Text accessibilityRole="alert" style={text}>{loadError}</Text>}
+    {error!==""&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
+    {notice!==""&&<Text accessibilityLiveRegion="polite" style={text}>{notice}</Text>}
+    {uncertain&&<Action label="Check acceptance" disabled={busy} onPress={()=>void decide(uncertain.proposal,"accept",uncertain)}/>}
+    {items.map(proposal=>{
+      const pending=proposalPending(proposal,now);
+      const status=proposal.status==="pending"&&!pending?"expired":proposal.status;
+      const requireRisk=riskRequired===proposal.id||deadlineRisk(proposal,bookings);
+      return <View key={proposal.id} style={[styles.card,{backgroundColor:colors.card,borderColor:colors.border}]}>
+        <Text style={text}>{labels[status]}</Text>
+        <Text style={[text,styles.title]}>{proposal.current.service} · {proposal.current.business}</Text>
+        <Text style={text}>Current: {slotTime(proposal.current)}</Text>
+        <Text style={text}>Proposed: {slotTime(proposal.replacement)}</Text>
+        {pending&&<>
+          <Text style={text}>Respond by {formatTime(proposal.expires_at,proposal.replacement.timezone)}. The proposed time is not held.</Text>
+          {review===proposal.id?<>
+            <Text style={text}>Accepting replaces your current time only if the new appointment can be confirmed.</Text>
+            {requireRisk&&<Action label="I accept that this appointment may finish after my deadline" checked={risk} disabled={busy} onPress={()=>setRisk(!risk)}/>}
+            <Action label="Accept new time" primary disabled={busy||Boolean(uncertain)||(requireRisk&&!risk)} onPress={()=>void decide(proposal,"accept")}/>
+          </>:<Action label="Review proposed time" disabled={busy||Boolean(uncertain)} onPress={()=>{setReview(proposal.id);setRisk(false);setError("");}}/>}
+          <Action label="Decline and keep current appointment" disabled={busy||Boolean(uncertain)} onPress={()=>void decide(proposal,"decline")}/>
+        </>}
+      </View>;
+    })}
+  </View>;
+}
+
+const styles=StyleSheet.create({
+  list:{gap:10},
+  card:{gap:9,padding:15,borderWidth:1,borderRadius:18},
+  heading:{fontSize:22,fontWeight:"700"},
+  title:{fontSize:16,fontWeight:"700"},
+  button:{borderWidth:1,borderRadius:14,minHeight:44,paddingHorizontal:14,paddingVertical:11,justifyContent:"center"},
+});

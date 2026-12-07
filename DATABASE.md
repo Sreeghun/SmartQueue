@@ -98,3 +98,8 @@ Per-service mode defaults to `hybrid`; owner changes use an expected version and
 `schedule_slots` and `schedule_recurring_rules` gain optional branch and resource columns. Composite foreign keys enforce tenant ownership and resource membership in the selected branch. Check constraints require a branch when a resource is set. A partial index supports resource interval lookups. Existing rows retain null assignments and confirmed booking rows are untouched.
 
 The API, background worker, and inventory mutations use tenant-first PostgreSQL transaction locks. Each slot reserves the half-open interval `[starts_at, ends_at)`, including its configured buffer. The professional is exclusive across branches and the assigned resource is exclusive across professionals within the tenant.
+
+
+## Staff-proposed appointment changes
+
+Revision `0026_reschedule_proposals` stores consent proposals with the original booking version, expiry and decision. Composite foreign keys bind the booking, customer and both slots to the same tenant. Proposing or declining does not write to either booking or slot; acceptance uses the existing atomic reschedule flow and records an audit event.

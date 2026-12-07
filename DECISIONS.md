@@ -89,3 +89,7 @@ A staff-initiated skip releases an unstarted, counter-linked walk-in. A single s
 - Keep a single optional resource per slot and preserve one rolling rule per professional. The tenant row lock already serializes scheduling and inventory updates. Composite foreign keys guard the assignment if a caller writes directly to PostgreSQL.
 - Publish only the selected branch display name with booking options, reservations and offers. Treat that branch name as customer-facing once it is assigned to a published slot.
 - Keep business-local scheduling dates and the existing archive behavior. Archived inventory is ineligible for new assignments and stops future rolling generation. Existing slots and bookings retain their saved assignments and booking behavior.
+
+## Explicit self-rescheduling preserves appointment history
+
+A customer-confirmed same-service move creates a new booking and releases the old one in the same tenant-locked transaction, reusing standard bookability checks. This avoids mutating the original start or breaking an accepted waitlist offer's reference to the original booking. No staff-initiated change, silent swap or external notification is included.

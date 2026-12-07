@@ -69,6 +69,10 @@ class NewBooking(ApiSchema):
     accept_risk: bool = False
 
 
+class RescheduleBooking(NewBooking):
+    expected_version: int = Field(ge=1, strict=True)
+
+
 class AcceptAppointmentOffer(ApiSchema):
     expected_version: int = Field(ge=1, le=2147483647, strict=True)
 
@@ -607,13 +611,20 @@ def install_schedule_routes(app: FastAPI) -> None:
 
     def book(payload: NewBooking, user_id: UUID, db: Session, key: str,
              tenant_id: UUID | None, *, arrived_walk_in: bool = False,
-             offer_id: UUID | None = None, offer_version: int | None = None) -> BookingView:
+             offer_id: UUID | None = None, offer_version: int | None = None,
+             original_id: UUID | None = None, original_version: int | None = None) -> BookingView:
         # Serialize self-bookings for this account across tenants before acquiring a tenant lock.
         # This protects overlapping reservations even when the requests target different businesses.
         if tenant_id is None:
             advisory_lock(db, [hashlib.sha256(f"customer-booking:{user_id}".encode()).hexdigest()])
         # Resolve only tenant ID first, then take the tenant lock before reading mutable state.
-        lookup = get_slot(db, payload.slot_id, tenant_id)
+        target_tenant = tenant_id
+        if original_id is not None:
+            target_tenant = db.scalar(select(ScheduleBooking.tenant_id).where(
+                ScheduleBooking.id == original_id, ScheduleBooking.customer_id == user_id))
+            if target_tenant is None:
+                raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        lookup = get_slot(db, payload.slot_id, target_tenant)
         selected_tenant = lookup.tenant_id
         if tenant_id is None and offer_id is None and (not lookup.published or lookup.allocation != "appointment"):
             raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
@@ -628,6 +639,9 @@ def install_schedule_routes(app: FastAPI) -> None:
         operation = "reception-walk-in:" if arrived_walk_in else source
         if offer_id is not None:
             operation = f"appointment-offer:{offer_id}:{offer_version}:"
+        if original_id is not None:
+            explicit_deadline = "deadline" in payload.model_fields_set
+            operation = f"self-reschedule:{original_id}:{original_version}:{explicit_deadline}:"
         fingerprint = hashlib.sha256((operation + payload.model_dump_json()).encode()).hexdigest()
         previous = db.scalar(select(ScheduleBooking).where(ScheduleBooking.tenant_id == selected_tenant,
                                                            ScheduleBooking.actor_id == user_id,
@@ -643,6 +657,27 @@ def install_schedule_routes(app: FastAPI) -> None:
             zone = ZoneInfo(tenant.timezone)
             if slot.allocation != "walk_in" or slot.starts_at.astimezone(zone).date() != datetime.now(UTC).astimezone(zone).date():
                 raise error(409, "WALK_IN_RESERVE_REQUIRED", "Choose a walk-in reserve for today's business date.")
+        original = None
+        deadline = payload.deadline
+        if original_id is not None:
+            original = db.scalar(select(ScheduleBooking).where(
+                ScheduleBooking.id == original_id, ScheduleBooking.tenant_id == selected_tenant,
+                ScheduleBooking.customer_id == user_id).with_for_update())
+            assert original is not None
+            if original.version != original_version:
+                raise error(409, "STALE_VERSION", "Refresh booking before retrying.")
+            original_slot = get_slot(db, original.slot_id, selected_tenant)
+            if (original.status != "confirmed" or original.source != "self" or original.live_queue_token_id
+                    or original_slot.allocation != "appointment" or original_slot.starts_at <= datetime.now(UTC)):
+                raise error(409, "RESCHEDULE_NOT_ALLOWED", "Only an upcoming confirmed appointment can be moved.")
+            if slot.id == original_slot.id or slot.service_id != original_slot.service_id:
+                raise error(422, "INVALID_REPLACEMENT", "Choose a different time for the same service.")
+            if "deadline" not in payload.model_fields_set:
+                deadline = original.deadline
+            # Nothing is committed until the replacement has passed the regular booking checks.
+            original.status = "cancelled"
+            original.version += 1
+            db.flush()
         offer = None
         waitlist_row = None
         if offer_id is not None:
@@ -686,9 +721,9 @@ def install_schedule_routes(app: FastAPI) -> None:
                 ScheduleSlot.ends_at > datetime.now(UTC))) or 0
             if count >= 5:
                 raise error(429, "ACTIVE_BOOKING_LIMIT", "Maximum five active upcoming reservations reached.")
-        if payload.deadline is not None and payload.deadline <= slot.starts_at:
+        if deadline is not None and deadline <= slot.starts_at:
             raise error(422, "INVALID_DEADLINE", "Deadline must be after the booked start.")
-        if payload.deadline is not None and view.upper_finish > payload.deadline and not payload.accept_risk:
+        if deadline is not None and view.upper_finish > deadline and not payload.accept_risk:
             raise error(409, "DEADLINE_RISK", "Estimated completion may exceed the deadline. Select another slot or accept the risk.")
         if offer is not None and offer.expires_at <= datetime.now(UTC):
             raise error(409, "OFFER_EXPIRED", "This offer has expired.")
@@ -703,7 +738,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                               customer_id=user_id if source == "self" else None, source=source,
                               idempotency_key=key, request_hash=fingerprint,
                               status="checked_in" if arrived_walk_in else "confirmed",
-                              deadline=payload.deadline, version=1)
+                              deadline=deadline, version=1)
         db.add(row)
         db.flush()
         if offer is not None and waitlist_row is not None:
@@ -712,8 +747,12 @@ def install_schedule_routes(app: FastAPI) -> None:
             offer.version += 1
             waitlist_row.status = "fulfilled"
             waitlist_row.version += 1
+        if original is not None:
+            db.add(ScheduleEvent(tenant_id=selected_tenant, actor_id=user_id, booking_id=original.id,
+                                 action="rescheduled_from", version=original.version))
         db.add(ScheduleEvent(tenant_id=selected_tenant, actor_id=user_id, booking_id=row.id,
-                             action="book_walk_in" if arrived_walk_in else "book", version=1))
+                             action="rescheduled_to" if original is not None else "book_walk_in" if arrived_walk_in
+                             else "book", version=1))
         result = booking_view(db, row)
         db.commit()
         return result
@@ -852,6 +891,11 @@ def install_schedule_routes(app: FastAPI) -> None:
     @app.post("/api/v1/schedule/bookings", status_code=201, responses=SERVICE_ERRORS)
     def self_book(payload: NewBooking, user_id: Principal, db: Database, key: Key) -> BookingView:
         return book(payload, user_id, db, key, None)
+
+    @app.post("/api/v1/schedule/bookings/{booking_id}/reschedule", status_code=201, responses=SERVICE_ERRORS)
+    def reschedule_booking(booking_id: UUID, payload: RescheduleBooking, user_id: Principal,
+                           db: Database, key: Key) -> BookingView:
+        return book(payload, user_id, db, key, None, original_id=booking_id, original_version=payload.expected_version)
 
     @app.post("/api/v1/appointment-waitlist/offers/{offer_id}/accept", status_code=201, responses=SERVICE_ERRORS)
     def accept_appointment_offer(offer_id: UUID, payload: AcceptAppointmentOffer, user_id: Principal,

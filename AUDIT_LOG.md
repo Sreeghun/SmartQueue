@@ -155,3 +155,7 @@ Applied 0023 to disposable PostgreSQL only, checked Alembic drift, and passed 11
 ## 2026-12-07: Customer location filter
 
 - Existing web and mobile availability now filter customer-visible branch labels in the loaded day. No database, API, dependencies, or deployment changes. Web: npm test (20 passed), npm run lint -- --max-warnings=0, and npm run build -- --webpack passed. Mobile: npm test (6 passed), lint, and typecheck passed. Headless Chrome: npm test -- booking-location.spec.js --workers=1 passed with synthetic booking availability and verified the selection clears on branch change. Physical-phone checks remain open.
+
+## 2026-12-07: Customer self-rescheduling
+
+Web confirmation uses an idempotent, same-service, same-tenant replacement transaction and preserves the old reservation on failure. Focused PostgreSQL tests: two rescheduling and two existing offer-booking cases passed on smartqueue_test, covering stale writes, ownership, prior deadline retention, rollback, original start history, and concurrent moves. Ruff, mypy, strict web lint and production build passed. One headless Chrome test with synthetic responses verified changing time requires explicit confirmation and retries keep the same key. No migration, push, deployment or live customer data.

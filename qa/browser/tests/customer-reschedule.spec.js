@@ -1,0 +1,43 @@
+import { expect, test } from '@playwright/test';
+
+test('customer can review a new time, retry a conflict, and confirm the change', async ({ page }) => {
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const day=new Date(Date.now()+86400000).toISOString().slice(0,10);
+  const session={session_id:'move-session',user_id:'move-user',expires_at:new Date(Date.now()+1800000).toISOString(),can_use_operations:false,can_use_queue:false};
+  const base={tenant_id:'move-tenant',service_id:'move-service',business:'Move fixture',category:'salon',timezone:'UTC',professional:'Test stylist',specialty:'Hair',service:'Test service',duration_min:30,buffer_min:0,allocation:'appointment',available:true,published:true};
+  const previous={...base,id:'old-slot',starts_at:day+'T10:00:00Z',ends_at:day+'T10:30:00Z',estimated_finish:day+'T10:30:00Z',upper_finish:day+'T10:30:00Z'};
+  const next={...previous,id:'new-slot',starts_at:day+'T11:00:00Z',ends_at:day+'T11:30:00Z',estimated_finish:day+'T11:30:00Z',upper_finish:day+'T11:30:00Z'};
+  const old={id:'existing-booking',token_number:1,slot:previous,source:'self',status:'confirmed',deadline:null,risk:'none',version:1};
+  const moved={...old,id:'replacement',token_number:2,slot:next};
+  const requests=[];
+  await page.route('**/api/v1/**',async route=>{
+    const req=route.request(), path=new URL(req.url()).pathname.replace('/api/v1','');
+    if(path==='/auth/web/session')return route.fulfill({json:session});
+    if(path==='/schedule/catalog')return route.fulfill({json:[next]});
+    if(path==='/schedule/bookings')return route.fulfill({json:requests.length<2?[old]:[moved]});
+    if(path==='/appointment-waitlist'||path==='/appointment-waitlist/options')return route.fulfill({json:{items:[]}});
+    if(path==='/schedule/bookings/existing-booking/reschedule'){
+      requests.push({data:req.postDataJSON(),idempotency:req.headers()['idempotency-key']});
+      return requests.length===1
+        ?route.fulfill({status:409,json:{code:'SLOT_UNAVAILABLE',message:'This slot is no longer available.'}})
+        :route.fulfill({status:201,json:moved});
+    }
+    return route.fulfill({status:404,json:{}});
+  });
+  await page.goto('/book');
+  await page.getByRole('button',{name:'Change appointment time'}).click();
+  const dialog=page.getByRole('dialog',{name:'Change appointment time'});
+  await expect(dialog.getByText(/stays booked unless/)).toBeVisible();
+  await dialog.getByRole('combobox',{name:'New appointment time'}).selectOption('new-slot');
+  expect(requests).toHaveLength(0);
+  await dialog.getByRole('button',{name:'Confirm new time'}).click();
+  await expect(dialog.getByRole('alert')).toHaveText('This slot is no longer available.');
+  await expect(dialog.getByRole('button',{name:'Confirm new time'})).toBeEnabled();
+  await dialog.getByRole('button',{name:'Confirm new time'}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Appointment changed. Your new reference is WF-0002.')).toBeVisible();
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toEqual(requests[1]);
+  expect(requests[0].idempotency).toBeTruthy();
+  expect(requests[0].data).toMatchObject({slot_id:'new-slot',expected_version:1});
+});

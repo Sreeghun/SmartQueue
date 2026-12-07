@@ -1,25 +1,112 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import { apiBase, request } from "../../lib/schedule-api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
 
 type Profile = { id: string; name: string; description: string; locality: string; rating: number | null; rating_count: number };
 type Favorite = { id: string; name: string; category: string };
 
-export function BusinessDetails({ business, session }: { business: string; session: Session | null }) {
-  const [profile,setProfile]=useState<Profile|null>(null);
-  const [saved,setSaved]=useState(false);
-  const [loaded,setLoaded]=useState(false);
-  const [busy,setBusy]=useState(false);
-  const [error,setError]=useState("");
+type ProfileResult =
+  | {status:"loading"}
+  | {status:"failed"}
+  | {status:"ready";profile:Profile};
+
+function PublicBusinessDetails({business}: {business:string}) {
+  const [result,setResult]=useState<ProfileResult>({status:"loading"});
+  const [attempt,setAttempt]=useState(0);
   useEffect(()=>{
-    const c=new AbortController();
-    void request<Profile>(apiBase,`/businesses/${business}/profile`,{signal:c.signal}).then(p=>{if(!c.signal.aborted)setProfile(p);}).catch(()=>{if(!c.signal.aborted)setProfile(null);});
-    if(session)void request<Favorite[]>(apiBase,"/account/favorites",{sessionRef:session.session_id,signal:c.signal}).then(rows=>{if(!c.signal.aborted){setSaved(rows.some(r=>r.id===business));setLoaded(true);}}).catch(()=>{if(!c.signal.aborted)setLoaded(false);});
-    return()=>c.abort();
-  },[business,session]);
-  return <div className="wf-business-details">{profile?<><p>{profile.description||"No business description provided."}</p>{profile.locality&&<p><strong>Location:</strong> {profile.locality} · Business-provided</p>}<p>{profile.rating_count?`${profile.rating?.toFixed(1)} / 5 · ${profile.rating_count} completed-booking rating(s)`:"No verified ratings yet."}</p></>:<p>Business profile details unavailable.</p>}
-    {session&&<button type="button" className="sq-outline" disabled={busy||!loaded} aria-pressed={saved} onClick={async()=>{setBusy(true);setError("");try{const result=await request<{saved:boolean}>(apiBase,`/account/favorites/${business}`,{method:"POST",sessionRef:session.session_id,body:{saved:!saved}});setSaved(result.saved);}catch(e){setError(e instanceof Error?e.message:"Favorite could not be updated.");}finally{setBusy(false);}}}>{saved?"Remove saved business":"Save business"}</button>}{error&&<p role="alert" className="sq-error">{error}</p>}</div>;
+    const controller=new AbortController();
+    const {signal}=controller;
+    void request<Profile>(apiBase,`/businesses/${encodeURIComponent(business)}/profile`,{signal})
+      .then(profile=>{if(!signal.aborted)setResult({status:"ready",profile});})
+      .catch(()=>{if(!signal.aborted)setResult({status:"failed"});});
+    return()=>controller.abort();
+  },[business,attempt]);
+  if(result.status==="loading")return <p role="status">Loading business profile.</p>;
+  if(result.status==="failed")return <>
+    <p role="alert">Business profile unavailable. You can still check appointment availability.</p>
+    <button type="button" className="sq-outline" onClick={()=>{setResult({status:"loading"});setAttempt(value=>value+1);}}>Retry business profile</button>
+  </>;
+  const {profile}=result;
+  const rating=profile.rating;
+  const count=profile.rating_count;
+  return <>
+    <p>{profile.description||"No business description provided."}</p>
+    {profile.locality&&<p><strong>Location:</strong> {profile.locality} (business-provided)</p>}
+    <p>{count>0&&rating!==null
+      ? `${rating.toFixed(1)} out of 5 from ${count} verified ${count===1?"rating":"ratings"} by customers who completed a booking.`
+      : "No verified ratings yet."}</p>
+  </>;
+}
+
+type FavoriteResult =
+  | {status:"loading"}
+  | {status:"failed";message:string}
+  | {status:"ready";saved:boolean};
+
+function BusinessFavorite({business,session}: {business:string;session:Session}) {
+  const [result,setResult]=useState<FavoriteResult>({status:"loading"});
+  const [attempt,setAttempt]=useState(0);
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState("");
+  const mutation=useRef<AbortController|null>(null);
+  const sessionRef=session.session_id;
+
+  useEffect(()=>{
+    const controller=new AbortController();
+    const {signal}=controller;
+    void request<Favorite[]>(apiBase,"/account/favorites",{sessionRef,signal})
+      .then(rows=>{if(!signal.aborted)setResult({status:"ready",saved:rows.some(row=>row.id===business)});})
+      .catch(()=>{if(!signal.aborted)setResult({status:"failed",message:"Could not check whether this business is saved."});});
+    return()=>controller.abort();
+  },[business,sessionRef,attempt]);
+  useEffect(()=>()=>mutation.current?.abort(),[]);
+
+  async function update(saved:boolean) {
+    if(mutation.current)return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    mutation.current=controller;
+    setBusy(true);
+    setNotice("");
+    try {
+      const next=await request<{saved:boolean}>(apiBase,`/account/favorites/${encodeURIComponent(business)}`,{
+        method:"POST",sessionRef,body:{saved},signal
+      });
+      if(signal.aborted)return;
+      setResult({status:"ready",saved:next.saved});
+      setNotice(next.saved?"Business saved.":"Business removed from your saved list.");
+    } catch (error) {
+      if(!signal.aborted)setResult({
+        status:"failed",
+        message:error instanceof ApiFailure&&error.code==="FAVORITE_LIMIT"
+          ?"Your saved list is full. Remove a saved business from your account to make room."
+          :"Unable to confirm the change. Check your saved status and try again."
+      });
+    } finally {
+      if(mutation.current===controller)mutation.current=null;
+      if(!signal.aborted)setBusy(false);
+    }
+  }
+
+  if(result.status==="loading")return <p role="status">Checking saved business status.</p>;
+  if(result.status==="failed")return <>
+    <p role="alert" className="sq-error">{result.message}</p>
+    <button type="button" className="sq-outline" onClick={()=>{setResult({status:"loading"});setAttempt(value=>value+1);}}>Retry saved status</button>
+  </>;
+  return <>
+    <button type="button" className="sq-outline" disabled={busy} onClick={()=>void update(!result.saved)}>
+      {busy?"Updating saved business…":result.saved?"Remove saved business":"Save business"}
+    </button>
+    {notice&&<p role="status">{notice}</p>}
+  </>;
+}
+
+export function BusinessDetails({business,session}: {business:string;session:Session|null}) {
+  return <div className="wf-business-details">
+    <PublicBusinessDetails key={business} business={business}/>
+    {session&&<BusinessFavorite key={session.session_id+":"+business} business={business} session={session}/>}
+  </div>;
 }
 
 export function SavedBusinesses({ session }: {session:Session}) {

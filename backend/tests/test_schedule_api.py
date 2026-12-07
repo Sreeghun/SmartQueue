@@ -131,3 +131,131 @@ def test_batch_schedule_generation_atomic_replay_and_public_filter(schedule_clie
     assert public.status_code == 200, public.text
     assert len(public.json()) == 2
     assert all(s["allocation"] == "appointment" and s["professional_id"] == ids["professional_id"] for s in public.json())
+
+
+def test_booking_tokens_are_unique_under_concurrent_requests(schedule_client: TestClient) -> None:
+    client = schedule_client
+    owner, ids = setup(client)
+    first = (datetime.now(UTC) + timedelta(days=7)).date()
+    last = first + timedelta(days=4)
+    generated = client.post("/api/v1/schedule/slots/generate", headers=owner, json=ids | {
+        "first_date": first.isoformat(), "last_date": last.isoformat(),
+        "opens": "08:00", "closes": "18:00", "weekdays": list(range(7)), "buffer_min": 0,
+    })
+    assert generated.status_code == 201, generated.text
+    response = client.get("/api/v1/schedule/slots", headers=owner)
+    assert response.status_code == 200, response.text
+    slots = response.json()
+    assert len(slots) == 100
+
+    def book_slot(slot: dict[str, str]) -> int:
+        result = client.post(
+            "/api/v1/schedule/reception-bookings",
+            headers=owner | {"Idempotency-Key": uuid4().hex},
+            json={"slot_id": slot["id"]},
+        )
+        assert result.status_code == 201, result.text
+        return int(result.json()["token_number"])
+
+    with ThreadPoolExecutor(max_workers=100) as pool:
+        numbers = list(pool.map(book_slot, slots))
+    assert sorted(numbers) == list(range(1, 101))
+
+
+def test_token_integrity_and_staff_authorization(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    customer, outsider = login(c), login(c)
+    start = datetime.now(UTC) + timedelta(days=2)
+    s = c.post("/api/v1/schedule/slots", headers=owner,
+               json=ids | {"starts_at": start.isoformat(), "published": True})
+    assert s.status_code == 201, s.text
+    payload = {"slot_id": s.json()["id"]}
+    headers = customer | {"Idempotency-Key": uuid4().hex}
+    for extra in ({"token_number": 99}, {"payment_status": "paid"}, {"amount": 1}, {"status": "completed"}):
+        assert c.post("/api/v1/schedule/bookings", headers=headers, json=payload | extra).status_code == 422
+    booked = c.post("/api/v1/schedule/bookings", headers=headers, json=payload)
+    assert booked.status_code == 201, booked.text
+    b = booked.json()
+    assert b["token_number"] == 1 and b["ahead"] is None
+    assert c.post("/api/v1/schedule/bookings", headers=headers, json=payload).json()["token_number"] == 1
+    assert c.get("/api/v1/schedule/queue", headers=outsider | {"X-Tenant-ID": owner["X-Tenant-ID"]}).status_code == 404
+    assert c.get("/api/v1/schedule/queue").status_code == 401
+    cmd = {"professional_id": ids["professional_id"], "expected_booking_id": b["id"], "expected_version": 1}
+    path = "/api/v1/schedule/queue/call-next"
+    assert c.post(path, headers=outsider | {"X-Tenant-ID": owner["X-Tenant-ID"]}, json=cmd).status_code == 404
+    assert c.post(path, headers=owner, json=cmd).status_code == 409
+    assert c.post(path, headers=owner, json=cmd | {"expected_version": 2}).json()["code"] == "QUEUE_CHANGED"
+    assert c.get("/api/v1/schedule/bookings", headers=customer).headers["cache-control"] == "no-store"
+
+
+def test_queue_progress_and_replay(schedule_client: TestClient) -> None:
+    from sqlalchemy import update
+
+    from app.models import ScheduleSlot
+
+    c = schedule_client
+    owner, ids = setup(c)
+    customer = login(c)
+    start = datetime.now(UTC) + timedelta(days=2)
+    reservations = []
+    for offset in (0, 60):
+        s = c.post("/api/v1/schedule/slots", headers=owner,
+                   json=ids | {"starts_at": (start + timedelta(minutes=offset)).isoformat(), "published": True})
+        assert s.status_code == 201, s.text
+        r = c.post("/api/v1/schedule/bookings", headers=customer | {"Idempotency-Key": uuid4().hex},
+                   json={"slot_id": s.json()["id"]})
+        assert r.status_code == 201, r.text
+        reservations.append(r.json())
+    assert [b["token_number"] for b in reservations] == [1, 2]
+    # Move only disposable test fixtures into the past to exercise due service actions.
+    from uuid import UUID
+
+    now = datetime.now(UTC)
+    with app.state.engine.begin() as connection:
+        for b, minutes in zip(reservations, (120, 60), strict=True):
+            begin = now - timedelta(minutes=minutes)
+            connection.execute(update(ScheduleSlot).where(ScheduleSlot.id == UUID(b["slot"]["id"]))
+                               .values(starts_at=begin, ends_at=begin + timedelta(minutes=40)))
+    for b in reservations:
+        r = c.patch(f"/api/v1/schedule/reception-bookings/{b['id']}", headers=owner,
+                    json={"action": "check_in", "expected_version": 1})
+        assert r.status_code == 200, r.text
+    board = c.get("/api/v1/schedule/queue", headers=owner)
+    assert board.status_code == 200, board.text
+    assert [b["ahead"] for b in board.json()] == [0, 1]
+    path = "/api/v1/schedule/queue/call-next"
+    def command(b: dict) -> dict:
+        return {"professional_id": ids["professional_id"], "expected_booking_id": b["id"], "expected_version": 2}
+    assert c.post(path, headers=owner, json=command(reservations[1])).status_code == 409
+    first = command(reservations[0])
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        statuses = list(pool.map(lambda _: c.post(path, headers=owner, json=first).status_code, range(4)))
+    assert statuses.count(200) == 1 and statuses.count(409) == 3
+    complete = c.patch(f"/api/v1/schedule/reception-bookings/{reservations[0]['id']}", headers=owner,
+                       json={"action": "complete", "expected_version": 3})
+    assert complete.status_code == 200, complete.text
+    assert c.post(path, headers=owner, json=first).status_code == 409
+    assert c.post(path, headers=owner, json=command(reservations[1])).status_code == 200
+
+
+def test_cross_business_overlap_and_logout(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner1, ids1 = setup(c)
+    owner2, ids2 = setup(c)
+    customer = login(c)
+    start = (datetime.now(UTC) + timedelta(days=2)).isoformat()
+    slots = []
+    for owner, ids in ((owner1, ids1), (owner2, ids2)):
+        r = c.post("/api/v1/schedule/slots", headers=owner, json=ids | {"starts_at": start, "published": True})
+        assert r.status_code == 201, r.text
+        slots.append(r.json()["id"])
+    def reserve(slot: str) -> int:
+        return c.post("/api/v1/schedule/bookings", headers=customer | {"Idempotency-Key": uuid4().hex},
+                      json={"slot_id": slot}).status_code
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = list(pool.map(reserve, slots))
+    assert sorted(statuses) == [201, 409]
+    assert c.post("/api/v1/auth/logout", headers=customer).status_code == 200
+    assert c.get("/api/v1/schedule/bookings", headers=customer).status_code == 401
+    assert c.get("/api/v1/schedule/queue", headers=owner1).status_code == 200

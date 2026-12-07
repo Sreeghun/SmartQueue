@@ -37,3 +37,10 @@ The Expo SDK 54 build stays on the Metro 0.83 line. A direct image-size override
 ## Expanded scheduling development checkpoint
 
 Owner-approved feature expansion is recorded in [scope](docs/expanded-product-scope.md). Increment decisions: one-provider intervals with explicit appointment/walk-in/recovery allocation; opt-in public slots; coarse tenant lock; anonymous reception reservation pending guest grant; 10-minute initial grace; polling instead of unverified WebSocket implementation; no new dependencies or paid services. All are reviewable incremental choices, not final product limitations.
+
+## 2026-12-07 Winterfell continuation
+
+- Continue on `development/scheduling-increment` from `7cce754`. Integrate locally on this branch. Approval is required before merging into `master` or pushing.
+- Use a persisted per-tenant booking counter so allocation requires only an atomic row update and remains safe when historical rows are absent. Keep the unique database constraint as a second guard.
+- Preserve the last authorized queue snapshot during transient refresh errors, disable mutations while it is stale, and clear it on authentication or access failures.
+- Require a separate, backed-up development database migration. The launcher checks schema compatibility before serving requests.

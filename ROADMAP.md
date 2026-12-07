@@ -17,3 +17,5 @@ M2 uses the approved FIFO and audited priority rules, transactional outbox and o
 ## Expanded scheduling development checkpoint
 
 Expanded owner-approved scope is in [delivery map](docs/expanded-product-scope.md). This increment adds appointment foundation alongside (not instead of) the M2 queue engine. All integration/acceptance gates remain open.
+
+On 2026-12-07 the Winterfell development branch passed local PostgreSQL and client verification for its reservation queue and security increment. The full queue-only engine and production gates remain open. Docker service health and basic Redis connectivity were observed locally. Redis failure recovery, hosted CI and native devices still require separate verification.

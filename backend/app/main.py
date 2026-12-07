@@ -15,12 +15,13 @@ from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, delete, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .environment import runtime_environment
+from .security import response_security_headers
 from .models import AccessSession, Membership, OtpChallenge, Service, Tenant, User
 from .schemas import (
     Challenge,
@@ -90,8 +91,8 @@ async def request_context(
     request.state.request_id = str(uuid4())
     response = await call_next(request)
     response.headers["X-Request-ID"] = request.state.request_id
-    if request.url.path.startswith((f"{API}/auth/", f"{API}/schedule/")):
-        response.headers["Cache-Control"] = "no-store"
+    for name, value in response_security_headers(request.url.path, runtime_environment()).items():
+        response.headers[name] = value
     return response
 
 
@@ -229,23 +230,37 @@ def verify_otp(request: Request, payload: Verify, db: Database) -> SessionRespon
 
 
 def principal(
-    request: Request, db: Database,
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(BEARER)],
 ) -> UUID:
     if credentials is None or not re.fullmatch(r"[A-Za-z0-9_-]{43}", credentials.credentials):
         raise ApiError(401, "INVALID_SESSION", AUTH_ERROR)
-    user_id = db.scalar(
-        select(AccessSession.user_id).where(
-            AccessSession.token_digest == digest(request, "session", credentials.credentials),
-            AccessSession.expires_at > datetime.now(UTC),
-        ),
-    )
+    # Release the authentication connection before FastAPI schedules the endpoint.
+    # Holding it across dependencies can exhaust the pool under a burst of requests.
+    with Session(request.app.state.engine) as auth_db:
+        user_id = auth_db.scalar(
+            select(AccessSession.user_id).where(
+                AccessSession.token_digest == digest(request, "session", credentials.credentials),
+                AccessSession.expires_at > datetime.now(UTC),
+            ),
+        )
     if user_id is None:
         raise ApiError(401, "INVALID_SESSION", AUTH_ERROR)
     return user_id
 
 
 Principal = Annotated[UUID, Depends(principal)]
+
+
+@app.post(f"{API}/auth/logout", responses=ERROR_RESPONSES)
+def logout(request: Request, user_id: Principal, db: Database,
+           credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(BEARER)]) -> dict[str, str]:
+    if credentials is None:
+        raise ApiError(401, "INVALID_SESSION", AUTH_ERROR)
+    db.execute(delete(AccessSession).where(AccessSession.user_id == user_id,
+                                          AccessSession.token_digest == digest(request, "session", credentials.credentials)))
+    db.commit()
+    return {"status": "signed_out"}
 
 
 def make_cursor(request: Request, user_id: UUID, tenant_id: UUID) -> str:

@@ -2,6 +2,8 @@
 
 Baseline: uploaded Git archive `6726063891be3c5faa57e805276e3450eb5eeb87`. All owner-approved requirements remain in scope; this increment implements a subset. This is not a release declaration. Exact local acceptance still required.
 
+Current implementation and acceptance evidence are maintained in [TASKS.md](../TASKS.md) and [AUDIT_LOG.md](../AUDIT_LOG.md). The source and container results below describe the earlier appointment increment. The subsequent [queue and security increment](queue-security-increment.md) moved the customer page to `/`, retained the staff fixture at `/preview`, and introduced `/queue`.
+
 ## Mandatory scheduling policy
 
 - One authoritative PostgreSQL scheduling engine for mobile, web, WhatsApp, voice, reception and kiosk. Protect confirmed online and reception appointments equally; walk-in reservations are allocated capacity, not a lower class of customer. Prevent starvation and unsafe gap insertion; support FIFO for eligible queue-only bookings. No personal-deadline queue jumping. Clinical urgency remains a human clinical decision.

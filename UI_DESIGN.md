@@ -20,3 +20,8 @@ New `/book`, `/operations` and native customer flows use responsive editorial de
 ### Winterfell working identity and availability journey (review)
 
 The provisional animated brand intro must not block loading or reduced-motion users. Customer discovery groups by business, then service/professional/date/time; existing time choice is never silently substituted. The final brand, real imagery and full premium design system are still pending. See `docs/availability-brand-increment.md`.
+
+
+## Reservation queue and security increment (review)
+
+Review `/queue` command workspace and customer homepage; synthetic preview moved to `/preview`. Full premium imagery, calendar and gesture acceptance remain open.

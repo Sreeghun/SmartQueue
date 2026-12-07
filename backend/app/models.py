@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, UniqueConstraint, func, text
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, UniqueConstraint, func, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -31,6 +31,7 @@ class Tenant(CreatedAt, Base):
     category: Mapped[str] = mapped_column(String(80))
     timezone: Mapped[str] = mapped_column(String(128))
     status: Mapped[str] = mapped_column(String(16), server_default="active")
+    last_booking_token: Mapped[int] = mapped_column(BigInteger, server_default="0")
 
 
 class Membership(CreatedAt, Base):
@@ -133,6 +134,8 @@ class ScheduleBooking(CreatedAt, Base):
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id", "slot_id"], ["schedule_slots.tenant_id", "schedule_slots.id"]),
         UniqueConstraint("tenant_id", "actor_id", "idempotency_key", name="uq_booking_request"),
+        UniqueConstraint("tenant_id", "token_number", name="uq_booking_token"),
+        CheckConstraint("token_number > 0", name="ck_booking_token"),
         CheckConstraint("status IN ('confirmed', 'checked_in', 'serving', 'completed', 'cancelled', 'no_show')",
                         name="ck_booking_status"),
         CheckConstraint("version > 0", name="ck_booking_version"),
@@ -149,6 +152,7 @@ class ScheduleBooking(CreatedAt, Base):
     source: Mapped[str] = mapped_column(String(16))
     idempotency_key: Mapped[str] = mapped_column(String(128))
     request_hash: Mapped[str] = mapped_column(String(64))
+    token_number: Mapped[int] = mapped_column(BigInteger)
     status: Mapped[str] = mapped_column(String(16), server_default="confirmed")
     deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     actual_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

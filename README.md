@@ -15,6 +15,10 @@ The two app shells use labeled synthetic fixtures. The backend implements the M1
 
 ## Verification
 
+On the existing Winterfell Windows setup, use `.\scripts\verify-scheduling.ps1 -RunClientBuilds -RunBrowser` from the project root. The script migrates only the configured `smartqueue_test` database. Set `SMARTQUEUE_BROWSER_CHANNEL=chrome` in the PowerShell session to use installed Chrome, or use the project's installed Playwright browser.
+
+The local launcher `.\scripts\start-dev.ps1` provides `All`, `Backend`, `Web`, `Mobile` and `Status` modes. Backend startup checks the development database revision and stops if a migration is pending. Apply migrations separately only after test verification and a private development database backup. The launcher leaves database volumes intact and does not terminate existing listeners.
+
 - Run `python -m pip install -r qa/requirements.lock`, `python docs/check_contract.py`, and `python -m unittest discover -s qa -v` from the repository root.
 - Run `npm ci`, `npm run check`, and `npm run typecheck` from `packages/shared-types`. Regenerate with `npm run generate` after a reviewed API update.
 - Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` from each app directory after its lockfile install.

@@ -25,3 +25,10 @@ New scheduling paths are isolated in [scheduling OpenAPI draft](docs/schedule.op
 ### Availability increment (review)
 
 See `docs/availability-brand-increment.md` and `docs/schedule.openapi.draft.json` for the batch generation endpoint, additive slot IDs and catalog filters. Existing booking route remains the authority for reservation and conflict validation.
+
+
+## Reservation queue and security increment (review)
+
+Review draft reservation queue and logout endpoints: `docs/queue-security-increment.md` and `docs/schedule.openapi.draft.json`.
+
+The reservation queue board returns today's reservations and overdue active reservations, up to 100 rows. Call-and-start requires an expected booking ID and version and rejects a stale command. The general queue contract still requires idempotent call-next replay and event recovery.

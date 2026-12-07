@@ -1,5 +1,13 @@
 # SmartQueue AI audit log
 
+## 2026-12-07 — Winterfell queue verification
+
+- Confirmed the primary workspace was on `development/scheduling-increment` at `7cce754` with pending queue, frontend, security and launcher changes. Reviewed the existing changes with independent backend and UI reviewers.
+- The initial sandboxed verification could not access the project credential or Docker engine. An isolated PostgreSQL startup was also denied a loopback bind. With approved access, Docker reported PostgreSQL and Redis healthy, and `docker exec smartqueue-local-redis-1 redis-cli ping` returned `PONG`. No service failure was injected.
+- The first 100-request booking regression returned HTTP 503 under load. Authentication was holding a checked-out connection between dependency execution and the endpoint. After switching authentication to a short-lived read session, the unchanged test passed and issued tokens 1 through 100 exactly once.
+- Ran `scripts/verify-scheduling.ps1 -RunClientBuilds -RunBrowser` against `smartqueue_test`. Alembic upgrade and drift check, Ruff, Mypy, 46 backend tests, web and mobile lint/typecheck, 10 web tests, two mobile tests, Next.js build, Expo web/Android/iOS exports, and four Chrome smoke tests passed. No migration was applied to development data.
+- Reviewed the local diff and left unrelated untracked material outside the checkpoint. No deployment, push, paid service activation or dependency upgrade was performed.
+
 Record significant project commands, dependency installations, decisions and verification outcomes. Keep secrets, sensitive data and raw authentication output out of this file.
 
 ## 2026-12-06 — Foundation and operating controls
@@ -38,3 +46,8 @@ No paid or live integrations were activated. All test data was synthetic.
 ## Expanded scheduling development checkpoint
 
 Consolidated increment from uploaded `6726063` archive; added 0003 scheduling, policy and APIs, shared client, web and mobile screens, tests and verification script. Executed selected Python tests (21 pass/2 skip), baseline QA (5 pass), Node pure tests (7 web/2 mobile pass after local design-token link), offline Alembic SQL up/down, Python compile and shared TS strict/TSX syntax checks. Full exact dependency environment missing; no deployment, credentials or local PC access.
+
+
+## Reservation queue and security increment (review)
+
+Queue/security review increment: 25 selected Python tests and 12 Node tests passed locally; offline migration SQL generated. Locked dependency and database runtime gates pending.

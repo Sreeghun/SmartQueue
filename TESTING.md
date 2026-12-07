@@ -18,3 +18,10 @@ Run `scripts/verify-scheduling.ps1` on the existing Windows setup after patch re
 ### Availability increment gates
 
 Run the existing `scripts/verify-scheduling.ps1 -RunClientBuilds` after applying the availability patch. The new PostgreSQL test covers generation, replay, protected walk-ins, tenant scope and conflict rollback. See `docs/availability-brand-increment.md` for exact current verification limits and acceptance steps.
+
+
+## Reservation queue and security increment (review)
+
+New security/queue regression tests and local acceptance steps are described in `docs/queue-security-increment.md`.
+
+The Windows verification script supports `-RunClientBuilds -RunBrowser`. The browser suite tests queue recovery with intercepted synthetic API responses, alongside preview keyboard navigation and reduced motion. PostgreSQL scheduling coverage submits 100 reservation requests with distinct slots and checks that every committed token has a unique sequence. Native device runtime, hosted CI and live provider checks remain open.

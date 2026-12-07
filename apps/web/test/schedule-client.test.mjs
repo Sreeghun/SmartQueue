@@ -44,3 +44,10 @@ test('invalid finish-by time never passes selection validation',()=>{
   assert.equal(deadlineValid(sample,sample.starts_at),false);
   assert.equal(deadlineValid(sample,'2026-12-08T19:30:00Z'),true);
 });
+
+import { tokenLabel } from '../../../packages/schedule-client/index.ts';
+test('token display uses a server-issued positive integer and never fabricates a number',()=>{
+  assert.equal(tokenLabel(1),'WF-0001');
+  assert.equal(tokenLabel(12345),'WF-12345');
+  for(const invalid of [undefined, null, 0, -1, 1.5, '1', Infinity])assert.equal(tokenLabel(invalid),'Token unavailable');
+});

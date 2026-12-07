@@ -21,3 +21,8 @@ The committed `master` history was pushed to `https://github.com/Sreeghun/SmartQ
 ## Expanded scheduling development checkpoint
 
 M2 scheduling foundation: **REVIEW**. Code, migration, shared client, web and mobile screens added. 21 selected Python tests passed, 2 PostgreSQL tests skipped, 5 QA checks passed, 7 web and 2 mobile pure tests passed. Full runtime verification pending. Queue token engine remains pending. See [delivery map](docs/expanded-product-scope.md).
+
+
+## Reservation queue and security increment (review)
+
+Queue/security increment: Windows PostgreSQL verification passed with 46 tests, including 100 simultaneous reservation requests and concurrent call-and-start. The production Next.js build and all Expo exports passed, along with 10 web and two mobile unit tests. Four Chrome smoke tests passed with synthetic intercepted responses for the queue recovery case. Revision `0005_booking_token_counter` and the development startup migration gate are included. General queue sessions, call-next replay, future date filters, recurring policy persistence, Redis failure recovery, hosted CI and native device smoke remain open.

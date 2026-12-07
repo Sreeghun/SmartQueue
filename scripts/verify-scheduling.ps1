@@ -1,7 +1,8 @@
 # Run only in the project workspace. No development database writes or dependency installation.
 [CmdletBinding()]
-param([switch]$RunClientBuilds)
+param([switch]$RunClientBuilds, [switch]$RunBrowser)
 $ErrorActionPreference = 'Stop'
+if ($RunBrowser -and -not $RunClientBuilds) { throw 'Use -RunClientBuilds with -RunBrowser to test the current production build.' }
 $root = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $root '.m1-local\backend-venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $python)) { throw 'Existing project Python environment not found.' }
@@ -42,6 +43,14 @@ try {
         Invoke-Check "$client types" 'npm.cmd' @('run','typecheck')
         Invoke-Check "$client unit tests" 'npm.cmd' @('test')
         if ($RunClientBuilds) { Invoke-Check "$client build" 'npm.cmd' @('run','build') }
+    }
+    if ($RunBrowser -and $failures.Count -eq 0) {
+        Set-Location (Join-Path $root 'qa\browser')
+        if (-not (Test-Path -LiteralPath 'node_modules\@playwright\test')) {
+            $failures.Add('Browser test dependencies missing')
+        } else {
+            Invoke-Check 'Browser regression' 'npm.cmd' @('test')
+        }
     }
 } finally {
     Pop-Location

@@ -30,3 +30,10 @@ Lock session row or atomically increment sequence within token transaction; neve
 ## Expanded scheduling development checkpoint
 
 Draft migration `0003_scheduling` adds `schedule_professionals`, `schedule_slots`, `schedule_bookings`, `schedule_events` and tenant-aware service keys. See [scope](docs/expanded-product-scope.md). Actual migration/drift acceptance pending.
+
+
+## Reservation queue and security increment (review)
+
+Review migration `0004_booking_tokens` adds tenant-unique positive reservation token numbers, backfills existing bookings, and retains booking history.
+
+Revision `0005_booking_token_counter` adds `tenants.last_booking_token`. It seeds each counter from the highest issued number during migration. Reservations increment the counter with a PostgreSQL `UPDATE … RETURNING` inside the booking transaction. The tenant-scoped token uniqueness constraint remains in place.

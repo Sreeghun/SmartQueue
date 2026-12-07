@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Header, Query
 from pydantic import AwareDatetime, Field, StringConstraints
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
 from .models import Professional, ScheduleBooking, ScheduleEvent, ScheduleSlot, Service, Tenant
@@ -92,8 +92,16 @@ class SlotView(ApiSchema):
     upper_finish: datetime
 
 
+class CallNext(ApiSchema):
+    professional_id: UUID
+    expected_booking_id: UUID
+    expected_version: int = Field(ge=1, strict=True)
+
+
 class BookingView(ApiSchema):
     id: UUID
+    token_number: int
+    ahead: int | None
     slot: SlotView
     source: str
     status: str
@@ -106,7 +114,7 @@ class BookingView(ApiSchema):
 
 def install_schedule_routes(app: FastAPI) -> None:
     # Import existing app dependencies only after they have been defined.
-    from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, service_role
+    from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, advisory_lock, service_role
 
     def error(status: int, code: str, message: str) -> ApiError:
         return ApiError(status, code, message)
@@ -171,7 +179,16 @@ def install_schedule_routes(app: FastAPI) -> None:
     def booking_view(db: Session, b: ScheduleBooking) -> BookingView:
         slot = get_slot(db, b.slot_id, b.tenant_id)
         projected = estimate(db, slot, b)
-        return BookingView(id=b.id, slot=slot_view(db, slot, projected), source=b.source, status=b.status,
+        ahead = None
+        if b.status == "checked_in":
+            ahead = db.scalar(select(func.count()).select_from(ScheduleBooking).join(
+                ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id).where(
+                ScheduleBooking.tenant_id == b.tenant_id,
+                ScheduleSlot.professional_id == slot.professional_id, ScheduleBooking.id != b.id,
+                ScheduleBooking.status.in_(ACTIVE),
+                (ScheduleBooking.status == "serving") | (ScheduleSlot.starts_at < slot.starts_at))) or 0
+        return BookingView(id=b.id, token_number=b.token_number, ahead=ahead,
+                           slot=slot_view(db, slot, projected), source=b.source, status=b.status,
                            deadline=b.deadline, risk=deadline_risk(projected, b.deadline),
                            actual_start=b.actual_start, actual_finish=b.actual_finish, version=b.version)
 
@@ -295,6 +312,10 @@ def install_schedule_routes(app: FastAPI) -> None:
 
     def book(payload: NewBooking, user_id: UUID, db: Session, key: str,
              tenant_id: UUID | None) -> BookingView:
+        # Serialize self-bookings for this account across tenants before acquiring a tenant lock.
+        # This protects overlapping reservations even when the requests target different businesses.
+        if tenant_id is None:
+            advisory_lock(db, [hashlib.sha256(f"customer-booking:{user_id}".encode()).hexdigest()])
         # Resolve only tenant ID first, then take the tenant lock before reading mutable state.
         lookup = get_slot(db, payload.slot_id, tenant_id)
         selected_tenant = lookup.tenant_id
@@ -320,11 +341,30 @@ def install_schedule_routes(app: FastAPI) -> None:
         view = slot_view(db, slot)
         if not view.available:
             raise error(409, "SLOT_UNAVAILABLE", "This slot is no longer available.")
+        if source == "self":
+            existing = select(ScheduleBooking).join(ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id).where(
+                ScheduleBooking.customer_id == user_id, ScheduleBooking.status.in_(ACTIVE),
+                ScheduleSlot.starts_at < slot.ends_at, ScheduleSlot.ends_at > slot.starts_at)
+            if db.scalar(select(existing.exists())):
+                raise error(409, "CUSTOMER_OVERLAP", "You already have an overlapping reservation.")
+            count = db.scalar(select(func.count()).select_from(ScheduleBooking).join(
+                ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id).where(
+                ScheduleBooking.customer_id == user_id, ScheduleBooking.status.in_(ACTIVE),
+                ScheduleSlot.ends_at > datetime.now(UTC))) or 0
+            if count >= 5:
+                raise error(429, "ACTIVE_BOOKING_LIMIT", "Maximum five active upcoming reservations reached.")
         if payload.deadline is not None and payload.deadline <= slot.starts_at:
             raise error(422, "INVALID_DEADLINE", "Deadline must be after the booked start.")
         if payload.deadline is not None and view.upper_finish > payload.deadline and not payload.accept_risk:
             raise error(409, "DEADLINE_RISK", "Estimated completion may exceed the deadline. Select another slot or accept the risk.")
+        # Allocation rolls back with the booking and survives gaps in booking history.
+        number = db.execute(
+            update(Tenant).where(Tenant.id == selected_tenant)
+            .values(last_booking_token=Tenant.last_booking_token + 1)
+            .returning(Tenant.last_booking_token)
+        ).scalar_one()
         row = ScheduleBooking(id=uuid4(), tenant_id=selected_tenant, slot_id=slot.id, actor_id=user_id,
+                              token_number=number,
                               customer_id=user_id if source == "self" else None, source=source,
                               idempotency_key=key, request_hash=fingerprint, status="confirmed",
                               deadline=payload.deadline, version=1)
@@ -434,3 +474,34 @@ def install_schedule_routes(app: FastAPI) -> None:
     def staff_action(booking_id: UUID, payload: BookingAction, user_id: Principal, db: Database,
                      tenant_id: TenantSelector) -> BookingView:
         return update_booking(booking_id, payload, user_id, db, tenant_id)
+
+    @app.get("/api/v1/schedule/queue", responses=SERVICE_ERRORS)
+    def queue_board(user_id: Principal, db: Database, tenant_id: TenantSelector) -> list[BookingView]:
+        staff(db, tenant_id, user_id, operators)
+        tenant = tenant_lock(db, tenant_id)
+        today = datetime.now(ZoneInfo(tenant.timezone)).date()
+        end = datetime.combine(today + timedelta(days=1), time.min, ZoneInfo(tenant.timezone))
+        start = datetime.combine(today, time.min, ZoneInfo(tenant.timezone))
+        rows = db.scalars(select(ScheduleBooking).join(ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id)
+            .where(ScheduleBooking.tenant_id == tenant_id,
+                   ((ScheduleBooking.status.in_(ACTIVE)) & (ScheduleSlot.starts_at < end)) |
+                   ((ScheduleSlot.starts_at >= start) & (ScheduleSlot.starts_at < end)))
+            .order_by(ScheduleSlot.starts_at, ScheduleBooking.token_number).limit(100))
+        return [booking_view(db, b) for b in rows]
+
+    @app.post("/api/v1/schedule/queue/call-next", responses=SERVICE_ERRORS)
+    def call_next(payload: CallNext, user_id: Principal, db: Database,
+                  tenant_id: TenantSelector) -> BookingView:
+        staff(db, tenant_id, user_id, operators)
+        row = db.scalar(select(ScheduleBooking).join(ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id)
+            .where(ScheduleBooking.tenant_id == tenant_id,
+                   ScheduleSlot.professional_id == payload.professional_id,
+                   ScheduleBooking.status.in_(ACTIVE))
+            .order_by((ScheduleBooking.status == "serving").desc(), ScheduleSlot.starts_at,
+                      ScheduleBooking.token_number).limit(1))
+        if row is None or row.id != payload.expected_booking_id or row.version != payload.expected_version:
+            raise error(409, "QUEUE_CHANGED", "Queue changed. Refresh before calling the next token.")
+        if row.status != "checked_in":
+            raise error(409, "QUEUE_BLOCKED", "Resolve the active or earlier reservation first.")
+        return update_booking(row.id, BookingAction(action="start", expected_version=row.version),
+                              user_id, db, tenant_id)

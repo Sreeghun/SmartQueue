@@ -26,7 +26,7 @@ Premium editorial interface candidate: initial customer, operations and mobile c
 
 ## Phase-based delivery
 
-The [Master Feature Registry](docs/master-feature-registry.md) maps all approved product requirements to eleven integrated phases, with security, load testing and cost controls mandatory across every phase. Phase 01 is in review, not complete.
+The [Master Feature Registry](docs/master-feature-registry.md) maps eleven internal engineering tracks to exactly three delivery phases, with security, load testing and cost controls mandatory across every phase. Phase 01 is in review, not complete.
 
 ## Final delivery grouping
 

@@ -309,7 +309,8 @@ def install_schedule_routes(app: FastAPI) -> None:
     def catalog(db: Database, limit: Annotated[int, Query(ge=1, le=100)] = 40,
                 tenant_id: UUID | None = None, from_time: AwareDatetime | None = None,
                 until_time: AwareDatetime | None = None, day: date | None = None,
-                one_per_business: bool = False) -> list[SlotView]:
+                one_per_business: bool = False,
+                service: Annotated[str | None, Query(max_length=80, pattern=r"^[^\x00]*$")] = None) -> list[SlotView]:
         now = datetime.now(UTC)
         query = (select(ScheduleSlot).join(Tenant, Tenant.id == ScheduleSlot.tenant_id)
                            .join(Service, Service.id == ScheduleSlot.service_id)
@@ -339,8 +340,11 @@ def install_schedule_routes(app: FastAPI) -> None:
             query = query.where(ScheduleSlot.starts_at >= from_time)
         if until_time is not None:
             query = query.where(ScheduleSlot.starts_at < until_time)
+        service_name = service.strip() if service is not None else ""
+        if service_name:
+            query = query.where(Service.name.icontains(service_name, autoescape=True))
         if one_per_business:
-            # PostgreSQL DISTINCT ON: earliest available interval for each business.
+            # PostgreSQL DISTINCT ON: earliest matching available interval for each business.
             ids = query.with_only_columns(ScheduleSlot.id, ScheduleSlot.tenant_id).distinct(
                 ScheduleSlot.tenant_id).order_by(ScheduleSlot.tenant_id, ScheduleSlot.starts_at, ScheduleSlot.id).subquery()
             query = select(ScheduleSlot).join(ids, ScheduleSlot.id == ids.c.id)

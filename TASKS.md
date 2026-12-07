@@ -127,3 +127,8 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 
 - Staff can put one published appointment slot on hold for the next matching waitlist customer, up to 15 minutes. Customers explicitly accept or decline on web and mobile. While held, the slot cannot be booked through normal customer or reception flows. Expiration releases it without a scheduled job. No external notifications or automatic booking.
 - Disposable migration 0023 and drift, 11 targeted PostgreSQL tests, strict web checks and 19 Chrome checks passed. In visible Chrome, staff issued an offer, another account could not see it, and explicit acceptance produced one confirmed booking. Native build checks and six unit tests passed; real-device review remains open.
+
+## Phase 1: Business Workspace tabs
+
+- The Business Workspace links directly to Overview, Calendar, Reception, Reservations, Configuration, Rolling schedules, Business profile, Service counters, Staff access, Waitlist, and Locations. One authorized panel is mounted at a time. Live Queue remains a separate screen; existing section links still work.
+- Strict lint, build and types passed. Four visible-Chrome tests with synthetic fixtures covered all tabs, direct links and history, receptionist restrictions, and Calendar carrying the chosen interval into Reception on a narrow screen.

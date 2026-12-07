@@ -49,7 +49,7 @@ test('real owner creates branch inventory and archives resources before the bran
       await route.fulfill({status:response.status(),contentType:'application/json',body:await response.body()});
     });
 
-    await page.goto('/operations');
+    await page.goto('/operations?tab=locations');
     if(demo){
       await page.bringToFront();
       await expect(page.getByRole('button',{name:'Skip intro'})).toBeHidden({timeout:10000});

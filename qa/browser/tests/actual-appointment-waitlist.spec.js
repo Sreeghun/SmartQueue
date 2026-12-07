@@ -117,7 +117,7 @@ test('real appointment waitlist joins without booking, keeps accounts private an
     await otherPage.close();
 
     const staffPage=await extraPage(owner);
-    await staffPage.goto('/operations');
+    await staffPage.goto('/operations?tab=waitlist');
     const staff=staffPage.getByRole('region',{name:'Appointment waitlist'});
     await staff.scrollIntoViewIfNeeded();
     await staff.getByLabel('Waitlist service').selectOption(service.id);

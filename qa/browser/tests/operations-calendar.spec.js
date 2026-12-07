@@ -25,7 +25,7 @@ test('staff calendar filters capacity and opens reception booking on a narrow sc
     }[path];
     await route.fulfill(fixture ? { json: fixture } : { status: 404 });
   });
-  await page.goto('/operations');
+  await page.goto('/operations?tab=calendar');
   await page.getByLabel('Email').fill('staff@example.com');
   await page.getByRole('button', { name: 'Request code' }).click();
   await page.getByLabel('Verification code').fill('123456');
@@ -40,9 +40,11 @@ test('staff calendar filters capacity and opens reception booking on a narrow sc
   await expect(calendar.getByText('No loaded intervals', { exact: false })).toBeVisible();
   expect(fetchedDays.at(-1)).not.toBe(fetchedDays[0]);
   await calendar.getByRole('button', { name: 'Today' }).click();
-  await calendar.getByRole('button', { name: 'Reserve at reception' }).click();
-  await expect(page.getByLabel('Reserved interval')).toHaveValue('calendar-slot');
   expect(await calendar.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await calendar.getByRole('button', { name: 'Reserve at reception' }).click();
+  await expect(page).toHaveURL(/\/operations\?tab=reception/);
+  await expect(page.getByLabel('Reserved interval')).toHaveValue('calendar-slot');
+  await expect(calendar).toHaveCount(0);
 });
 
 
@@ -85,7 +87,7 @@ test('owner creates a service counter and assigns existing staff', async ({ page
     }[path];
     return route.fulfill(data ? {json:data} : {status:404});
   });
-  await page.goto('/operations');
+  await page.goto('/operations?tab=service-counters');
   const workspace = page.locator('#service-counters');
   await workspace.getByLabel('Counter name').fill('Desk A');
   await workspace.getByLabel('Counter service').selectOption(service.id);

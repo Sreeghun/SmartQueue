@@ -85,7 +85,7 @@ test('real owner service modes protect existing appointments and restrict new cu
       expect(persisted).toMatchObject({mode,mode_version:version+1});
     };
 
-    await page.goto('/operations');
+    await page.goto('/operations?tab=configuration');
     if(demo){
       await page.bringToFront();
       await expect(page.getByRole('button',{name:'Skip intro'})).toBeHidden({timeout:10000});

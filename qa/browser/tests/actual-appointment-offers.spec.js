@@ -77,7 +77,7 @@ test('real temporary appointment offer holds a published slot until the customer
     expect(await call(customer.api,'/schedule/bookings','GET',customer.auth)).toEqual([]);
 
     await relay(page,owner,publicApi);
-    await page.goto('/operations');
+    await page.goto('/operations?tab=waitlist');
     const staff=page.getByRole('region',{name:'Offer an appointment from the waitlist'});
     if(demo)await expect(page.getByRole('button',{name:'Skip intro'})).toBeHidden({timeout:10000});
     await staff.scrollIntoViewIfNeeded();

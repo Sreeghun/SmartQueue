@@ -90,3 +90,7 @@ Base: uploaded archive commit `2c4c1a7cee214189f5ca3eb6ba608309da9cc1eb`. Implem
 ## 2026-12-07: Service counter configuration
 
 Added scoped creation, list and explicit assignment/removal with audit records. Membership revocation deletes counter grants in the same tenant transaction. Verified with `ruff check --no-cache .`, `mypy --no-incremental app`, `alembic upgrade 0011_service_counters` and `alembic check` on the disposable PostgreSQL database, and 11 focused pytest checks. Web strict lint, production Webpack build, types, 19 unit tests and the full 12-case Chrome suite passed. Only the named checkout and disposable database were used; no development migration, paid provider or deployment.
+
+## 2026-12-07: Live queue session lifecycle
+
+Verified tenant-local business dates, cross-tenant rejection, stale versions, terminal closure, preservation of appointment slots, and concurrent session opening with PostgreSQL enforcing one open or paused lane per service. Full backend suite at the counter checkpoint: 64 passed. After adding session controls, migration `0012_live_queue_sessions` and Alembic drift check passed on the disposable test database only; 12 targeted tests passed. Backend lint and types, web strict lint and types, production build, 19 web unit tests, and all 13 synthetic Chrome tests passed. No live migration or deployment.

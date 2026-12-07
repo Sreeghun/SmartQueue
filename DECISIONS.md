@@ -68,3 +68,7 @@ Recurring rules are one per professional, one service per rule, immutable, and g
 ## 2026-12-07: Counter permissions and routing boundary
 
 Counter configuration belongs to tenant owners and managers. Assignment only relates an already active tenant member to an existing counter, and cannot modify that member's role. Revocation destroys these grants, so reinvitation does not silently restore them. This configuration does not participate in token routing until the queue session, counter occupancy and authorization checks are implemented together.
+
+## 2026-12-07: Session state before dispatch
+
+A service gets at most one open or paused queue session in a tenant, including across midnight. Opening computes the tenant-local business date on the server. Session changes are versioned, tenant-serialized and audited. The controls do not affect reservations. Before live dispatch is enabled, closing must also check outstanding tokens and the staffing and appointment-protection policy must be enforced server-side.

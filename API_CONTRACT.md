@@ -69,3 +69,7 @@ See [web auth contract](docs/web-auth.openapi.draft.json) and [Phase 01 implemen
 ## Service counter configuration (Phase 1 draft)
 
 See [Counter OpenAPI draft](docs/counter.openapi.draft.json). Owners and managers in an active tenant can list and create service counters and assign existing active operational staff. Assignments are idempotent, do not confer a role, never cross tenants, and are removed with membership revocation. The manager staff projection exposes only role and opaque member ID. Counter management does not yet route or allocate tokens.
+
+## Live service queue sessions (draft)
+
+The [queue session OpenAPI draft](docs/live-queue.openapi.draft.json) defines staff listing, manager opening, and versioned pause/resume/close. Scope comes from the authenticated tenant context. Business date comes from the server in the tenant's timezone. A closed session cannot reopen; its service can open another session. This does not modify appointment reservations or allocate a token.

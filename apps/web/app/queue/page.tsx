@@ -8,6 +8,7 @@ import { useSession } from "../session-provider";
 import { WorkspaceGate } from "../workspace-gate";
 import { SignIn } from "../book/auth";
 import { WalkInIntake } from "./walk-in";
+import { LiveQueueSessions } from "./sessions";
 
 const roles = new Set(["owner", "manager", "receptionist"]);
 const active = new Set(["confirmed", "checked_in", "serving"]);
@@ -86,6 +87,7 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
     <div className="wf-command-stats">{[{label:"Reserved",rows:confirmed,Icon:CalendarDays},{label:"Checked in",rows:waiting,Icon:Users},{label:"In service",rows:serving,Icon:Activity},{label:"Completed",rows:completed,Icon:CheckCircle2}].map(({label,rows:items,Icon})=><article className="wf-metric" key={label}><Icon size={21}/><span>{label}</span><strong>{loaded?items.length:"—"}</strong><small>Within displayed queue</small></article>)}</div>
     {error&&<div className="wf-alert" role="alert">{error}</div>}
     {loaded&&stale&&<p role="status">Showing the last successful update. Queue actions are paused until refresh succeeds.</p>}
+    <LiveQueueSessions session={session} tenant={tenant} onExpired={onExpired}/>
     <WalkInIntake session={session} tenant={tenant} disabled={pending} onIssued={()=>void refresh()} onExpired={onExpired}/>
     <section className="wf-floor"><div className="wf-floor-head"><div><p className="sq-kicker">Live service floor</p><h2>Reservations & tokens</h2><p>Business timezone: {tenant.timezone} · up to 100 records · refreshes every 10 seconds.</p></div><Link className="sq-outline" href="/operations">Scheduling studio <ArrowUpRight size={16}/></Link></div>
       <div className="wf-queue-filters">

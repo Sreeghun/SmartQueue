@@ -62,3 +62,9 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 - A business owner or manager can create a service counter and assign existing active staff from Operations. Assignments cannot grant membership or roles, and revoked staff do not recover their old assignments on reinvitation.
 - Migration `0011_service_counters` and schema drift check passed on the disposable test database. Backend lint/types and 11 focused PostgreSQL and contract tests passed. Web lint with zero warnings, web types/build, 19 unit tests and 12 Chrome tests passed.
 - Counter-based token routing, service queue sessions, station availability and public display are still open. No development migration or Phase 1 completion.
+
+## Phase 1: Service queue session lifecycle (review)
+
+- Owners and managers can open, pause, resume and close an individual service's queue session in Queue Command. Reception can view current sessions. A paused session still prevents a second session opening for the same service; closing a session does not change existing slots or reservations.
+- Static backend checks passed. The prior full counter checkpoint passed 64 backend tests; the queue-session migration, schema drift check and 12 focused PostgreSQL and contract tests passed afterward. Web strict lint, types, production build, 19 unit tests and 13 Chrome tests passed.
+- Next: add general waiting token admission and counter dispatch with an explicit same-tenant/service policy, protection against duplicate assignment and respect for reserved appointments. The new controls do not yet route tokens or enable kiosk/public displays.

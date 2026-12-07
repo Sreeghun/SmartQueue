@@ -578,11 +578,13 @@ def configure_schedule() -> None:
                            allow_credentials=True, expose_headers=["Retry-After"])
     from .counter_api import install_counter_routes
     from .discovery_api import install_discovery_routes
+    from .live_queue_api import install_live_queue_routes
     from .staff_api import install_staff_routes
 
     install_discovery_routes(app)
     install_staff_routes(app)
     install_counter_routes(app)
+    install_live_queue_routes(app)
     install_schedule_routes(app)
     install_schedule_event_routes(app)
 

@@ -53,3 +53,7 @@ Revision `0005_booking_token_counter` adds `tenants.last_booking_token`. It seed
 ## Revision 0011: Service counters and assignments
 
 `service_counters` stores up to 100 named stations per business. Create requires an active service in the same tenant, with a case-folded tenant-unique label. `counter_assignments` uses both tenant/counter and tenant/member composite foreign keys; up to 20 active staff assignments per counter. Assignment changes and membership revocation follow the existing tenant lock and audit path. No booking, slot, or token schema changes.
+
+## Revision 0012: Live service queue sessions
+
+`live_queue_sessions` records service, business date, lifecycle state, optimistic version, and closure time. Composite tenant/service foreign keys, an active-session partial uniqueness constraint, and bounded per-tenant operations enforce one open or paused session per service and preserve closed history. Service session state does not change any existing appointments, walk-in reserves, or token allocations.

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Identity, Index, String, UniqueConstraint, func, text
@@ -288,3 +288,24 @@ class CounterAssignment(CreatedAt, Base):
     tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
     counter_id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[UUID] = mapped_column(primary_key=True)
+
+
+class LiveQueueSession(CreatedAt, Base):
+    __tablename__ = "live_queue_sessions"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_live_queue_session_tenant_id"),
+        ForeignKeyConstraint(["tenant_id", "service_id"], ["services.tenant_id", "services.id"]),
+        CheckConstraint("status IN ('open', 'paused', 'closed')", name="ck_live_queue_session_status"),
+        CheckConstraint("version > 0", name="ck_live_queue_session_version"),
+        CheckConstraint("(status = 'closed') = (closed_at IS NOT NULL)", name="ck_live_queue_session_closed_at"),
+        Index("uq_live_queue_session_active_service", "tenant_id", "service_id", unique=True,
+              postgresql_where=text("status IN ('open', 'paused')")),
+        Index("ix_live_queue_sessions_tenant_day", "tenant_id", "business_date", "id"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    service_id: Mapped[UUID] = mapped_column()
+    business_date: Mapped[date] = mapped_column()
+    status: Mapped[str] = mapped_column(String(16), server_default="open")
+    version: Mapped[int] = mapped_column(server_default="1")
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

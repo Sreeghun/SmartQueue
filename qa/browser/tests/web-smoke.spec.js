@@ -276,3 +276,42 @@ test('reception check-in uses a walk-in reserve and displays the issued token', 
   await expect(page.getByText(/Token .*044.*Reserved start/)).toBeVisible();
   await expect(page.getByText('No walk-in times are available today.', { exact: false })).toBeVisible();
 });
+
+
+test('owner opens and pauses a service queue without changing reservations', async ({ page }) => {
+  const tenant = { id:'lane-tenant', name:'Queue business', timezone:'UTC', role:'owner', status:'active' };
+  const session = { session_id:'lane-browser-session', user_id:'lane-owner', expires_at:new Date(Date.now()+1800000).toISOString(), can_use_operations:true, can_use_queue:true };
+  const service = { id:'lane-service', active:true, duration_min:30, name:'Consultation' };
+  const lanes = [];
+  await page.route('**/api/v1/**', async route => {
+    const request=route.request();
+    const path=new URL(request.url()).pathname.replace('/api/v1','');
+    if(path==='/queue/sessions'&&request.method()==='POST'){
+      expect(request.headers()['x-tenant-id']).toBe(tenant.id);
+      expect(request.postDataJSON()).toEqual({service_id:service.id});
+      lanes.push({id:'lane-1',service_id:service.id,business_date:'2026-12-07',status:'open',version:1});
+      return route.fulfill({status:201,json:lanes[0]});
+    }
+    if(path==='/queue/sessions/lane-1'){
+      expect(request.method()).toBe('PATCH');
+      expect(request.postDataJSON()).toEqual({action:'pause',expected_version:1});
+      lanes[0].status='paused';
+      lanes[0].version=2;
+      return route.fulfill({json:lanes[0]});
+    }
+    const data={
+      '/auth/web/session':session,'/tenants':{items:[tenant]},'/services':{items:[service]},
+      '/schedule/queue':[],'/queue/sessions':lanes,
+    }[path];
+    return route.fulfill(data?{json:data}:{status:404});
+  });
+  await page.goto('/queue');
+  await page.getByText('Service queue sessions',{exact:true}).click();
+  await page.getByLabel('Service to open').selectOption(service.id);
+  await page.getByRole('button',{name:'Open queue session'}).click();
+  await expect(page.getByText('Queue session opened.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Pause session'}).click();
+  await expect(page.getByText('Queue session paused.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Resume session'})).toBeVisible();
+  await expect(page.getByText('No matching tokens',{exact:true})).toBeVisible();
+});

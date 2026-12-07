@@ -45,3 +45,7 @@ Queue Command lets reception select a current-day walk-in reserve, confirm the a
 ## Service counter management
 
 Owners and managers can open Service counters in Operations, name a station, select its service, and assign or remove an existing active member. The screen distinguishes configuration from future live token routing.
+
+## Service queue session controls
+
+Queue Command exposes an expandable service-session panel. Managers and owners can open, pause, resume, and explicitly confirm closure. Receptionists can view active sessions. The panel distinguishes these controls from reservation check-in and does not imply live token routing.

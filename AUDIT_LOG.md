@@ -159,3 +159,7 @@ Applied 0023 to disposable PostgreSQL only, checked Alembic drift, and passed 11
 ## 2026-12-07: Customer self-rescheduling
 
 Web confirmation uses an idempotent, same-service, same-tenant replacement transaction and preserves the old reservation on failure. Focused PostgreSQL tests: two rescheduling and two existing offer-booking cases passed on smartqueue_test, covering stale writes, ownership, prior deadline retention, rollback, original start history, and concurrent moves. Ruff, mypy, strict web lint and production build passed. One headless Chrome test with synthetic responses verified changing time requires explicit confirmation and retries keep the same key. No migration, push, deployment or live customer data.
+
+## 2026-12-07: Mobile customer self-rescheduling
+
+My Token reuses the web rescheduling transaction with the signed-in account and booking version. Automatic checks: npm test (8 passed), lint, typecheck, and local Expo exports for iOS, Android, and web passed. Verified visible Chrome using customer-reschedule.spec.js with synthetic responses and timed pauses to show conflict and retry. No physical phone use, production changes, rollout or deployment.

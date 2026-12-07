@@ -146,6 +146,6 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 
 - Web and mobile booking let customers filter the selected day's loaded availability by location. All locations remains the default, and legacy times without a branch remain bookable. Switching location clears the selected time, service, professional, deadline, and risk acceptance before a new selection. The server's booking rules and public API are unchanged.
 
-## Phase 1: Web appointment rescheduling
+## Phase 1: Customer appointment rescheduling
 
-Customers can expressly move their own future confirmed appointment to another time for the same business and service. The old reservation stays active on failure. Successful moves keep the old slot in cancelled history and issue one new reference, even when the request repeats. Staff-proposed moves, mobile rescheduling UI, and external notifications remain open.
+Customers can expressly move their own future confirmed appointment to another time for the same business and service. The old reservation stays active on failure. Successful moves keep the old slot in cancelled history and issue one new reference, even when the request repeats. Mobile uses the same explicit confirmation under My Token, preserving an existing finish-by preference unless the customer clears it. Staff-proposed moves, device acceptance and external notifications remain open.

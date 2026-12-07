@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 test('customer can review a new time, retry a conflict, and confirm the change', async ({ page }) => {
+  const demo=process.env.SMARTQUEUE_SHIFT_VISIBLE==="1";
+  const pause=ms=>demo?new Promise(resolve=>setTimeout(resolve,ms)):Promise.resolve();
   await page.emulateMedia({reducedMotion:'reduce'});
   const day=new Date(Date.now()+86400000).toISOString().slice(0,10);
   const session={session_id:'move-session',user_id:'move-user',expires_at:new Date(Date.now()+1800000).toISOString(),can_use_operations:false,can_use_queue:false};
@@ -30,12 +32,15 @@ test('customer can review a new time, retry a conflict, and confirm the change',
   await expect(dialog.getByText(/stays booked unless/)).toBeVisible();
   await dialog.getByRole('combobox',{name:'New appointment time'}).selectOption('new-slot');
   expect(requests).toHaveLength(0);
+  await pause(5500);
   await dialog.getByRole('button',{name:'Confirm new time'}).click();
   await expect(dialog.getByRole('alert')).toHaveText('This slot is no longer available.');
+  await pause(5500);
   await expect(dialog.getByRole('button',{name:'Confirm new time'})).toBeEnabled();
   await dialog.getByRole('button',{name:'Confirm new time'}).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText('Appointment changed. Your new reference is WF-0002.')).toBeVisible();
+  await pause(12000);
   expect(requests).toHaveLength(2);
   expect(requests[0]).toEqual(requests[1]);
   expect(requests[0].idempotency).toBeTruthy();

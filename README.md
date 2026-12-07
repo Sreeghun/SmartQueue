@@ -17,7 +17,7 @@ The two app shells use labeled synthetic fixtures. The backend implements the M1
 
 On the existing Winterfell Windows setup, use `.\scripts\verify-scheduling.ps1 -RunClientBuilds -RunBrowser` from the project root. The script migrates only the configured `smartqueue_test` database. Set `SMARTQUEUE_BROWSER_CHANNEL=chrome` in the PowerShell session to use installed Chrome, or use the project's installed Playwright browser.
 
-The local launcher `.\scripts\start-dev.ps1` provides `All`, `Backend`, `Web`, `Mobile` and `Status` modes. Backend startup checks the development database revision and stops if a migration is pending. Apply migrations separately only after test verification and a private development database backup. The launcher leaves database volumes intact and does not terminate existing listeners.
+Use `.\scripts\start-dev.ps1 -Mode Start`, `-Mode Stop`, `-Mode Restart` or `-Mode Status` for managed applications. Add `-Service Backend`, `Web` or `Mobile` to narrow an action. State and logs are in `.m1-local\launcher`. The launcher stops only its own identity-verified application jobs. Close unmanaged foreground listeners in their original consoles if their ports are needed. Backend startup checks the development database revision; apply migrations separately only after test verification, backup and authorization. Docker services and volumes are preserved.
 
 Browser access to the staff reservation WebSocket requires exact origins in the backend's comma-separated `SMARTQUEUE_WEB_ORIGINS` setting. For local development, set it to `http://127.0.0.1:3000` if using that origin. Use a trusted HTTPS origin in deployed environments. The authenticated HTTP event feed works without WebSocket configuration.
 
@@ -32,3 +32,7 @@ Use `D:\SmartQueue-AI` on `master` for the primary integration checkpoint. See [
 ## Expanded scheduling development checkpoint
 
 Review [expanded scope and verification](docs/expanded-product-scope.md). New customer view `/book`, scheduling operations `/operations`, original `/` still mock queue. Apply code only to a review branch/checkout; run test-only verification before development DB migration or restarting. Native API base must be configured; web local API is loopback in development.
+
+### Rolling availability (review)
+
+After local isolated verification and an explicit backed-up development migration, owners/managers can save one recurring rule per professional in `/operations` under Rolling schedule. The running backend checks due rules each minute; individual rules replenish at six-hour intervals. Existing intervals are preserved. Customers can select a business-local date on web/mobile; unavailable days show no times. No recurring rules are automatically created for existing demo data. See `docs/rolling-availability-increment.md` before use.

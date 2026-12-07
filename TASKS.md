@@ -30,3 +30,7 @@ Queue/security increment: Windows PostgreSQL verification passed with 46 tests, 
 ## Parallel Winterfell implementation
 
 Reservation event replay, future-date queue filters and keyed call-next receipts are integrated. Isolated PostgreSQL verification passed 49 tests, including cross-tenant cursor denial, WebSocket replay and revocation, tenant-timezone windows and concurrent call-next replay. Client lint, types and unit tests passed. General walk-in sessions, payment, uploads and production security gates remain open.
+
+## Rolling availability and date-first discovery (review)
+
+Baseline archive identifies `b0f59549a632f2829e41174b9a1161eb3d4398a1` (newer than reported `0e64306`). Added revision `0008_recurring_availability`, manager-only immutable recurring rules, safe periodic generation, conflict reporting, and date-filtered web/mobile availability. PostgreSQL integration and browser regression cases are written but require local execution. See `docs/rolling-availability-increment.md` for evidence, limits, and acceptance steps. Full premium redesign, media, payments, comprehensive security and other approved modules remain open.

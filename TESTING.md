@@ -25,3 +25,9 @@ Run the existing `scripts/verify-scheduling.ps1 -RunClientBuilds` after applying
 New security/queue regression tests and local acceptance steps are described in `docs/queue-security-increment.md`.
 
 The Windows verification script supports `-RunClientBuilds -RunBrowser`. The browser suite tests queue recovery with intercepted synthetic API responses, alongside preview keyboard navigation and reduced motion. PostgreSQL scheduling coverage submits 100 reservation requests with distinct slots and checks that every committed token has a unique sequence. Native device runtime, hosted CI and live provider checks remain open.
+
+Run `.\scripts\test-dev-process.ps1` for the managed launcher safety suite. It creates only harmless test children, checks refusals for stale or incorrect ownership metadata, and verifies that stopping an owned job leaves peers running. Native application restart is a separate smoke test.
+
+## Rolling availability verification
+
+Run `scripts/verify-scheduling.ps1 -RunClientBuilds -RunBrowser` from the project root with Docker and the existing pinned dependencies. Revision 0008 must be tested against `smartqueue_test` before backing up and explicitly migrating development. New tests cover local-date arithmetic, closure dates, capacity reserve, DST skips, strict input validation, bounded horizons, recurring authorization/duplicate/conflict/replay/stop behavior, and a browser fixture switching dates. Local archive-build evidence: selected 28 Python tests passed; one new PostgreSQL integration test skipped (no test DB); 13 JS tests passed on Node 22 with a local design-token link; five contract QA tests passed; 22-operation foundation check and expanded draft schema/ref check passed; shared client strict TypeScript and six TS/TSX syntax checks passed; offline migration SQL generated. Full pinned lint/types/build, browser run, real DB and native checks are pending.

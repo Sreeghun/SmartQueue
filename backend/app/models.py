@@ -181,3 +181,28 @@ class ScheduleCallReceipt(CreatedAt, Base):
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
     request_hash: Mapped[str] = mapped_column(String(64))
     response: Mapped[dict[str, object]] = mapped_column(JSONB)
+
+
+class RecurringSchedule(CreatedAt, Base):
+    __tablename__ = "schedule_recurring_rules"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "professional_id", name="uq_recurring_professional"),
+        ForeignKeyConstraint(["tenant_id", "professional_id"],
+                             ["schedule_professionals.tenant_id", "schedule_professionals.id"]),
+        ForeignKeyConstraint(["tenant_id", "service_id"], ["services.tenant_id", "services.id"]),
+        Index("ix_recurring_due", "active", "next_refresh_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    professional_id: Mapped[UUID] = mapped_column()
+    service_id: Mapped[UUID] = mapped_column()
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    stopped_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    policy: Mapped[dict[str, object]] = mapped_column(JSONB)
+    active: Mapped[bool] = mapped_column(server_default="true")
+    next_refresh_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created: Mapped[int] = mapped_column(server_default="0")
+    existing: Mapped[int] = mapped_column(server_default="0")
+    conflicts: Mapped[int] = mapped_column(server_default="0")
+    skipped_days: Mapped[int] = mapped_column(server_default="0")

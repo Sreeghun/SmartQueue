@@ -1,0 +1,54 @@
+.calendar {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 2.4vw, 1.75rem);
+  border: 1px solid var(--sq-line, #77669a);
+  border-radius: 1.5rem;
+}
+
+.header,
+.navigation,
+.filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .6rem;
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: clamp(.2rem, 1vw, .65rem);
+}
+
+.days button {
+  min-width: 0;
+  min-height: 5.5rem;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: .15rem;
+  border: 1px solid currentColor;
+  border-radius: .8rem;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.days button[aria-pressed="true"] {
+  background: #4c2785;
+  color: white;
+  border-color: #4c2785;
+}
+
+.days button:focus-visible,
+.filter select:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.days strong { font-size: clamp(1rem, 2vw, 1.4rem); }
+.days span, .days small { font-size: clamp(.65rem, 1.5vw, .85rem); }
+.filter select { min-height: 2.5rem; }
+.empty { padding: 1rem 0; }

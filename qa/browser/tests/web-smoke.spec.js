@@ -98,3 +98,22 @@ test.describe('narrow viewport with reduced motion', () => {
     expect(durationMs).toBeLessThanOrEqual(0.02);
   });
 });
+
+test('customer date navigation fetches selected business-local day and clears previous slots', async ({ page }) => {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(now);
+  const get = type => parts.find(p=>p.type===type).value;
+  const first = new Date(`${get('year')}-${get('month')}-${get('day')}T12:00:00Z`);
+  const day = offset => new Date(first.getTime()+offset*86400000).toISOString().slice(0,10);
+  const slot = { id:'first-slot', tenant_id:'fixture-tenant', professional_id:'first-professional', service_id:'first-service', business:'Calendar fixture', category:'salon', timezone:'Asia/Kolkata', professional:'Fixture stylist', specialty:'Styling', service:'Fixture haircut', starts_at:`${day(1)}T04:00:00Z`, ends_at:`${day(1)}T04:30:00Z`, duration_min:30, buffer_min:0, allocation:'appointment', available:true, published:true, estimated_start:`${day(1)}T04:00:00Z`, estimated_finish:`${day(1)}T04:30:00Z`, upper_finish:`${day(1)}T04:30:00Z` };
+  await page.route('**/api/v1/schedule/catalog?*', route => {
+    const params=new URL(route.request().url()).searchParams;
+    return route.fulfill({json:params.get('day')===day(2)?[]:[slot]});
+  });
+  await page.goto('/book');
+  await page.getByRole('button',{name:'Explore availability'}).click();
+  await expect(page.getByRole('button',{name:/Fixture stylist · Fixture haircut/})).toBeVisible();
+  await page.locator('.wf-date-panel input[type=date]').fill(day(2));
+  await expect(page.getByText('No available time in this selection.',{exact:false})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Fixture stylist · Fixture haircut/})).toHaveCount(0);
+});

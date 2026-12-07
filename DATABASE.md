@@ -41,3 +41,7 @@ Revision `0005_booking_token_counter` adds `tenants.last_booking_token`. It seed
 `0006_schedule_event_sequence` adds a database-generated position and unique tenant-position index to `schedule_events`. Existing rows receive replay positions at migration time. New reservation events are written under the existing tenant lock in the same transaction as the mutation, which preserves committed event order within a tenant. Cross-tenant positions have gaps and imply no cross-tenant ordering guarantee.
 
 `0007_schedule_call_receipts` adds a receipt keyed by tenant, actor and idempotency key. The same booking transaction stores the request fingerprint and response snapshot. The replay path checks current staff authorization before reading a receipt.
+
+## Revision 0008 recurring availability (review)
+
+`schedule_recurring_rules` stores a validated JSONB recurring policy, tenant/professional/service scope, created/stopped actor references and stop timestamp, active state, next refresh timestamp and last generation counts. Composite foreign keys require resources in the same tenant; unique tenant/professional protects duplicate rules. The due index covers active/next_refresh_at. Existing `schedule_slots` and `schedule_bookings` are unchanged. Recurring generation uses existing tenant-row transaction serialization. No automatic development database migration. Full PostgreSQL runtime and schema drift verification pending.

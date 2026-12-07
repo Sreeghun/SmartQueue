@@ -57,3 +57,13 @@ Consolidated increment from uploaded `6726063` archive; added 0003 scheduling, p
 ## Reservation queue and security increment (review)
 
 Queue/security review increment: 25 selected Python tests and 12 Node tests passed locally; offline migration SQL generated. Locked dependency and database runtime gates pending.
+
+## Rolling availability archive increment
+
+- Inspected the latest Git archive comment: `b0f59549a632f2829e41174b9a1161eb3d4398a1`. Existing migrations 0006/0007, event replay, call receipts, queue filters and managed process controls were preserved.
+- Added recurring rule migration and tenant-scoped routes, bounded worker, date-specific catalog, web/mobile selection and staff scheduling studio. No paid resources or external provider activation. No development database writes.
+- Ran selected pytest policy/security/adapter/contract tests (28 passed), new recurring PostgreSQL integration test (one skipped: no test DB), Node unit tests (13 passed after linking the existing local design-token package; initial full run lacked that package), foundation contract checker (22 operations), QA unittest (five passed), expanded draft validation, shared TS strict check, TSX syntax transpilation and offline migration SQL generation. Exact locked Windows/Node 24 builds, full lint/mypy, real PostgreSQL/browser/native verification pending.
+
+## Calendar reconciliation (review)
+
+Reconstructed the uploaded `b0f5954` archive plus seven uncommitted Codex files. Preserved its calendar component, CSS, receptionist selection callback, browser fixture and launcher documentation; inserted the recurring studio before the calendar. The calendar still displays only the loaded (up to 100) staff intervals, not full rolling capacity. Date-scoped staff calendar retrieval is a follow-up. Combined runtime verification remains pending.

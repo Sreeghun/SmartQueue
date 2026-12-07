@@ -40,3 +40,12 @@ The reservation queue board returns up to 100 rows. The default `day=today` incl
 Omit the cursor to start at retained history. Continue with the returned cursor until caught up. Cursors are signed and bound to the staff principal and tenant. A rejected cursor requires discarding it, reading a fresh snapshot and replaying retained changes. Clients can deduplicate by event ID and discard older booking versions.
 
 Connect to `/api/v1/schedule/events/ws` and send `{"type":"subscribe","access_token":"…","tenant_id":"…","cursor":"…"}` as the first JSON frame within five seconds. The cursor is optional. The server sends event pages and polls PostgreSQL roughly once per second when caught up. It checks access and session validity on each poll. Invalid cursors return a `resnapshot_required` message and close. Customer and public projections are future work.
+
+## Recurring availability and date filters (review draft)
+
+- `GET /api/v1/schedule/recurring`: list up to 100 owner/manager-scoped rules.
+- `POST /api/v1/schedule/recurring`: validate and create one immutable rule per professional, generate its initial future capacity, return created/existing/conflicts/skipped_days and next_refresh_at. `first_date`, local working times, weekdays, optional break and closure dates, buffer, walk-in reserve and 7–60 day horizon; server uses service duration and tenant timezone. Reject unknown fields, cross-tenant resources and duplicate rules.
+- `POST /api/v1/schedule/recurring/{rule_id}/stop`: stop future generation only; preserve all published slots and reservations. Repeated stop is safe. Rule editing/resume/replacement not yet supported.
+- `GET /api/v1/schedule/catalog?tenant_id=...&day=YYYY-MM-DD`: exact business-local day, no simultaneous timestamp filters. `one_per_business=true` returns the earliest available interval per business, limited to 100 businesses. Public responses contain only published available appointment slots, not walk-in reserves. The per-day result is capped at 100 intervals; pagination remains open.
+
+See `docs/schedule.openapi.draft.json` for the expanded review draft; the original approved foundation contract is unchanged.

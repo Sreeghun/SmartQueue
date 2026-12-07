@@ -10,7 +10,8 @@ from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
-from .models import Professional, ScheduleBooking, ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, Tenant
+from .models import Professional, RecurringSchedule, ScheduleBooking, ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, Tenant
+from .recurring import NewRecurring, RecurringPolicy, RecurringView, materialize
 from .schemas import ApiSchema
 from .scheduling import Forecast, ForecastItem, deadline_risk, forecast, generate_intervals, overlaps
 
@@ -195,7 +196,8 @@ def install_schedule_routes(app: FastAPI) -> None:
     @app.get("/api/v1/schedule/catalog", responses=SERVICE_ERRORS)
     def catalog(db: Database, limit: Annotated[int, Query(ge=1, le=100)] = 40,
                 tenant_id: UUID | None = None, from_time: AwareDatetime | None = None,
-                until_time: AwareDatetime | None = None) -> list[SlotView]:
+                until_time: AwareDatetime | None = None, day: date | None = None,
+                one_per_business: bool = False) -> list[SlotView]:
         query = (select(ScheduleSlot).join(Tenant, Tenant.id == ScheduleSlot.tenant_id)
                            .join(Service, Service.id == ScheduleSlot.service_id)
                            .join(Professional, Professional.id == ScheduleSlot.professional_id)
@@ -206,11 +208,93 @@ def install_schedule_routes(app: FastAPI) -> None:
                                                   ScheduleBooking.status.not_in(("cancelled", "no_show")))))
         if tenant_id is not None:
             query = query.where(ScheduleSlot.tenant_id == tenant_id)
+        if day is not None:
+            if tenant_id is None or from_time is not None or until_time is not None:
+                raise error(422, "INVALID_DATE", "A business-local date requires a business and no timestamp filters.")
+            tenant = db.scalar(select(Tenant).where(Tenant.id == tenant_id, Tenant.status == "active"))
+            if tenant is None:
+                return []
+            zone = ZoneInfo(tenant.timezone)
+            today = datetime.now(UTC).astimezone(zone).date()
+            if not today <= day <= today + timedelta(days=366):
+                return []
+            begin = datetime.combine(day, time.min, zone).astimezone(UTC)
+            end = datetime.combine(day + timedelta(days=1), time.min, zone).astimezone(UTC)
+            query = query.where(ScheduleSlot.starts_at >= begin, ScheduleSlot.starts_at < end)
         if from_time is not None:
             query = query.where(ScheduleSlot.starts_at >= from_time)
         if until_time is not None:
             query = query.where(ScheduleSlot.starts_at < until_time)
+        if one_per_business:
+            # PostgreSQL DISTINCT ON: earliest available interval for each business.
+            ids = query.with_only_columns(ScheduleSlot.id, ScheduleSlot.tenant_id).distinct(
+                ScheduleSlot.tenant_id).order_by(ScheduleSlot.tenant_id, ScheduleSlot.starts_at, ScheduleSlot.id).subquery()
+            query = select(ScheduleSlot).join(ids, ScheduleSlot.id == ids.c.id)
         return [slot_view(db, s) for s in db.scalars(query.order_by(ScheduleSlot.starts_at, ScheduleSlot.id).limit(limit))]
+
+    def recurring_view(rule: RecurringSchedule) -> RecurringView:
+        return RecurringView.model_validate({**rule.policy, "id": rule.id,
+            "professional_id": rule.professional_id, "service_id": rule.service_id,
+            "active": rule.active, "next_refresh_at": rule.next_refresh_at,
+            "created": rule.created, "existing": rule.existing, "conflicts": rule.conflicts,
+            "skipped_days": rule.skipped_days})
+
+    @app.get("/api/v1/schedule/recurring", responses=SERVICE_ERRORS)
+    def recurring_rules(user_id: Principal, db: Database, tenant_id: TenantSelector) -> list[RecurringView]:
+        staff(db, tenant_id, user_id, {"owner", "manager"})
+        return [recurring_view(row) for row in db.scalars(select(RecurringSchedule).where(
+            RecurringSchedule.tenant_id == tenant_id).order_by(RecurringSchedule.id).limit(100))]
+
+    @app.post("/api/v1/schedule/recurring", status_code=201, responses=SERVICE_ERRORS)
+    def create_recurring(payload: NewRecurring, user_id: Principal, db: Database,
+                         tenant_id: TenantSelector) -> RecurringView:
+        staff(db, tenant_id, user_id, {"owner", "manager"})
+        tenant = tenant_lock(db, tenant_id)
+        professional = db.scalar(select(Professional).where(Professional.id == payload.professional_id,
+            Professional.tenant_id == tenant_id, Professional.active))
+        service = db.scalar(select(Service).where(Service.id == payload.service_id,
+            Service.tenant_id == tenant_id, Service.active))
+        if professional is None or service is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        now = datetime.now(UTC)
+        today = now.astimezone(ZoneInfo(tenant.timezone)).date()
+        if not today <= payload.first_date <= today + timedelta(days=payload.horizon_days - 1):
+            raise error(422, "INVALID_SCHEDULE", "First date must be inside the rolling horizon.")
+        if db.scalar(select(RecurringSchedule.id).where(RecurringSchedule.tenant_id == tenant_id,
+                RecurringSchedule.professional_id == professional.id)) is not None:
+            raise error(409, "RECURRING_EXISTS", "This professional already has a saved rule.")
+        if (db.scalar(select(func.count()).select_from(RecurringSchedule).where(
+                RecurringSchedule.tenant_id == tenant_id)) or 0) >= 100:
+            raise error(409, "RULE_LIMIT", "This business has reached its recurring rule limit.")
+        policy = RecurringPolicy.model_validate(payload.model_dump(exclude={"professional_id", "service_id"}))
+        row = RecurringSchedule(id=uuid4(), tenant_id=tenant_id, professional_id=professional.id,
+                                service_id=service.id, created_by=user_id, policy=policy.model_dump(mode="json"),
+                                active=True, next_refresh_at=now)
+        try:
+            materialize(db, row, tenant, service, now)
+        except ValueError as exc:
+            raise error(422, "INVALID_SCHEDULE", str(exc)) from exc
+        db.add(row)
+        db.flush()
+        result = recurring_view(row)
+        db.commit()
+        return result
+
+    @app.post("/api/v1/schedule/recurring/{rule_id}/stop", responses=SERVICE_ERRORS)
+    def stop_recurring(rule_id: UUID, user_id: Principal, db: Database,
+                       tenant_id: TenantSelector) -> RecurringView:
+        staff(db, tenant_id, user_id, {"owner", "manager"})
+        row = db.scalar(select(RecurringSchedule).where(RecurringSchedule.id == rule_id,
+                                                        RecurringSchedule.tenant_id == tenant_id))
+        if row is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        if row.active:
+            row.active = False
+            row.stopped_by = user_id
+            row.stopped_at = datetime.now(UTC)
+        result = recurring_view(row)
+        db.commit()
+        return result
 
     @app.post("/api/v1/schedule/slots/generate", status_code=201, responses=SERVICE_ERRORS)
     def generate_slots(payload: GenerateSlots, user_id: Principal, db: Database,

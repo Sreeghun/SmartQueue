@@ -1,7 +1,9 @@
+import asyncio
 import base64
 import binascii
 import hashlib
 import hmac
+import logging
 import os
 import re
 import secrets
@@ -75,9 +77,30 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.secret = secret.encode()
     app.state.mock_code = mock_code
     app.state.engine = create_engine(database_url, pool_pre_ping=True, hide_parameters=True)
+    # A bounded periodic job uses the same tenant lock as booking mutations.
+    # Test processes remain deterministic; they exercise refresh explicitly.
+    from .recurring import refresh_due
+
+    stop = asyncio.Event()
+
+    async def rolling_worker() -> None:
+        while not stop.is_set():
+            try:
+                await asyncio.to_thread(refresh_due, app.state.engine)
+            except SQLAlchemyError:
+                logging.getLogger(__name__).warning("Recurring refresh unavailable; will retry")
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=60)
+            except TimeoutError:
+                pass
+
+    worker = asyncio.create_task(rolling_worker()) if environment != "test" else None
     try:
         yield
     finally:
+        stop.set()
+        if worker is not None:
+            await worker
         app.state.engine.dispose()
 
 

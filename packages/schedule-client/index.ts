@@ -54,3 +54,15 @@ export function deviceDateTime(value:string):string {
 export function tokenLabel(number:number):string {
   return Number.isSafeInteger(number)&&number>0?`WF-${String(number).padStart(4,"0")}`:"Token unavailable";
 }
+
+/** Calendar arithmetic in civil dates, not device-local 24-hour increments. */
+export function calendarDays(first:string,count=60):string[] {
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(first)||!Number.isInteger(count)||count<1||count>366)return [];
+  const start=new Date(`${first}T12:00:00Z`);
+  if(!Number.isFinite(start.getTime())||start.toISOString().slice(0,10)!==first)return [];
+  return Array.from({length:count},(_,i)=>new Date(start.getTime()+i*86400000).toISOString().slice(0,10));
+}
+export function catalogDayPath(tenant:string,day:string):string {
+  return `/schedule/catalog?limit=100&tenant_id=${encodeURIComponent(tenant)}&day=${encodeURIComponent(day)}`;
+}
+export type RecurringRule={id:string;professional_id:string;service_id:string;first_date:string;opens:string;closes:string;weekdays:number[];break_start:string|null;break_end:string|null;buffer_min:number;walk_in_every:number;horizon_days:number;closed_dates:string[];active:boolean;next_refresh_at:string;created:number;existing:number;conflicts:number;skipped_days:number};

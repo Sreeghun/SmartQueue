@@ -51,3 +51,12 @@ test('token display uses a server-issued positive integer and never fabricates a
   assert.equal(tokenLabel(12345),'WF-12345');
   for(const invalid of [undefined, null, 0, -1, 1.5, '1', Infinity])assert.equal(tokenLabel(invalid),'Token unavailable');
 });
+
+import { calendarDays, catalogDayPath } from '../../../packages/schedule-client/index.ts';
+test('calendar navigation uses civil days across month and year boundaries',()=>{
+  assert.deepEqual(calendarDays('2026-12-30',4),['2026-12-30','2026-12-31','2027-01-01','2027-01-02']);
+  assert.deepEqual(calendarDays('2026-02-30',3),[]);
+  assert.deepEqual(calendarDays('2026-12-30',367),[]);
+  assert.equal(calendarDays('2026-12-07',60).length,60);
+  assert.equal(catalogDayPath('a&b','2026-12-08'),'/schedule/catalog?limit=100&tenant_id=a%26b&day=2026-12-08');
+});

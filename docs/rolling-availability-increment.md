@@ -1,0 +1,24 @@
+# WINTERFELL — Rolling availability increment (review)
+
+Baseline: Git archive `b0f59549a632f2829e41174b9a1161eb3d4398a1`. This was newer than the owner's last pasted Codex report (`0e64306`). The archive contains event replay, future-date queue filters, keyed call-next receipts, migration 0007, and managed project process controls. Their previous evidence is in TASKS/AUDIT_LOG; this increment does not retest those mechanisms against live PostgreSQL.
+
+## Implemented code
+
+- Persistent owner/manager-only recurring schedules with 7–60-day horizon, working weekdays, local working hours, one optional break, optional explicit closed dates, buffer and protected walk-in intervals. Service duration is authoritative from the DB. Minimum recurring service duration 15 min. Maximum 100 rules per tenant and 2,000 intervals per rule.
+- Initial publication and periodic maintenance while the backend is running. Every 60 seconds the worker examines up to eight due rules; each rule is due every six hours. Each materialization uses the same tenant lock as bookings/manual slots. Existing intervals are preserved; exact matches reused, conflicts counted and skipped, no deletion. Rules can be stopped, not edited or resumed. Stopping does not unpublish existing slots. Closure dates only affect future generation, not already-published slots. DST transition days are skipped rather than silently normalized. Backend downtime stops generation until restart; no external scheduler enabled.
+- Date-first customer availability on web and mobile, fetched by business-local date. Discovery returns at most 100 businesses with one actual available representative per business; no fake availability or counts. Up to 100 intervals per selected day; pagination and global service/professional search still needed. Business and category search uses the representative discovery result. Date changes clear prior selections. No automatic generation for existing demo businesses until a manager creates a rule.
+- Rolling schedule management form with actual status/conflict metrics. Existing manual generation and booking flows remain. Full commercial design, real photographs, advanced gestures, calendar drag/drop, payment processing and upload protections are not delivered by this increment.
+
+## Safety and acceptance
+
+Migration `0008_recurring_availability` is additive. Keep the development migration gate and backup policy. Apply the patch against the stated baseline only; if the local working tree differs, inspect before applying. Run `scripts/verify-scheduling.ps1 -RunClientBuilds -RunBrowser` against the isolated test DB. No paid service activation. Do not push or merge without owner approval.
+
+Local evidence: 28 selected Python tests passed (including three new policy tests); new PostgreSQL integration test skipped because no test database; 13 JS tests passed using Node 22 and local design-token package link; five contract QA tests passed, 22-operation foundation checker passed, expanded draft schema/reference checks passed. Offline migration SQL generation passed; shared client strict TypeScript and six TS/TSX syntax checks passed. Full pinned backend/Next/Expo lint, typecheck and builds, Chrome regression and physical-device checks remain pending. The local Next.js dependency documentation was not installed; the changes use existing standard React/client-component patterns without framework upgrades. No claim of full security or production readiness.
+
+## Remaining security release gates
+
+Follow the product owner’s security-first requirement across all modules. Server-authoritative payment pricing, immutable price snapshots, gateway signature/reconciliation/idempotency, role-restricted refunds; no raw card/CVV storage or real transactions without approval. Quarantine, content validation, malware scanning, safe image re-encoding and isolated storage before publication; fail closed when required scanning is unavailable. Cross-tenant authorization, rate limits, secure sessions and privileged MFA, injection and prompt-injection defenses, secure secrets, dependency/secret scanning, audit/monitoring, backup recovery, independent penetration testing. These are required, not implemented by this increment unless separately evidenced.
+
+## Integration with Codex calendar
+
+The replacement patch is based on the uploaded working-tree versions of the operations page and documentation, not merely the committed archive. The existing calendar and its browser test remain untouched. Owners/managers can access the recurring studio above the calendar. The staff calendar and reception dropdown still consume the existing 100-interval staff listing; its week navigation filters only those loaded intervals. It does not yet fetch full date-scoped staff availability. Customer discovery uses the new day-specific endpoint. Full combined browser, lint, build and PostgreSQL runtime verification is required.

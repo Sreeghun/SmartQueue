@@ -7,14 +7,15 @@ from typing import Annotated
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Header, Response
+from fastapi import FastAPI, Header, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .live_queue_api import ACTIVE_STATES, KIOSK_ISSUANCE_KEY_PREFIX, allocate_waiting_token
-from .models import KioskGrant, KioskReceipt, LiveQueueSession, Membership, Service, Tenant
+from .models import KioskGrant, KioskReceipt, LiveQueueSession, LiveQueueToken, Membership, Service, Tenant
 from .schemas import ApiSchema
 from .staff_api import audit
+from .ticket_reference_api import ensure_ticket_reference
 
 KEY_PATTERN = re.compile(r"Kiosk ([A-Za-z0-9_-]{43})")
 AUTHORITY = {"owner", "manager"}
@@ -47,6 +48,7 @@ class AnonymousCheckIn(ApiSchema):
 class KioskTicket(ApiSchema):
     token_number: int
     business_date: date
+    reference: str
 
 
 def install_kiosk_routes(app: FastAPI) -> None:
@@ -169,7 +171,7 @@ def install_kiosk_routes(app: FastAPI) -> None:
         return KioskAvailability(accepting_walk_ins=lane.status == "open" and grant.issued_count < KIOSK_LIMIT)
 
     @app.post("/api/v1/kiosk/check-in", status_code=201, responses=SERVICE_ERRORS)
-    def check_in(payload: AnonymousCheckIn, request_key: RequestKey, db: Database, response: Response,
+    def check_in(payload: AnonymousCheckIn, request_key: RequestKey, db: Database, response: Response, request: Request,
                  authorization: Annotated[str | None, Header()] = None) -> KioskTicket:
         grant, lane, now = authorize_key(db, authorization, lock=True)
         no_store(response)
@@ -177,7 +179,15 @@ def install_kiosk_routes(app: FastAPI) -> None:
         request_digest = _digest(grant.key_digest + ":" + str(request_key))
         previous = db.get(KioskReceipt, (lane.tenant_id, lane.id, request_digest))
         if previous is not None:
-            return KioskTicket(token_number=previous.token_number, business_date=lane.business_date)
+            token = db.scalar(select(LiveQueueToken).where(
+                LiveQueueToken.tenant_id == lane.tenant_id, LiveQueueToken.session_id == lane.id,
+                LiveQueueToken.token_number == previous.token_number))
+            if token is None:
+                raise hidden()
+            result = KioskTicket(token_number=token.token_number, business_date=lane.business_date,
+                                 reference=ensure_ticket_reference(request.app.state.secret, token))
+            db.commit()
+            return result
         if lane.status != "open":
             raise ApiError(409, "KIOSK_PAUSED", "This kiosk is not accepting walk-ins.")
         if grant.issued_count >= KIOSK_LIMIT:
@@ -190,6 +200,7 @@ def install_kiosk_routes(app: FastAPI) -> None:
         grant.last_issued_at = now
         db.add(KioskReceipt(tenant_id=lane.tenant_id, session_id=lane.id, request_digest=request_digest,
                             token_number=token.token_number))
-        result = KioskTicket(token_number=token.token_number, business_date=lane.business_date)
+        result = KioskTicket(token_number=token.token_number, business_date=lane.business_date,
+                             reference=ensure_ticket_reference(request.app.state.secret, token))
         db.commit()
         return result

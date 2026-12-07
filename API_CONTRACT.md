@@ -94,6 +94,10 @@ Owners and managers can `GET`, `POST`, or `DELETE /api/v1/queue/sessions/{sessio
 
 Owners and managers use `GET/POST/DELETE /api/v1/queue/sessions/{session_id}/kiosk` to inspect, activate or revoke one service-session kiosk. POST returns its key once. A kiosk sends `Authorization: Kiosk <key>` to `GET /api/v1/kiosk` and `POST /api/v1/kiosk/check-in`. The POST accepts an empty JSON object and a UUID `Idempotency-Key`, and returns only its token number and business date. Kiosk and display credentials are unrelated. Paused sessions cannot issue new kiosk tickets, and revoked, closed, rotated or expired grants cannot issue or replay. Print previews reuse already-issued waiting tokens; printing is not an API write.
 
+### Anonymous ticket status
+
+Staff can use `POST /api/v1/queue/sessions/{session_id}/tokens/{token_id}/reference` within their authorized tenant to retrieve a stable attendee reference. A successful kiosk issuance or replay includes the same opaque reference. `GET /api/v1/ticket-status` takes `Authorization: Ticket <reference>` and returns only number, business date and current status. The browser puts the reference in the URL fragment, not the HTTP URL or local storage, and sends no cookies. The lookup is read-only and expires when the business day/session ends or the key is retired.
+
 ### Assigned counter workspace
 
 `GET /api/v1/queue/my-counters` returns up to 100 assigned stations within the selected tenant. Each item has the station and service labels, session status, bounded waiting count, oldest token reference and the active booking's token, version, status and reserve start time; it does not contain customer or appointment data. An owner can invite the `counter_staff` role, and then an authorized manager or owner assigns specific stations separately. This role may open Queue Command's counter workspace; it does not gain Scheduling Studio or general reservation access.

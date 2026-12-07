@@ -21,7 +21,28 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
   const lanePath=`/queue/sessions/${encodeURIComponent(laneId)}`;
   const [tokens,setTokens]=useState<Token[]|null>(null);
   const [printId,setPrintId]=useState("");
+  const [ticketRef,setTicketRef]=useState<{id:string;reference?:string;pending:boolean;failed:boolean}|null>(null);
+  const previewRevision=useRef(0);
   const selected=tokens?.find(token=>token.id===printId&&token.status==="waiting");
+  const selectedRef=ticketRef?.id===printId?ticketRef:null;
+
+  async function showTicket(id:string){
+    const version=++previewRevision.current;
+    setPrintId(id);setTicketRef({id,pending:true,failed:false});
+    try{
+      const response=await request<{reference?:string}>(apiBase,`${path}/${encodeURIComponent(id)}/reference`,{
+        method:"POST",tenant:tenant.id,sessionRef:session.session_id,
+      });
+      if(version===previewRevision.current){
+        const valid=typeof response.reference==="string"&&/^[A-Za-z0-9_-]{43}$/.test(response.reference);
+        setTicketRef({id,reference:valid?response.reference:undefined,pending:false,failed:!valid});
+      }
+    }catch(e){
+      if(version!==previewRevision.current)return;
+      if(e instanceof ApiFailure&&e.status===401)onExpired();
+      setTicketRef({id,pending:false,failed:true});
+    }
+  }
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
@@ -146,11 +167,13 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
       <strong>{tokenLabel(token.token_number)}</strong>{" "}
       <button type="button" className="sq-outline" disabled={disabled||busy} aria-label={`Cancel ${tokenLabel(token.token_number)}`}
         onClick={()=>void change(token)}>Cancel</button>{" "}
-      <button type="button" className="sq-outline" disabled={disabled||busy} onClick={()=>setPrintId(token.id)}
+      <button type="button" className="sq-outline" disabled={disabled||busy} onClick={()=>void showTicket(token.id)}
         aria-label={`Preview ticket ${tokenLabel(token.token_number)}`}>Preview ticket</button>
     </li>)}</ol>}
     {selected&&<TicketPreview label={tokenLabel(selected.token_number)} businessDate={businessDate}
-      onClose={()=>setPrintId("")}/>}
+      reference={selectedRef?.reference} referencePending={selectedRef?.pending??false}
+      referenceFailed={selectedRef?.failed??false}
+      onClose={()=>{previewRevision.current++;setPrintId("");setTicketRef(null);}}/>}
     <div className="sq-actions">
       <button type="button" className="sq-primary" disabled={disabled||busy||tokens===null}
         onClick={()=>void change()}>{busy?"Saving.":"Issue general walk-in token"}</button>

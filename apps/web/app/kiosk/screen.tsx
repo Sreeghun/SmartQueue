@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { apiBase, tokenLabel } from "../../lib/schedule-api";
 import "./kiosk.css";
+import { TicketQr } from "../queue/ticket-qr";
 
-type Ticket = { token_number: number; business_date: string };
+type Ticket = { token_number: number; business_date: string; reference?: string };
 type State = { phase: "loading" | "ready" | "paused" | "closed" | "sending" | "retry" | "done" | "offline"; ticket?: Ticket };
 const base = apiBase.replace(/\/$/, "") + "/api/v1/kiosk";
 
@@ -116,6 +117,7 @@ export function KioskScreen() {
           <p>Checked in. Your ticket is</p>
           <strong className="wf-kiosk-number">{tokenLabel(state.ticket.token_number)}</strong>
           <p>Wait for your ticket to be called. This is not an appointment.</p>
+          {state.ticket.reference&&<TicketQr reference={state.ticket.reference}/>}
         </> : <p>{{
           loading: "Connecting to reception…", ready: "Tap once to get a walk-in ticket.",
           paused: "This queue is not accepting walk-ins right now. Ask reception for help.",

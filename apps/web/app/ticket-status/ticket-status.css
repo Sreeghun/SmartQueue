@@ -1,0 +1,20 @@
+.wf-ticket-status {
+  min-height:100dvh;
+  padding:clamp(1.25rem,6vw,4.75rem);
+  color:#fcf8ff;
+  background:radial-gradient(ellipse at 65% 0%,#302351,#0d0b14 64%);
+  text-align:center;
+}
+.wf-ticket-status h1 {margin:.25em 0 .65em;font-size:clamp(2.1rem,8vw,4.4rem);line-height:1.07}
+.wf-ticket-status-card {
+  width:min(100%,32rem);margin-inline:auto;padding:clamp(1.25rem,5vw,2.75rem);
+  border:1px solid #655580;border-radius:1.25rem;background:#221a31;color:#f3eefa;
+  font-size:clamp(1.05rem,3vw,1.3rem);
+}
+.wf-ticket-status-card p {margin:.45em 0}
+.wf-ticket-status-number {
+  display:block;color:#eedbff;margin:.12em 0;font-size:clamp(2rem,8vw,4.8rem);font-weight:800;
+  line-height:1.1;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+}
+.wf-ticket-status-card .wf-ticket-status-state {font-weight:750;color:#eadcff}
+.wf-ticket-status-card .wf-ticket-status-date {margin-top:1em;color:#d6cae5;font-size:.9em}

@@ -53,7 +53,7 @@ def test_kiosk_requires_scoped_authority_and_issues_once(schedule_client: TestCl
     assert [r.status_code for r in results] == [201, 201, 201, 201]
     tickets = [r.json() for r in results]
     assert all(row == tickets[0] for row in tickets)
-    assert set(tickets[0]) == {"token_number", "business_date"}
+    assert set(tickets[0]) == {"token_number", "business_date", "reference"}
     assert tickets[0]["business_date"] == lane["business_date"]
     waiting = c.get(lane_path + "/tokens", headers=owner).json()
     assert [entry["token_number"] for entry in waiting] == [tickets[0]["token_number"]]

@@ -101,4 +101,9 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 
 - Reception can preview and print an existing waiting token. Only the ticket number and business date print; the rest of the staff page is hidden. Previewing or printing does not create another token or an appointment.
 - A kiosk link must be explicitly enabled for a service session. Check-in creates an anonymous waiting ticket using the same server-side queue, without reserving appointment capacity. Retry keys prevent duplicates; after confirmation the kiosk clears before accepting the next visitor.
-- The disposable 0018 migration, schema drift, seven targeted PostgreSQL tests, backend lint/types, web strict lint/build/types and 19 web unit tests passed. Both combined live Chrome scenarios passed against the actual HTTP API and database. The full regression is running. QR and verification links, configurable queue-only capacity, physical printer hardware, and deployment remain open.
+- The disposable 0018 migration, schema drift, seven targeted PostgreSQL tests, backend lint/types, web strict lint/build/types and 19 web unit tests passed. Both combined live Chrome scenarios passed against the actual HTTP API and database. The full kiosk baseline passed 73 backend and 17 standard Chrome tests. Configurable queue-only capacity, physical printer hardware, and deployment remain open.
+
+## Phase 1: Read-only QR ticket status
+
+- Reception prints a QR with an existing walk-in ticket; the kiosk shows the same QR for the issued or safely replayed ticket. The status page shows only the ticket number, business date, and current status. It sends no staff cookies and cannot issue or edit bookings.
+- Applied revision 0019 and checked schema drift on the disposable database. Seven focused PostgreSQL scenarios, backend lint/types, strict web lint/build/types and 19 web unit tests passed. The live Chrome QR workflow passed: an independent decoder read the rendered code, and the status page updated on real cancellation. The next full regression is running. No physical phone camera or production deployment was tested.

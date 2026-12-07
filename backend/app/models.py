@@ -370,6 +370,7 @@ class LiveQueueToken(CreatedAt, Base):
         ForeignKeyConstraint(["tenant_id", "session_id"], ["live_queue_sessions.tenant_id", "live_queue_sessions.id"]),
         ForeignKeyConstraint(["tenant_id", "issued_by"], ["tenant_memberships.tenant_id", "tenant_memberships.user_id"]),
         UniqueConstraint("tenant_id", "token_number", name="uq_live_queue_token_number"),
+        UniqueConstraint("ticket_reference_digest", name="uq_live_queue_ticket_reference"),
         UniqueConstraint("tenant_id", "session_id", "issued_by", "idempotency_key", name="uq_live_queue_issue_request"),
         UniqueConstraint("tenant_id", "id", name="uq_live_queue_token_tenant_id"),
         CheckConstraint("status IN ('waiting', 'called', 'cancelled', 'skipped')", name="ck_live_queue_token_status"),
@@ -386,6 +387,7 @@ class LiveQueueToken(CreatedAt, Base):
     token_number: Mapped[int] = mapped_column(BigInteger)
     queue_order: Mapped[int] = mapped_column(BigInteger)
     idempotency_key: Mapped[str] = mapped_column(String(128))
+    ticket_reference_digest: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(16), server_default="waiting")
     version: Mapped[int] = mapped_column(server_default="1")
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

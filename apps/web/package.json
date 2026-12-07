@@ -17,6 +17,7 @@
                          "@smartqueue/design-tokens":  "file:../../packages/design-tokens",
                          "lucide-react":  "0.577.0",
                          "next":  "16.5.0",
+                         "qrcode-generator":  "2.0.4",
                          "react":  "19.2.7",
                          "react-dom":  "19.2.7"
                      },

@@ -81,3 +81,7 @@ One grant per service session stores only a digest of its random viewer credenti
 ## Revision 0018: Kiosk lifecycle and retry receipts
 
 A kiosk grant is distinct from the waiting-room grant and belongs to one tenant queue session. It persists a key digest, activation actor, expiry/revocation and issuance budget. The active enabling staff membership is checked again at issuance. Retry receipts store the request digest scoped to the current grant generation and the original token number. Kiosk issuance uses the existing atomic tenant number allocator and never writes a reservation.
+
+## Revision 0019: Private ticket references
+
+An optional unique lookup digest on the anonymous live token supports a day-bounded, read-only attendee reference. The encoded reference contains no database IDs or customer fields and is derived in a separate HMAC domain. Staff reprinting and kiosk retry reuse the reference for the same ticket. Closed/inactive sessions and retired server secrets invalidate it. There are no additional appointment, booking, or queue write permissions.

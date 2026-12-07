@@ -34,3 +34,11 @@ Reservation event replay, future-date queue filters and keyed call-next receipts
 ## Rolling availability and date-first discovery (review)
 
 Baseline archive identifies `b0f59549a632f2829e41174b9a1161eb3d4398a1` (newer than reported `0e64306`). Added revision `0008_recurring_availability`, manager-only immutable recurring rules, safe periodic generation, conflict reporting, and date-filtered web/mobile availability. PostgreSQL integration and browser regression cases are written but require local execution. See `docs/rolling-availability-increment.md` for evidence, limits, and acceptance steps. Full premium redesign, media, payments, comprehensive security and other approved modules remain open.
+
+## Premium interface candidate
+
+Frontend-only candidate based on `4f73d21`; 15 web and 2 mobile unit tests passed in the archive environment. Shared helper type check, TSX syntax and CSS parse passed. Pinned dependency lint/type/build, browser and native acceptance remain pending. See `docs/premium-interface-increment.md`.
+
+## Phase 01 browser identity candidate
+
+See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 report](docs/phase-01-authentication.md) for exact scope, completed source changes, local verification requirements and remaining work. Do not mark authentication or production readiness complete.

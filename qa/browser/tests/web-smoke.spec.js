@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test';
 
 test('queue retains the last snapshot on refresh failure and clears it when access is revoked', async ({ page }) => {
+  await page.route('**/api/v1/auth/web/session', route => route.fulfill({ status: 401, json: { message: 'Not signed in' } }));
   await page.route('**/api/v1/auth/login', route => route.fulfill({ json: { challenge_id: 'browser-fixture' } }));
-  await page.route('**/api/v1/auth/verify-otp', route => route.fulfill({
-    json: { access_token: 'browser-fixture', user_id: 'fixture-user' },
+  await page.route('**/api/v1/auth/web/verify-otp', route => route.fulfill({
+    json: { session_id: 'browser-fixture', can_use_operations: true, can_use_queue: true, user_id: 'fixture-user', expires_at: new Date(Date.now()+1800000).toISOString() },
   }));
   await page.route('**/api/v1/tenants?*', route => route.fulfill({
-    json: { items: [{ id: 'fixture-tenant', name: 'Test business', role: 'manager', timezone: 'Asia/Kolkata' }] },
+    json: { items: [{ id: 'fixture-tenant', name: 'Test business', role: 'manager', status: 'active', timezone: 'Asia/Kolkata' }] },
   }));
   let status = 200;
   let selectedDay;
@@ -49,8 +50,10 @@ test('queue retains the last snapshot on refresh failure and clears it when acce
 });
 
 test('keyboard users can skip to the queue workspace', async ({ page }) => {
+  await page.route('**/api/v1/auth/web/session', route => route.fulfill({ status: 503, json: { message: 'Session service unavailable' } }));
   await page.goto('/preview');
   await expect(page.getByRole('heading', { name: 'Staff workspace' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry session check' })).toBeVisible();
 
   await page.keyboard.press('Tab');
   const skipLink = page.getByRole('link', { name: 'Skip to main content' });
@@ -72,7 +75,7 @@ test('queue search and unauthorized mock state are reachable', async ({ page }) 
   await expect(queue.getByRole('rowheader', { name: 'A038' })).toHaveCount(0);
 
   await page.getByRole('combobox', { name: 'Mock state' }).selectOption('unauthorized');
-  await expect(page.getByRole('status')).toContainText('access to this queue');
+  await expect(page.getByRole('region', { name: 'Live queue' }).getByRole('status')).toContainText('access to this queue');
   await expect(queue).toHaveCount(0);
 });
 
@@ -116,4 +119,123 @@ test('customer date navigation fetches selected business-local day and clears pr
   await page.locator('.wf-date-panel input[type=date]').fill(day(2));
   await expect(page.getByText('No available time in this selection.',{exact:false})).toBeVisible();
   await expect(page.getByRole('button',{name:/Fixture stylist · Fixture haircut/})).toHaveCount(0);
+});
+
+test('premium booking calendar month navigation does not change chosen date until explicit selection', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({width: 390, height: 844});
+  const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const get = type => parts.find(p=>p.type===type).value;
+  const day = `${get('year')}-${get('month')}-${get('day')}`;
+  const slot = {id:'premium-slot',tenant_id:'premium-tenant',professional_id:'professional',service_id:'service',business:'Illustration fixture',category:'salon',timezone:'Asia/Kolkata',professional:'Fixture stylist',specialty:'Styling',service:'Fixture service',starts_at:`${day}T10:00:00Z`,ends_at:`${day}T10:30:00Z`,duration_min:30,buffer_min:0,allocation:'appointment',available:true,published:true,estimated_start:`${day}T10:00:00Z`,estimated_finish:`${day}T10:30:00Z`,upper_finish:`${day}T10:30:00Z`};
+  const requested=[];
+  await page.route('**/api/v1/schedule/catalog?*', route=>{
+    const date=new URL(route.request().url()).searchParams.get('day');
+    if(date)requested.push(date);
+    return route.fulfill({json:!date||date===day?[slot]:[]});
+  });
+  await page.goto('/book');
+  await page.getByRole('button',{name:'Explore availability'}).click();
+  const dialog=page.getByRole('dialog',{name:'Book your visit'});
+  await expect(dialog.getByRole('button',{name:/Fixture stylist · Fixture service/})).toBeVisible();
+  await expect(dialog.getByText('Illustration · salon')).toBeVisible();
+  const input=dialog.locator('input[type=date]');
+  await expect(input).toHaveValue(day);
+  await dialog.getByRole('button',{name:'Next month'}).click();
+  await expect(input).toHaveValue(day);
+  expect(requested.every(d=>d===day)).toBe(true);
+  await dialog.getByRole('button',{name:'Previous month'}).click();
+  await dialog.getByRole('button',{name:/Fixture stylist · Fixture service/}).click();
+  await expect(dialog.locator('aside[aria-label="Appointment summary"]')).toBeVisible();
+  await expect(dialog.getByText('Reserve your time',{exact:true})).toBeVisible();
+  expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+});
+
+test('one web sign-in survives navigation and reload; logout revokes the shared session', async ({ page }) => {
+  let loginRequests = 0;
+  let logoutRequests = 0;
+  let authorizedRequests = 0;
+  let signedIn = false;
+  const metadata = { session_id: 'navigation-fixture', user_id: 'navigation-user', expires_at: new Date(Date.now()+1800000).toISOString(), can_use_operations: true, can_use_queue: true };
+  await page.route('**/api/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    if (path === '/auth/web/session') return route.fulfill(signedIn ? { json: metadata } : { status: 401, json: { message: 'Not signed in' } });
+    if (path === '/auth/login') {
+      loginRequests++;
+      return route.fulfill({ json: { challenge_id: 'navigation-fixture' } });
+    }
+    if (path === '/auth/web/verify-otp') {
+      signedIn = true;
+      return route.fulfill({ json: metadata });
+    }
+    if (path === '/schedule/catalog') return route.fulfill({ json: [] });
+    const headers = route.request().headers();
+    if (!signedIn || headers['x-winterfell-session'] !== metadata.session_id || headers.authorization) return route.fulfill({ status: 401, json: { message: 'Invalid session' } });
+    authorizedRequests++;
+    if (path === '/auth/web/logout') {
+      logoutRequests++;
+      signedIn = false;
+      return route.fulfill({ json: { status: 'signed_out' } });
+    }
+    if (path === '/tenants') return route.fulfill({ json: { items: [{ id: 'navigation-tenant', name: 'Navigation business', role: 'receptionist', status: 'active', timezone: 'Asia/Kolkata' }] } });
+    if (path === '/services') return route.fulfill({ json: { items: [] } });
+    return route.fulfill({ json: [] });
+  });
+  await page.goto('/queue');
+  await page.getByLabel('Email').fill('navigation@example.com');
+  await page.getByRole('button', { name: 'Request code' }).click();
+  await page.getByLabel('Verification code').fill('123456');
+  await page.getByRole('button', { name: 'Verify code' }).click();
+  await expect(page.getByLabel('Business', { exact: true })).toHaveValue('navigation-tenant');
+  await page.getByRole('navigation', { name: 'Business navigation' }).getByRole('link', { name: 'Scheduling studio' }).click();
+  await expect(page.getByLabel('Active business')).toHaveValue('navigation-tenant');
+  await page.getByRole('link', { name: 'Customer view' }).click();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Request code' })).toHaveCount(0);
+  expect(loginRequests).toBe(1);
+  expect(authorizedRequests).toBeGreaterThan(2);
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }).includes('navigation-fixture'))).toBe(false);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect.poll(() => logoutRequests).toBe(1);
+  await expect(page.getByRole('link', { name: 'Staff queue' })).toHaveCount(0);
+  await page.goto('/queue');
+  await expect(page.getByRole('button', { name: 'Request code' })).toBeVisible();
+  await expect(page.getByLabel('Business', { exact: true })).toHaveCount(0);
+});
+
+test('customer-only account cannot open staff workspace or load tenant data', async ({ page }) => {
+  let staffReads = 0;
+  const session = { session_id: 'customer-fixture', user_id: 'customer-user', expires_at: new Date(Date.now()+1800000).toISOString(), can_use_operations: false, can_use_queue: false };
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/auth/web/session')) return route.fulfill({json:session});
+    if (path.endsWith('/tenants') || path.endsWith('/schedule/queue')) staffReads++;
+    return route.fulfill({json:[]});
+  });
+  await page.goto('/book');
+  await expect(page.getByRole('button',{name:'Sign out'})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Business',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('link',{name:'Staff queue'})).toHaveCount(0);
+  await page.goto('/operations');
+  await expect(page.getByRole('heading',{name:'Business access required'})).toBeVisible();
+  await page.goto('/queue');
+  await expect(page.getByRole('heading',{name:'Business access required'})).toBeVisible();
+  expect(staffReads).toBe(0);
+});
+
+test('OTP retry response prevents immediate resend', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/api/v1/auth/web/session', route=>route.fulfill({status:401,json:{message:'Not signed in'}}));
+  await page.route('**/api/v1/auth/login', route=>{
+    requests++;
+    return route.fulfill({status:429,headers:{'Retry-After':'30'},json:{code:'OTP_RATE_LIMIT',message:'Verification request limit reached.'}});
+  });
+  await page.goto('/queue');
+  await page.getByLabel('Email').fill('cooldown@example.com');
+  await page.getByRole('button',{name:'Request code'}).click();
+  await expect(page.getByRole('button',{name:/Request code in/})).toBeDisabled();
+  await expect(page.getByText(/Try again in \d+ seconds/)).toBeVisible();
+  expect(requests).toBe(1);
 });

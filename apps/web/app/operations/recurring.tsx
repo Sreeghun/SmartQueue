@@ -14,11 +14,11 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
   const [first,setFirst]=useState("");
   const refresh=useCallback(async(signal?:AbortSignal)=>{
     try {
-      const data=await request<RecurringRule[]>(apiBase,"/schedule/recurring",{token:session.access_token,tenant:tenant.id,signal});
+      const data=await request<RecurringRule[]>(apiBase,"/schedule/recurring",{sessionRef:session.session_id,tenant:tenant.id,signal});
       if(signal?.aborted)return;
       setRules(data);setLoaded(true);setError("");
     } catch(e) { if(!signal?.aborted){setRules([]);setLoaded(false);setError(e instanceof Error?e.message:"Rules unavailable.");} }
-  },[session.access_token,tenant.id]);
+  },[session.session_id,tenant.id]);
   useEffect(()=>{
     const controller=new AbortController();
     const timer=setTimeout(()=>{setFirst(localDate(new Date().toISOString(),tenant.timezone));void refresh(controller.signal);},0);
@@ -32,14 +32,14 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
     if(closed.some(d=>!/^\d{4}-\d{2}-\d{2}$/.test(d))){setError("Enter closure dates as YYYY-MM-DD, separated by commas.");return;}
     setBusy(true);setError("");setNotice("");
     try {
-      const rule=await request<RecurringRule>(apiBase,"/schedule/recurring",{method:"POST",token:session.access_token,tenant:tenant.id,body:{professional_id:data.get("professional"),service_id:data.get("service"),first_date:first,opens:data.get("opens"),closes:data.get("closes"),weekdays:data.getAll("weekday").map(Number),break_start:data.get("break_start")||null,break_end:data.get("break_end")||null,buffer_min:Number(data.get("buffer")),walk_in_every:Number(data.get("reserve")),horizon_days:Number(data.get("horizon")),closed_dates:closed}});
+      const rule=await request<RecurringRule>(apiBase,"/schedule/recurring",{method:"POST",sessionRef:session.session_id,tenant:tenant.id,body:{professional_id:data.get("professional"),service_id:data.get("service"),first_date:first,opens:data.get("opens"),closes:data.get("closes"),weekdays:data.getAll("weekday").map(Number),break_start:data.get("break_start")||null,break_end:data.get("break_end")||null,buffer_min:Number(data.get("buffer")),walk_in_every:Number(data.get("reserve")),horizon_days:Number(data.get("horizon")),closed_dates:closed}});
       await refresh();onChanged();setNotice(`Rule saved · ${rule.created} intervals added · ${rule.conflicts} conflicts preserved.`);
     }catch(e){setError(e instanceof Error?e.message:"Unable to save rule.");}finally{setBusy(false);}
   }
   async function stop(rule:RecurringRule){
     if(busy||!loaded||!window.confirm("Stop future automatic generation? Existing published slots and bookings will remain."))return;
     setBusy(true);setError("");setNotice("");
-    try{await request(apiBase,`/schedule/recurring/${encodeURIComponent(rule.id)}/stop`,{method:"POST",token:session.access_token,tenant:tenant.id});await refresh();onChanged();setNotice("Automatic generation stopped. Existing intervals remain.");}catch(e){setError(e instanceof Error?e.message:"Unable to stop rule.");}finally{setBusy(false);}
+    try{await request(apiBase,`/schedule/recurring/${encodeURIComponent(rule.id)}/stop`,{method:"POST",sessionRef:session.session_id,tenant:tenant.id});await refresh();onChanged();setNotice("Automatic generation stopped. Existing intervals remain.");}catch(e){setError(e instanceof Error?e.message:"Unable to stop rule.");}finally{setBusy(false);}
   }
   const candidates=professionals.filter(p=>!rules.some(r=>r.professional_id===p.id));
   return <section className="sq-section" id="recurring-schedule"><div className="sq-section-head"><div><p className="sq-kicker">Availability / automation</p><h2>Rolling schedule</h2></div><button type="button" className="sq-outline" disabled={busy} onClick={()=>void refresh()}>Refresh rules</button></div>

@@ -33,7 +33,6 @@ export default function Dashboard() {
 
   return (
     <div className="workspace" data-theme={theme} style={cssVariables}>
-      <a className="skip-link" href="#main">Skip to main content</a>
       <header className="surface">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 max-w-6xl mx-auto">
           <div className="flex items-center gap-2 font-semibold"><Layers3 size={20} aria-hidden="true" /> SmartQueue AI</div>
@@ -43,7 +42,7 @@ export default function Dashboard() {
           </button>
         </div>
       </header>
-      <main id="main" tabIndex={-1} className="max-w-6xl mx-auto px-5 py-7 space-y-6">
+      <main id="wf-main" tabIndex={-1} className="max-w-6xl mx-auto px-5 py-7 space-y-6">
         <div>
           <div className="flex flex-wrap gap-3 mb-4"><Link className="action" href="/book">Customer booking</Link><Link className="action" href="/operations">Appointment operations</Link></div>
           <h1 className="text-3xl font-semibold">Staff workspace</h1>

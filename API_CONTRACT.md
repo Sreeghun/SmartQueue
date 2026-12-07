@@ -49,3 +49,7 @@ Connect to `/api/v1/schedule/events/ws` and send `{"type":"subscribe","access_to
 - `GET /api/v1/schedule/catalog?tenant_id=...&day=YYYY-MM-DD`: exact business-local day, no simultaneous timestamp filters. `one_per_business=true` returns the earliest available interval per business, limited to 100 businesses. Public responses contain only published available appointment slots, not walk-in reserves. The per-day result is capped at 100 intervals; pagination remains open.
 
 See `docs/schedule.openapi.draft.json` for the expanded review draft; the original approved foundation contract is unchanged.
+
+## Browser session and application candidate
+
+See [web auth contract](docs/web-auth.openapi.draft.json) and [Phase 01 implementation and security decisions](docs/phase-01-authentication.md). Native bearer contract is retained. Cookie-based protected API requests require a browser marker and matching session reference; unsafe requests require a trusted Origin. Production real OTP and approval workflows remain blocked.

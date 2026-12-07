@@ -25,3 +25,11 @@ The provisional animated brand intro must not block loading or reduced-motion us
 ## Reservation queue and security increment (review)
 
 Review `/queue` command workspace and customer homepage; synthetic preview moved to `/preview`. Full premium imagery, calendar and gesture acceptance remain open.
+
+## Premium editorial interface candidate
+
+Customer discovery, booking month calendar and split review, operations sidebar/disclosure layout and mobile category art/token styling are in review. Original illustrations and initials are not real photography; all approved premium interaction and media requirements remain open until verified. See `docs/premium-interface-increment.md`.
+
+## Phase 01 access screens
+
+The new account and staff access gates use the existing dark design system, clear role-denied and retry states, labelled OTP fields, and countdowns. Complete onboarding, profile editing, privileged MFA and native authentication design remain open.

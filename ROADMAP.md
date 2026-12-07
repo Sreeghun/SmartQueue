@@ -21,3 +21,9 @@ Expanded owner-approved scope is in [delivery map](docs/expanded-product-scope.m
 On 2026-12-07 the Winterfell development branch passed local PostgreSQL and client verification for its reservation queue and security increment. The full queue-only engine and production gates remain open. Docker service health and basic Redis connectivity were observed locally. Redis failure recovery, hosted CI and native devices still require separate verification.
 
 Rolling availability review: initial persistent professional rules, bounded rolling generation and date-specific selection added. Safe rule edits/slot provenance, full calendar, secure media, payments, walk-in sessions, production event infrastructure, native testing and commercial UI remain acceptance/release work.
+
+Premium editorial interface candidate: initial customer, operations and mobile composition revised; full commercial visual acceptance, real media, native gestures, real-time and security feature expansion remain open.
+
+## Phase-based delivery
+
+The [Master Feature Registry](docs/master-feature-registry.md) maps all approved product requirements to eleven integrated phases, with security, load testing and cost controls mandatory across every phase. Phase 01 is in review, not complete.

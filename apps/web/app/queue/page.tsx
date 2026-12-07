@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiBase, ApiFailure, formatTime, localDate, request, tokenLabel } from "../../lib/schedule-api";
 import type { Booking, Session, Tenant } from "../../lib/schedule-api";
+import { useSession } from "../session-provider";
+import { WorkspaceGate } from "../workspace-gate";
 import { SignIn } from "../book/auth";
 
 const roles = new Set(["owner", "manager", "receptionist"]);
@@ -31,7 +33,7 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
     const parameters=new URLSearchParams({day});
     if(day==="date")parameters.set("date",selectedDate);
     try {
-      const data=await request<Booking[]>(apiBase,`/schedule/queue?${parameters}`,{token:session.access_token,tenant:tenant.id,signal});
+      const data=await request<Booking[]>(apiBase,`/schedule/queue?${parameters}`,{sessionRef:session.session_id,tenant:tenant.id,signal});
       if(signal?.aborted||requestId!==generation.current)return;
       setRows(data);setError("");setLoaded(true);setStale(false);setUpdatedAt(Date.now());
     } catch(e) {
@@ -55,7 +57,7 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
     if(!window.confirm(`${a.replaceAll("_"," ")} ${tokenLabel(b.token_number)}?`))return;
     mutation.current=true;setPending(true);setError("");generation.current++;
     try {
-      const opts={token:session.access_token,tenant:tenant.id};
+      const opts={sessionRef:session.session_id,tenant:tenant.id};
       if(a==="start"){
         const body={professional_id:b.slot.professional_id,expected_booking_id:b.id,expected_version:b.version};
         const command=JSON.stringify(body);
@@ -104,27 +106,30 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
 }
 
 export default function QueuePage(){
+  const {session,epoch}=useSession();
+  return <WorkspaceGate kind="queue"><QueueWorkspace key={session?epoch:"signed-out"}/></WorkspaceGate>;
+}
+function QueueWorkspace(){
   const [theme,setTheme]=useState("dark");
-  const [session,setSession]=useState<Session|null>(null);
+  const {session,setSession,expireSession,signOut}=useSession();
   const [tenants,setTenants]=useState<Tenant[]>([]);
   const [tenantId,setTenantId]=useState("");
   const [error,setError]=useState("");
   const [loaded,setLoaded]=useState(false);
-  const signOut=useCallback(()=>{setSession(null);setTenants([]);setTenantId("");setLoaded(false);setError("");},[]);
+  const onExpired=useCallback(()=>{if(session)expireSession(session.session_id);},[session,expireSession]);
   useEffect(()=>{
     if(!session)return;
     const c=new AbortController();
-    request<{items:Tenant[]}>(apiBase,"/tenants?limit=100",{token:session.access_token,signal:c.signal}).then(r=>{
-      if(c.signal.aborted)return;const allowed=r.items.filter(t=>roles.has(t.role));setTenants(allowed);setTenantId(allowed[0]?.id??"");setLoaded(true);
-    }).catch(e=>{if(!c.signal.aborted){setError(e instanceof Error?e.message:"Could not load businesses.");setLoaded(true);}});
+    request<{items:Tenant[]}>(apiBase,"/tenants?limit=100",{sessionRef:session.session_id,signal:c.signal}).then(r=>{
+      if(c.signal.aborted)return;const allowed=r.items.filter(t=>roles.has(t.role)&&t.status==="active");setTenants(allowed);setTenantId(allowed[0]?.id??"");setLoaded(true);
+    }).catch(e=>{if(!c.signal.aborted){setError(e instanceof Error?e.message:"Could not load businesses.");setLoaded(true);if(e instanceof ApiFailure&&e.status===401)expireSession(session.session_id);}});
     return()=>c.abort();
-  },[session]);
+  },[session,expireSession]);
   const tenant=tenants.find(t=>t.id===tenantId);
   return <div className="sq-shell wf-command" data-theme={theme}>
-    <a className="sq-skip" href="#queue-main">Skip to queue</a>
     <aside className="wf-command-sidebar"><Link className="wf-command-brand" href="/"><Layers3 size={25}/><span>WINTERFELL<small>BUSINESS / COMMAND</small></span></Link><nav aria-label="Business navigation"><Link href="/book"><ArrowUpRight size={18}/> Customer experience</Link><Link href="/operations"><CalendarDays size={18}/> Scheduling studio</Link><Link href="/queue" aria-current="page"><Activity size={18}/> Queue command</Link></nav><div className="wf-command-caption"><small>AUTHORISED STAFF ONLY</small><p>One schedule. Every service.</p></div></aside>
-    <main id="queue-main" className="wf-command-main"><div className="wf-command-toolbar"><span>Business workspace</span>{session&&<button className="sq-outline" onClick={()=>{const token=session.access_token;signOut();void request(apiBase,"/auth/logout",{method:"POST",token}).catch(()=>setError("Signed out locally; server session revocation could not be confirmed."));}}>Sign out</button>}<button className="sq-icon" aria-label="Toggle theme" onClick={()=>setTheme(t=>t==="dark"?"light":"dark")}>{theme==="dark"?<Sun size={18}/>:<Moon size={18}/>}</button></div>
-      {!session?<div className="wf-command-login"><p className="sq-kicker">Secure workspace</p><h1>Welcome to command.</h1><p>Sign in with an authorised business account to access real reservations.</p>{error&&<p className="sq-error" role="alert">{error}</p>}<div className="sq-auth"><SignIn onSession={s=>{setError("");setLoaded(false);setSession(s);}}/></div></div>:<><div className="wf-business-switch"><label htmlFor="queue-business">Business</label><select id="queue-business" value={tenantId} onChange={e=>setTenantId(e.target.value)}>{tenants.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></div>{error&&<p role="alert" className="sq-error">{error}</p>}{tenant?<QueueBoard key={`${session.user_id}:${tenant.id}`} session={session} tenant={tenant} onExpired={signOut}/>:<p role="status">{loaded?"No authorised business available.":"Loading businesses…"}</p>}</>}
+    <main id="wf-main" tabIndex={-1} className="wf-command-main"><div className="wf-command-toolbar"><span>Business workspace</span>{session&&<button className="sq-outline" onClick={()=>{signOut(session.session_id);}}>Sign out</button>}<button className="sq-icon" aria-label="Toggle theme" onClick={()=>setTheme(t=>t==="dark"?"light":"dark")}>{theme==="dark"?<Sun size={18}/>:<Moon size={18}/>}</button></div>
+      {!session?<div className="wf-command-login"><p className="sq-kicker">Secure workspace</p><h1>Welcome to command.</h1><p>Sign in with an authorised business account to access real reservations.</p>{error&&<p className="sq-error" role="alert">{error}</p>}<div className="sq-auth"><SignIn onSession={s=>{setError("");setLoaded(false);setSession(s);}}/></div></div>:<><div className="wf-business-switch"><label htmlFor="queue-business">Business</label><select id="queue-business" value={tenantId} onChange={e=>setTenantId(e.target.value)}>{tenants.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></div>{error&&<p role="alert" className="sq-error">{error}</p>}{tenant?<QueueBoard key={`${session.user_id}:${tenant.id}`} session={session} tenant={tenant} onExpired={onExpired}/>:<p role="status">{loaded?"No authorised business available.":"Loading businesses…"}</p>}</>}
     </main>
   </div>;
 }

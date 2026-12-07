@@ -36,3 +36,7 @@ Review [expanded scope and verification](docs/expanded-product-scope.md). New cu
 ### Rolling availability (review)
 
 After local isolated verification and an explicit backed-up development migration, owners/managers can save one recurring rule per professional in `/operations` under Rolling schedule. The running backend checks due rules each minute; individual rules replenish at six-hour intervals. Existing intervals are preserved. Customers can select a business-local date on web/mobile; unavailable days show no times. No recurring rules are automatically created for existing demo data. See `docs/rolling-availability-increment.md` before use.
+
+## Browser login and account access (Phase 01 candidate)
+
+Use the same loopback host consistently. `/account` manages active sessions and pending business applications; a customer-only account cannot open the staff workspace. The browser uses an HttpOnly cookie while mobile retains bearer authentication. Production requires HTTPS and `SMARTQUEUE_WEB_ORIGIN` set to the canonical HTTPS origin, an approved same-origin proxy and real OTP delivery. See [Phase 01 report](docs/phase-01-authentication.md).

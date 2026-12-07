@@ -24,6 +24,10 @@ from sqlalchemy.orm import Session
 
 from .environment import runtime_environment
 from .security import response_security_headers
+from .web_session import (
+    SESSION_HEADER, WEB_HEADER, browser_request_allowed, valid_session_token,
+    web_cookie_name, web_cookie_secure,
+)
 from .models import AccessSession, Membership, OtpChallenge, Service, Tenant, User
 from .schemas import (
     Challenge,
@@ -34,9 +38,11 @@ from .schemas import (
     ServicePage,
     ServiceResponse,
     SessionResponse,
+    SessionSummary,
     TenantPage,
     TenantResponse,
     Verify,
+    WebSessionResponse,
 )
 
 API = "/api/v1"
@@ -218,6 +224,11 @@ def login(request: Request, payload: Identity, db: Database) -> Challenge:
 
 @app.post(f"{API}/auth/verify-otp", operation_id="verifyOtp", responses=ERROR_RESPONSES)
 def verify_otp(request: Request, payload: Verify, db: Database) -> SessionResponse:
+    return issue_session(request, payload, db)[0]
+
+
+def issue_session(request: Request, payload: Verify, db: Session,
+                  *, replace_token: str = "") -> tuple[SessionResponse, UUID]:
     mock_code = auth_unavailable(request)
     now = datetime.now(UTC)
     challenge = db.scalar(
@@ -244,38 +255,91 @@ def verify_otp(request: Request, payload: Verify, db: Database) -> SessionRespon
     token = secrets.token_urlsafe(32)
     expires = now + timedelta(minutes=30)
     user_id = user.id
-    db.add(AccessSession(user_id=user_id, token_digest=digest(request, "session", token),
+    session_id = uuid4()
+    db.add(AccessSession(id=session_id, user_id=user_id, token_digest=digest(request, "session", token),
                          expires_at=expires))
+    if valid_session_token(replace_token):
+        db.execute(delete(AccessSession).where(
+            AccessSession.token_digest == digest(request, "session", replace_token),
+        ))
     db.commit()
     return SessionResponse(
         access_token=token, token_type="Bearer", expires_at=expires, user_id=user_id,
-    )
+    ), session_id
+
+
+def require_browser_request(request: Request) -> None:
+    if not browser_request_allowed(request.method, request.headers.get(WEB_HEADER), request.headers.get("Origin")):
+        raise ApiError(403, "INVALID_ORIGIN", "Browser request not allowed.")
+
+
+def access_session(db: Session, secret: bytes, token: str) -> AccessSession | None:
+    if not valid_session_token(token):
+        return None
+    token_digest = hmac.new(secret, f"session:{token}".encode(), hashlib.sha256).hexdigest()
+    return db.scalar(select(AccessSession).where(
+        AccessSession.token_digest == token_digest, AccessSession.expires_at > datetime.now(UTC),
+    ))
+
+
+def browser_access(request: Request, db: Session, *, bind_reference: bool = True) -> AccessSession:
+    require_browser_request(request)
+    token = request.cookies.get(web_cookie_name(), "")
+    session = access_session(db, request.app.state.secret, token)
+    if session is None or (bind_reference and request.headers.get(SESSION_HEADER) != str(session.id)):
+        raise ApiError(401, "INVALID_SESSION", AUTH_ERROR)
+    return session
+
+
+def web_session_response(db: Session, user_id: UUID, session_id: UUID, expires: datetime) -> WebSessionResponse:
+    # Bounded distinct role lookup; never rely on browser-selected roles.
+    roles = set(db.scalars(select(Membership.role).join(Tenant, Tenant.id == Membership.tenant_id).where(
+        Membership.user_id == user_id, Membership.status == "active", Tenant.status == "active",
+    ).distinct()).all())
+    return WebSessionResponse(user_id=user_id, session_id=session_id, expires_at=expires,
+                              can_use_operations=bool(roles & {"owner", "manager", "receptionist"}),
+                              can_use_queue=bool(roles & {"owner", "manager", "receptionist"}))
+
+
+@app.post(f"{API}/auth/web/verify-otp", responses=ERROR_RESPONSES)
+def verify_web_otp(request: Request, payload: Verify, db: Database, response: Response) -> WebSessionResponse:
+    require_browser_request(request)
+    # A successful replacement revokes the previous browser credential. Never return
+    # the secret to JavaScript. Native clients use the existing bearer endpoint.
+    previous = request.cookies.get(web_cookie_name(), "")
+    issued, session_id = issue_session(request, payload, db, replace_token=previous)
+    result = web_session_response(db, issued.user_id, session_id, issued.expires_at)
+    response.set_cookie(web_cookie_name(), issued.access_token, max_age=1800, path="/",
+                        httponly=True, secure=web_cookie_secure(), samesite="strict")
+    return result
+
+
+@app.get(f"{API}/auth/web/session", responses=ERROR_RESPONSES)
+def restore_web_session(request: Request, db: Database) -> WebSessionResponse:
+    session = browser_access(request, db, bind_reference=False)
+    return web_session_response(db, session.user_id, session.id, session.expires_at)
 
 
 def principal(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(BEARER)],
 ) -> UUID:
-    if credentials is None:
-        raise ApiError(401, "INVALID_SESSION", AUTH_ERROR)
-    # Release the authentication connection before FastAPI schedules the endpoint.
-    # Holding it across dependencies can exhaust the pool under a burst of requests.
+    # Release the auth connection before the endpoint transaction starts.
     with Session(request.app.state.engine) as auth_db:
-        user_id = session_user(auth_db, request.app.state.secret, credentials.credentials)
+        if credentials is not None:
+            user_id = session_user(auth_db, request.app.state.secret, credentials.credentials)
+        else:
+            if web_cookie_name() not in request.cookies:
+                raise ApiError(401, "INVALID_SESSION", AUTH_ERROR)
+            user_id = browser_access(request, auth_db).user_id
     if user_id is None:
         raise ApiError(401, "INVALID_SESSION", AUTH_ERROR)
     return user_id
 
 
 def session_user(db: Session, secret: bytes, token: str) -> UUID | None:
-    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
-        return None
-    token_digest = hmac.new(secret, f"session:{token}".encode(), hashlib.sha256).hexdigest()
-    return db.scalar(
-        select(AccessSession.user_id).where(
-            AccessSession.token_digest == token_digest, AccessSession.expires_at > datetime.now(UTC),
-        ),
-    )
+    session = access_session(db, secret, token)
+    return session.user_id if session is not None else None
 
 
 Principal = Annotated[UUID, Depends(principal)]
@@ -290,6 +354,41 @@ def logout(request: Request, user_id: Principal, db: Database,
                                           AccessSession.token_digest == digest(request, "session", credentials.credentials)))
     db.commit()
     return {"status": "signed_out"}
+
+
+@app.post(f"{API}/auth/web/logout", responses=ERROR_RESPONSES)
+def logout_web(request: Request, db: Database, response: Response) -> dict[str, str]:
+    require_browser_request(request)
+    token = request.cookies.get(web_cookie_name(), "")
+    session = access_session(db, request.app.state.secret, token)
+    if session is not None:
+        if request.headers.get(SESSION_HEADER) != str(session.id):
+            raise ApiError(409, "SESSION_CHANGED", "Browser session changed. Sign out from the current session.")
+        db.execute(delete(AccessSession).where(AccessSession.id == session.id))
+        db.commit()
+    response.delete_cookie(web_cookie_name(), path="/", secure=web_cookie_secure(), httponly=True, samesite="strict")
+    return {"status": "signed_out"}
+
+
+@app.get(f"{API}/auth/web/sessions", responses=ERROR_RESPONSES)
+def list_web_sessions(request: Request, db: Database) -> list[SessionSummary]:
+    current = browser_access(request, db)
+    rows = db.scalars(select(AccessSession).where(
+        AccessSession.user_id == current.user_id, AccessSession.expires_at > datetime.now(UTC),
+    ).order_by(AccessSession.created_at.desc(), AccessSession.id).limit(50)).all()
+    return [SessionSummary(session_id=row.id, created_at=row.created_at, expires_at=row.expires_at,
+                           current=row.id == current.id) for row in rows]
+
+
+@app.post(f"{API}/auth/web/sessions/{{session_id}}/revoke", responses=ERROR_RESPONSES)
+def revoke_web_session(request: Request, session_id: UUID, db: Database) -> dict[str, str]:
+    current = browser_access(request, db)
+    if session_id == current.id:
+        raise ApiError(409, "CURRENT_SESSION", "Use sign out to revoke your current session.")
+    # Never reveal whether another user's session reference exists.
+    db.execute(delete(AccessSession).where(AccessSession.id == session_id, AccessSession.user_id == current.user_id))
+    db.commit()
+    return {"status": "revoked"}
 
 
 def make_cursor(request: Request, user_id: UUID, tenant_id: UUID) -> str:
@@ -337,8 +436,29 @@ def list_tenants(
 
 
 @app.post(f"{API}/tenants", status_code=201, operation_id="createTenant", responses=ERROR_RESPONSES)
-def create_tenant(payload: CreateTenant, user_id: Principal, db: Database) -> TenantResponse:
-    tenant = Tenant(id=uuid4(), **payload.model_dump())
+def create_tenant(request: Request, payload: CreateTenant, user_id: Principal, db: Database) -> TenantResponse:
+    # Production businesses require verification; synthetic local development/test
+    # creation remains compatible with existing fixtures and operations.
+    return create_tenant_record(request, payload, user_id, db, pending=runtime_environment() == "production")
+
+
+@app.post(f"{API}/business-applications", status_code=201, responses=ERROR_RESPONSES)
+def apply_for_business(request: Request, payload: CreateTenant, user_id: Principal, db: Database) -> TenantResponse:
+    # The customer-facing application is pending even in development. Approval
+    # must be implemented through separately authorized platform administration.
+    return create_tenant_record(request, payload, user_id, db, pending=True)
+
+
+def create_tenant_record(request: Request, payload: CreateTenant, user_id: UUID, db: Session,
+                         *, pending: bool) -> TenantResponse:
+    if pending:
+        advisory_lock(db, [digest(request, "business-applicant", str(user_id))])
+        pending_count = db.scalar(select(func.count()).select_from(Membership).join(
+            Tenant, Tenant.id == Membership.tenant_id,
+        ).where(Membership.user_id == user_id, Membership.role == "owner", Tenant.status == "pending")) or 0
+        if pending_count >= 3:
+            raise ApiError(409, "APPLICATION_LIMIT", "You have reached the pending business application limit.")
+    tenant = Tenant(id=uuid4(), status="pending" if pending else "active", **payload.model_dump())
     db.add(tenant)
     try:
         db.flush()
@@ -453,7 +573,9 @@ def configure_schedule() -> None:
         app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:3000", "http://localhost:3000",
                                                         "http://127.0.0.1:8081", "http://localhost:8081"],
                            allow_methods=["GET", "POST", "PATCH"],
-                           allow_headers=["Authorization", "Content-Type", "X-Tenant-ID", "Idempotency-Key"])
+                           allow_headers=["Authorization", "Content-Type", "X-Tenant-ID", "Idempotency-Key",
+                                          WEB_HEADER, SESSION_HEADER],
+                           allow_credentials=True, expose_headers=["Retry-After"])
     install_schedule_routes(app)
     install_schedule_event_routes(app)
 

@@ -51,6 +51,21 @@ class SessionResponse(ApiSchema):
     user_id: UUID
 
 
+class WebSessionResponse(ApiSchema):
+    user_id: UUID
+    session_id: UUID  # non-secret reference bound to the HttpOnly credential
+    expires_at: datetime
+    can_use_operations: bool
+    can_use_queue: bool
+
+
+class SessionSummary(ApiSchema):
+    session_id: UUID
+    created_at: datetime
+    expires_at: datetime
+    current: bool
+
+
 class CreateTenant(ApiSchema):
     name: str = Field(min_length=1, max_length=160)
     slug: str = Field(min_length=1, max_length=100, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")

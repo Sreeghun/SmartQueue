@@ -281,3 +281,56 @@ def test_service_role_and_cursor_scope(client: TestClient) -> None:
         )
     assert client.get("/api/v1/services", headers=headers).status_code == 200
     assert client.post("/api/v1/services", headers=headers, json=payload).status_code == 403
+
+
+def test_browser_cookie_session_restore_csrf_logout_and_roles(client: TestClient) -> None:
+    web = {"Origin": "https://winterfell.test", "X-Winterfell-Web": "1"}
+    challenge_id = challenge(client, identity())
+    url = "/api/v1/auth/web/verify-otp"
+    body = {"challenge_id": challenge_id, "code": MOCK_CODE}
+    assert client.post(url, json=body).status_code == 403
+    assert client.post(url, headers=web | {"Origin": "https://attacker.example"}, json=body).status_code == 403
+    response = client.post(url, headers=web, json=body)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert "access_token" not in data and "token_type" not in data
+    assert not data["can_use_operations"] and not data["can_use_queue"]
+    cookie = response.headers["set-cookie"]
+    for attribute in ("__Host-wf_session=", "HttpOnly", "Secure", "SameSite=strict", "Path=/"):
+        assert attribute.lower() in cookie.lower()
+    assert "domain=" not in cookie.lower()
+    # TestClient uses http by default. Attach the issued secure cookie explicitly to
+    # model an HTTPS browser request without changing the existing fixture origin.
+    cookie_pair = cookie.split(";", 1)[0]
+    headers = web | {"Cookie": cookie_pair, "X-Winterfell-Session": data["session_id"]}
+    restored = client.get("/api/v1/auth/web/session", headers=headers)
+    assert restored.json() == data
+    assert client.get("/api/v1/tenants", headers=headers).json()["items"] == []
+    assert client.get("/api/v1/tenants", headers=headers | {"X-Winterfell-Session": str(uuid4())}).status_code == 401
+    assert client.get("/api/v1/tenants", headers={"Cookie": cookie_pair}).status_code == 403
+    assert client.post("/api/v1/auth/web/logout", headers=headers | {"Origin": "https://attacker.example"}).status_code == 403
+    pending = client.post("/api/v1/business-applications", headers=headers, json=tenant_payload())
+    assert pending.status_code == 201, pending.text
+    assert pending.json()["status"] == "pending"
+    assert client.get("/api/v1/services", headers=headers | {"X-Tenant-ID": pending.json()["id"]}).status_code == 404
+    assert not client.get("/api/v1/auth/web/session", headers=headers).json()["can_use_operations"]
+    own = client.get("/api/v1/auth/web/sessions", headers=headers).json()
+    assert len(own) == 1 and own[0]["current"] and own[0]["session_id"] == data["session_id"]
+    assert client.post(f"/api/v1/auth/web/sessions/{data['session_id']}/revoke", headers=headers).status_code == 409
+    outsider_response = verify(client, challenge(client, identity()))
+    outsider = {"Authorization": f"Bearer {outsider_response.json()['access_token']}"}
+    with app.state.engine.connect() as connection:
+        outsider_id = connection.execute(text("SELECT id FROM access_sessions WHERE user_id = :user_id"),
+                                         {"user_id": UUID(outsider_response.json()["user_id"])}).scalar_one()
+    assert client.post(f"/api/v1/auth/web/sessions/{outsider_id}/revoke", headers=headers).status_code == 200
+    assert client.get("/api/v1/tenants", headers=outsider).status_code == 200
+    tenant = client.post("/api/v1/tenants", headers=headers, json=tenant_payload())
+    assert tenant.status_code == 201, tenant.text
+    assert client.get("/api/v1/auth/web/session", headers=headers).json()["can_use_operations"]
+    with app.state.engine.begin() as connection:
+        connection.execute(text("UPDATE tenant_memberships SET status = 'inactive' WHERE tenant_id = :id"),
+                           {"id": UUID(tenant.json()["id"])})
+    assert not client.get("/api/v1/auth/web/session", headers=headers).json()["can_use_queue"]
+    assert client.post("/api/v1/auth/web/logout", headers=headers | {"X-Winterfell-Session": str(uuid4())}).status_code == 409
+    assert client.post("/api/v1/auth/web/logout", headers=headers).status_code == 200
+    assert client.get("/api/v1/auth/web/session", headers=headers).status_code == 401

@@ -10,10 +10,11 @@ test('staff calendar filters capacity and opens reception booking on a narrow sc
   };
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    if (path === '/auth/web/session') return route.fulfill({ status: 401, json: { message: 'Not signed in' } });
     const fixture = {
       '/auth/login': { challenge_id: 'calendar-fixture' },
-      '/auth/verify-otp': { access_token: 'calendar-fixture', user_id: 'fixture-user' },
-      '/tenants': { items: [{ id: 'calendar-tenant', name: 'Calendar business', timezone: 'Asia/Kolkata', role: 'receptionist' }] },
+      '/auth/web/verify-otp': { session_id: 'calendar-fixture', user_id: 'fixture-user', expires_at: new Date(Date.now()+1800000).toISOString(), can_use_operations: true, can_use_queue: true },
+      '/tenants': { items: [{ id: 'calendar-tenant', name: 'Calendar business', timezone: 'Asia/Kolkata', role: 'receptionist', status: 'active' }] },
       '/services': { items: [] },
       '/schedule/professionals': [],
       '/schedule/slots': [interval],

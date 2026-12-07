@@ -48,3 +48,10 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 - Source implemented: staff invitation/accept/revoke and audit; recurring rule revisions/resume; day-paged staff calendar; batched slot reads; public business profiles, saved businesses, verified numeric ratings.
 - Verification: selected tests passed in available environment; full PostgreSQL, frontend build/lint and browser verification pending.
 - Still open: platform business/credential approval, MFA and native sessions, granular roles/counter staff, family/group/multi-service bookings, resource and branch capacity, true waitlist/expiring offers, schedule withdrawal/rescheduling with consent, complete walk-in counters/kiosk/printed and QR tokens, secure media/scanning and photos, dedicated discovery/maps/price details, remaining UI/animations, and load testing.
+
+## 2026-12-07: Integrated core candidate and protected walk-in intake
+
+- Main checkout `D:/SmartQueue-AI` fast-forwarded from `2c4c1a7` to the verified core source and protected walk-in intake (`e265d99`), preserving four previously untracked entries.
+- Staff can issue an anonymous checked-in token directly in Queue Command using the current business day's explicitly reserved walk-in capacity. The API enforces staff role, tenant, reserve type, idempotency and transactional allocation.
+- Disposable PostgreSQL migrations and drift check passed; 14 candidate-focused tests and the walk-in concurrency test passed. Web lint and types, 19 unit tests, the production build, and 11 Chrome tests passed.
+- Remaining core work includes general walk-in queue sessions and counter assignments, kiosk/QR/public display, advanced group/resource bookings and waitlist recovery, staff/access gaps, and secure media. No development migration or phase completion is claimed.

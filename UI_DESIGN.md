@@ -37,3 +37,7 @@ The new account and staff access gates use the existing dark design system, clea
 ## Core candidate UI
 
 Owner staff management and audit, identity-bound invitations in Account, recurring policy edit/resume, business-local paged calendar, owner profile editor, customer profile/favorite and verified rating controls are integrated into the existing design system. New browser rendering and full premium visual acceptance are still pending.
+
+## Protected walk-in intake
+
+Queue Command lets reception select a current-day walk-in reserve, confirm the action and view a server-issued token with its reserved time. It never presents normal appointment capacity in this control. General walk-in lanes, counters, kiosk, printing, QR and public displays remain open.

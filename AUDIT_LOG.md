@@ -80,3 +80,8 @@ Base: uploaded archive commit `2c4c1a7cee214189f5ca3eb6ba608309da9cc1eb`. Implem
 - Fixed React lint failures by deferring Operations form helpers to the submit event. Lint rules remain enabled.
 - Backend lint/types, both migrations against the disposable localhost test database, and schema drift check passed. Targeted staff access, discovery, recurring and contract checks: 14 passed.
 - Web lint, 19 unit tests, production Webpack build, standalone web type check and all 10 existing candidate Chrome tests passed. Browser fixtures were synthetic. No native device or production verification.
+
+## 2026-12-07: Protected walk-in work integrated in the main checkout
+
+- Verified synthetic PostgreSQL cases for tenant isolation, appointment protection, idempotent replay and a concurrent three-way contest for one reserve. Verified the staff UI using the candidate production build and all 11 Chrome tests.
+- Owner requested development in the main checkout. Verified branch ancestry, clean tracked content and absence of new-file collisions. Used a fast-forward; all original untracked entries remained. No bundle updater, development database migration, deployment or push.

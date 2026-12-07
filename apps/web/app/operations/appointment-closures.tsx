@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useEffectEvent,useRef,useState} from "react";
 import {apiBase,ApiFailure,localDate,request} from "../../lib/schedule-api";
 import type {Session} from "../../lib/schedule-api";
 
@@ -19,18 +19,21 @@ export function AppointmentClosures({tenant,session,onChanged,onExpired}:{
   const [notice,setNotice]=useState("");
   const write=useRef<AbortController|null>(null);
   const sessionRef=session.session_id;
+  const expireRead=useEffectEvent(()=>onExpired());
   useEffect(()=>()=>write.current?.abort(),[]);
   useEffect(()=>{
-    if(!open)return;
+    if(!open||working)return;
     const ctrl=new AbortController();
     void request<ClosureList>(apiBase,endpoint,{tenant,sessionRef,signal:ctrl.signal}).then(data=>{
       if(ctrl.signal.aborted)return;
       setSnapshot(data);setToday(localDate(new Date().toISOString(),data.timezone));setError("");
     }).catch(e=>{
-      if(!ctrl.signal.aborted)setError(e instanceof Error?e.message:"Could not load appointment closures.");
+      if(ctrl.signal.aborted)return;
+      if(e instanceof ApiFailure&&e.status===401){expireRead();return;}
+      setError(e instanceof Error?e.message:"Could not load appointment closures.");
     });
     return()=>ctrl.abort();
-  },[open,reload,sessionRef,tenant]);
+  },[open,reload,sessionRef,tenant,working]);
   async function change(target:string,closed:boolean){
     if(!snapshot||write.current||!target)return;
     const ctrl=new AbortController();

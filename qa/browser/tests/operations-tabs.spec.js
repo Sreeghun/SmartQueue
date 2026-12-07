@@ -166,13 +166,15 @@ test('owner closes and reopens a date explicitly in Configuration',async({page})
   const {tenant}=await workspaceFixture(page,'owner');
   const day=new Date(Date.now()+86400000).toISOString().slice(0,10);
   let closed=false;
+  let updatedOnServer=false;
   await page.route('**/api/v1/schedule/appointment-closures**',async route=>{
     const req=route.request();
     expect(req.headers()['x-tenant-id']).toBe(tenant.id);
-    if(req.method()==='GET')return route.fulfill({json:{days:closed?[day]:[],timezone:'Asia/Kolkata'}});
+    if(req.method()==='GET')return route.fulfill({json:{days:[...(closed?[day]:[]),...(updatedOnServer?['2099-01-01']:[])],timezone:'Asia/Kolkata'}});
     if(req.method()==='PUT')expect(req.postDataJSON()).toEqual({day});
     if(req.method()==='DELETE')expect(new URL(req.url()).pathname).toMatch(new RegExp('/'+day+'$'));
     closed=req.method()==='PUT';
+    updatedOnServer=true;
     return route.fulfill({json:{day,closed}});
   });
   await page.goto('/operations?tab=configuration');
@@ -181,6 +183,7 @@ test('owner closes and reopens a date explicitly in Configuration',async({page})
   await page.getByLabel(/Close appointment date/).fill(day);
   await page.getByRole('button',{name:'Close date for new appointments'}).click();
   await expect(page.getByText('Date closed for new appointments.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Reopen 2099-01-01',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Reopen '+day,exact:true}).click();
   await expect(page.getByText('Date reopened for new appointments.',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Reopen '+day,exact:true})).toHaveCount(0);

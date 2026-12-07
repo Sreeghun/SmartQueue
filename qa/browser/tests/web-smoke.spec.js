@@ -315,3 +315,41 @@ test('owner opens and pauses a service queue without changing reservations', asy
   await expect(page.getByRole('button',{name:'Resume session'})).toBeVisible();
   await expect(page.getByText('No matching tokens',{exact:true})).toBeVisible();
 });
+
+
+test('reception issues a waiting token without selecting an appointment', async ({ page }) => {
+  const tenant={id:'walk-queue-tenant', name:'Reception demo', timezone:'UTC', role:'receptionist', status:'active'};
+  const session={session_id:'demo-browser-reception',user_id:'demo-member',expires_at:new Date(Date.now()+3600000).toISOString(),can_use_operations:true,can_use_queue:true};
+  const service={id:'demo-svc',name:'Consultation',duration_min:30,active:true};
+  const path='/queue/sessions/demo-lane/tokens';
+  const tokens=[];
+  await page.route('**/api/v1/**',async route=>{
+    const request=route.request();
+    const endpoint=new URL(request.url()).pathname.replace('/api/v1','');
+    if(endpoint===path&&request.method()==='POST'){
+      expect(request.headers()['x-tenant-id']).toBe(tenant.id);
+      expect(request.headers()['idempotency-key']).toBeTruthy();
+      expect(request.postData()).toBeNull();
+      tokens.push({id:'demo-ticket',token_number:51,status:'waiting',version:1});
+      return route.fulfill({status:201,json:tokens[0]});
+    }
+    if(endpoint===path+'/demo-ticket/cancel'){
+      expect(request.postDataJSON()).toEqual({expected_version:1});
+      return route.fulfill({json:{...tokens.pop(),status:'cancelled',version:2}});
+    }
+    const data={
+      '/auth/web/session':session,'/tenants':{items:[tenant]},
+      '/queue/sessions':[{id:'demo-lane',service_id:service.id,status:'open',version:1,business_date:'2026-12-07'}],
+      '/services':{items:[service]},'/schedule/queue':[],[path]:tokens,
+    }[endpoint];
+    return route.fulfill(data?{json:data}:{status:404});
+  });
+  await page.goto('/queue');
+  await page.getByText('Service queue sessions',{exact:true}).click();
+  await page.getByText('Waiting tokens for Consultation',{exact:true}).click();
+  await page.getByRole('button',{name:'Issue general walk-in token'}).click();
+  await expect(page.getByText('Issued waiting token WF-0051.',{exact:true})).toBeVisible();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Cancel WF-0051'}).click();
+  await expect(page.getByText('No waiting tokens.',{exact:true})).toBeVisible();
+});

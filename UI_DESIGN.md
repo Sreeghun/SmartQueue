@@ -49,3 +49,7 @@ Owners and managers can open Service counters in Operations, name a station, sel
 ## Service queue session controls
 
 Queue Command exposes an expandable service-session panel. Managers and owners can open, pause, resume, and explicitly confirm closure. Receptionists can view active sessions. The panel distinguishes these controls from reservation check-in and does not imply live token routing.
+
+## General walk-in waiting list
+
+Reception can open a service's waiting list, issue an anonymous token and cancel a waiting token after confirmation. The screen identifies this as waiting only, separate from reserving a walk-in time. Counter call/start/serve and kiosk remain pending.

@@ -1,19 +1,20 @@
 """Manager-controlled service queue sessions, independent of appointment mutations."""
 from datetime import UTC, date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Header
 from pydantic import Field
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
-from .models import LiveQueueSession, Service, Tenant
+from .models import LiveQueueSession, LiveQueueToken, Service, Tenant
 from .schemas import ApiSchema
 from .staff_api import audit
 
 ACTIVE_STATES = ("open", "paused")
+Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
 TRANSITIONS = {
     ("open", "pause"): "paused",
     ("paused", "resume"): "open",
@@ -35,6 +36,17 @@ class QueueSessionView(ApiSchema):
     id: UUID
     service_id: UUID
     business_date: date
+    status: str
+    version: int
+
+
+class ChangeWaitingToken(ApiSchema):
+    expected_version: int = Field(strict=True, ge=1)
+
+
+class WaitingTokenView(ApiSchema):
+    id: UUID
+    token_number: int
     status: str
     version: int
 
@@ -109,6 +121,10 @@ def install_live_queue_routes(app: FastAPI) -> None:
         if status == "open" and db.scalar(select(Service.id).where(
                 Service.id == row.service_id, Service.tenant_id == tenant_id, Service.active)) is None:
             raise unavailable()
+        if status == "closed" and db.scalar(select(exists().where(
+                LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == session_id,
+                LiveQueueToken.status != "cancelled"))):
+            raise ApiError(409, "QUEUE_HAS_WAITING_TOKENS", "Resolve the waiting tokens before closing this queue.")
         previous = row.status
         row.status = status
         row.version += 1
@@ -117,5 +133,86 @@ def install_live_queue_routes(app: FastAPI) -> None:
         audit(db, tenant_id, user_id, "queue_session_changed", row.id,
               {"from": previous, "to": status, "version": row.version})
         result = view(row)
+        db.commit()
+        return result
+
+
+    def token_view(row: LiveQueueToken) -> WaitingTokenView:
+        return WaitingTokenView(id=row.id, token_number=row.token_number, status=row.status, version=row.version)
+
+    def session_for_token(db: Session, tenant_id: UUID, session_id: UUID) -> LiveQueueSession:
+        row = db.scalar(select(LiveQueueSession).where(LiveQueueSession.id == session_id,
+            LiveQueueSession.tenant_id == tenant_id))
+        if row is None:
+            raise unavailable()
+        return row
+
+    @app.get("/api/v1/queue/sessions/{session_id}/tokens", responses=SERVICE_ERRORS)
+    def waiting_tokens(session_id: UUID, user_id: Principal, db: Database,
+                       tenant_id: TenantSelector) -> list[WaitingTokenView]:
+        authorize(db, tenant_id, user_id, write=False)
+        session_for_token(db, tenant_id, session_id)
+        query = select(LiveQueueToken).where(LiveQueueToken.tenant_id == tenant_id,
+            LiveQueueToken.session_id == session_id, LiveQueueToken.status == "waiting")
+        return [token_view(row) for row in db.scalars(query.order_by(LiveQueueToken.token_number).limit(100))]
+
+    @app.post("/api/v1/queue/sessions/{session_id}/tokens", status_code=201, responses=SERVICE_ERRORS)
+    def issue_waiting_token(session_id: UUID, user_id: Principal, db: Database,
+                            tenant_id: TenantSelector, key: Key) -> WaitingTokenView:
+        # Same tenant-first lock as reservation checkout and queue state actions.
+        authorize(db, tenant_id, user_id, write=False)
+        lane = session_for_token(db, tenant_id, session_id)
+        previous = db.scalar(select(LiveQueueToken).where(
+            LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == session_id,
+            LiveQueueToken.issued_by == user_id, LiveQueueToken.idempotency_key == key))
+        if previous is not None:
+            return token_view(previous)
+        if lane.status == "closed":
+            raise ApiError(409, "QUEUE_CLOSED", "This queue is closed.")
+        tenant = db.get(Tenant, tenant_id)
+        service = db.scalar(select(Service.id).where(Service.tenant_id == tenant_id,
+                                                   Service.id == lane.service_id, Service.active))
+        if tenant is None or service is None:
+            raise unavailable()
+        if lane.business_date != datetime.now(UTC).astimezone(ZoneInfo(tenant.timezone)).date():
+            raise ApiError(409, "QUEUE_DAY_CHANGED", "Resolve the previous day's queue before taking new walk-ins.")
+        for waiting_only, limit, code, message in (
+            (True, 100, "QUEUE_WAITING_LIMIT", "This queue is at its waiting-token limit."),
+            (False, 500, "QUEUE_ISSUE_LIMIT", "This session has reached its token issue limit."),
+        ):
+            count_query = select(func.count()).select_from(LiveQueueToken).where(
+                LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == session_id)
+            if waiting_only:
+                count_query = count_query.where(LiveQueueToken.status == "waiting")
+            if (db.scalar(count_query) or 0) >= limit:
+                raise ApiError(409, code, message)
+        # Reuse reservation numbering. A general token is not a slot allocation.
+        number = db.execute(update(Tenant).where(Tenant.id == tenant_id)
+                            .values(last_booking_token=Tenant.last_booking_token + 1)
+                            .returning(Tenant.last_booking_token)).scalar_one()
+        row = LiveQueueToken(id=uuid4(), tenant_id=tenant_id, session_id=session_id, issued_by=user_id,
+                             token_number=number, idempotency_key=key, status="waiting", version=1)
+        db.add(row)
+        audit(db, tenant_id, user_id, "waiting_token_issued", row.id, {"session_id": str(session_id)})
+        result = token_view(row)
+        db.commit()
+        return result
+
+    @app.patch("/api/v1/queue/sessions/{session_id}/tokens/{token_id}/cancel", responses=SERVICE_ERRORS)
+    def cancel_waiting_token(session_id: UUID, token_id: UUID, payload: ChangeWaitingToken,
+                             user_id: Principal, db: Database, tenant_id: TenantSelector) -> WaitingTokenView:
+        authorize(db, tenant_id, user_id, write=False)
+        session_for_token(db, tenant_id, session_id)
+        row = db.scalar(select(LiveQueueToken).where(LiveQueueToken.tenant_id == tenant_id,
+            LiveQueueToken.session_id == session_id, LiveQueueToken.id == token_id).with_for_update())
+        if row is None:
+            raise unavailable()
+        if row.version != payload.expected_version or row.status != "waiting":
+            raise ApiError(409, "TOKEN_CHANGED", "This waiting token has changed. Refresh before retrying.")
+        row.status = "cancelled"
+        row.version += 1
+        row.cancelled_at = datetime.now(UTC)
+        audit(db, tenant_id, user_id, "waiting_token_cancelled", row.id, {"session_id": str(session_id)})
+        result = token_view(row)
         db.commit()
         return result

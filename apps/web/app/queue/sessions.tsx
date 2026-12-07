@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Service, Session, Tenant } from "../../lib/schedule-api";
+import { WaitingTokens } from "./waiting-tokens";
 
 type Lane = { id:string; service_id:string; business_date:string; status:"open"|"paused"|"closed"; version:number };
 type Action = "pause"|"resume"|"close";
@@ -76,7 +77,7 @@ export function LiveQueueSessions({session,tenant,onExpired}:{
   return <details className="sq-panel" onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>Service queue sessions</summary>
     <div className="sq-form">
-      <p>Manage the service queue session. This does not issue tokens, assign a counter, or change reservations.</p>
+      <p>Manage the service queue and its waiting tokens. Existing appointments stay unchanged; counter dispatch is not enabled here yet.</p>
       {error&&<p className="sq-error" role="alert">{error}</p>}
       {notice&&<p className="sq-positive" role="status">{notice}</p>}
       {open&&lanes===null&&!error&&<p role="status">Loading queue sessions.</p>}
@@ -89,6 +90,9 @@ export function LiveQueueSessions({session,tenant,onExpired}:{
             :<button type="button" className="sq-outline" disabled={busy} onClick={()=>change(lane,"resume")}>Resume session</button>}
           <button type="button" className="sq-outline" disabled={busy} onClick={()=>change(lane,"close")}>Close session</button>
         </div>}
+        <WaitingTokens session={session} tenant={tenant} laneId={lane.id}
+          serviceName={services.find(service=>service.id===lane.service_id)?.name??"this service"}
+          disabled={busy} onExpired={onExpired}/>
       </div>)}
       {manager&&lanes&&<form className="sq-form" onSubmit={start}>
         <label>Service to open<select name="service" required disabled={busy||!eligible.length}>

@@ -94,3 +94,7 @@ Added scoped creation, list and explicit assignment/removal with audit records. 
 ## 2026-12-07: Live queue session lifecycle
 
 Verified tenant-local business dates, cross-tenant rejection, stale versions, terminal closure, preservation of appointment slots, and concurrent session opening with PostgreSQL enforcing one open or paused lane per service. Full backend suite at the counter checkpoint: 64 passed. After adding session controls, migration `0012_live_queue_sessions` and Alembic drift check passed on the disposable test database only; 12 targeted tests passed. Backend lint and types, web strict lint and types, production build, 19 web unit tests, and all 13 synthetic Chrome tests passed. No live migration or deployment.
+
+## 2026-12-07: General waiting-token admission
+
+Tested concurrent issuance and same-key replay, authorized cancellation using the expected version, cross-tenant rejection, and protection of an already confirmed appointment. Verified the staff browser issue-and-cancel workflow. Migration and drift checks used only the disposable PostgreSQL database. No development database changes, merge, push or deployment.

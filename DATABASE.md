@@ -57,3 +57,7 @@ Revision `0005_booking_token_counter` adds `tenants.last_booking_token`. It seed
 ## Revision 0012: Live service queue sessions
 
 `live_queue_sessions` records service, business date, lifecycle state, optimistic version, and closure time. Composite tenant/service foreign keys, an active-session partial uniqueness constraint, and bounded per-tenant operations enforce one open or paused session per service and preserve closed history. Service session state does not change any existing appointments, walk-in reserves, or token allocations.
+
+## Revision 0013: General waiting tokens
+
+`live_queue_tokens` enforces composite session/issuer tenant consistency, unique tenant token numbers, per-issuer/session retry keys, valid versions and auditable cancellation. Allocation uses the same atomic tenant token counter as reservations; waiting admission does not write to appointment slots or reservations. No customer PII is stored in the token. Authorization and allocation use the existing tenant-first lock.

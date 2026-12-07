@@ -68,3 +68,9 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 - Owners and managers can open, pause, resume and close an individual service's queue session in Queue Command. Reception can view current sessions. A paused session still prevents a second session opening for the same service; closing a session does not change existing slots or reservations.
 - Static backend checks passed. The prior full counter checkpoint passed 64 backend tests; the queue-session migration, schema drift check and 12 focused PostgreSQL and contract tests passed afterward. Web strict lint, types, production build, 19 unit tests and 13 Chrome tests passed.
 - Next: add general waiting token admission and counter dispatch with an explicit same-tenant/service policy, protection against duplicate assignment and respect for reserved appointments. The new controls do not yet route tokens or enable kiosk/public displays.
+
+## Phase 1: General walk-in waiting tokens
+
+- Reception and other authorized queue staff can issue and cancel anonymous general waiting tokens from Queue Command. No appointment interval is consumed; numbering shares the existing atomic tenant counter. One key per request gives a retry-safe result. Staff lists are bounded and reveal no customer identity.
+- Migration `0013_live_waiting_tokens` and schema drift check passed on the disposable database. Backend lint, mypy and two focused PostgreSQL tests passed. Strict web lint, production build (including types), and two focused Chrome tests passed. Latest full backend was 65 tests on the preceding checkpoint.
+- Next: link eligible waiting tokens to authenticated assigned counters and enforce existing appointment capacity in the same transaction. No live migration or Phase 1 completion.

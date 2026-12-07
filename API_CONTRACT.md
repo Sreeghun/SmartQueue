@@ -73,3 +73,7 @@ See [Counter OpenAPI draft](docs/counter.openapi.draft.json). Owners and manager
 ## Live service queue sessions (draft)
 
 The [queue session OpenAPI draft](docs/live-queue.openapi.draft.json) defines staff listing, manager opening, and versioned pause/resume/close. Scope comes from the authenticated tenant context. Business date comes from the server in the tenant's timezone. A closed session cannot reopen; its service can open another session. This does not modify appointment reservations or allocate a token.
+
+## General reception waiting tokens
+
+Staff with existing queue permissions can list waiting tokens for an authorized service session, issue an anonymous waiting token with `Idempotency-Key`, or cancel a waiting token using its expected version. Admission is bounded (100 waiting and 500 total per session) and does not allocate an appointment. Same-key replay returns the same token, including its current status. Paused sessions accept waiting tokens; closed or previous-business-date sessions reject new admissions. Closing requires no remaining waiting tokens. Guest/self-service and counter dispatch are not active.

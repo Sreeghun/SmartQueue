@@ -33,3 +33,7 @@ Customer discovery, booking month calendar and split review, operations sidebar/
 ## Phase 01 access screens
 
 The new account and staff access gates use the existing dark design system, clear role-denied and retry states, labelled OTP fields, and countdowns. Complete onboarding, profile editing, privileged MFA and native authentication design remain open.
+
+## Core candidate UI
+
+Owner staff management and audit, identity-bound invitations in Account, recurring policy edit/resume, business-local paged calendar, owner profile editor, customer profile/favorite and verified rating controls are integrated into the existing design system. New browser rendering and full premium visual acceptance are still pending.

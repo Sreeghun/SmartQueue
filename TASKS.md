@@ -42,3 +42,9 @@ Frontend-only candidate based on `4f73d21`; 15 web and 2 mobile unit tests passe
 ## Phase 01 browser identity candidate
 
 See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 report](docs/phase-01-authentication.md) for exact scope, completed source changes, local verification requirements and remaining work. Do not mark authentication or production readiness complete.
+
+## Core platform candidate (delivery Phase 1, incomplete)
+
+- Source implemented: staff invitation/accept/revoke and audit; recurring rule revisions/resume; day-paged staff calendar; batched slot reads; public business profiles, saved businesses, verified numeric ratings.
+- Verification: selected tests passed in available environment; full PostgreSQL, frontend build/lint and browser verification pending.
+- Still open: platform business/credential approval, MFA and native sessions, granular roles/counter staff, family/group/multi-service bookings, resource and branch capacity, true waitlist/expiring offers, schedule withdrawal/rescheduling with consent, complete walk-in counters/kiosk/printed and QR tokens, secure media/scanning and photos, dedicated discovery/maps/price details, remaining UI/animations, and load testing.

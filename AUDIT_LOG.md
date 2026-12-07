@@ -69,3 +69,14 @@ Queue/security review increment: 25 selected Python tests and 12 Node tests pass
 Reconstructed the uploaded `b0f5954` archive plus seven uncommitted Codex files. Preserved its calendar component, CSS, receptionist selection callback, browser fixture and launcher documentation; inserted the recurring studio before the calendar. The calendar still displays only the loaded (up to 100) staff intervals, not full rolling capacity. Date-scoped staff calendar retrieval is a follow-up. Combined runtime verification remains pending.
 
 - Tenant lock-order correction: 54 backend tests passed. No new PostgreSQL errors reported during live verification.
+
+## Core platform candidate
+
+Base: uploaded archive commit `2c4c1a7cee214189f5ca3eb6ba608309da9cc1eb`. Implemented staff invitations, revocation, audit, recurring policy changes, day paging, batched slot reads, profile, favorites and ratings. Selected Python tests: 32 passed, 15 skipped (no PostgreSQL). Web units: 19 passed under available Node 22.16 with checked-in design-token package linked; mobile units: 2 passed. Migration SQL rendering and Python compile checks passed. Framework lint/types/builds, Playwright, migration execution/drift, load and native runtime verification remain open. No live data or external service touched.
+
+## 2026-12-07: Candidate validated on Windows in isolation
+
+- Checked the downloaded 31-file manifest against the named source baseline and staged only source files. The bundled installer was not executed. The main checkout and the development database were not touched.
+- Fixed React lint failures by deferring Operations form helpers to the submit event. Lint rules remain enabled.
+- Backend lint/types, both migrations against the disposable localhost test database, and schema drift check passed. Targeted staff access, discovery, recurring and contract checks: 14 passed.
+- Web lint, 19 unit tests, production Webpack build, standalone web type check and all 10 existing candidate Chrome tests passed. Browser fixtures were synthetic. No native device or production verification.

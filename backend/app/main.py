@@ -576,6 +576,11 @@ def configure_schedule() -> None:
                            allow_headers=["Authorization", "Content-Type", "X-Tenant-ID", "Idempotency-Key",
                                           WEB_HEADER, SESSION_HEADER],
                            allow_credentials=True, expose_headers=["Retry-After"])
+    from .discovery_api import install_discovery_routes
+    from .staff_api import install_staff_routes
+
+    install_discovery_routes(app)
+    install_staff_routes(app)
     install_schedule_routes(app)
     install_schedule_event_routes(app)
 

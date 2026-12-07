@@ -57,3 +57,10 @@ Owner-approved feature expansion is recorded in [scope](docs/expanded-product-sc
 Recurring rules are one per professional, one service per rule, immutable, and generate 7–60 days ahead (maximum 2,000 intervals per rule). Owner/manager authorization and tenant composite FKs protect resource selection. The background worker uses the existing tenant lock and never overwrites or removes an interval, even on conflict. A stopped rule cannot yet be edited/resumed/replaced; existing published capacity remains. Closure dates exclude newly generated intervals only. Ambiguous DST days are skipped and counted. A future reviewed change must model slot provenance, safe editing and consent-based recovery before modifying existing capacity. Public date filtering uses business-local dates and returns up to 100 intervals; one representative available slot per business avoids domination by a single busy schedule. Pagination, service-specific cross-date search, verified photographs and broader discovery are open.
 
 - Acquire tenant and membership locks in a consistent order while preserving authorization checks.
+
+## Core candidate decisions
+
+- Bind staff invites to the existing verified identity digest; accept in account, with no paid email/SMS delivery. Only owners invite/revoke manager and receptionist access, no owner or platform-admin elevation. Preserve the tenant-first lock order.
+- Recurring rule revisions only govern new capacity; existing published intervals are not withdrawn automatically. Stopped rules require explicit resume. Calendar retrieves bounded pages for the selected business-local date.
+- Public profile descriptions/location are business-provided, not verified credentials. Numeric reviews are tied to completed self-bookings; no unmoderated free-text patient feedback or fabricated ratings.
+- Package source plus manifest-guarded installer; retain existing Git history, local secrets, Docker volumes and unrelated files. No paid integrations.

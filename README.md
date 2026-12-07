@@ -40,3 +40,7 @@ After local isolated verification and an explicit backed-up development migratio
 ## Browser login and account access (Phase 01 candidate)
 
 Use the same loopback host consistently. `/account` manages active sessions and pending business applications; a customer-only account cannot open the staff workspace. The browser uses an HttpOnly cookie while mobile retains bearer authentication. Production requires HTTPS and `SMARTQUEUE_WEB_ORIGIN` set to the canonical HTTPS origin, an approved same-origin proxy and real OTP delivery. See [Phase 01 report](docs/phase-01-authentication.md).
+
+## Core platform candidate
+
+See `docs/core-platform-candidate.md` for implemented workflows, verification and remaining release gates. The separately packaged guarded updater checks the exact baseline, copies only changed source files, runs the existing test workflow, and optionally backs up/migrates the local development DB and starts the services. Do not overwrite the live checkout wholesale.

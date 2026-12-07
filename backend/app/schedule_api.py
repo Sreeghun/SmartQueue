@@ -7,13 +7,14 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Header, Query
 from pydantic import AwareDatetime, Field, StringConstraints
-from sqlalchemy import exists, func, select, update
+from sqlalchemy import exists, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from .models import Professional, RecurringSchedule, ScheduleBooking, ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, Tenant
 from .recurring import NewRecurring, RecurringPolicy, RecurringView, materialize
 from .schemas import ApiSchema
 from .scheduling import Forecast, ForecastItem, deadline_risk, forecast, generate_intervals, overlaps
+from .staff_api import audit
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
@@ -161,6 +162,17 @@ def install_schedule_routes(app: FastAPI) -> None:
             items.append(ForecastItem(key, slot.starts_at, slot.duration_min, slot.buffer_min))
         return forecast(items, now)[key]
 
+    def make_slot_view(slot: ScheduleSlot, tenant: Tenant, professional: Professional,
+                       service: Service, taken: bool, projected: Forecast, now: datetime) -> SlotView:
+        return SlotView(id=slot.id, tenant_id=tenant.id, professional_id=professional.id, service_id=service.id,
+                        business=tenant.name, category=tenant.category, timezone=tenant.timezone,
+                        professional=professional.name, specialty=professional.specialty,
+                        service=service.name, starts_at=slot.starts_at, ends_at=slot.ends_at,
+                        duration_min=slot.duration_min, buffer_min=slot.buffer_min, allocation=slot.allocation,
+                        available=not taken and slot.starts_at > now and service.active and professional.active,
+                        published=slot.published, estimated_start=projected.start, estimated_finish=projected.finish,
+                        upper_finish=projected.upper_finish)
+
     def slot_view(db: Session, slot: ScheduleSlot, projection: Forecast | None = None) -> SlotView:
         tenant = db.get(Tenant, slot.tenant_id)
         professional = db.get(Professional, slot.professional_id)
@@ -168,14 +180,37 @@ def install_schedule_routes(app: FastAPI) -> None:
         assert tenant is not None and professional is not None and service is not None
         taken = db.scalar(select(exists().where(ScheduleBooking.slot_id == slot.id,
                                                 ScheduleBooking.status.not_in(("cancelled", "no_show")))))
-        projected = projection or estimate(db, slot)
-        return SlotView(id=slot.id, tenant_id=tenant.id, professional_id=professional.id, service_id=service.id, business=tenant.name, category=tenant.category,
-                        timezone=tenant.timezone, professional=professional.name, specialty=professional.specialty,
-                        service=service.name, starts_at=slot.starts_at, ends_at=slot.ends_at,
-                        duration_min=slot.duration_min, buffer_min=slot.buffer_min, allocation=slot.allocation,
-                        available=not taken and slot.starts_at > datetime.now(UTC) and service.active and professional.active,
-                        published=slot.published, estimated_start=projected.start, estimated_finish=projected.finish,
-                        upper_finish=projected.upper_finish)
+        return make_slot_view(slot, tenant, professional, service, bool(taken),
+                              projection or estimate(db, slot), datetime.now(UTC))
+
+    def slot_views(db: Session, rows: list[ScheduleSlot]) -> list[SlotView]:
+        # A bounded page uses batched lookups rather than per-slot database queries.
+        # The authoritative booking mutation still revalidates availability under lock.
+        if not rows:
+            return []
+        tenants = {t.id: t for t in db.scalars(select(Tenant).where(Tenant.id.in_({s.tenant_id for s in rows})))}
+        professionals = {p.id: p for p in db.scalars(select(Professional).where(
+            Professional.id.in_({s.professional_id for s in rows})))}
+        services = {s.id: s for s in db.scalars(select(Service).where(Service.id.in_({r.service_id for r in rows})))}
+        taken = set(db.scalars(select(ScheduleBooking.slot_id).where(
+            ScheduleBooking.slot_id.in_({s.id for s in rows}), ScheduleBooking.status.not_in(("cancelled", "no_show")))))
+        provider_rows = db.execute(select(ScheduleBooking, ScheduleSlot).join(
+            ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id).where(
+            tuple_(ScheduleSlot.tenant_id, ScheduleSlot.professional_id).in_(
+                {(s.tenant_id, s.professional_id) for s in rows}), ScheduleBooking.status.in_(ACTIVE))).all()
+        active: dict[tuple[UUID, UUID], list[ForecastItem]] = {}
+        for b, s in provider_rows:
+            active.setdefault((s.tenant_id, s.professional_id), []).append(ForecastItem(
+                str(b.id), s.starts_at, s.duration_min, s.buffer_min, b.actual_start, b.expected_end))
+        now = datetime.now(UTC)
+        result = []
+        for slot in rows:
+            items = active.get((slot.tenant_id, slot.professional_id), [])
+            candidate = ForecastItem("candidate", slot.starts_at, slot.duration_min, slot.buffer_min)
+            projected = forecast([*items, candidate], now)["candidate"]
+            result.append(make_slot_view(slot, tenants[slot.tenant_id], professionals[slot.professional_id],
+                services[slot.service_id], slot.id in taken, projected, now))
+        return result
 
     def booking_view(db: Session, b: ScheduleBooking) -> BookingView:
         slot = get_slot(db, b.slot_id, b.tenant_id)
@@ -230,7 +265,7 @@ def install_schedule_routes(app: FastAPI) -> None:
             ids = query.with_only_columns(ScheduleSlot.id, ScheduleSlot.tenant_id).distinct(
                 ScheduleSlot.tenant_id).order_by(ScheduleSlot.tenant_id, ScheduleSlot.starts_at, ScheduleSlot.id).subquery()
             query = select(ScheduleSlot).join(ids, ScheduleSlot.id == ids.c.id)
-        return [slot_view(db, s) for s in db.scalars(query.order_by(ScheduleSlot.starts_at, ScheduleSlot.id).limit(limit))]
+        return slot_views(db, list(db.scalars(query.order_by(ScheduleSlot.starts_at, ScheduleSlot.id).limit(limit))))
 
     def recurring_view(rule: RecurringSchedule) -> RecurringView:
         return RecurringView.model_validate({**rule.policy, "id": rule.id,
@@ -276,6 +311,7 @@ def install_schedule_routes(app: FastAPI) -> None:
             raise error(422, "INVALID_SCHEDULE", str(exc)) from exc
         db.add(row)
         db.flush()
+        audit(db, tenant_id, user_id, "recurring_created", row.id, {})
         result = recurring_view(row)
         db.commit()
         return result
@@ -292,9 +328,62 @@ def install_schedule_routes(app: FastAPI) -> None:
             row.active = False
             row.stopped_by = user_id
             row.stopped_at = datetime.now(UTC)
+            audit(db, tenant_id, user_id, "recurring_stopped", row.id, {})
         result = recurring_view(row)
         db.commit()
         return result
+
+    def update_rule(rule_id: UUID, user_id: UUID, db: Session, tenant_id: UUID,
+                    policy: RecurringPolicy | None) -> RecurringView:
+        staff(db, tenant_id, user_id, {"owner", "manager"})
+        tenant = tenant_lock(db, tenant_id)
+        row = db.scalar(select(RecurringSchedule).where(RecurringSchedule.id == rule_id,
+                                                        RecurringSchedule.tenant_id == tenant_id))
+        if row is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        service = db.get(Service, row.service_id)
+        professional = db.get(Professional, row.professional_id)
+        if service is None or professional is None or not service.active or not professional.active:
+            raise error(409, "RULE_UNAVAILABLE", "The service and professional must be active.")
+        if policy is None and row.active:
+            return recurring_view(row)
+        now = datetime.now(UTC)
+        before = row.policy.copy()
+        if policy is not None:
+            today = now.astimezone(ZoneInfo(tenant.timezone)).date()
+            if policy.first_date > today + timedelta(days=policy.horizon_days - 1):
+                raise error(422, "INVALID_SCHEDULE", "First date must not exceed the rolling horizon.")
+            row.policy = policy.model_dump(mode="json")
+        # Edits are prospective only. Never remove published capacity or bookings.
+        # A stopped rule remains stopped after edit; resume is an explicit operation.
+        try:
+            if row.active or policy is None:
+                materialize(db, row, tenant, service, now)
+            else:
+                from .recurring import plan_rolling
+                plan_rolling(RecurringPolicy.model_validate(row.policy), now,
+                             ZoneInfo(tenant.timezone), service.duration_min)
+        except ValueError as exc:
+            raise error(422, "INVALID_SCHEDULE", str(exc)) from exc
+        if policy is None:
+            row.active = True
+            row.stopped_at = None
+            row.stopped_by = None
+        audit(db, tenant_id, user_id, "recurring_resumed" if policy is None else "recurring_revised",
+              row.id, {} if policy is None else {"previous": before, "next": row.policy})
+        result = recurring_view(row)
+        db.commit()
+        return result
+
+    @app.post("/api/v1/schedule/recurring/{rule_id}/resume", responses=SERVICE_ERRORS)
+    def resume_recurring(rule_id: UUID, user_id: Principal, db: Database,
+                         tenant_id: TenantSelector) -> RecurringView:
+        return update_rule(rule_id, user_id, db, tenant_id, None)
+
+    @app.patch("/api/v1/schedule/recurring/{rule_id}", responses=SERVICE_ERRORS)
+    def revise_recurring(rule_id: UUID, payload: RecurringPolicy, user_id: Principal, db: Database,
+                         tenant_id: TenantSelector) -> RecurringView:
+        return update_rule(rule_id, user_id, db, tenant_id, payload)
 
     @app.post("/api/v1/schedule/slots/generate", status_code=201, responses=SERVICE_ERRORS)
     def generate_slots(payload: GenerateSlots, user_id: Principal, db: Database,
@@ -388,11 +477,25 @@ def install_schedule_routes(app: FastAPI) -> None:
         return result
 
     @app.get("/api/v1/schedule/slots", responses=SERVICE_ERRORS)
-    def slots(user_id: Principal, db: Database, tenant_id: TenantSelector) -> list[SlotView]:
+    def slots(user_id: Principal, db: Database, tenant_id: TenantSelector, day: date | None = None,
+              limit: Annotated[int, Query(ge=1, le=100)] = 100,
+              offset: Annotated[int, Query(ge=0, le=5000)] = 0) -> list[SlotView]:
         staff(db, tenant_id, user_id, operators)
-        return [slot_view(db, s) for s in db.scalars(select(ScheduleSlot).where(
-            ScheduleSlot.tenant_id == tenant_id, ScheduleSlot.ends_at >= datetime.now(UTC))
-            .order_by(ScheduleSlot.starts_at, ScheduleSlot.id).limit(100))]
+        query = select(ScheduleSlot).where(ScheduleSlot.tenant_id == tenant_id)
+        if day is None:
+            query = query.where(ScheduleSlot.ends_at >= datetime.now(UTC))
+        else:
+            tenant = db.get(Tenant, tenant_id)
+            assert tenant is not None
+            zone = ZoneInfo(tenant.timezone)
+            today = datetime.now(UTC).astimezone(zone).date()
+            if not today - timedelta(days=366) <= day <= today + timedelta(days=366):
+                return []
+            begin = datetime.combine(day, time.min, zone).astimezone(UTC)
+            end = datetime.combine(day + timedelta(days=1), time.min, zone).astimezone(UTC)
+            query = query.where(ScheduleSlot.starts_at >= begin, ScheduleSlot.starts_at < end)
+        return slot_views(db, list(db.scalars(query.order_by(
+            ScheduleSlot.starts_at, ScheduleSlot.id).offset(offset).limit(limit))))
 
     def book(payload: NewBooking, user_id: UUID, db: Session, key: str,
              tenant_id: UUID | None) -> BookingView:

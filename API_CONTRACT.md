@@ -53,3 +53,10 @@ See `docs/schedule.openapi.draft.json` for the expanded review draft; the origin
 ## Browser session and application candidate
 
 See [web auth contract](docs/web-auth.openapi.draft.json) and [Phase 01 implementation and security decisions](docs/phase-01-authentication.md). Native bearer contract is retained. Cookie-based protected API requests require a browser marker and matching session reference; unsafe requests require a trusted Origin. Production real OTP and approval workflows remain blocked.
+
+## Core platform candidate additions
+
+- Owner-scoped `/staff/members`, `/staff/invitations`, `/staff/audit`, POST `/staff/invitations/{id}/revoke` and `/staff/members/{id}/revoke`; identity-bound `/account/invitations` and POST `/{id}/accept`. No raw identity digest is returned. Invitations expire after seven days; manager and receptionist roles only.
+- PATCH `/schedule/recurring/{id}` revises future generation; POST `/{id}/resume` resumes stopped rules. Existing slots and bookings remain intact. GET `/schedule/slots` accepts business-local `day`, `limit` (1–100), and `offset` (0–5000).
+- GET `/businesses/{id}/profile`, POST `/businesses/profile` (owner/manager), GET `/account/favorites`, POST `/account/favorites/{id}` (desired saved state), and GET/POST `/account/ratings/{booking_id}`. Rating ownership and completed status are derived server-side.
+- See `docs/core-platform.openapi.draft.json`.

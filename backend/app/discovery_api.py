@@ -1,0 +1,127 @@
+"""Public business descriptions, account-private favorites, and verified numeric feedback."""
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import FastAPI, Request
+from pydantic import Field, StringConstraints
+from sqlalchemy import func, select
+
+from .models import BusinessProfile, FavoriteBusiness, ScheduleBooking, Tenant, VerifiedRating
+from .schemas import ApiSchema
+from .staff_api import audit
+
+
+class ProfileInput(ApiSchema):
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
+    locality: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+
+
+class PublicProfile(ProfileInput):
+    id: UUID
+    name: str
+    category: str
+    timezone: str
+    rating: float | None
+    rating_count: int
+
+
+class FavoriteInput(ApiSchema):
+    saved: bool = Field(strict=True)
+
+
+class FavoriteView(ApiSchema):
+    id: UUID
+    name: str
+    category: str
+
+
+class RatingInput(ApiSchema):
+    stars: int = Field(ge=1, le=5, strict=True)
+
+
+def install_discovery_routes(app: FastAPI) -> None:
+    from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, advisory_lock, digest, service_role
+
+    @app.get("/api/v1/businesses/{business_id}/profile", responses=SERVICE_ERRORS)
+    def profile(business_id: UUID, db: Database) -> PublicProfile:
+        tenant = db.scalar(select(Tenant).where(Tenant.id == business_id, Tenant.status == "active"))
+        if tenant is None:
+            raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        data = db.get(BusinessProfile, business_id)
+        average, count = db.execute(select(func.avg(VerifiedRating.stars), func.count()).where(
+            VerifiedRating.tenant_id == business_id)).one()
+        return PublicProfile(id=tenant.id, name=tenant.name, category=tenant.category, timezone=tenant.timezone,
+                             description=data.description if data else "", locality=data.locality if data else "",
+                             rating=round(float(average), 1) if count else None, rating_count=count)
+
+    @app.post("/api/v1/businesses/profile", responses=SERVICE_ERRORS)
+    def save_profile(payload: ProfileInput, user_id: Principal, db: Database,
+                     tenant_id: TenantSelector) -> ProfileInput:
+        if service_role(db, tenant_id, user_id) not in {"owner", "manager"}:
+            raise ApiError(403, "PERMISSION_DENIED", "Permission denied.")
+        row = db.get(BusinessProfile, tenant_id)
+        if row is None:
+            db.add(BusinessProfile(tenant_id=tenant_id, **payload.model_dump()))
+        else:
+            row.description, row.locality = payload.description, payload.locality
+        audit(db, tenant_id, user_id, "business_profile_updated", tenant_id, {})
+        db.commit()
+        return payload
+
+    @app.get("/api/v1/account/favorites", responses=SERVICE_ERRORS)
+    def favorites(user_id: Principal, db: Database) -> list[FavoriteView]:
+        rows = db.scalars(select(Tenant).join(FavoriteBusiness).where(
+            FavoriteBusiness.user_id == user_id).order_by(Tenant.id).limit(100))
+        return [FavoriteView(id=r.id, name=r.name if r.status == "active" else "Unavailable business",
+                             category=r.category if r.status == "active" else "unavailable") for r in rows]
+
+    @app.post("/api/v1/account/favorites/{business_id}", responses=SERVICE_ERRORS)
+    def save_favorite(request: Request, business_id: UUID, payload: FavoriteInput,
+                      user_id: Principal, db: Database) -> FavoriteInput:
+        advisory_lock(db, [digest(request, "favorites", str(user_id))])
+        row = db.get(FavoriteBusiness, (user_id, business_id))
+        if not payload.saved:
+            if row is not None:
+                db.delete(row)
+        elif row is None:
+            tenant = db.scalar(select(Tenant.id).where(Tenant.id == business_id, Tenant.status == "active"))
+            if tenant is None:
+                raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+            count = db.scalar(select(func.count()).select_from(FavoriteBusiness).where(
+                FavoriteBusiness.user_id == user_id)) or 0
+            if count >= 100:
+                raise ApiError(409, "FAVORITE_LIMIT", "Saved business limit reached.")
+            db.add(FavoriteBusiness(user_id=user_id, tenant_id=business_id))
+        db.commit()
+        return payload
+
+    @app.get("/api/v1/account/ratings/{booking_id}", responses=SERVICE_ERRORS)
+    def my_rating(booking_id: UUID, user_id: Principal, db: Database) -> dict[str, int | None]:
+        booking = db.scalar(select(ScheduleBooking.id).where(ScheduleBooking.id == booking_id,
+            ScheduleBooking.customer_id == user_id, ScheduleBooking.status == "completed"))
+        if booking is None:
+            raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        row = db.get(VerifiedRating, booking_id)
+        return {"stars": row.stars if row else None}
+
+    @app.post("/api/v1/account/ratings/{booking_id}", responses=SERVICE_ERRORS)
+    def rate(booking_id: UUID, payload: RatingInput, user_id: Principal, db: Database) -> RatingInput:
+        # No customer/tenant supplied by the client. The completed booking is the proof.
+        tenant_id = db.scalar(select(ScheduleBooking.tenant_id).where(ScheduleBooking.id == booking_id,
+            ScheduleBooking.customer_id == user_id, ScheduleBooking.status == "completed"))
+        if tenant_id is None:
+            raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        # Match scheduling mutation order: tenant first, then reservation.
+        tenant = db.scalar(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update())
+        booking = db.scalar(select(ScheduleBooking).where(ScheduleBooking.id == booking_id,
+            ScheduleBooking.tenant_id == tenant_id, ScheduleBooking.customer_id == user_id,
+            ScheduleBooking.status == "completed").with_for_update())
+        if tenant is None or booking is None:
+            raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        row = db.get(VerifiedRating, booking_id)
+        if row is None:
+            db.add(VerifiedRating(booking_id=booking_id, tenant_id=booking.tenant_id, stars=payload.stars))
+        else:
+            row.stars = payload.stars
+        db.commit()
+        return payload

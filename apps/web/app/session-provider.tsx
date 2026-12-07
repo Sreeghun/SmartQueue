@@ -11,6 +11,7 @@ type SessionContextValue = {
   unavailable: boolean;
   logoutPending: boolean;
   setSession: (session: Session) => void;
+  refreshSession: () => Promise<void>;
   signOut: (reference: string) => void;
   expireSession: (reference: string) => void;
 };
@@ -120,8 +121,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const timer = window.setTimeout(() => expireSession(session.session_id), Math.min(remaining, 2_147_483_647));
     return () => window.clearTimeout(timer);
   }, [session, expireSession]);
-  const value = useMemo(() => ({ session, epoch, checking, unavailable, logoutPending, setSession, expireSession, signOut }),
-    [session, epoch, checking, unavailable, logoutPending, setSession, expireSession, signOut]);
+  const value = useMemo(() => ({ session, epoch, checking, unavailable, logoutPending, setSession, refreshSession: refresh, expireSession, signOut }),
+    [session, epoch, checking, unavailable, logoutPending, setSession, refresh, expireSession, signOut]);
   return <SessionContext.Provider value={value}>
     {warning && <div role="status" className="wf-session-warning">{warning} {logoutPending
       ? <button className="sq-outline" onClick={() => { if (pendingLogout.current) signOut(pendingLogout.current); }}>Retry sign out</button>

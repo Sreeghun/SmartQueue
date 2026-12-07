@@ -16,6 +16,12 @@ This registry preserves the complete approved product vision and phase grouping.
 | 10 Payments | Optional deposits, payments/refunds and SaaS subscription billing, authoritative server price/tax/currency/total snapshots (integer minor units), provider verification, order/amount/currency reconciliation, idempotency/replay/authorization, audit, no raw card/CVV, no trust in client payment success. | Pending; no real provider or transaction activation without approval. |
 | 11 Production | CI/CD, HTTPS, infrastructure, scalable deployment, accessibility and Android/iOS native testing, load/stress/spike/soak/failover, vulnerability/secret scans, privacy/retention/compliance, branding clearance, monitoring, backups/restore/incident response, independent penetration testing, pilot and release. | Local environment and automated checks exist; production acceptance pending. |
 
+## Final three delivery phases
+
+The numbered rows above remain detailed engineering tracks, not separate user deliveries. Delivery Phase 1 covers tracks 01–05 plus core business operations from 07 (security, performance, reliability and premium design are continuous). Delivery Phase 2 covers tracks 06, 08–10 and remaining analytics/platform administration from 07. Delivery Phase 3 covers track 11 and final cross-platform integration and release verification. No approved feature is removed.
+
+Baseline 2c4c1a7 had 89 passing tests across the user's prior local runs. This core candidate adds identity-bound staff invitations and revocation, owner-only audit retrieval, prospective recurring-policy revisions and resumption, date-specific paged calendar, public business descriptions, private favorites, and completed-booking numeric ratings. New PostgreSQL integration tests and full framework verification are pending. Neither delivery Phase 1 nor production readiness is complete. See [core platform candidate](core-platform-candidate.md).
+
 ## Mandatory cross-phase gates
 
 - **Security:** server-side role, ownership and tenant enforcement, least privilege, MFA privileged roles, session controls, encryption and secrets outside repo, SQL/XSS/CSRF/command/path/prompt injection protection, malicious upload quarantine, dependency/secret scanning, abuse/rate limits, replay protection, concurrency, payment integrity and redacted logs. Review each increment; no weakened tests or insecure shortcuts. Independent penetration testing before production.

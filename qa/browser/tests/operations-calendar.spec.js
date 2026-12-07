@@ -8,8 +8,11 @@ test('staff calendar filters capacity and opens reception booking on a narrow sc
     starts_at: starts, duration_min: 30, buffer_min: 5, allocation: 'walk_in',
     published: false, available: true, timezone: 'Asia/Kolkata',
   };
+  const fetchedDays = [];
   await page.route('**/api/v1/**', async route => {
-    const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace('/api/v1', '');
+    if (path === '/schedule/slots') fetchedDays.push(url.searchParams.get('day'));
     if (path === '/auth/web/session') return route.fulfill({ status: 401, json: { message: 'Not signed in' } });
     const fixture = {
       '/auth/login': { challenge_id: 'calendar-fixture' },
@@ -29,11 +32,13 @@ test('staff calendar filters capacity and opens reception booking on a narrow sc
   await page.getByRole('button', { name: 'Verify code' }).click();
   const calendar = page.getByRole('region', { name: 'Appointment calendar' });
   await expect(calendar.getByText('Test professional · Test service')).toBeVisible();
+  expect(fetchedDays[0]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   await calendar.getByLabel('Capacity').selectOption('appointment');
   await expect(calendar.getByText('No loaded intervals', { exact: false })).toBeVisible();
   await calendar.getByLabel('Capacity').selectOption('walk_in');
   await calendar.getByRole('button', { name: 'Next week' }).click();
   await expect(calendar.getByText('No loaded intervals', { exact: false })).toBeVisible();
+  expect(fetchedDays.at(-1)).not.toBe(fetchedDays[0]);
   await calendar.getByRole('button', { name: 'Today' }).click();
   await calendar.getByRole('button', { name: 'Reserve at reception' }).click();
   await expect(page.getByLabel('Reserved interval')).toHaveValue('calendar-slot');

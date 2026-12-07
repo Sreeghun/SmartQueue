@@ -117,6 +117,7 @@ class ScheduleSlot(CreatedAt, Base):
         CheckConstraint("duration_min > 0 AND buffer_min >= 0", name="ck_slot_duration"),
         CheckConstraint("allocation IN ('appointment', 'walk_in', 'recovery')", name="ck_slot_allocation"),
         Index("ix_slot_provider_start", "tenant_id", "professional_id", "starts_at"),
+        Index("ix_slot_tenant_day", "tenant_id", "starts_at", "id"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
@@ -206,3 +207,57 @@ class RecurringSchedule(CreatedAt, Base):
     existing: Mapped[int] = mapped_column(server_default="0")
     conflicts: Mapped[int] = mapped_column(server_default="0")
     skipped_days: Mapped[int] = mapped_column(server_default="0")
+
+
+class StaffInvitation(CreatedAt, Base):
+    __tablename__ = "staff_invitations"
+    __table_args__ = (
+        CheckConstraint("role IN ('manager', 'receptionist')", name="ck_staff_invite_role"),
+        CheckConstraint("status IN ('pending', 'accepted', 'revoked')", name="ck_staff_invite_status"),
+        Index("ix_staff_invite_identity", "identity_digest", "status", "expires_at"),
+        Index("ix_staff_invite_tenant", "tenant_id", "status"),
+        Index("uq_staff_invite_pending", "tenant_id", "identity_digest", unique=True,
+              postgresql_where=text("status = 'pending'")),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    identity_digest: Mapped[str] = mapped_column(String(64))
+    role: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    invited_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class WorkspaceAudit(CreatedAt, Base):
+    __tablename__ = "workspace_audit"
+    __table_args__ = (Index("ix_workspace_audit_tenant_created", "tenant_id", "created_at", "id"),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(String(48))
+    subject_id: Mapped[UUID] = mapped_column()
+    detail: Mapped[dict[str, object]] = mapped_column(JSONB)
+
+
+class BusinessProfile(Base):
+    __tablename__ = "business_profiles"
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
+    description: Mapped[str] = mapped_column(String(1000))
+    locality: Mapped[str] = mapped_column(String(200))
+
+
+class FavoriteBusiness(CreatedAt, Base):
+    __tablename__ = "favorite_businesses"
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
+
+
+class VerifiedRating(CreatedAt, Base):
+    __tablename__ = "verified_ratings"
+    __table_args__ = (
+        CheckConstraint("stars BETWEEN 1 AND 5", name="ck_verified_rating_stars"),
+        Index("ix_verified_rating_tenant", "tenant_id"),
+    )
+    booking_id: Mapped[UUID] = mapped_column(ForeignKey("schedule_bookings.id"), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    stars: Mapped[int] = mapped_column()

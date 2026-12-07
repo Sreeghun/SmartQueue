@@ -52,3 +52,6 @@
 .days span, .days small { font-size: clamp(.65rem, 1.5vw, .85rem); }
 .filter select { min-height: 2.5rem; }
 .empty { padding: 1rem 0; }
+
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-top: 1rem; }
+.pager small { flex: 1 1 8rem; }

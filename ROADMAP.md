@@ -27,3 +27,7 @@ Premium editorial interface candidate: initial customer, operations and mobile c
 ## Phase-based delivery
 
 The [Master Feature Registry](docs/master-feature-registry.md) maps all approved product requirements to eleven integrated phases, with security, load testing and cost controls mandatory across every phase. Phase 01 is in review, not complete.
+
+## Final delivery grouping
+
+Three major deliveries: (1) core platform and premium experience, (2) intelligence, real-time integrations and commercial functionality, (3) production readiness. Smaller engineering increments are internal evidence, not completed delivery phases. The core candidate adds staff access, recurring revision, calendar retrieval and customer discovery foundations; remaining scope is explicitly tracked in `docs/master-feature-registry.md`.

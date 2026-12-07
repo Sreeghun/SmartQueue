@@ -45,3 +45,7 @@ Revision `0005_booking_token_counter` adds `tenants.last_booking_token`. It seed
 ## Revision 0008 recurring availability (review)
 
 `schedule_recurring_rules` stores a validated JSONB recurring policy, tenant/professional/service scope, created/stopped actor references and stop timestamp, active state, next refresh timestamp and last generation counts. Composite foreign keys require resources in the same tenant; unique tenant/professional protects duplicate rules. The due index covers active/next_refresh_at. Existing `schedule_slots` and `schedule_bookings` are unchanged. Recurring generation uses existing tenant-row transaction serialization. No automatic development database migration. Full PostgreSQL runtime and schema drift verification pending.
+
+## Core candidate migrations
+
+`0009_staff_access`: staff invitations (identity HMAC, role, expiry, state; partial unique pending invitation per tenant and identity) and tenant-scoped workspace audit. `0010_business_discovery`: business profiles, user-private favorites, one numeric rating per completed booking and indexed calendar date retrieval. Both are additive. Existing rows and bookings are preserved. Live migration and drift remain local verification gates.

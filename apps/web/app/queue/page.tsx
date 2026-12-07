@@ -2,12 +2,13 @@
 import { Activity, ArrowUpRight, CalendarDays, CheckCircle2, Clock3, Layers3, Moon, RefreshCw, Sun, Ticket, Users } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/schedule-api";
+import { apiBase, ApiFailure, formatTime, localDate, request, tokenLabel } from "../../lib/schedule-api";
 import type { Booking, Session, Tenant } from "../../lib/schedule-api";
 import { SignIn } from "../book/auth";
 
 const roles = new Set(["owner", "manager", "receptionist"]);
 const active = new Set(["confirmed", "checked_in", "serving"]);
+type QueueDay = "today" | "tomorrow" | "upcoming" | "date";
 
 function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant; onExpired:()=>void}) {
   const [rows,setRows] = useState<Booking[]>([]);
@@ -18,13 +19,19 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
   const [updatedAt,setUpdatedAt] = useState<number|null>(null);
   const [query,setQuery] = useState("");
   const [filter,setFilter] = useState("active");
+  const [day,setDay] = useState<QueueDay>("today");
+  const [selectedDate,setSelectedDate] = useState("");
   const generation = useRef(0);
   const mutation = useRef(false);
+  const callAttempt = useRef<{command:string;key:string}|null>(null);
   const invalidateRefresh = useCallback(()=>{generation.current++;},[]);
   const refresh = useCallback(async(signal?:AbortSignal)=>{
     const requestId=++generation.current;
+    if(day==="date"&&!selectedDate)return;
+    const parameters=new URLSearchParams({day});
+    if(day==="date")parameters.set("date",selectedDate);
     try {
-      const data=await request<Booking[]>(apiBase,"/schedule/queue",{token:session.access_token,tenant:tenant.id,signal});
+      const data=await request<Booking[]>(apiBase,`/schedule/queue?${parameters}`,{token:session.access_token,tenant:tenant.id,signal});
       if(signal?.aborted||requestId!==generation.current)return;
       setRows(data);setError("");setLoaded(true);setStale(false);setUpdatedAt(Date.now());
     } catch(e) {
@@ -36,7 +43,7 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
         if(e.status===401)onExpired();
       }
     }
-  },[session,tenant.id,onExpired]);
+  },[session,tenant.id,onExpired,day,selectedDate]);
   useEffect(()=>{
     const c=new AbortController();
     const initial=setTimeout(()=>void refresh(c.signal),0);
@@ -49,7 +56,12 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
     mutation.current=true;setPending(true);setError("");generation.current++;
     try {
       const opts={token:session.access_token,tenant:tenant.id};
-      if(a==="start")await request(apiBase,"/schedule/queue/call-next",{...opts,method:"POST",body:{professional_id:b.slot.professional_id,expected_booking_id:b.id,expected_version:b.version}});
+      if(a==="start"){
+        const body={professional_id:b.slot.professional_id,expected_booking_id:b.id,expected_version:b.version};
+        const command=JSON.stringify(body);
+        if(callAttempt.current?.command!==command)callAttempt.current={command,key:crypto.randomUUID()};
+        await request(apiBase,"/schedule/queue/call-next",{...opts,method:"POST",key:callAttempt.current.key,body});
+      }
       else await request(apiBase,`/schedule/reception-bookings/${b.id}`,{...opts,method:"PATCH",body:{action:a,expected_version:b.version}});
       await refresh();
     } catch(e) {
@@ -61,15 +73,26 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
   const serving=rows.filter(b=>b.status==="serving");
   const completed=rows.filter(b=>b.status==="completed");
   const confirmed=rows.filter(b=>b.status==="confirmed");
+  function changeWindow(next:QueueDay,value:string) {
+    invalidateRefresh();
+    setDay(next);setSelectedDate(value);setRows([]);setLoaded(false);setError("");setUpdatedAt(null);
+  }
   const shown=rows.filter(b=>(filter==="all"||(filter==="active"?active.has(b.status):b.status===filter))&&`${tokenLabel(b.token_number)} ${b.slot.professional} ${b.slot.service}`.toLowerCase().includes(query.toLowerCase()));
   return <>
     <div className="wf-command-head"><div><p className="sq-kicker"><span className="sq-pulse"/> Operations / Service floor</p><h1>Queue command</h1><p>Control arrivals, protected service order and completion from one workspace.</p></div><div className="wf-refresh"><span>{loaded?`Last refreshed ${updatedAt===null?"—":new Date(updatedAt).toLocaleTimeString()}`:"Not connected"}</span><button className="sq-outline" disabled={pending} onClick={()=>void refresh()}><RefreshCw size={16}/> Refresh</button></div></div>
     <div className="wf-command-stats">{[{label:"Reserved",rows:confirmed,Icon:CalendarDays},{label:"Checked in",rows:waiting,Icon:Users},{label:"In service",rows:serving,Icon:Activity},{label:"Completed",rows:completed,Icon:CheckCircle2}].map(({label,rows:items,Icon})=><article className="wf-metric" key={label}><Icon size={21}/><span>{label}</span><strong>{loaded?items.length:"—"}</strong><small>Within displayed queue</small></article>)}</div>
     {error&&<div className="wf-alert" role="alert">{error}</div>}
     {loaded&&stale&&<p role="status">Showing the last successful update. Queue actions are paused until refresh succeeds.</p>}
-    <section className="wf-floor"><div className="wf-floor-head"><div><p className="sq-kicker">Live service floor</p><h2>Reservations & tokens</h2><p>Today and overdue active reservations · up to 100 records · refreshes every 10 seconds.</p></div><Link className="sq-outline" href="/operations">Scheduling studio <ArrowUpRight size={16}/></Link></div>
+    <section className="wf-floor"><div className="wf-floor-head"><div><p className="sq-kicker">Live service floor</p><h2>Reservations & tokens</h2><p>Business timezone: {tenant.timezone} · up to 100 records · refreshes every 10 seconds.</p></div><Link className="sq-outline" href="/operations">Scheduling studio <ArrowUpRight size={16}/></Link></div>
+      <div className="wf-queue-filters">
+        <label>Reservation date <select value={day} disabled={pending} onChange={event=>{
+          const next = event.target.value as QueueDay;
+          changeWindow(next,next==="date" ? selectedDate||localDate(new Date().toISOString(),tenant.timezone) : "");
+        }}><option value="today">Today and overdue</option><option value="tomorrow">Tomorrow</option><option value="upcoming">Upcoming</option><option value="date">Choose a date</option></select></label>
+        {day==="date"&&<label>Business date <input type="date" value={selectedDate} disabled={pending} onChange={event=>changeWindow(day,event.target.value)}/></label>}
+      </div>
       <div className="wf-queue-filters"><input aria-label="Find token or professional" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Find token, service or professional"/><label>Show <select value={filter} onChange={e=>setFilter(e.target.value)}><option value="active">Active reservations</option><option value="all">All displayed records</option><option value="checked_in">Checked in</option><option value="serving">In service</option><option value="completed">Completed</option></select></label></div>
-      {!loaded?<div className="sq-empty" role="status"><Clock3 size={28}/>{error?"Queue unavailable. Refresh to retry.":"Loading queue…"}</div>:shown.length===0?<div className="sq-empty"><Ticket size={32}/><h3>No matching tokens</h3><p>Check your filters or create a reservation in the scheduling studio.</p></div>:<div className="wf-queue-rows">{shown.map(b=><article className="wf-queue-row" key={b.id}>
+      {!loaded?<div className="sq-empty" role="status"><Clock3 size={28}/>{day==="date"&&!selectedDate?"Choose a business date.":error?"Queue unavailable. Refresh to retry.":"Loading queue…"}</div>:shown.length===0?<div className="sq-empty"><Ticket size={32}/><h3>No matching tokens</h3><p>Check your filters or create a reservation in the scheduling studio.</p></div>:<div className="wf-queue-rows">{shown.map(b=><article className="wf-queue-row" key={b.id}>
         <div className="wf-token"><small>QUEUE TOKEN</small><strong>{tokenLabel(b.token_number)}</strong><span>{b.slot.allocation.replaceAll("_"," ")}</span></div>
         <div><span className={`wf-status wf-status-${b.status}`}>{b.status.replaceAll("_"," ")}</span><h3>{b.slot.service}</h3><p>{b.slot.professional}</p></div>
         <div><small>Reserved start</small><strong>{formatTime(b.slot.starts_at,b.slot.timezone)}</strong><small>Estimated finish: {formatTime(b.slot.estimated_finish,b.slot.timezone)}</small>{b.ahead!==null&&<small>{b.ahead} earlier active reservations</small>}</div>

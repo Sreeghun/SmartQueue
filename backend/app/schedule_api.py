@@ -10,7 +10,7 @@ from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
-from .models import Professional, ScheduleBooking, ScheduleEvent, ScheduleSlot, Service, Tenant
+from .models import Professional, ScheduleBooking, ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, Tenant
 from .schemas import ApiSchema
 from .scheduling import Forecast, ForecastItem, deadline_risk, forecast, generate_intervals, overlaps
 
@@ -397,7 +397,7 @@ def install_schedule_routes(app: FastAPI) -> None:
             ScheduleBooking.tenant_id == tenant_id).order_by(ScheduleBooking.created_at.desc()).limit(100))]
 
     def update_booking(booking_id: UUID, payload: BookingAction, user_id: UUID, db: Session,
-                       tenant_id: UUID | None) -> BookingView:
+                       tenant_id: UUID | None, receipt: ScheduleCallReceipt | None = None) -> BookingView:
         q = select(ScheduleBooking).where(ScheduleBooking.id == booking_id)
         q = q.where(ScheduleBooking.customer_id == user_id) if tenant_id is None else q.where(
             ScheduleBooking.tenant_id == tenant_id)
@@ -463,6 +463,9 @@ def install_schedule_routes(app: FastAPI) -> None:
                              action=action, version=b.version))
         db.flush()
         result = booking_view(db, b)
+        if receipt is not None:
+            receipt.response = result.model_dump(mode="json")
+            db.add(receipt)
         db.commit()
         return result
 
@@ -476,23 +479,46 @@ def install_schedule_routes(app: FastAPI) -> None:
         return update_booking(booking_id, payload, user_id, db, tenant_id)
 
     @app.get("/api/v1/schedule/queue", responses=SERVICE_ERRORS)
-    def queue_board(user_id: Principal, db: Database, tenant_id: TenantSelector) -> list[BookingView]:
-        staff(db, tenant_id, user_id, operators)
-        tenant = tenant_lock(db, tenant_id)
-        today = datetime.now(ZoneInfo(tenant.timezone)).date()
-        end = datetime.combine(today + timedelta(days=1), time.min, ZoneInfo(tenant.timezone))
-        start = datetime.combine(today, time.min, ZoneInfo(tenant.timezone))
+    def queue_board(user_id: Principal, db: Database, tenant_id: TenantSelector,
+                    day: Literal["today", "tomorrow", "upcoming", "date"] = "today",
+                    selected_date: Annotated[date | None, Query(alias="date")] = None) -> list[BookingView]:
+        if service_role(db, tenant_id, user_id, lock=False) not in operators:
+            raise error(403, "PERMISSION_DENIED", "Permission denied.")
+        tenant = db.get(Tenant, tenant_id)
+        if tenant is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        if (day == "date") != (selected_date is not None) or selected_date == date.max:
+            raise error(422, "INVALID_QUEUE_DATE", "Supply a valid calendar date only with the custom date filter.")
+        zone = ZoneInfo(tenant.timezone)
+        today = datetime.now(zone).date()
+        target = selected_date or (today + timedelta(days=1) if day in {"tomorrow", "upcoming"} else today)
+        start = datetime.combine(target, time.min, zone)
+        interval = ScheduleSlot.starts_at >= start
+        if day != "upcoming":
+            end = datetime.combine(target + timedelta(days=1), time.min, zone)
+            if day == "today":
+                interval = interval | ScheduleBooking.status.in_(ACTIVE)
+            interval = interval & (ScheduleSlot.starts_at < end)
         rows = db.scalars(select(ScheduleBooking).join(ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id)
-            .where(ScheduleBooking.tenant_id == tenant_id,
-                   ((ScheduleBooking.status.in_(ACTIVE)) & (ScheduleSlot.starts_at < end)) |
-                   ((ScheduleSlot.starts_at >= start) & (ScheduleSlot.starts_at < end)))
+            .where(ScheduleBooking.tenant_id == tenant_id, interval)
             .order_by(ScheduleSlot.starts_at, ScheduleBooking.token_number).limit(100))
         return [booking_view(db, b) for b in rows]
 
     @app.post("/api/v1/schedule/queue/call-next", responses=SERVICE_ERRORS)
     def call_next(payload: CallNext, user_id: Principal, db: Database,
-                  tenant_id: TenantSelector) -> BookingView:
+                  tenant_id: TenantSelector,
+                  key: Annotated[str | None, Header(alias="Idempotency-Key", min_length=1, max_length=128)] = None,
+                  ) -> BookingView:
         staff(db, tenant_id, user_id, operators)
+        receipt = None
+        if key is not None:
+            request_hash = hashlib.sha256(payload.model_dump_json().encode()).hexdigest()
+            recorded = db.get(ScheduleCallReceipt, (tenant_id, user_id, key))
+            if recorded is not None:
+                if recorded.request_hash != request_hash:
+                    raise error(409, "IDEMPOTENCY_CONFLICT", "This key was used for a different queue command.")
+                return BookingView.model_validate(recorded.response)
+            receipt = ScheduleCallReceipt(tenant_id=tenant_id, actor_id=user_id, key=key, request_hash=request_hash)
         row = db.scalar(select(ScheduleBooking).join(ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id)
             .where(ScheduleBooking.tenant_id == tenant_id,
                    ScheduleSlot.professional_id == payload.professional_id,
@@ -504,4 +530,4 @@ def install_schedule_routes(app: FastAPI) -> None:
         if row.status != "checked_in":
             raise error(409, "QUEUE_BLOCKED", "Resolve the active or earlier reservation first.")
         return update_booking(row.id, BookingAction(action="start", expected_version=row.version),
-                              user_id, db, tenant_id)
+                              user_id, db, tenant_id, receipt=receipt)

@@ -26,3 +26,7 @@ M2 scheduling foundation: **REVIEW**. Code, migration, shared client, web and mo
 ## Reservation queue and security increment (review)
 
 Queue/security increment: Windows PostgreSQL verification passed with 46 tests, including 100 simultaneous reservation requests and concurrent call-and-start. The production Next.js build and all Expo exports passed, along with 10 web and two mobile unit tests. Four Chrome smoke tests passed with synthetic intercepted responses for the queue recovery case. Revision `0005_booking_token_counter` and the development startup migration gate are included. General queue sessions, call-next replay, future date filters, recurring policy persistence, Redis failure recovery, hosted CI and native device smoke remain open.
+
+## Parallel Winterfell implementation
+
+Reservation event replay, future-date queue filters and keyed call-next receipts are integrated. Isolated PostgreSQL verification passed 49 tests, including cross-tenant cursor denial, WebSocket replay and revocation, tenant-timezone windows and concurrent call-next replay. Client lint, types and unit tests passed. General walk-in sessions, payment, uploads and production security gates remain open.

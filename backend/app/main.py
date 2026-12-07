@@ -233,20 +233,26 @@ def principal(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(BEARER)],
 ) -> UUID:
-    if credentials is None or not re.fullmatch(r"[A-Za-z0-9_-]{43}", credentials.credentials):
+    if credentials is None:
         raise ApiError(401, "INVALID_SESSION", AUTH_ERROR)
     # Release the authentication connection before FastAPI schedules the endpoint.
     # Holding it across dependencies can exhaust the pool under a burst of requests.
     with Session(request.app.state.engine) as auth_db:
-        user_id = auth_db.scalar(
-            select(AccessSession.user_id).where(
-                AccessSession.token_digest == digest(request, "session", credentials.credentials),
-                AccessSession.expires_at > datetime.now(UTC),
-            ),
-        )
+        user_id = session_user(auth_db, request.app.state.secret, credentials.credentials)
     if user_id is None:
         raise ApiError(401, "INVALID_SESSION", AUTH_ERROR)
     return user_id
+
+
+def session_user(db: Session, secret: bytes, token: str) -> UUID | None:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        return None
+    token_digest = hmac.new(secret, f"session:{token}".encode(), hashlib.sha256).hexdigest()
+    return db.scalar(
+        select(AccessSession.user_id).where(
+            AccessSession.token_digest == token_digest, AccessSession.expires_at > datetime.now(UTC),
+        ),
+    )
 
 
 Principal = Annotated[UUID, Depends(principal)]
@@ -338,13 +344,14 @@ SERVICE_ERRORS = ERROR_RESPONSES | {404: {"model": Error}}
 TenantSelector = Annotated[UUID, Header(alias="X-Tenant-ID")]
 
 
-def service_role(db: Session, tenant_id: UUID, user_id: UUID) -> str:
-    role = db.scalar(
-        select(Membership.role).join(Tenant, Tenant.id == Membership.tenant_id).where(
-            Membership.tenant_id == tenant_id, Membership.user_id == user_id,
-            Membership.status == "active", Tenant.status == "active",
-        ).with_for_update(of=[Membership.tenant_id, Tenant.id]),
+def service_role(db: Session, tenant_id: UUID, user_id: UUID, *, lock: bool = True) -> str:
+    membership = select(Membership.role).join(Tenant, Tenant.id == Membership.tenant_id).where(
+        Membership.tenant_id == tenant_id, Membership.user_id == user_id,
+        Membership.status == "active", Tenant.status == "active",
     )
+    if lock:
+        membership = membership.with_for_update(of=[Membership.tenant_id, Tenant.id])
+    role = db.scalar(membership)
     if role is None:
         raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
     return role
@@ -404,6 +411,7 @@ def configure_schedule() -> None:
     from fastapi.middleware.cors import CORSMiddleware
 
     from .schedule_api import install_schedule_routes
+    from .schedule_events import install_schedule_event_routes
 
     # Same-origin production deployment remains the default. Only loopback previews
     # may use direct cross-origin calls when development is explicitly selected.
@@ -413,6 +421,7 @@ def configure_schedule() -> None:
                            allow_methods=["GET", "POST", "PATCH"],
                            allow_headers=["Authorization", "Content-Type", "X-Tenant-ID", "Idempotency-Key"])
     install_schedule_routes(app)
+    install_schedule_event_routes(app)
 
 
 configure_schedule()

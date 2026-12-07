@@ -19,6 +19,8 @@ On the existing Winterfell Windows setup, use `.\scripts\verify-scheduling.ps1 -
 
 The local launcher `.\scripts\start-dev.ps1` provides `All`, `Backend`, `Web`, `Mobile` and `Status` modes. Backend startup checks the development database revision and stops if a migration is pending. Apply migrations separately only after test verification and a private development database backup. The launcher leaves database volumes intact and does not terminate existing listeners.
 
+Browser access to the staff reservation WebSocket requires exact origins in the backend's comma-separated `SMARTQUEUE_WEB_ORIGINS` setting. For local development, set it to `http://127.0.0.1:3000` if using that origin. Use a trusted HTTPS origin in deployed environments. The authenticated HTTP event feed works without WebSocket configuration.
+
 - Run `python -m pip install -r qa/requirements.lock`, `python docs/check_contract.py`, and `python -m unittest discover -s qa -v` from the repository root.
 - Run `npm ci`, `npm run check`, and `npm run typecheck` from `packages/shared-types`. Regenerate with `npm run generate` after a reviewed API update.
 - Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` from each app directory after its lockfile install.

@@ -1,7 +1,8 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, UniqueConstraint, func, text
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Identity, Index, String, UniqueConstraint, func, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -163,9 +164,20 @@ class ScheduleBooking(CreatedAt, Base):
 
 class ScheduleEvent(CreatedAt, Base):
     __tablename__ = "schedule_events"
+    __table_args__ = (Index("ix_schedule_events_tenant_sequence", "tenant_id", "sequence", unique=True),)
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
     actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     booking_id: Mapped[UUID] = mapped_column(ForeignKey("schedule_bookings.id"))
     action: Mapped[str] = mapped_column(String(32))
     version: Mapped[int] = mapped_column()
+    sequence: Mapped[int] = mapped_column(BigInteger, Identity())
+
+
+class ScheduleCallReceipt(CreatedAt, Base):
+    __tablename__ = "schedule_call_receipts"
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    request_hash: Mapped[str] = mapped_column(String(64))
+    response: Mapped[dict[str, object]] = mapped_column(JSONB)

@@ -6,13 +6,16 @@ test('queue retains the last snapshot on refresh failure and clears it when acce
     json: { access_token: 'browser-fixture', user_id: 'fixture-user' },
   }));
   await page.route('**/api/v1/tenants?*', route => route.fulfill({
-    json: { items: [{ id: 'fixture-tenant', name: 'Test business', role: 'manager' }] },
+    json: { items: [{ id: 'fixture-tenant', name: 'Test business', role: 'manager', timezone: 'Asia/Kolkata' }] },
   }));
   let status = 200;
-  await page.route('**/api/v1/schedule/queue', route => {
+  let selectedDay;
+  await page.route('**/api/v1/schedule/queue?*', route => {
+    selectedDay = new URL(route.request().url()).searchParams.get('day');
     if (status !== 200) return route.fulfill({ status, json: { message: 'Queue unavailable' } });
     return route.fulfill({ json: [{
-      id: 'fixture-reservation', token_number: 42, status: 'confirmed', ahead: null,
+      id: 'fixture-reservation', token_number: selectedDay === 'tomorrow' ? 43 : 42,
+      status: 'confirmed', ahead: null,
       slot: {
         service: 'Consultation', professional: 'Test professional', allocation: 'appointment_only',
         timezone: 'Asia/Kolkata', starts_at: '2026-12-08T08:00:00Z',
@@ -36,9 +39,13 @@ test('queue retains the last snapshot on refresh failure and clears it when acce
   status = 200;
   await refresh.click();
   await expect(checkIn).toBeEnabled();
+  await page.getByLabel('Reservation date').selectOption('tomorrow');
+  await expect(page.getByText('WF-0043')).toBeVisible();
+  expect(selectedDay).toBe('tomorrow');
+  await expect(page.getByText('WF-0042')).toHaveCount(0);
   status = 403;
   await refresh.click();
-  await expect(page.getByText('WF-0042')).toHaveCount(0);
+  await expect(page.getByText('WF-0043')).toHaveCount(0);
 });
 
 test('keyboard users can skip to the queue workspace', async ({ page }) => {

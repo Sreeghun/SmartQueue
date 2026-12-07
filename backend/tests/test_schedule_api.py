@@ -229,13 +229,23 @@ def test_queue_progress_and_replay(schedule_client: TestClient) -> None:
         return {"professional_id": ids["professional_id"], "expected_booking_id": b["id"], "expected_version": 2}
     assert c.post(path, headers=owner, json=command(reservations[1])).status_code == 409
     first = command(reservations[0])
+    keys = [uuid4().hex for _ in range(4)]
     with ThreadPoolExecutor(max_workers=4) as pool:
-        statuses = list(pool.map(lambda _: c.post(path, headers=owner, json=first).status_code, range(4)))
+        calls = list(pool.map(
+            lambda key: c.post(path, headers=owner | {"Idempotency-Key": key}, json=first), keys,
+        ))
+    statuses = [response.status_code for response in calls]
     assert statuses.count(200) == 1 and statuses.count(409) == 3
+    success = statuses.index(200)
+    replay_headers = owner | {"Idempotency-Key": keys[success]}
     complete = c.patch(f"/api/v1/schedule/reception-bookings/{reservations[0]['id']}", headers=owner,
                        json={"action": "complete", "expected_version": 3})
     assert complete.status_code == 200, complete.text
     assert c.post(path, headers=owner, json=first).status_code == 409
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        replays = list(pool.map(lambda _: c.post(path, headers=replay_headers, json=first), range(4)))
+    assert all(response.status_code == 200 and response.json() == calls[success].json() for response in replays)
+    assert c.post(path, headers=replay_headers, json=command(reservations[1])).json()["code"] == "IDEMPOTENCY_CONFLICT"
     assert c.post(path, headers=owner, json=command(reservations[1])).status_code == 200
 
 

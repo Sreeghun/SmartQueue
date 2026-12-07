@@ -44,3 +44,9 @@ Owner-approved feature expansion is recorded in [scope](docs/expanded-product-sc
 - Use a persisted per-tenant booking counter so allocation requires only an atomic row update and remains safe when historical rows are absent. Keep the unique database constraint as a second guard.
 - Preserve the last authorized queue snapshot during transient refresh errors, disable mutations while it is stale, and clear it on authentication or access failures.
 - Require a separate, backed-up development database migration. The launcher checks schema compatibility before serving requests.
+
+## 2026-12-07 Reservation recovery and date filters
+
+- Provide a PostgreSQL event feed over HTTP and WebSockets so reconnect and manual booking have no Redis dependency. Reservation actions serialize event writes under the tenant row lock. Browser WebSocket origins are allowlisted explicitly.
+- Preserve the queue's default overdue behavior and use tenant-local midnight for future date selections. Queue reads use an authorized read query without taking the staff mutation lock.
+- Store successful keyed call-next responses transactionally and check for replay before stale-version checks. Keep unkeyed requests compatible with the existing guarded command.

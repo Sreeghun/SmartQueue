@@ -31,4 +31,12 @@ See `docs/availability-brand-increment.md` and `docs/schedule.openapi.draft.json
 
 Review draft reservation queue and logout endpoints: `docs/queue-security-increment.md` and `docs/schedule.openapi.draft.json`.
 
-The reservation queue board returns today's reservations and overdue active reservations, up to 100 rows. Call-and-start requires an expected booking ID and version and rejects a stale command. The general queue contract still requires idempotent call-next replay and event recovery.
+The reservation queue board returns up to 100 rows. The default `day=today` includes today's reservations and overdue active reservations. `day=tomorrow` starts and ends at business-local midnight, `day=upcoming` starts at tomorrow's business-local midnight, and `day=date&date=YYYY-MM-DD` selects a business-local calendar date. Supplying or omitting a date for the wrong filter returns 422. Call-and-start requires an expected booking ID and version. With `Idempotency-Key`, the same actor's identical successful command returns the stored result. A changed payload with that key returns 409. Legacy unkeyed requests retain the stale-command guard. The staff queue uses keyed requests.
+
+### Reservation event recovery
+
+`GET /api/v1/schedule/events` uses bearer authentication and `X-Tenant-ID`. Owners, managers and receptionists with active membership can read up to 100 committed reservation events. The response contains `events`, `cursor` and `has_more`. Each event contains `event_id`, `booking_id`, `action`, `version` and UTC `occurred_at`. The projection omits customer identity, raw contact and actor metadata.
+
+Omit the cursor to start at retained history. Continue with the returned cursor until caught up. Cursors are signed and bound to the staff principal and tenant. A rejected cursor requires discarding it, reading a fresh snapshot and replaying retained changes. Clients can deduplicate by event ID and discard older booking versions.
+
+Connect to `/api/v1/schedule/events/ws` and send `{"type":"subscribe","access_token":"…","tenant_id":"…","cursor":"…"}` as the first JSON frame within five seconds. The cursor is optional. The server sends event pages and polls PostgreSQL roughly once per second when caught up. It checks access and session validity on each poll. Invalid cursors return a `resnapshot_required` message and close. Customer and public projections are future work.

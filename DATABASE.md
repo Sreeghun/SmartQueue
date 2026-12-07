@@ -37,3 +37,7 @@ Draft migration `0003_scheduling` adds `schedule_professionals`, `schedule_slots
 Review migration `0004_booking_tokens` adds tenant-unique positive reservation token numbers, backfills existing bookings, and retains booking history.
 
 Revision `0005_booking_token_counter` adds `tenants.last_booking_token`. It seeds each counter from the highest issued number during migration. Reservations increment the counter with a PostgreSQL `UPDATE … RETURNING` inside the booking transaction. The tenant-scoped token uniqueness constraint remains in place.
+
+`0006_schedule_event_sequence` adds a database-generated position and unique tenant-position index to `schedule_events`. Existing rows receive replay positions at migration time. New reservation events are written under the existing tenant lock in the same transaction as the mutation, which preserves committed event order within a tenant. Cross-tenant positions have gaps and imply no cross-tenant ordering guarantee.
+
+`0007_schedule_call_receipts` adds a receipt keyed by tenant, actor and idempotency key. The same booking transaction stores the request fingerprint and response snapshot. The replay path checks current staff authorization before reading a receipt.

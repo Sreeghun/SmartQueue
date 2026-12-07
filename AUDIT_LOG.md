@@ -1,5 +1,11 @@
 # SmartQueue AI audit log
 
+## 2026-12-07 — Reservation events and call-next replay
+
+- Reviewed event and queue API changes in parallel with scheduling and automation workstreams. Added migrations `0006_schedule_event_sequence` and `0007_schedule_call_receipts`.
+- Ran `scripts/verify-scheduling.ps1 -RunClientBuilds -RunBrowser` after the event and date changes. PostgreSQL migration and drift, 49 backend tests, lint and types, web and Expo builds, and four browser tests passed.
+- Ran `scripts/verify-scheduling.ps1` after adding call-next receipts and the concurrency assertions. Migration and drift, 49 backend tests, lint and types, 10 web unit tests and two mobile unit tests passed. No migration was applied to development data.
+
 ## 2026-12-07 — Winterfell queue verification
 
 - Confirmed the primary workspace was on `development/scheduling-increment` at `7cce754` with pending queue, frontend, security and launcher changes. Reviewed the existing changes with independent backend and UI reviewers.

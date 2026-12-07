@@ -69,9 +69,10 @@ class NewWalkIn(ApiSchema):
 
 
 class BookingAction(ApiSchema):
-    action: Literal["check_in", "start", "complete", "cancel", "no_show", "extend"]
+    action: Literal["check_in", "start", "complete", "cancel", "no_show", "extend", "skip"]
     expected_version: int = Field(ge=1, strict=True)
     remaining_min: int | None = Field(default=None, ge=1, le=1440, strict=True)
+    skip_reason: Literal["not_present", "not_ready"] | None = None
 
 
 class ProfessionalView(NewProfessional):
@@ -146,6 +147,9 @@ class BookingView(ApiSchema):
     counter_id: UUID | None = None
 
 
+RELEASED = ("cancelled", "no_show", "skipped")
+
+
 def install_schedule_routes(app: FastAPI) -> None:
     # Import existing app dependencies only after they have been defined.
     from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, advisory_lock, service_role
@@ -211,7 +215,7 @@ def install_schedule_routes(app: FastAPI) -> None:
         service = db.get(Service, slot.service_id)
         assert tenant is not None and professional is not None and service is not None
         taken = db.scalar(select(exists().where(ScheduleBooking.slot_id == slot.id,
-                                                ScheduleBooking.status.not_in(("cancelled", "no_show")))))
+                                                ScheduleBooking.status.not_in(RELEASED))))
         return make_slot_view(slot, tenant, professional, service, bool(taken),
                               projection or estimate(db, slot), datetime.now(UTC))
 
@@ -225,7 +229,7 @@ def install_schedule_routes(app: FastAPI) -> None:
             Professional.id.in_({s.professional_id for s in rows})))}
         services = {s.id: s for s in db.scalars(select(Service).where(Service.id.in_({r.service_id for r in rows})))}
         taken = set(db.scalars(select(ScheduleBooking.slot_id).where(
-            ScheduleBooking.slot_id.in_({s.id for s in rows}), ScheduleBooking.status.not_in(("cancelled", "no_show")))))
+            ScheduleBooking.slot_id.in_({s.id for s in rows}), ScheduleBooking.status.not_in(RELEASED))))
         provider_rows = db.execute(select(ScheduleBooking, ScheduleSlot).join(
             ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id).where(
             tuple_(ScheduleSlot.tenant_id, ScheduleSlot.professional_id).in_(
@@ -273,7 +277,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                                   ScheduleSlot.starts_at > datetime.now(UTC), Tenant.status == "active",
                                   Service.active, Professional.active,
                                   ~exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
-                                                  ScheduleBooking.status.not_in(("cancelled", "no_show")))))
+                                                  ScheduleBooking.status.not_in(RELEASED))))
         if tenant_id is not None:
             query = query.where(ScheduleSlot.tenant_id == tenant_id)
         if day is not None:
@@ -543,7 +547,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                  .where(ScheduleSlot.tenant_id == tenant_id, ScheduleSlot.allocation == "walk_in",
                         ScheduleSlot.starts_at > now, ScheduleSlot.starts_at < end, Service.active, Professional.active,
                         ~exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
-                                        ScheduleBooking.status.not_in(("cancelled", "no_show")))))
+                                        ScheduleBooking.status.not_in(RELEASED))))
         return slot_views(db, list(db.scalars(query.order_by(
             ScheduleSlot.starts_at, ScheduleSlot.id).limit(40))))
 
@@ -621,10 +625,8 @@ def install_schedule_routes(app: FastAPI) -> None:
         return result
 
     def assigned_counter(db: Session, tenant_id: UUID, user_id: UUID, counter_id: UUID,
-                         *, allow_supervisor: bool = False) -> None:
+       ) -> None:
         role = service_role(db, tenant_id, user_id)
-        if allow_supervisor and role in {"owner", "manager"}:
-            return
         if role not in operators | {"counter_staff"} or db.get(
             CounterAssignment, (tenant_id, counter_id, user_id)
         ) is None:
@@ -670,7 +672,7 @@ def install_schedule_routes(app: FastAPI) -> None:
             ScheduleSlot.allocation == "walk_in", ScheduleSlot.starts_at > now, ScheduleSlot.starts_at < day_end,
             Professional.active, Service.active, ~exists().where(ScheduleBooking.tenant_id == tenant_id,
                 ScheduleBooking.slot_id == ScheduleSlot.id,
-                ScheduleBooking.status.not_in(("cancelled", "no_show")))).order_by(ScheduleSlot.starts_at,
+                ScheduleBooking.status.not_in(RELEASED))).order_by(ScheduleSlot.starts_at,
                     ScheduleSlot.id).limit(100)
         result.slots = [DispatchSlotView(id=slot, professional=name, starts_at=start)
                         for slot, name, start in db.execute(slots)]
@@ -708,7 +710,7 @@ def install_schedule_routes(app: FastAPI) -> None:
             raise error(409, "COUNTER_BUSY", "Finish or cancel the active counter token first.")
         token = db.scalar(select(LiveQueueToken).where(LiveQueueToken.tenant_id == tenant_id,
             LiveQueueToken.session_id == session_id, LiveQueueToken.status == "waiting")
-            .order_by(LiveQueueToken.token_number).limit(1))
+            .order_by(LiveQueueToken.queue_order, LiveQueueToken.token_number).limit(1))
         if token is None or token.id != payload.expected_token_id or token.version != payload.expected_version:
             raise error(409, "QUEUE_CHANGED", "Refresh the waiting list before calling the next token.")
         slot = get_slot(db, payload.slot_id, tenant_id)
@@ -718,20 +720,33 @@ def install_schedule_routes(app: FastAPI) -> None:
         if not slot_view(db, slot).available:
             raise error(409, "SLOT_UNAVAILABLE", "This walk-in reserve is no longer available.")
 
-        # Reuse the displayed token number and the existing booking lifecycle, not a second queue engine.
-        booking_id = uuid4()
-        b = ScheduleBooking(id=booking_id, tenant_id=tenant_id, slot_id=slot.id, actor_id=user_id,
-            token_number=token.token_number, source="reception", status="checked_in", version=1,
-            request_hash=fingerprint, idempotency_key=f"dispatch:{booking_id}", live_queue_token_id=token.id,
-            counter_id=counter.id)
+        # One authoritative booking per public token; preserve old placement in the audit record.
+        existing = db.scalar(select(ScheduleBooking).where(ScheduleBooking.tenant_id == tenant_id,
+            ScheduleBooking.live_queue_token_id == token.id))
+        previous: dict[str, object] = {}
+        if existing is None:
+            booking_id = uuid4()
+            b = ScheduleBooking(id=booking_id, tenant_id=tenant_id, slot_id=slot.id, actor_id=user_id,
+                token_number=token.token_number, source="reception", status="checked_in", version=1,
+                request_hash=fingerprint, idempotency_key=f"dispatch:{booking_id}", live_queue_token_id=token.id,
+                counter_id=counter.id)
+            db.add(b)
+        else:
+            if existing.status != "skipped" or token.queue_order == token.token_number:
+                raise error(409, "TOKEN_CHANGED", "This token is not eligible to be called again.")
+            b = existing
+            previous = {"previous_slot_id": str(b.slot_id), "previous_counter_id": str(b.counter_id)}
+            b.slot_id, b.counter_id = slot.id, counter.id
+            b.status = "checked_in"
+            b.version += 1
         token.status = "called"
         token.version += 1
-        db.add(b)
         db.flush()
         db.add(ScheduleEvent(tenant_id=tenant_id, actor_id=user_id, booking_id=b.id,
-                             action="call_walk_in", version=1))
-        audit(db, tenant_id, user_id, "waiting_token_called", token.id,
-              {"session_id": str(lane.id), "counter_id": str(counter.id), "booking_id": str(b.id)})
+                             action="call_walk_in", version=b.version))
+        audit(db, tenant_id, user_id, "waiting_token_called", token.id, previous |
+              {"session_id": str(lane.id), "slot_id": str(slot.id), "counter_id": str(counter.id),
+               "booking_id": str(b.id), "booking_version": b.version})
         result = booking_view(db, b)
         db.add(ScheduleCallReceipt(tenant_id=tenant_id, actor_id=user_id, key=key, request_hash=fingerprint,
                                    response=result.model_dump(mode="json")))
@@ -777,13 +792,17 @@ def install_schedule_routes(app: FastAPI) -> None:
             tenant_lock(db, selected_tenant)
             if payload.action != "cancel":
                 raise error(403, "PERMISSION_DENIED", "Only staff may update service progress.")
-        else:
-            if initial.counter_id is None:
-                staff(db, selected_tenant, user_id, operators)
-            else:
-                assigned_counter(db, selected_tenant, user_id, initial.counter_id, allow_supervisor=True)
+        role = None if tenant_id is None else service_role(db, selected_tenant, user_id)
         b = db.scalar(q.with_for_update())
         assert b is not None
+        if tenant_id is not None:
+            if b.counter_id is None and role not in operators:
+                raise error(403, "PERMISSION_DENIED", "Permission denied.")
+            if b.counter_id is not None and role not in {"owner", "manager"} and (
+                role not in operators | {"counter_staff"}
+                or db.get(CounterAssignment, (selected_tenant, b.counter_id, user_id)) is None
+            ):
+                raise error(403, "COUNTER_ASSIGNMENT_REQUIRED", "An active assignment to this counter is required.")
         if b.version != payload.expected_version:
             raise error(409, "STALE_VERSION", "Refresh booking before retrying.")
         slot = get_slot(db, b.slot_id, selected_tenant)
@@ -826,6 +845,18 @@ def install_schedule_routes(app: FastAPI) -> None:
             b.expected_end = now + timedelta(minutes=payload.remaining_min)
         elif action == "complete" and b.status == "serving":
             b.status, b.actual_finish = "completed", now
+        elif action == "skip" and b.status == "checked_in" and b.live_queue_token_id is not None:
+            if payload.skip_reason is None:
+                raise error(422, "SKIP_REASON_REQUIRED", "Choose a reason for skipping this token.")
+            token = db.scalar(select(LiveQueueToken).where(LiveQueueToken.tenant_id == selected_tenant,
+                LiveQueueToken.id == b.live_queue_token_id).with_for_update())
+            if token is None or token.status != "called":
+                raise error(409, "TOKEN_CHANGED", "This token has changed. Refresh before retrying.")
+            b.status = token.status = "skipped"
+            token.version += 1
+            audit(db, selected_tenant, user_id, "waiting_token_skipped", token.id,
+                  {"counter_id": str(b.counter_id), "slot_id": str(slot.id), "reason": payload.skip_reason,
+                   "booking_id": str(b.id), "version": token.version})
         elif action == "cancel" and b.status in ("confirmed", "checked_in"):
             b.status = "cancelled"
         elif action == "no_show" and b.status == "confirmed" and now >= slot.starts_at + timedelta(minutes=10):

@@ -55,7 +55,7 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
     const timer=setInterval(()=>{if(!mutation.current)void refresh(c.signal);},10000);
     return()=>{clearTimeout(initial);clearInterval(timer);c.abort();invalidateRefresh();};
   },[refresh,invalidateRefresh]);
-  async function action(b:Booking,a:"check_in"|"start"|"complete"|"no_show"|"cancel") {
+  async function action(b:Booking,a:"check_in"|"start"|"complete"|"no_show"|"cancel"|"skip") {
     if(mutation.current||!loaded||stale)return;
     if(!window.confirm(`${a.replaceAll("_"," ")} ${tokenLabel(b.token_number)}?`))return;
     mutation.current=true;setPending(true);setError("");generation.current++;
@@ -67,7 +67,7 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
         if(callAttempt.current?.command!==command)callAttempt.current={command,key:crypto.randomUUID()};
         await request(apiBase,"/schedule/queue/call-next",{...opts,method:"POST",key:callAttempt.current.key,body});
       }
-      else await request(apiBase,`/schedule/reception-bookings/${b.id}`,{...opts,method:"PATCH",body:{action:a,expected_version:b.version}});
+      else await request(apiBase,`/schedule/reception-bookings/${b.id}`,{...opts,method:"PATCH",body:{action:a,expected_version:b.version,...(a==="skip"?{skip_reason:"not_present"}:{})}});
       await refresh();
     } catch(e) {
       const message=e instanceof Error?e.message:"Action failed.";
@@ -103,7 +103,7 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
         <div className="wf-token"><small>QUEUE TOKEN</small><strong>{tokenLabel(b.token_number)}</strong><span>{b.slot.allocation.replaceAll("_"," ")}</span></div>
         <div><span className={`wf-status wf-status-${b.status}`}>{b.status.replaceAll("_"," ")}</span><h3>{b.slot.service}</h3><p>{b.slot.professional}</p></div>
         <div><small>Reserved start</small><strong>{formatTime(b.slot.starts_at,b.slot.timezone)}</strong><small>Estimated finish: {formatTime(b.slot.estimated_finish,b.slot.timezone)}</small>{b.ahead!==null&&<small>{b.ahead} earlier active reservations</small>}</div>
-        <div className="wf-queue-actions">{b.status==="confirmed"&&<><button className="sq-primary" disabled={pending||stale} onClick={()=>void action(b,"check_in")}>Check in</button><button className="sq-outline" disabled={pending||stale} onClick={()=>void action(b,"no_show")}>No show</button></>}{b.status==="checked_in"&&<button className="sq-primary" disabled={pending||stale||b.ahead!==0||updatedAt===null||Date.parse(b.slot.starts_at)>updatedAt} onClick={()=>void action(b,"start")}>{b.counter_id?"Start service":"Call & start"}</button>}{b.status==="checked_in"&&b.counter_id&&<button className="sq-outline" disabled={pending||stale} onClick={()=>void action(b,"cancel")}>Cancel call</button>}{b.status==="serving"&&<button className="sq-primary" disabled={pending||stale} onClick={()=>void action(b,"complete")}>Complete</button>} {!active.has(b.status)&&<CheckCircle2 size={20} aria-label="Closed reservation"/>}</div>
+        <div className="wf-queue-actions">{b.status==="confirmed"&&<><button className="sq-primary" disabled={pending||stale} onClick={()=>void action(b,"check_in")}>Check in</button><button className="sq-outline" disabled={pending||stale} onClick={()=>void action(b,"no_show")}>No show</button></>}{b.status==="checked_in"&&<button className="sq-primary" disabled={pending||stale||b.ahead!==0||updatedAt===null||Date.parse(b.slot.starts_at)>updatedAt} onClick={()=>void action(b,"start")}>{b.counter_id?"Start service":"Call & start"}</button>}{b.status==="checked_in"&&b.counter_id&&<><button className="sq-outline" disabled={pending||stale} onClick={()=>void action(b,"skip")}>Mark not present</button><button className="sq-outline" disabled={pending||stale} onClick={()=>void action(b,"cancel")}>Cancel call</button></>}{b.status==="serving"&&<button className="sq-primary" disabled={pending||stale} onClick={()=>void action(b,"complete")}>Complete</button>} {!active.has(b.status)&&<CheckCircle2 size={20} aria-label="Closed reservation"/>}</div>
       </article>)}</div>}
     </section>
     <p className="wf-queue-note">Protected appointment order takes precedence. Calling a token starts service only when the server confirms that the professional is free and the reservation is eligible.</p>

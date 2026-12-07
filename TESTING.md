@@ -37,3 +37,7 @@ Run `scripts/verify-scheduling.ps1 -RunClientBuilds -RunBrowser` from the projec
 ## Core candidate verification
 
 New `backend/tests/test_core_access.py` covers strict inputs, invitation identity binding, staff authorization/revocation, recurring revision/resume, calendar paging, private favorites and completed-booking ratings. The PostgreSQL scenarios require `smartqueue_test`. The calendar browser fixture now asserts that the selected date is sent to the server. Available local evidence: 32 Python tests passed, 15 skipped; 19 web and 2 mobile unit tests passed. Run the existing `verify-scheduling.ps1 -RunClientBuilds -RunBrowser` on the pinned Windows environment before migration or activation. No full framework, load, native device or production claim.
+
+## Realistic shift acceptance
+
+`backend/tests/test_walk_in_recovery.py` uses the application API, real PostgreSQL, signed sessions and synthetic accounts for a customer, a supervisor, and two separately assigned counter operators. While the customer books, both operators try to claim the same walk-in. The test checks one winner, restricted role access, skip and capacity release, same-number tail rejoin, redispatch and completion, audit history, and the unchanged confirmed appointment. Run against a migrated `smartqueue_test` database only. The Chrome workflow uses synthetic API fixtures separately; neither local test substitutes for a live-business pilot or production load verification.

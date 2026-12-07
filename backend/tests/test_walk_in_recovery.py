@@ -1,0 +1,124 @@
+"""A realistic service shift against the API and disposable PostgreSQL."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import schedule_api
+
+from test_schedule_api import login, schedule_client as booking_fixture, setup
+
+schedule_client = booking_fixture
+
+
+def test_shift_competing_counters_customer_booking_and_missed_call(schedule_client: TestClient,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    customer = login(c)
+    base = "/api/v1/queue"
+    tenant = owner["X-Tenant-ID"]
+
+    def post(path: str, data: dict, actor: dict = owner):
+        return c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=data)
+
+    def created(path: str, data: dict) -> dict:
+        response = post(path, data)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    staff, counters = [], []
+    for i in range(2):
+        identity = {"channel": "email", "identifier": f"operator{i}+{uuid4().hex}@example.com"}
+        invite = created("/api/v1/staff/invitations", identity | {"role": "counter_staff"})
+        challenge = c.post("/api/v1/auth/register", json=identity)
+        assert challenge.status_code == 202
+        verified = c.post("/api/v1/auth/verify-otp", json={
+            "challenge_id": challenge.json()["challenge_id"], "code": "640625"})
+        assert verified.status_code == 200
+        actor = {"Authorization": "Bearer "+verified.json()["access_token"], "X-Tenant-ID": tenant}
+        assert post(f"/api/v1/account/invitations/{invite['id']}/accept", {}, actor).status_code == 200
+        desk = created(base+"/counters", {"name": f"Desk {i+1}", "service_id": ids["service_id"]})["id"]
+        member = verified.json()["user_id"]
+        assert c.put(f"{base}/counters/{desk}/assignments/{member}", headers=owner,
+                     json={"assigned": True}).status_code == 200
+        staff.append(actor)
+        counters.append(desk)
+
+    reserves = [created("/api/v1/schedule/slots", ids | {
+        "starts_at": (now + timedelta(minutes=20 + i*40)).isoformat(), "allocation": typ,
+        "published": typ == "appointment", "buffer_min": 0,
+    })["id"] for i, typ in enumerate(("walk_in", "appointment", "walk_in"))]
+    lane = created(base+"/sessions", {"service_id": ids["service_id"]})
+    path = base+f"/sessions/{lane['id']}"
+    first, second = [created(path+"/tokens", {}) for _ in range(2)]
+
+    def command(index: int, token: dict, slot: str):
+        return post(path+"/call-next", {"counter_id": counters[index], "slot_id": slot,
+            "expected_token_id": token["id"], "expected_version": token["version"]}, staff[index])
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        pending = [pool.submit(command, i, first, reserves[0]) for i in range(2)]
+        appt = pool.submit(post, "/api/v1/schedule/bookings", {"slot_id": reserves[1]}, customer)
+        results = [p.result() for p in pending]
+        appointment = appt.result()
+    assert appointment.status_code == 201, appointment.text
+    assert sorted(result.status_code for result in results) == [201, 409]
+    winner = next(i for i,result in enumerate(results) if result.status_code == 201)
+    loser = 1 - winner
+    called = results[winner].json()
+    change = f"/api/v1/schedule/reception-bookings/{called['id']}"
+    skip = {"action": "skip", "expected_version": 1, "skip_reason": "not_present"}
+    assert c.patch(change, headers=staff[loser], json=skip).status_code == 403
+    assert c.patch(f"/api/v1/schedule/reception-bookings/{appointment.json()['id']}",
+                   headers=owner, json=skip).status_code == 409
+    assert c.patch(change, headers=staff[winner], json={"action": "skip", "expected_version": 1}).status_code == 422
+    parked = c.patch(change, headers=staff[winner], json=skip)
+    assert parked.status_code == 200 and parked.json()["status"] == "skipped", parked.text
+    assert c.patch(change, headers=staff[winner], json=skip).status_code == 409
+    assert c.get(base+"/my-counters", headers=staff[winner]).json()[0]["active"] is None
+    assert c.get(path+"/skipped-tokens", headers=staff[loser]).status_code == 403
+    listing = c.get(path+"/skipped-tokens", headers=owner).json()
+    assert [t["id"] for t in listing] == [first["id"]]
+    rejoin_path = path+f"/tokens/{first['id']}/rejoin"
+    assert c.patch(rejoin_path, headers=owner, json={"expected_version": 1}).status_code == 409
+    joined = c.patch(rejoin_path, headers=owner, json={"expected_version": listing[0]["version"]})
+    assert joined.status_code == 200, joined.text
+    assert joined.json()["token_number"] == first["token_number"]
+    assert [t["id"] for t in c.get(path+"/tokens", headers=owner).json()] == [second["id"], first["id"]]
+    assert command(loser, joined.json(), reserves[2]).status_code == 409
+    following = command(winner, second, reserves[0])
+    assert following.status_code == 201, following.text
+    recalled = command(loser, joined.json(), reserves[2])
+    assert recalled.status_code == 201, recalled.text
+    assert (recalled.json()["id"], recalled.json()["token_number"]) == (called["id"], first["token_number"])
+    assert recalled.json()["version"] == 3 and recalled.json()["counter_id"] == counters[loser]
+    assert c.patch(change, headers=staff[winner], json=skip | {"expected_version": 3}).status_code == 403
+
+    class ShiftClock(datetime):
+        stamp: datetime
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    with monkeypatch.context() as scoped:
+        ShiftClock.stamp = now + timedelta(minutes=21)
+        scoped.setattr(schedule_api, "datetime", ShiftClock)
+        second_path = f"/api/v1/schedule/reception-bookings/{following.json()['id']}"
+        assert c.patch(second_path, headers=staff[winner],
+                       json={"action": "start", "expected_version": 1}).status_code == 200
+        ShiftClock.stamp = now + timedelta(minutes=50)
+        assert c.patch(second_path, headers=staff[winner],
+                       json={"action": "complete", "expected_version": 2}).status_code == 200
+    assert c.patch(change, headers=staff[loser], json=skip | {"expected_version": 3}).status_code == 200
+    assert c.patch(rejoin_path, headers=owner, json={"expected_version": 6}).status_code == 409
+    assert c.get(path+"/skipped-tokens", headers=owner).json() == []
+    assert c.patch(path, headers=owner, json={"action": "close", "expected_version": 1}).status_code == 200
+    history = c.get("/api/v1/staff/audit", headers=owner).json()
+    assert any(row["action"] == "waiting_token_called" and row["detail"].get("previous_slot_id") == reserves[0]
+               and row["detail"].get("slot_id") == reserves[2] for row in history)
+    assert c.get("/api/v1/schedule/bookings", headers=customer).json()[0]["status"] == "confirmed"

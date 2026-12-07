@@ -80,3 +80,7 @@ Calling does not start service. It atomically links the oldest waiting token to 
 ## 2026-12-07: Counter operators have a separate station view
 
 Counter operators sign in with the existing verified browser identity. Their read projection exists independently of the staff reservation board and includes only assigned counters and walk-in operations. Assignments and role membership are checked by the server, and the existing booking transaction still validates all actions. Receiving an invitation alone does not grant access to a station.
+
+## 2026-12-07: Bounded missed-call recovery
+
+A staff-initiated skip releases an unstarted, counter-linked walk-in. A single same-day rejoin preserves the public number and puts the person behind the current waiting line; a second missed call stays in history. Skipping is not cancellation, completion, or an appointment no-show. Keep previous placements in the audit trail. Configurable policy and cross-day recovery remain open.

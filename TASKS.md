@@ -85,4 +85,9 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 
 - Owners can invite a counter operator by verified identity. Acceptance grants the narrow role, not an assignment. Existing managers or owners assign stations separately.
 - Operators can open Queue Command, see only their assigned stations, call the oldest walk-in into an eligible reserve, and start, complete or cancel the associated call. They cannot open the general reservations board or the Scheduling Studio.
-- Migration `0015_counter_invitations` and drift checks passed on the disposable database. Three targeted PostgreSQL checks, backend lint/types, web strict lint/build/types, 19 web unit tests and 16 Chrome smoke tests passed. Full backend regression is running. Skip/rejoin, standalone queue-only capacity and public kiosk/display remain open.
+- Migration `0015_counter_invitations` and drift checks passed on the disposable database. Three targeted PostgreSQL checks, backend lint/types, web strict lint/build/types, 19 web unit tests and 16 Chrome smoke tests passed. The separate workspace-only full regression is unverified after disconnect.
+
+## Phase 1: Missed walk-in recovery
+
+- Staff can mark a called general walk-in not present; its counter and walk-in reserve become available while the skip stays in history. Reception can return it once to the back of the same active business-day queue without issuing a new number. A later call reuses the authoritative booking and records the old and new station/reserve.
+- Isolated migration `0016_walk_in_recovery`, schema drift, lint/types, and five focused PostgreSQL scenarios passed. Web strict lint/build/types and all 17 Chrome scenarios passed. The full backend suite is running. Broader configurable rejoin policy, standalone queue-only capacity, and public kiosk/display remain open.

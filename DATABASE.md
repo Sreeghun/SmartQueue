@@ -69,3 +69,7 @@ Optional paired counter and live-token links on `schedule_bookings` use composit
 ## Revision 0015: Counter operator invitations
 
 Expands the existing staff invitation role constraint to include `counter_staff`, already a valid membership role. Invitation acceptance preserves the verified-identity and role boundaries; no counter assignment is created. The read workspace uses the existing assignment, queue and booking tables. Downgrade refuses to discard counter invitation history.
+
+## Revision 0016: Walk-in recovery
+
+Existing tokens are backfilled with initial queue order equal to their displayed number. Rejoin consumes a new monotonic ordering value, keeps the display number unchanged and is capped at one per session ticket. A booking in `skipped` status releases station and slot occupancy. Redispatch reuses the booking identity with a new version; audit events preserve old and new reserve and station. The migration does not alter any existing reservation assignment.

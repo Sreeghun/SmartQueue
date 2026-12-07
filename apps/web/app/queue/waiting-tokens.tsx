@@ -15,6 +15,7 @@ export function WaitingTokens({session,tenant,laneId,serviceName,dispatchAllowed
   const path=`/queue/sessions/${encodeURIComponent(laneId)}/tokens`;
   const [open,setOpen]=useState(false);
   const [options,setOptions]=useState<Options|null>(null);
+  const [parked,setParked]=useState<Token[]|null>(null);
   const callAttempt=useRef<{command:string;key:string}|null>(null);
   const lanePath=`/queue/sessions/${encodeURIComponent(laneId)}`;
   const [tokens,setTokens]=useState<Token[]|null>(null);
@@ -70,6 +71,26 @@ export function WaitingTokens({session,tenant,laneId,serviceName,dispatchAllowed
       setError(detail);
     }finally{working.current=false;setBusy(false);}
   }
+  async function recover(token?:Token){
+    if(disabled||working.current)return;
+    working.current=true;invalidate();setBusy(true);setError("");setNotice("");
+    const scope={sessionRef:session.session_id,tenant:tenant.id};
+    try{
+      if(token){
+        await request(apiBase,`${path}/${encodeURIComponent(token.id)}/rejoin`,{
+          ...scope,method:"PATCH",body:{expected_version:token.version},
+        });
+        setNotice(`${tokenLabel(token.token_number)} rejoined at the back of the queue.`);
+        await refresh();
+      }
+      setParked(await request<Token[]>(apiBase,`${lanePath}/skipped-tokens`,scope));
+    }catch(e){
+      setParked(null);
+      setError(e instanceof Error?e.message:"Skipped tokens are unavailable.");
+      if(e instanceof ApiFailure&&e.status===401)onExpired();
+    }finally{working.current=false;setBusy(false);}
+  }
+
   async function loadDispatch(){
     if(!dispatchAllowed||disabled||working.current)return;
     working.current=true;setBusy(true);setError("");setOptions(null);
@@ -128,6 +149,13 @@ export function WaitingTokens({session,tenant,laneId,serviceName,dispatchAllowed
         onClick={()=>void change()}>{busy?"Saving.":"Issue general walk-in token"}</button>
       <button type="button" className="sq-outline" disabled={busy} onClick={()=>void refresh()}>Refresh waiting tokens</button>
     </div>
+    <div className="sq-actions"><button type="button" className="sq-outline" disabled={disabled||busy}
+      onClick={()=>void recover()}>Find missed calls</button></div>
+    {parked&&(!parked.length?<p>No missed calls eligible to rejoin.</p>:<ul>{parked.map(token=><li key={token.id}>
+      <strong>{tokenLabel(token.token_number)}</strong>{" "}
+      <button type="button" className="sq-outline" disabled={disabled||busy}
+        onClick={()=>void recover(token)}>Rejoin {tokenLabel(token.token_number)} at back</button>
+    </li>)}</ul>)}
     {dispatchAllowed&&!!tokens?.length&&<>
       <button type="button" className="sq-outline" disabled={disabled||busy} onClick={()=>void loadDispatch()}>
         Find available counters

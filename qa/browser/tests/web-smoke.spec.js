@@ -441,3 +441,45 @@ test('counter operator sees only assigned stations and serves a called token', a
   await expect(page.getByRole('button',{name:'Find walk-in reserves'})).toBeVisible();
   expect(broadReads).toBe(0);
 });
+
+test('reception puts a missed caller at the back without issuing a new number', async ({page})=>{
+  const tenant={id:'recovery-tenant',name:'Maple Studio (demo)',timezone:'Asia/Kolkata',status:'active',role:'receptionist'};
+  const session={session_id:'recovery-web',user_id:'reception',expires_at:new Date(Date.now()+3600000).toISOString(),
+    can_use_operations:true,can_use_queue:true};
+  const service={id:'walk-service',name:'Consultation',active:true};
+  const lane={id:'recovery-lane',service_id:service.id,status:'open',version:1,business_date:'2026-12-07'};
+  const path='/queue/sessions/'+lane.id;
+  const waiting=[{id:'next-ticket',token_number:82,status:'waiting',version:1}];
+  const parked=[{id:'missed',token_number:81,status:'skipped',version:3}];
+  await page.route('**/api/v1/**',route=>{
+    const req=route.request();
+    const endpoint=new URL(req.url()).pathname.replace('/api/v1','');
+    if(endpoint===path+'/tokens/missed/rejoin'){
+      expect(req.method()).toBe('PATCH');
+      expect(req.headers()['x-tenant-id']).toBe(tenant.id);
+      expect(req.postDataJSON()).toEqual({expected_version:3});
+      const rejoined={...parked.shift(),status:'waiting',version:4};
+      waiting.push(rejoined);
+      return route.fulfill({json:rejoined});
+    }
+    const payload={'/auth/web/session':session,'/tenants':{items:[tenant]},'/queue/sessions':[lane],
+      '/services':{items:[service]},'/schedule/queue':[],[path+'/tokens']:waiting,[path+'/skipped-tokens']:parked}[endpoint];
+    return route.fulfill(payload?{json:payload}:{status:404});
+  });
+  await page.goto('/queue');
+  await page.getByText('Service queue sessions',{exact:true}).click();
+  await page.getByText('Waiting tokens for Consultation',{exact:true}).click();
+  await page.getByRole('button',{name:'Find missed calls'}).click();
+  const rejoin=page.getByRole('button',{name:'Rejoin WF-0081 at back'});
+  await expect(rejoin).toBeVisible();
+  if(process.env.SMARTQUEUE_REJOIN_SCREENSHOT){
+    await expect(page.getByRole('button',{name:'Skip intro'})).toBeHidden({timeout:10000});
+    await page.locator("details").filter({has:rejoin}).last()
+      .screenshot({path:process.env.SMARTQUEUE_REJOIN_SCREENSHOT});
+  }
+  await rejoin.click();
+  await expect(page.getByText('WF-0081 rejoined at the back of the queue.')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Cancel WF-0082'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Cancel WF-0081'})).toBeVisible();
+  await expect(page.getByText('No missed calls eligible to rejoin.')).toBeVisible();
+});

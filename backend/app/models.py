@@ -146,12 +146,12 @@ class ScheduleBooking(CreatedAt, Base):
         Index("uq_booking_busy_counter", "tenant_id", "counter_id", unique=True,
               postgresql_where=text("counter_id IS NOT NULL AND status IN ('checked_in', 'serving')")),
         CheckConstraint("token_number > 0", name="ck_booking_token"),
-        CheckConstraint("status IN ('confirmed', 'checked_in', 'serving', 'completed', 'cancelled', 'no_show')",
+        CheckConstraint("status IN ('confirmed', 'checked_in', 'serving', 'completed', 'cancelled', 'no_show', 'skipped')",
                         name="ck_booking_status"),
         CheckConstraint("version > 0", name="ck_booking_version"),
         CheckConstraint("source IN ('self', 'reception')", name="ck_booking_source"),
         Index("uq_booking_active_slot", "tenant_id", "slot_id", unique=True,
-              postgresql_where=text("status NOT IN ('cancelled', 'no_show')")),
+              postgresql_where=text("status NOT IN ('cancelled', 'no_show', 'skipped')")),
         Index("ix_booking_customer", "customer_id", "tenant_id"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -329,10 +329,11 @@ class LiveQueueToken(CreatedAt, Base):
         UniqueConstraint("tenant_id", "token_number", name="uq_live_queue_token_number"),
         UniqueConstraint("tenant_id", "session_id", "issued_by", "idempotency_key", name="uq_live_queue_issue_request"),
         UniqueConstraint("tenant_id", "id", name="uq_live_queue_token_tenant_id"),
-        CheckConstraint("status IN ('waiting', 'called', 'cancelled')", name="ck_live_queue_token_status"),
-        CheckConstraint("version > 0 AND token_number > 0", name="ck_live_queue_token_positive"),
+        CheckConstraint("status IN ('waiting', 'called', 'cancelled', 'skipped')", name="ck_live_queue_token_status"),
+        CheckConstraint("version > 0 AND token_number > 0 AND queue_order >= token_number",
+                        name="ck_live_queue_token_positive"),
         CheckConstraint("(status = 'cancelled') = (cancelled_at IS NOT NULL)", name="ck_live_queue_token_cancelled_at"),
-        Index("ix_live_queue_token_waiting", "tenant_id", "session_id", "token_number",
+        Index("ix_live_queue_token_waiting", "tenant_id", "session_id", "queue_order", "token_number",
               postgresql_where=text("status = 'waiting'")),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -340,6 +341,7 @@ class LiveQueueToken(CreatedAt, Base):
     session_id: Mapped[UUID] = mapped_column()
     issued_by: Mapped[UUID] = mapped_column()
     token_number: Mapped[int] = mapped_column(BigInteger)
+    queue_order: Mapped[int] = mapped_column(BigInteger)
     idempotency_key: Mapped[str] = mapped_column(String(128))
     status: Mapped[str] = mapped_column(String(16), server_default="waiting")
     version: Mapped[int] = mapped_column(server_default="1")

@@ -156,7 +156,54 @@ def install_live_queue_routes(app: FastAPI) -> None:
         session_for_token(db, tenant_id, session_id)
         query = select(LiveQueueToken).where(LiveQueueToken.tenant_id == tenant_id,
             LiveQueueToken.session_id == session_id, LiveQueueToken.status == "waiting")
-        return [token_view(row) for row in db.scalars(query.order_by(LiveQueueToken.token_number).limit(100))]
+        return [token_view(row) for row in db.scalars(query.order_by(LiveQueueToken.queue_order, LiveQueueToken.token_number).limit(100))]
+
+    @app.get("/api/v1/queue/sessions/{session_id}/skipped-tokens", responses=SERVICE_ERRORS)
+    def skipped_walk_ins(session_id: UUID, user_id: Principal, db: Database,
+                         tenant_id: TenantSelector) -> list[WaitingTokenView]:
+        authorize(db, tenant_id, user_id, write=False)
+        session_for_token(db, tenant_id, session_id)
+        rows = db.scalars(select(LiveQueueToken).where(LiveQueueToken.tenant_id == tenant_id,
+            LiveQueueToken.session_id == session_id, LiveQueueToken.status == "skipped",
+            LiveQueueToken.queue_order == LiveQueueToken.token_number
+        ).order_by(LiveQueueToken.token_number).limit(100))
+        return [token_view(row) for row in rows]
+
+    @app.patch("/api/v1/queue/sessions/{session_id}/tokens/{token_id}/rejoin", responses=SERVICE_ERRORS)
+    def rejoin_walk_in(session_id: UUID, token_id: UUID, payload: ChangeWaitingToken,
+                       user_id: Principal, db: Database, tenant_id: TenantSelector) -> WaitingTokenView:
+        authorize(db, tenant_id, user_id, write=False)
+        lane = session_for_token(db, tenant_id, session_id)
+        row = db.scalar(select(LiveQueueToken).where(LiveQueueToken.tenant_id == tenant_id,
+            LiveQueueToken.session_id == session_id, LiveQueueToken.id == token_id).with_for_update())
+        tenant = db.get(Tenant, tenant_id)
+        service = db.scalar(select(Service.id).where(Service.tenant_id == tenant_id,
+                                                   Service.id == lane.service_id, Service.active))
+        if row is None or tenant is None or service is None:
+            raise unavailable()
+        if lane.status not in ACTIVE_STATES or lane.business_date != datetime.now(UTC).astimezone(
+            ZoneInfo(tenant.timezone)
+        ).date():
+            raise ApiError(409, "QUEUE_NOT_REJOINABLE", "Rejoin is only available in today's active queue.")
+        if row.status != "skipped" or row.version != payload.expected_version:
+            raise ApiError(409, "TOKEN_CHANGED", "This skipped token has changed. Refresh before retrying.")
+        if row.queue_order != row.token_number:
+            raise ApiError(409, "REJOIN_LIMIT", "This token has already rejoined once.")
+        waiting = db.scalar(select(func.count()).select_from(LiveQueueToken).where(
+            LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == session_id,
+            LiveQueueToken.status == "waiting")) or 0
+        if waiting >= 100:
+            raise ApiError(409, "QUEUE_WAITING_LIMIT", "This queue is at its waiting-token limit.")
+        # Consume a monotone order value without changing the patron's visible ticket.
+        row.queue_order = db.execute(update(Tenant).where(Tenant.id == tenant_id)
+            .values(last_booking_token=Tenant.last_booking_token + 1).returning(Tenant.last_booking_token)).scalar_one()
+        row.status = "waiting"
+        row.version += 1
+        audit(db, tenant_id, user_id, "waiting_token_rejoined", row.id, {"session_id": str(session_id),
+              "position": "back_of_queue", "version": row.version})
+        result = token_view(row)
+        db.commit()
+        return result
 
     @app.post("/api/v1/queue/sessions/{session_id}/tokens", status_code=201, responses=SERVICE_ERRORS)
     def issue_waiting_token(session_id: UUID, user_id: Principal, db: Database,
@@ -193,7 +240,7 @@ def install_live_queue_routes(app: FastAPI) -> None:
                             .values(last_booking_token=Tenant.last_booking_token + 1)
                             .returning(Tenant.last_booking_token)).scalar_one()
         row = LiveQueueToken(id=uuid4(), tenant_id=tenant_id, session_id=session_id, issued_by=user_id,
-                             token_number=number, idempotency_key=key, status="waiting", version=1)
+                             token_number=number, queue_order=number, idempotency_key=key, status="waiting", version=1)
         db.add(row)
         audit(db, tenant_id, user_id, "waiting_token_issued", row.id, {"session_id": str(session_id)})
         result = token_view(row)

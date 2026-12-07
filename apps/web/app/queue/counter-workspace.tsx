@@ -89,15 +89,17 @@ export function CounterWorkspace({session,tenant,onExpired}:{
       return tokenLabel(result.token_number)+" called to "+row.name+".";
     },true);
   }
-  function advance(row:Station,action:"start"|"complete"|"cancel"){
+  function advance(row:Station,action:"start"|"complete"|"cancel"|"skip"){
     const token=row.active;
     if(!token||busy)return;
     if(action==="cancel"&&!window.confirm("Cancel the call for "+tokenLabel(token.number)+"?"))return;
+    if(action==="skip"&&!window.confirm("Mark "+tokenLabel(token.number)+" as not present and release the counter?"))return;
     void perform(async()=>{
       await request(apiBase,"/schedule/reception-bookings/"+encodeURIComponent(token.id),{
-        ...scope,method:"PATCH",body:{action,expected_version:token.version},
+        ...scope,method:"PATCH",body:{action,expected_version:token.version,
+          ...(action==="skip"?{skip_reason:"not_present"}:{})},
       });
-      return tokenLabel(token.number)+({start:" is now being served.",complete:" completed.",cancel:" call cancelled."}[action]);
+      return tokenLabel(token.number)+({start:" is now being served.",complete:" completed.",cancel:" call cancelled.",skip:" marked not present."}[action]);
     },true);
   }
   return <>
@@ -120,6 +122,7 @@ export function CounterWorkspace({session,tenant,onExpired}:{
             {active.status==="checked_in"?<>
               <button className="sq-primary" disabled={busy||asOf===null||Date.parse(active.starts_at)>asOf}
                 onClick={()=>advance(row,"start")}>Start service</button>
+              <button className="sq-outline" disabled={busy} onClick={()=>advance(row,"skip")}>Mark not present</button>
               <button className="sq-outline" disabled={busy} onClick={()=>advance(row,"cancel")}>Cancel call</button>
             </>:<button className="sq-primary" disabled={busy} onClick={()=>advance(row,"complete")}>Complete service</button>}
           </div></>:row.session_status==="open"&&row.next_token&&<>

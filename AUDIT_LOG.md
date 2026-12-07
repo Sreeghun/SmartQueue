@@ -106,3 +106,7 @@ Ruff, mypy, `alembic upgrade 0014_counter_dispatch` on the disposable PostgreSQL
 ## 2026-12-07: Assigned counter workspace
 
 Full backend regression at `84d98b5`: 67 passed in 286.73 seconds. After adding the counter workspace, verified `0015_counter_invitations`, schema drift, backend lint and types, plus three targeted PostgreSQL acceptance tests for identity-bound counter invitations, station assignment, access revocation and appointment protection. Web strict lint, production build and types, 19 web unit tests and all 16 Chrome smoke tests passed. No changes were applied to the development database.
+
+## 2026-12-07: Missed call recovery
+
+Verified a simulated live shift with synthetic staff/customer identities against the actual application and PostgreSQL: two assigned operators competed for the same walk-in while the customer booked; only one operator won, the appointment stayed confirmed, and a missed caller kept the same token at the tail. Correctly released counter and interval, prevented stale/wrong-counter actions, preserved placement audit, and checked one-time rejoin. Ruff/mypy, disposable migration 0016, drift check, five focused backend scenarios, web strict lint/build/types and 17 Chrome smoke tests passed. The Chrome network fixture is separate from the PostgreSQL tests. No development migration or production load claim.

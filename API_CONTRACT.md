@@ -81,3 +81,7 @@ Staff with existing queue permissions can list waiting tokens for an authorized 
 ### Protected counter dispatch
 
 `GET /api/v1/queue/sessions/{session_id}/dispatch-options` returns the caller's free assigned counters, today's free walk-in reserves for the service, and the business timezone. `POST /api/v1/queue/sessions/{session_id}/call-next` requires an `Idempotency-Key` and `counter_id`, `slot_id`, `expected_token_id` and `expected_version`. It requires an active assignment, today's open session, and the oldest waiting token at the supplied version. A successful response is a checked-in booking with the original token number and `counter_id`; same-key successful replay returns the stored response and changed commands conflict. Counter staff can update linked bookings only at their assigned station. Owners and managers can resolve an active booking after assignment changes. Start and extension cannot consume protected appointment time.
+
+### Assigned counter workspace
+
+`GET /api/v1/queue/my-counters` returns up to 100 assigned stations within the selected tenant. Each item has the station and service labels, session status, bounded waiting count, oldest token reference and the active booking's token, version, status and reserve start time; it does not contain customer or appointment data. An owner can invite the `counter_staff` role, and then an authorized manager or owner assigns specific stations separately. This role may open Queue Command's counter workspace; it does not gain Scheduling Studio or general reservation access.

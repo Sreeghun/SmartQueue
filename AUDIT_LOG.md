@@ -102,3 +102,7 @@ Tested concurrent issuance and same-key replay, authorized cancellation using th
 ## 2026-12-07: Assigned counter dispatch
 
 Ruff, mypy, `alembic upgrade 0014_counter_dispatch` on the disposable PostgreSQL database, Alembic drift check, and four focused PostgreSQL tests passed. Verified FIFO, idempotent replay, assignment and tenant scope, pause, race protection, completion and protected appointment start/extension. Strict web lint, Webpack production build and types passed. Fourteen existing Chrome smoke tests passed; corrected the new test's reserve-field locator and its focused Chrome rerun passed. No development database migration, externally sent notifications, merge, push or deployment.
+
+## 2026-12-07: Assigned counter workspace
+
+Full backend regression at `84d98b5`: 67 passed in 286.73 seconds. After adding the counter workspace, verified `0015_counter_invitations`, schema drift, backend lint and types, plus three targeted PostgreSQL acceptance tests for identity-bound counter invitations, station assignment, access revocation and appointment protection. Web strict lint, production build and types, 19 web unit tests and all 16 Chrome smoke tests passed. No changes were applied to the development database.

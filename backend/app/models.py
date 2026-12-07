@@ -222,7 +222,7 @@ class RecurringSchedule(CreatedAt, Base):
 class StaffInvitation(CreatedAt, Base):
     __tablename__ = "staff_invitations"
     __table_args__ = (
-        CheckConstraint("role IN ('manager', 'receptionist')", name="ck_staff_invite_role"),
+        CheckConstraint("role IN ('manager', 'receptionist', 'counter_staff')", name="ck_staff_invite_role"),
         CheckConstraint("status IN ('pending', 'accepted', 'revoked')", name="ck_staff_invite_status"),
         Index("ix_staff_invite_identity", "identity_digest", "status", "expires_at"),
         Index("ix_staff_invite_tenant", "tenant_id", "status"),

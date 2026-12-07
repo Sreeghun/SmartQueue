@@ -65,3 +65,7 @@ Revision `0005_booking_token_counter` adds `tenants.last_booking_token`. It seed
 ## Revision 0014: Protected counter dispatch
 
 Optional paired counter and live-token links on `schedule_bookings` use composite tenant foreign keys. One booking can link to each waiting token, and a partial unique index allows only one checked-in or serving booking per counter. The admission row records that it was called, while serving and terminal states are read from the linked booking. Session closure checks both outstanding waiters and active linked bookings. Downgrade refuses to drop existing dispatch history.
+
+## Revision 0015: Counter operator invitations
+
+Expands the existing staff invitation role constraint to include `counter_staff`, already a valid membership role. Invitation acceptance preserves the verified-identity and role boundaries; no counter assignment is created. The read workspace uses the existing assignment, queue and booking tables. Downgrade refuses to discard counter invitation history.

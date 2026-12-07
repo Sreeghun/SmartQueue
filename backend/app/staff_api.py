@@ -12,7 +12,7 @@ from .schemas import ApiSchema, Identity
 
 
 class Invite(Identity):
-    role: Literal["manager", "receptionist"]
+    role: Literal["manager", "receptionist", "counter_staff"]
 
 
 class MemberView(ApiSchema):

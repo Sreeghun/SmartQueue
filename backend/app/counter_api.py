@@ -1,5 +1,6 @@
 """Manage service counters without granting tenant membership or queue permissions."""
 from collections import defaultdict
+from datetime import datetime
 from typing import Annotated
 from unicodedata import category, normalize
 from uuid import UUID, uuid4
@@ -9,7 +10,10 @@ from pydantic import Field, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .models import CounterAssignment, Membership, Service, ServiceCounter
+from .models import (
+    CounterAssignment, LiveQueueSession, LiveQueueToken, Membership, ScheduleBooking, ScheduleSlot,
+    Service, ServiceCounter,
+)
 from .schemas import ApiSchema
 from .staff_api import audit
 
@@ -33,6 +37,28 @@ class AssignCounter(ApiSchema):
 class CounterStaffView(ApiSchema):
     user_id: UUID
     role: str
+
+
+class StationToken(ApiSchema):
+    id: UUID
+    number: int
+    version: int
+
+
+class StationBooking(StationToken):
+    status: str
+    starts_at: datetime
+
+
+class AssignedStation(ApiSchema):
+    id: UUID
+    name: str
+    service: str
+    session_id: UUID | None
+    session_status: str | None
+    waiting: int
+    next_token: StationToken | None
+    active: StationBooking | None
 
 
 def install_counter_routes(app: FastAPI) -> None:
@@ -65,6 +91,44 @@ def install_counter_routes(app: FastAPI) -> None:
             for item in db.scalars(statement):
                 assignments[item.counter_id].append(item.user_id)
         return [view(row, assignments[row.id]) for row in rows]
+
+    @app.get("/api/v1/queue/my-counters", responses=SERVICE_ERRORS)
+    def my_counters(user_id: Principal, db: Database, tenant_id: TenantSelector) -> list[AssignedStation]:
+        if service_role(db, tenant_id, user_id, lock=False) not in OPERATIONAL:
+            raise ApiError(403, "PERMISSION_DENIED", "Only assigned staff may use the station workspace.")
+        # Keep projections and assignment checks in the same read statement. Never load customer fields.
+        queued = (LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == LiveQueueSession.id,
+                  LiveQueueToken.status == "waiting")
+        first = select(LiveQueueToken.id).where(*queued).order_by(LiveQueueToken.token_number).limit(1)
+        total = select(func.count()).select_from(LiveQueueToken).where(*queued)
+        statement = select(ServiceCounter.id, ServiceCounter.name, Service.name.label("service_name"),
+            LiveQueueSession.id.label("session_id"), LiveQueueSession.status.label("session_status"),
+            total.correlate(LiveQueueSession).scalar_subquery().label("waiting"),
+            LiveQueueToken.id.label("token_id"), LiveQueueToken.token_number.label("token_number"),
+            LiveQueueToken.version.label("token_version"), ScheduleBooking.id.label("booking_id"),
+            ScheduleBooking.token_number.label("booking_number"), ScheduleBooking.version.label("booking_version"),
+            ScheduleBooking.status.label("booking_status"), ScheduleSlot.starts_at.label("starts_at")
+        ).join(CounterAssignment, (CounterAssignment.tenant_id == tenant_id)
+               & (CounterAssignment.counter_id == ServiceCounter.id) & (CounterAssignment.user_id == user_id)
+        ).join(Membership, (Membership.tenant_id == tenant_id) & (Membership.user_id == user_id)
+               & (Membership.status == "active") & Membership.role.in_(OPERATIONAL)
+        ).join(Service, (Service.tenant_id == tenant_id) & (Service.id == ServiceCounter.service_id)
+        ).outerjoin(LiveQueueSession, (LiveQueueSession.tenant_id == tenant_id)
+                    & (LiveQueueSession.service_id == Service.id) & LiveQueueSession.status.in_(("open", "paused"))
+        ).outerjoin(LiveQueueToken, LiveQueueToken.id == first.correlate(LiveQueueSession).scalar_subquery()
+        ).outerjoin(ScheduleBooking, (ScheduleBooking.tenant_id == tenant_id)
+                    & (ScheduleBooking.counter_id == ServiceCounter.id)
+                    & ScheduleBooking.status.in_(("checked_in", "serving"))
+        ).outerjoin(ScheduleSlot, (ScheduleSlot.tenant_id == tenant_id) & (ScheduleSlot.id == ScheduleBooking.slot_id)
+        ).where(ServiceCounter.tenant_id == tenant_id).order_by(ServiceCounter.name_key, ServiceCounter.id).limit(100)
+        return [AssignedStation(id=r.id, name=r.name, service=r.service_name, session_id=r.session_id,
+                    session_status=r.session_status, waiting=r.waiting,
+                    next_token=StationToken(id=r.token_id, number=r.token_number, version=r.token_version)
+                        if r.token_id is not None else None,
+                    active=StationBooking(id=r.booking_id, number=r.booking_number,
+                        version=r.booking_version, status=r.booking_status, starts_at=r.starts_at)
+                        if r.booking_id is not None else None)
+                for r in db.execute(statement)]
 
     @app.get("/api/v1/queue/counter-staff", responses=SERVICE_ERRORS)
     def counter_staff(user_id: Principal, db: Database, tenant_id: TenantSelector) -> list[CounterStaffView]:

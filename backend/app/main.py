@@ -298,7 +298,7 @@ def web_session_response(db: Session, user_id: UUID, session_id: UUID, expires: 
     ).distinct()).all())
     return WebSessionResponse(user_id=user_id, session_id=session_id, expires_at=expires,
                               can_use_operations=bool(roles & {"owner", "manager", "receptionist"}),
-                              can_use_queue=bool(roles & {"owner", "manager", "receptionist"}))
+                              can_use_queue=bool(roles & {"owner", "manager", "receptionist", "counter_staff"}))
 
 
 @app.post(f"{API}/auth/web/verify-otp", responses=ERROR_RESPONSES)

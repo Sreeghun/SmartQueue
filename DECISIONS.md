@@ -75,4 +75,8 @@ A service gets at most one open or paused queue session in a tenant, including a
 
 ## 2026-12-07: One booking authority for counter dispatch
 
-Calling does not start service. It atomically links the oldest waiting token to a booked walk-in reserve and an assigned counter, reusing the token number. Start, extension and completion use the scheduling transaction. This avoids a parallel occupancy ledger and protects upcoming published or booked appointment intervals for the professional. The current flow requires explicit walk-in reserves; queue-only capacity and the independent counter-staff workspace still need their own verified configuration and role surface.
+Calling does not start service. It atomically links the oldest waiting token to a booked walk-in reserve and an assigned counter, reusing the token number. Start, extension and completion use the scheduling transaction. This avoids a parallel occupancy ledger and protects upcoming published or booked appointment intervals for the professional. The current flow requires explicit walk-in reserves; queue-only capacity is not yet enabled.
+
+## 2026-12-07: Counter operators have a separate station view
+
+Counter operators sign in with the existing verified browser identity. Their read projection exists independently of the staff reservation board and includes only assigned counters and walk-in operations. Assignments and role membership are checked by the server, and the existing booking transaction still validates all actions. Receiving an invitation alone does not grant access to a station.

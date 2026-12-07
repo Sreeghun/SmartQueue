@@ -78,5 +78,11 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 ## Phase 1: Assigned counter calls against retained walk-in capacity
 
 - Queue Command can call the oldest waiting token using an assigned, free counter and an available walk-in reserve in the same service. The token keeps its number, moves onto the existing service board, and can be started or completed through the booking lifecycle. Starting or extending into a protected appointment is rejected.
-- Backend lint, type checking, disposable migration and drift checking, and four targeted PostgreSQL tests passed. Web strict lint and production build/types passed. All 14 existing Chrome smoke tests and the new assigned-counter scenario passed (new scenario rerun after correcting its test locator). Full backend regression is running locally.
-- The full counter-staff-only workspace, skip/rejoin and queue-only capacity rules remain open. No development migration or Phase 1 completion.
+- Backend lint, type checking, disposable migration and drift checking, and four targeted PostgreSQL tests passed. Web strict lint and production build/types passed. All 14 existing Chrome smoke tests and the new assigned-counter scenario passed (new scenario rerun after correcting its test locator). Full backend regression: 67 passed.
+- Skip/rejoin and queue-only capacity rules remain open. No development migration or Phase 1 completion.
+
+## Phase 1: Assigned counter operator workspace
+
+- Owners can invite a counter operator by verified identity. Acceptance grants the narrow role, not an assignment. Existing managers or owners assign stations separately.
+- Operators can open Queue Command, see only their assigned stations, call the oldest walk-in into an eligible reserve, and start, complete or cancel the associated call. They cannot open the general reservations board or the Scheduling Studio.
+- Migration `0015_counter_invitations` and drift checks passed on the disposable database. Three targeted PostgreSQL checks, backend lint/types, web strict lint/build/types, 19 web unit tests and 16 Chrome smoke tests passed. Full backend regression is running. Skip/rejoin, standalone queue-only capacity and public kiosk/display remain open.

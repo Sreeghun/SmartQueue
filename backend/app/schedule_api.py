@@ -633,10 +633,17 @@ def install_schedule_routes(app: FastAPI) -> None:
     @app.get("/api/v1/queue/sessions/{session_id}/dispatch-options", responses=SERVICE_ERRORS)
     def dispatch_options(session_id: UUID, user_id: Principal, db: Database,
                          tenant_id: TenantSelector) -> DispatchOptions:
-        if service_role(db, tenant_id, user_id, lock=False) not in operators | {"counter_staff"}:
+        role = service_role(db, tenant_id, user_id, lock=False)
+        if role not in operators | {"counter_staff"}:
             raise error(403, "PERMISSION_DENIED", "Permission denied.")
         lane = db.scalar(select(LiveQueueSession).where(
             LiveQueueSession.tenant_id == tenant_id, LiveQueueSession.id == session_id))
+        if lane is not None and role == "counter_staff" and not db.scalar(select(exists().where(
+            CounterAssignment.tenant_id == tenant_id, CounterAssignment.user_id == user_id,
+            ServiceCounter.id == CounterAssignment.counter_id, ServiceCounter.tenant_id == tenant_id,
+            ServiceCounter.service_id == lane.service_id,
+        ))):
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
         tenant = db.get(Tenant, tenant_id)
         if lane is None or tenant is None:
             raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")

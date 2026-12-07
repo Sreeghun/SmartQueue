@@ -398,3 +398,46 @@ test('reception calls the oldest general walk-in using an assigned counter and r
   await expect(page.getByRole('button',{name:'Start service'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Cancel WF-0062'})).toBeVisible();
 });
+
+test('counter operator sees only assigned stations and serves a called token', async ({page})=>{
+  const tenant={id:'station-tenant',name:'Maple Studio (demo)',status:'active',timezone:'Asia/Kolkata',role:'counter_staff'};
+  const session={user_id:'station-user',session_id:'station-web',expires_at:new Date(Date.now()+3600000).toISOString(),
+    can_use_operations:false,can_use_queue:true};
+  const live={id:'station-booking',number:71,status:'checked_in',version:1,starts_at:new Date(Date.now()-120000).toISOString()};
+  const rows=[{id:'station-one',name:'Counter 1',service:'Consultation',session_id:'station-lane',session_status:'open',
+    waiting:3,next_token:{id:'ticket-72',number:72,version:1},active:live},
+    {id:'station-two',name:'Counter 2',service:'Follow-up',session_id:null,session_status:null,
+      waiting:0,next_token:null,active:null}];
+  let broadReads=0;
+  await page.route('**/api/v1/**',route=>{
+    const req=route.request();
+    const path=new URL(req.url()).pathname.replace('/api/v1','');
+    if(path==='/schedule/queue'||path==='/queue/sessions'||path==='/services')broadReads++;
+    if(path==='/schedule/reception-bookings/'+live.id){
+      expect(req.method()).toBe('PATCH');
+      expect(req.headers()['x-tenant-id']).toBe(tenant.id);
+      expect(req.postDataJSON()).toEqual({action:live.status==='checked_in'?'start':'complete',expected_version:live.version});
+      if(live.status==='checked_in'){live.status='serving';live.version++;}
+      else rows[0].active=null;
+      return route.fulfill({json:{}});
+    }
+    const result={'/auth/web/session':session,'/tenants':{items:[tenant]},'/queue/my-counters':rows}[path];
+    return route.fulfill(result?{json:result}:{status:404});
+  });
+  await page.goto('/queue');
+  await expect(page.getByRole('heading',{name:'Counter workspace'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Counter 1'})).toBeVisible();
+  await expect(page.getByText('3 waiting · Queue open')).toBeVisible();
+  await expect(page.getByRole('link',{name:'Scheduling studio'})).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'Reservations & tokens'})).toHaveCount(0);
+  if(process.env.SMARTQUEUE_STATION_SCREENSHOT){
+    await expect(page.getByRole('button',{name:'Skip intro'})).toBeHidden({timeout:10000});
+    await page.screenshot({path:process.env.SMARTQUEUE_STATION_SCREENSHOT,fullPage:true});
+  }
+  await page.getByRole('button',{name:'Start service'}).click();
+  await expect(page.getByText('WF-0071 is now being served.')).toBeVisible();
+  await page.getByRole('button',{name:'Complete service'}).click();
+  await expect(page.getByText('WF-0071 completed.')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Find walk-in reserves'})).toBeVisible();
+  expect(broadReads).toBe(0);
+});

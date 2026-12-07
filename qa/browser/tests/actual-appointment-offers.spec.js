@@ -65,15 +65,19 @@ test('real temporary appointment offer holds a published slot until the customer
     const scope={...owner.auth,'X-Tenant-ID':tenant.id};
     const service=await create(owner,'/services',{name:serviceName,duration_min:30,capacity:1},scope);
     const professional=await create(owner,'/schedule/professionals',{name:'Demo professional',specialty:'Consultation'},scope);
+    const branch=await create(owner,'/branches',{name:'Maple East',timezone:'UTC'},scope);
+    const resource=await create(owner,'/resources',{branch_id:branch.id,name:'Private equipment',kind:'equipment'},scope);
     const day=new Date(Date.now()+86400000).toISOString().slice(0,10);
     const starts=day+'T10:00:00.000Z';
     const slot=await create(owner,'/schedule/slots',{
       service_id:service.id,professional_id:professional.id,allocation:'appointment',
-      published:true,buffer_min:0,starts_at:starts,
+      published:true,buffer_min:0,starts_at:starts,branch_id:branch.id,resource_id:resource.id,
     },scope);
     expect(await create(customer,waitlist,{service_id:service.id,day})).toMatchObject({service_id:service.id,day,status:'waiting'});
     const catalog=()=>call(publicApi,'/schedule/catalog?tenant_id='+tenant.id+'&day='+day);
-    expect((await catalog()).map(entry=>entry.id)).toContain(slot.id);
+    const publicSlot=(await catalog()).find(entry=>entry.id===slot.id);
+    expect(publicSlot).toMatchObject({branch_name:branch.name});
+    expect(publicSlot).not.toHaveProperty('resource_id');
     expect(await call(customer.api,'/schedule/bookings','GET',customer.auth)).toEqual([]);
 
     await relay(page,owner,publicApi);
@@ -94,7 +98,8 @@ test('real temporary appointment offer holds a published slot until the customer
     expect(issued.status()).toBe(201);
     expect(issued.request().postDataJSON()).toEqual({slot_id:slot.id});
     const offer=await issued.json();
-    expect(offer).toMatchObject({slot_id:slot.id,service_id:service.id,status:'offered',version:1});
+    expect(offer).toMatchObject({slot_id:slot.id,service_id:service.id,status:'offered',version:1,branch_name:branch.name});
+    expect(offer).not.toHaveProperty('resource_id');
     expect(Date.parse(offer.expires_at)).toBeGreaterThan(Date.now());
     await expect(staff.getByText('Offer status: offered.',{exact:true})).toBeVisible();
     expect((await catalog()).map(entry=>entry.id)).not.toContain(slot.id);
@@ -116,6 +121,8 @@ test('real temporary appointment offer holds a published slot until the customer
     });
     await expect(card.getByText('Available to accept',{exact:true})).toBeVisible();
     await expect(card.getByText(/Offer expires:/)).toBeVisible();
+    await expect(card.getByText(branch.name,{exact:true})).toBeVisible();
+    await expect(card.getByText(resource.name)).toHaveCount(0);
     await card.getByRole('button',{name:'Review offer'}).click();
     await expect(card.getByRole('button',{name:'Confirm and book'})).toBeVisible();
     expect(await call(customer.api,'/schedule/bookings','GET',customer.auth)).toEqual([]);
@@ -130,7 +137,12 @@ test('real temporary appointment offer holds a published slot until the customer
     expect(accepted.request().postDataJSON()).toEqual({expected_version:offer.version});
     expect((await accepted.request().allHeaders())['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/i);
     const booking=await accepted.json();
-    expect(booking).toMatchObject({status:'confirmed',slot:{id:slot.id}});
+    expect(booking).toMatchObject({status:'confirmed',slot:{id:slot.id,branch_name:branch.name}});
+    expect(booking.slot).not.toHaveProperty('resource_id');
+    const replay=await call(customer.api,offers+'/'+offer.id+'/accept','POST',{
+      ...customer.auth,'Idempotency-Key':(await accepted.request().allHeaders())['idempotency-key'],
+    },{expected_version:offer.version},201);
+    expect(replay.id).toBe(booking.id);
     await expect(customerPage.getByText(/Appointment booked\. Your booking reference is WF-/)).toBeVisible();
     await expect(card.getByText('Accepted',{exact:true})).toBeVisible();
     expect(await call(customer.api,'/schedule/bookings','GET',customer.auth)).toEqual([

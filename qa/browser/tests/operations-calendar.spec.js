@@ -6,7 +6,7 @@ test('staff calendar filters capacity and opens reception booking on a narrow sc
   const interval = {
     id: 'calendar-slot', professional: 'Test professional', service: 'Test service',
     starts_at: starts, duration_min: 30, buffer_min: 5, allocation: 'walk_in',
-    published: false, available: true, timezone: 'Asia/Kolkata',
+    published: false, available: true, timezone: 'Asia/Kolkata', branch_name: 'Calendar East',
   };
   const fetchedDays = [];
   await page.route('**/api/v1/**', async route => {
@@ -32,6 +32,7 @@ test('staff calendar filters capacity and opens reception booking on a narrow sc
   await page.getByRole('button', { name: 'Verify code' }).click();
   const calendar = page.getByRole('region', { name: 'Appointment calendar' });
   await expect(calendar.getByText('Test professional · Test service')).toBeVisible();
+  await expect(calendar.getByText('Calendar East',{exact:false})).toBeVisible();
   expect(fetchedDays[0]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   await calendar.getByLabel('Capacity').selectOption('appointment');
   await expect(calendar.getByText('No loaded intervals', { exact: false })).toBeVisible();
@@ -44,6 +45,7 @@ test('staff calendar filters capacity and opens reception booking on a narrow sc
   await calendar.getByRole('button', { name: 'Reserve at reception' }).click();
   await expect(page).toHaveURL(/\/operations\?tab=reception/);
   await expect(page.getByLabel('Reserved interval')).toHaveValue('calendar-slot');
+  await expect(page.getByLabel('Reserved interval').locator('option:checked')).toContainText('Calendar East');
   await expect(calendar).toHaveCount(0);
 });
 

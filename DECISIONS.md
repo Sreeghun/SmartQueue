@@ -84,3 +84,8 @@ Counter operators sign in with the existing verified browser identity. Their rea
 ## 2026-12-07: Bounded missed-call recovery
 
 A staff-initiated skip releases an unstarted, counter-linked walk-in. A single same-day rejoin preserves the public number and puts the person behind the current waiting line; a second missed call stays in history. Skipping is not cancellation, completion, or an appointment no-show. Keep previous placements in the audit trail. Configurable policy and cross-day recovery remain open.
+## Resource-aware availability
+
+- Keep a single optional resource per slot and preserve one rolling rule per professional. The tenant row lock already serializes scheduling and inventory updates. Composite foreign keys guard the assignment if a caller writes directly to PostgreSQL.
+- Publish only the selected branch display name with booking options, reservations and offers. Treat that branch name as customer-facing once it is assigned to a published slot.
+- Keep business-local scheduling dates and the existing archive behavior. Archived inventory is ineligible for new assignments and stops future rolling generation. Existing slots and bookings retain their saved assignments and booking behavior.

@@ -14,12 +14,13 @@ const tabs = [
   {id:'locations', name:'Locations'},
 ];
 
-async function workspaceFixture(page, role) {
+async function workspaceFixture(page, role, mockScheduling = false) {
   const tenant = {id:'tabs-business',name:'Navigation fixture business',role,timezone:'Asia/Kolkata',status:'active'};
   const session = {session_id:'operations-tabs-session',user_id:'tabs-user',
     expires_at:new Date(Date.now()+1800000).toISOString(),can_use_operations:true,can_use_queue:true};
   const publicPath = '/businesses/'+tenant.id+'/profile';
   const received = [];
+  const writes = [];
   const empty = [
     '/schedule/professionals', '/schedule/slots', '/schedule/reception-bookings',
     '/schedule/recurring', '/staff/members', '/staff/invitations', '/staff/audit',
@@ -36,12 +37,69 @@ async function workspaceFixture(page, role) {
     if(auth['x-winterfell-session']!==session.session_id||auth.authorization)return route.fulfill({status:401,json:{message:'Invalid session'}});
     if(path==='/tenants')return route.fulfill({json:{items:[tenant]}});
     if(auth['x-tenant-id']!==tenant.id)return route.fulfill({status:403,json:{message:'Wrong business'}});
+    if(mockScheduling){
+      const query=new URL(request.url()).searchParams;
+      if(path==='/services')return route.fulfill({json:{items:[{id:'service',name:'Synthetic service',duration_min:30,active:true}]}});
+      if(path==='/schedule/professionals')return route.fulfill({json:[{id:'professional',name:'Synthetic professional'}]});
+      if(path==='/branches')return route.fulfill({json:{items:[
+        {id:'east',name:'East branch',active:true},{id:'west',name:'West branch',active:true},
+        {id:'archived',name:'Archived branch',active:false},
+      ],next_cursor:null}});
+      if(path==='/resources')return route.fulfill({json:{items:query.get('branch_id')==='east'
+        ? [{id:'chair',name:'East chair',active:true}] : [],next_cursor:null}});
+      if(request.method()==='POST'&&['/schedule/slots','/schedule/slots/generate','/schedule/recurring'].includes(path)){
+        writes.push({path,body:request.postDataJSON()});
+        return route.fulfill({status:201,json:{created:1,existing:0,conflicts:0,skipped_past:0}});
+      }
+    }
     if(path==='/services'||path==='/branches'||path==='/resources')return route.fulfill({json:{items:[],next_cursor:null}});
     if(empty.includes(path))return route.fulfill({json:[]});
     return route.fulfill({status:404,json:{message:'Not part of this fixture'}});
   });
-  return {tenant,received,publicPath};
+  return {tenant,received,publicPath,writes};
 }
+
+test('mock scheduling forms submit the selected branch and resource on all three paths',async({page})=>{
+  const {writes}=await workspaceFixture(page,'owner',true);
+  const date=new Date(Date.now()+86400000).toISOString().slice(0,10);
+  async function selectAssignment(form){
+    await form.getByRole('combobox',{name:'Professional',exact:true}).selectOption('professional');
+    await form.getByRole('combobox',{name:'Service',exact:true}).selectOption('service');
+    const branch=form.getByRole('combobox',{name:'Branch (optional)',exact:true});
+    const resource=form.getByRole('combobox',{name:'Resource (optional)',exact:true});
+    await expect(branch.locator('option',{hasText:'Archived branch'})).toHaveCount(0);
+    await branch.selectOption('east');
+    await resource.selectOption('chair');
+    await branch.selectOption('west');
+    await expect(resource).toHaveValue('');
+    await branch.selectOption('east');
+    await resource.selectOption('chair');
+  }
+  await page.goto('/operations?tab=configuration');
+  await page.getByText('Reserve a time interval',{exact:true}).click();
+  const manual=page.locator('details').filter({hasText:'Reserve a time interval'}).locator('form');
+  await selectAssignment(manual);
+  await manual.getByLabel('Start (device local time)').fill(date+'T09:00');
+  await manual.getByRole('button',{name:'Create slot'}).click();
+  await expect.poll(()=>writes.length).toBe(1);
+  await expect(manual.getByRole('combobox',{name:'Branch (optional)',exact:true})).toHaveValue('');
+  const batch=page.locator('#publish-schedule form');
+  await selectAssignment(batch);
+  await batch.getByLabel('First date').fill(date);
+  await batch.getByLabel('Last date').fill(date);
+  await batch.getByRole('button',{name:'Generate and publish availability'}).click();
+  await expect.poll(()=>writes.length).toBe(2);
+  await page.getByRole('link',{name:'Rolling schedules',exact:true}).click();
+  const rolling=page.locator('#recurring-schedule form');
+  await selectAssignment(rolling);
+  await rolling.getByRole('button',{name:'Save and publish rolling availability'}).click();
+  await expect.poll(()=>writes.length).toBe(3);
+  expect(writes.map(({path,body})=>[path,body.branch_id,body.resource_id])).toEqual([
+    ['/schedule/slots','east','chair'],
+    ['/schedule/slots/generate','east','chair'],
+    ['/schedule/recurring','east','chair'],
+  ]);
+});
 
 async function activePanel(page, tab) {
   const nav=page.getByRole('navigation',{name:'Operations sections'});

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .models import Professional, RecurringSchedule, ScheduleSlot, Service, Tenant
 from .service_capacity import effective_walk_in_frequency
 from .schemas import ApiSchema
+from .slot_assignment import SlotAssignment, assignment_active, occupied_slots, same_slot
 from .scheduling import generate_intervals, overlaps
 
 log = logging.getLogger(__name__)
@@ -32,7 +33,11 @@ class RecurringPolicy(ApiSchema):
     closed_dates: list[date] = Field(default_factory=list, max_length=60)
 
 
-class NewRecurring(RecurringPolicy):
+class ReviseRecurring(RecurringPolicy, SlotAssignment):
+    pass
+
+
+class NewRecurring(ReviseRecurring):
     professional_id: UUID
     service_id: UUID
 
@@ -102,26 +107,22 @@ def materialize(db: Session, rule: RecurringSchedule, tenant: Tenant,
     planned, skipped = plan_rolling(policy, now, ZoneInfo(tenant.timezone), service.duration_min)
     created = existing = conflicts = 0
     if planned:
-        occupied = list(db.scalars(select(ScheduleSlot).where(
-            ScheduleSlot.tenant_id == tenant.id, ScheduleSlot.professional_id == rule.professional_id,
-            ScheduleSlot.starts_at < planned[-1][1], ScheduleSlot.ends_at > planned[0][0],
-        ).order_by(ScheduleSlot.starts_at)))
-        # Ordered sweep; generated intervals never overlap each other.
-        cursor = 0
+        occupied = list(db.scalars(occupied_slots(
+            tenant.id, rule.professional_id, rule.resource_id, planned[0][0], planned[-1][1],
+        )))
         for start, end, allocation in planned:
-            while cursor < len(occupied) and occupied[cursor].ends_at <= start:
-                cursor += 1
-            matching = occupied[cursor] if cursor < len(occupied) else None
-            if matching is not None and overlaps(start, end, matching.starts_at, matching.ends_at):
-                if (matching.starts_at == start and matching.ends_at == end and
-                    matching.service_id == rule.service_id and matching.allocation == allocation and
-                    matching.duration_min == service.duration_min and matching.buffer_min == policy.buffer_min and
-                    matching.published == (allocation == "appointment")):
+            matches = [slot for slot in occupied if overlaps(start, end, slot.starts_at, slot.ends_at)]
+            if matches:
+                if len(matches) == 1 and same_slot(
+                    matches[0], rule.professional_id, rule.service_id, rule.branch_id, rule.resource_id,
+                    start, end, allocation, service.duration_min, policy.buffer_min,
+                ):
                     existing += 1
                 else:
                     conflicts += 1
                 continue
             db.add(ScheduleSlot(id=uuid4(), tenant_id=tenant.id, professional_id=rule.professional_id,
+                                branch_id=rule.branch_id, resource_id=rule.resource_id,
                                 service_id=rule.service_id, starts_at=start, ends_at=end,
                                 duration_min=service.duration_min, buffer_min=policy.buffer_min,
                                 allocation=allocation, published=allocation == "appointment"))
@@ -152,7 +153,8 @@ def refresh_due(engine: Engine) -> None:
                 service = db.get(Service, rule.service_id)
                 professional = db.get(Professional, rule.professional_id)
                 if (tenant.status != "active" or service is None or professional is None or
-                    not service.active or not professional.active):
+                    not service.active or not professional.active or
+                    not assignment_active(db, tenant_id, rule.branch_id, rule.resource_id)):
                     rule.next_refresh_at = now + timedelta(hours=6)
                 else:
                     try:

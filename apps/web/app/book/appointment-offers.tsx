@@ -7,6 +7,7 @@ import type { Booking, Session } from "../../lib/schedule-api";
 type Status = "offered" | "accepted" | "declined" | "revoked" | "expired";
 type Offer = {
   id: string; slot_id: string; service_id: string; business: string; service: string;
+  branch_name?: string | null;
   starts_at: string; timezone: string; expires_at: string; status: Status; version: number;
 };
 type Props = {session: Session; onExpired: () => void; onAccepted: (booking: Booking) => void};
@@ -169,6 +170,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
         const localExpiry = formatTime(offer.expires_at, offer.timezone);
         return <article key={offer.id} className="sq-panel">
           <div><h3>{offer.business} / {offer.service}</h3>
+            {offer.branch_name && <p>{offer.branch_name}</p>}
             <p>Appointment: <time dateTime={offer.starts_at}>{localSlot}</time> ({offer.timezone})</p>
             <p>Offer expires: <time dateTime={offer.expires_at}>{localExpiry}</time> ({offer.timezone})</p>
             <p>{actualStatus}</p>

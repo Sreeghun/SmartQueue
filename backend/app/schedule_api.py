@@ -14,12 +14,14 @@ from .appointment_offers import live_offer_for_slot, lock_offer_customer, offer_
 from .live_queue_api import require_queue_service
 from .service_capacity import allocation_allowed, effective_walk_in_frequency
 from .models import (
-    AppointmentWaitlist, CounterAssignment, LiveQueueSession, LiveQueueToken, Professional, RecurringSchedule, ScheduleBooking,
+    AppointmentWaitlist, BusinessBranch, CounterAssignment, LiveQueueSession, LiveQueueToken,
+    Professional, RecurringSchedule, ScheduleBooking,
     ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, ServiceCounter, Tenant,
 )
-from .recurring import NewRecurring, RecurringPolicy, RecurringView, materialize
+from .recurring import NewRecurring, RecurringPolicy, RecurringView, ReviseRecurring, materialize
 from .schemas import ApiSchema
 from .scheduling import Forecast, ForecastItem, deadline_risk, forecast, generate_intervals, overlaps
+from .slot_assignment import SlotAssignment, assignment_active, occupied_slots, same_slot
 from .staff_api import audit
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -32,7 +34,7 @@ class NewProfessional(ApiSchema):
     specialty: Name
 
 
-class NewSlot(ApiSchema):
+class NewSlot(SlotAssignment):
     professional_id: UUID
     service_id: UUID
     starts_at: AwareDatetime
@@ -41,7 +43,7 @@ class NewSlot(ApiSchema):
     published: bool = False
 
 
-class GenerateSlots(ApiSchema):
+class GenerateSlots(SlotAssignment):
     professional_id: UUID
     service_id: UUID
     first_date: date
@@ -92,6 +94,7 @@ class SlotView(ApiSchema):
     professional_id: UUID
     service_id: UUID
     business: str
+    branch_name: str | None = None
     category: str
     timezone: str
     professional: str
@@ -177,6 +180,13 @@ def install_schedule_routes(app: FastAPI) -> None:
 
     operators = {"owner", "manager", "receptionist"}
 
+    def validate_assignment(db: Session, tenant_id: UUID, branch_id: UUID | None,
+                            resource_id: UUID | None) -> None:
+        if branch_id is None and resource_id is not None:
+            raise error(422, "INVALID_ASSIGNMENT", "Select a branch before assigning a resource.")
+        if not assignment_active(db, tenant_id, branch_id, resource_id):
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+
     def get_slot(db: Session, slot_id: UUID, tenant_id: UUID | None = None) -> ScheduleSlot:
         q = select(ScheduleSlot).where(ScheduleSlot.id == slot_id)
         if tenant_id is not None:
@@ -206,9 +216,10 @@ def install_schedule_routes(app: FastAPI) -> None:
         return forecast(items, now)[key]
 
     def make_slot_view(slot: ScheduleSlot, tenant: Tenant, professional: Professional,
-                       service: Service, taken: bool, projected: Forecast, now: datetime) -> SlotView:
+                       service: Service, taken: bool, projected: Forecast, now: datetime,
+                       branch_name: str | None) -> SlotView:
         return SlotView(id=slot.id, tenant_id=tenant.id, professional_id=professional.id, service_id=service.id,
-                        business=tenant.name, category=tenant.category, timezone=tenant.timezone,
+                        business=tenant.name, branch_name=branch_name, category=tenant.category, timezone=tenant.timezone,
                         professional=professional.name, specialty=professional.specialty,
                         service=service.name, starts_at=slot.starts_at, ends_at=slot.ends_at,
                         duration_min=slot.duration_min, buffer_min=slot.buffer_min, allocation=slot.allocation,
@@ -229,8 +240,9 @@ def install_schedule_routes(app: FastAPI) -> None:
         held = not taken and slot.allocation == "appointment" and db.scalar(
             select(ScheduleSlot.id).where(ScheduleSlot.id == slot.id,
                                           live_offer_for_slot(now, exclude_offer_id=exclude_offer_id))) is not None
+        branch = db.get(BusinessBranch, slot.branch_id) if slot.branch_id is not None else None
         return make_slot_view(slot, tenant, professional, service, bool(taken or held),
-                              projection or estimate(db, slot), now)
+                              projection or estimate(db, slot), now, branch.name if branch else None)
 
     def slot_views(db: Session, rows: list[ScheduleSlot]) -> list[SlotView]:
         # A bounded page uses batched lookups rather than per-slot database queries.
@@ -241,6 +253,10 @@ def install_schedule_routes(app: FastAPI) -> None:
         professionals = {p.id: p for p in db.scalars(select(Professional).where(
             Professional.id.in_({s.professional_id for s in rows})))}
         services = {s.id: s for s in db.scalars(select(Service).where(Service.id.in_({r.service_id for r in rows})))}
+        branch_ids = {slot.branch_id for slot in rows if slot.branch_id is not None}
+        branches = {branch.id: branch.name for branch in db.scalars(
+            select(BusinessBranch).where(BusinessBranch.id.in_(branch_ids))
+        )} if branch_ids else {}
         taken = set(db.scalars(select(ScheduleBooking.slot_id).where(
             ScheduleBooking.slot_id.in_({s.id for s in rows}), ScheduleBooking.status.not_in(RELEASED))))
         provider_rows = db.execute(select(ScheduleBooking, ScheduleSlot).join(
@@ -260,7 +276,8 @@ def install_schedule_routes(app: FastAPI) -> None:
             candidate = ForecastItem("candidate", slot.starts_at, slot.duration_min, slot.buffer_min)
             projected = forecast([*items, candidate], now)["candidate"]
             result.append(make_slot_view(slot, tenants[slot.tenant_id], professionals[slot.professional_id],
-                services[slot.service_id], slot.id in taken, projected, now))
+                services[slot.service_id], slot.id in taken, projected, now,
+                branches.get(slot.branch_id) if slot.branch_id is not None else None))
         return result
 
     def booking_view(db: Session, b: ScheduleBooking) -> BookingView:
@@ -324,6 +341,7 @@ def install_schedule_routes(app: FastAPI) -> None:
     def recurring_view(rule: RecurringSchedule) -> RecurringView:
         return RecurringView.model_validate({**rule.policy, "id": rule.id,
             "professional_id": rule.professional_id, "service_id": rule.service_id,
+            "branch_id": rule.branch_id, "resource_id": rule.resource_id,
             "active": rule.active, "next_refresh_at": rule.next_refresh_at,
             "created": rule.created, "existing": rule.existing, "conflicts": rule.conflicts,
             "skipped_days": rule.skipped_days})
@@ -339,6 +357,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                          tenant_id: TenantSelector) -> RecurringView:
         staff(db, tenant_id, user_id, {"owner", "manager"})
         tenant = tenant_lock(db, tenant_id)
+        validate_assignment(db, tenant_id, payload.branch_id, payload.resource_id)
         professional = db.scalar(select(Professional).where(Professional.id == payload.professional_id,
             Professional.tenant_id == tenant_id, Professional.active))
         service = db.scalar(select(Service).where(Service.id == payload.service_id,
@@ -355,8 +374,9 @@ def install_schedule_routes(app: FastAPI) -> None:
         if (db.scalar(select(func.count()).select_from(RecurringSchedule).where(
                 RecurringSchedule.tenant_id == tenant_id)) or 0) >= 100:
             raise error(409, "RULE_LIMIT", "This business has reached its recurring rule limit.")
-        policy = RecurringPolicy.model_validate(payload.model_dump(exclude={"professional_id", "service_id"}))
+        policy = RecurringPolicy.model_validate(payload.model_dump(include=set(RecurringPolicy.model_fields)))
         row = RecurringSchedule(id=uuid4(), tenant_id=tenant_id, professional_id=professional.id,
+                                branch_id=payload.branch_id, resource_id=payload.resource_id,
                                 service_id=service.id, created_by=user_id, policy=policy.model_dump(mode="json"),
                                 active=True, next_refresh_at=now)
         try:
@@ -388,7 +408,7 @@ def install_schedule_routes(app: FastAPI) -> None:
         return result
 
     def update_rule(rule_id: UUID, user_id: UUID, db: Session, tenant_id: UUID,
-                    policy: RecurringPolicy | None) -> RecurringView:
+                    policy: ReviseRecurring | None) -> RecurringView:
         staff(db, tenant_id, user_id, {"owner", "manager"})
         tenant = tenant_lock(db, tenant_id)
         row = db.scalar(select(RecurringSchedule).where(RecurringSchedule.id == rule_id,
@@ -403,11 +423,19 @@ def install_schedule_routes(app: FastAPI) -> None:
             return recurring_view(row)
         now = datetime.now(UTC)
         before = row.policy.copy()
+        old_assignment = SlotAssignment(branch_id=row.branch_id, resource_id=row.resource_id)
         if policy is not None:
             today = now.astimezone(ZoneInfo(tenant.timezone)).date()
             if policy.first_date > today + timedelta(days=policy.horizon_days - 1):
                 raise error(422, "INVALID_SCHEDULE", "First date must not exceed the rolling horizon.")
-            row.policy = policy.model_dump(mode="json")
+            row.policy = policy.model_dump(mode="json", include=set(RecurringPolicy.model_fields))
+            if "branch_id" in policy.model_fields_set:
+                if row.branch_id != policy.branch_id:
+                    row.resource_id = None
+                row.branch_id = policy.branch_id
+            if "resource_id" in policy.model_fields_set:
+                row.resource_id = policy.resource_id
+        validate_assignment(db, tenant_id, row.branch_id, row.resource_id)
         # Edits are prospective only. Never remove published capacity or bookings.
         # A stopped rule remains stopped after edit; resume is an explicit operation.
         try:
@@ -424,7 +452,11 @@ def install_schedule_routes(app: FastAPI) -> None:
             row.stopped_at = None
             row.stopped_by = None
         audit(db, tenant_id, user_id, "recurring_resumed" if policy is None else "recurring_revised",
-              row.id, {} if policy is None else {"previous": before, "next": row.policy})
+              row.id, {} if policy is None else {
+                  "previous": before | old_assignment.model_dump(mode="json"),
+                  "next": row.policy | SlotAssignment(branch_id=row.branch_id,
+                                                      resource_id=row.resource_id).model_dump(mode="json"),
+              })
         result = recurring_view(row)
         db.commit()
         return result
@@ -435,7 +467,7 @@ def install_schedule_routes(app: FastAPI) -> None:
         return update_rule(rule_id, user_id, db, tenant_id, None)
 
     @app.patch("/api/v1/schedule/recurring/{rule_id}", responses=SERVICE_ERRORS)
-    def revise_recurring(rule_id: UUID, payload: RecurringPolicy, user_id: Principal, db: Database,
+    def revise_recurring(rule_id: UUID, payload: ReviseRecurring, user_id: Principal, db: Database,
                          tenant_id: TenantSelector) -> RecurringView:
         return update_rule(rule_id, user_id, db, tenant_id, payload)
 
@@ -444,6 +476,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                        tenant_id: TenantSelector) -> GeneratedSlots:
         staff(db, tenant_id, user_id, {"owner", "manager"})
         tenant = tenant_lock(db, tenant_id)
+        validate_assignment(db, tenant_id, payload.branch_id, payload.resource_id)
         service = db.scalar(select(Service).where(Service.id == payload.service_id,
                                                  Service.tenant_id == tenant_id, Service.active))
         professional = db.scalar(select(Professional).where(Professional.id == payload.professional_id,
@@ -463,21 +496,21 @@ def install_schedule_routes(app: FastAPI) -> None:
         future = [(start, end, allocation) for start, end, allocation in planned if start > now]
         if not future:
             raise error(422, "INVALID_SCHEDULE", "No future intervals fit the selected working hours.")
-        existing = list(db.scalars(select(ScheduleSlot).where(
-            ScheduleSlot.tenant_id == tenant_id, ScheduleSlot.professional_id == professional.id,
-            ScheduleSlot.starts_at < future[-1][1], ScheduleSlot.ends_at > future[0][0])))
+        existing = list(db.scalars(occupied_slots(tenant_id, professional.id, payload.resource_id,
+                                                 future[0][0], future[-1][1])))
         created = reused = 0
         for start, end, allocation in future:
             matches = [s for s in existing if overlaps(start, end, s.starts_at, s.ends_at)]
             if matches:
-                if len(matches) == 1 and all((matches[0].starts_at == start, matches[0].ends_at == end,
-                    matches[0].service_id == service.id, matches[0].allocation == allocation,
-                    matches[0].duration_min == service.duration_min, matches[0].buffer_min == payload.buffer_min,
-                    matches[0].published == (allocation == "appointment"))):
+                if len(matches) == 1 and same_slot(
+                    matches[0], professional.id, service.id, payload.branch_id, payload.resource_id,
+                    start, end, allocation, service.duration_min, payload.buffer_min,
+                ):
                     reused += 1
                     continue
                 raise error(409, "OVERLAPPING_SLOT", "Existing reservation conflicts; no new intervals were saved.")
             db.add(ScheduleSlot(id=uuid4(), tenant_id=tenant_id, professional_id=professional.id,
+                                branch_id=payload.branch_id, resource_id=payload.resource_id,
                                 service_id=service.id, starts_at=start, ends_at=end, duration_min=service.duration_min,
                                 buffer_min=payload.buffer_min, allocation=allocation, published=allocation == "appointment"))
             created += 1
@@ -502,7 +535,9 @@ def install_schedule_routes(app: FastAPI) -> None:
 
     @app.post("/api/v1/schedule/slots", status_code=201, responses=SERVICE_ERRORS)
     def create_slot(payload: NewSlot, user_id: Principal, db: Database, tenant_id: TenantSelector) -> SlotView:
-        staff(db, tenant_id, user_id, operators)
+        assignment_requested = payload.branch_id is not None or payload.resource_id is not None
+        staff(db, tenant_id, user_id, {"owner", "manager"} if assignment_requested else operators)
+        validate_assignment(db, tenant_id, payload.branch_id, payload.resource_id)
         service = db.scalar(select(Service).where(Service.id == payload.service_id,
                                                  Service.tenant_id == tenant_id, Service.active))
         professional = db.scalar(select(Professional).where(Professional.id == payload.professional_id,
@@ -518,12 +553,11 @@ def install_schedule_routes(app: FastAPI) -> None:
         if not allocation_allowed(service.mode, payload.allocation):
             raise error(409, "SERVICE_MODE_CONFLICT", "This type of slot is unavailable for the current service mode.")
         end = start + timedelta(minutes=service.duration_min + payload.buffer_min)
-        conflict = db.scalar(select(exists().where(ScheduleSlot.tenant_id == tenant_id,
-                                                    ScheduleSlot.professional_id == professional.id,
-                                                    ScheduleSlot.starts_at < end, ScheduleSlot.ends_at > start)))
+        conflict = db.scalar(select(occupied_slots(tenant_id, professional.id, payload.resource_id, start, end).exists()))
         if conflict:
-            raise error(409, "OVERLAPPING_SLOT", "Professional already has a reserved interval.")
+            raise error(409, "OVERLAPPING_SLOT", "The professional or resource already has a reserved interval.")
         slot = ScheduleSlot(id=uuid4(), tenant_id=tenant_id, professional_id=professional.id, service_id=service.id,
+                            branch_id=payload.branch_id, resource_id=payload.resource_id,
                             starts_at=start, ends_at=end, duration_min=service.duration_min,
                             buffer_min=payload.buffer_min, allocation=payload.allocation, published=payload.published)
         db.add(slot)

@@ -7,6 +7,7 @@ import type {Booking} from "../../packages/schedule-client/index";
 type Status = "offered" | "accepted" | "declined" | "expired" | "revoked";
 type Offer = {
   id: string; slot_id: string; service_id: string; business: string; service: string;
+  branch_name?: string | null;
   starts_at: string; timezone: string; expires_at: string; status: Status; version: number;
 };
 type Props = {base: string; token: string; onBooked?: (booking: Booking) => void};
@@ -177,6 +178,7 @@ export function AppointmentOffers({base, token, onBooked}: Props) {
       const retrying = uncertain?.id === offer.id && uncertain.version === offer.version;
       return <View key={offer.id} style={[styles.card, {borderColor: colors.border}]}>
         <Text style={[copy, styles.label]}>{offer.business} / {offer.service}</Text>
+        {offer.branch_name && <Text style={copy}>{offer.branch_name}</Text>}
         <Text style={copy}>Appointment: {exactTime(offer.starts_at, offer.timezone)}</Text>
         <Text style={copy}>Accept by: {exactTime(offer.expires_at, offer.timezone)} ({offer.timezone})</Text>
         <Text style={copy}>{labels[offer.status]}</Text>

@@ -89,3 +89,8 @@ An optional unique lookup digest on the anonymous live token supports a day-boun
 ## Revision 0020: Service mode and optimistic version
 
 Per-service mode defaults to `hybrid`; owner changes use an expected version and the tenant lock. Active queues must close before switching off admission. Walk-ins-only needs an available future reserve and active assignment to a service counter. Mode never rewrites existing slots or reservations; it governs new allocation visibility, generation and checkout.
+## Revision 0024 resource-aware availability
+
+`schedule_slots` and `schedule_recurring_rules` gain optional branch and resource columns. Composite foreign keys enforce tenant ownership and resource membership in the selected branch. Check constraints require a branch when a resource is set. A partial index supports resource interval lookups. Existing rows retain null assignments and confirmed booking rows are untouched.
+
+The API, background worker, and inventory mutations use tenant-first PostgreSQL transaction locks. Each slot reserves the half-open interval `[starts_at, ends_at)`, including its configured buffer. The professional is exclusive across branches and the assigned resource is exclusive across professionals within the tenant.

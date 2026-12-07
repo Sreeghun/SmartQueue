@@ -105,3 +105,10 @@ Staff can use `POST /api/v1/queue/sessions/{session_id}/tokens/{token_id}/refere
 ### Assigned counter workspace
 
 `GET /api/v1/queue/my-counters` returns up to 100 assigned stations within the selected tenant. Each item has the station and service labels, session status, bounded waiting count, oldest token reference and the active booking's token, version, status and reserve start time; it does not contain customer or appointment data. An owner can invite the `counter_staff` role, and then an authorized manager or owner assigns specific stations separately. This role may open Queue Command's counter workspace; it does not gain Scheduling Studio or general reservation access.
+## Resource-aware availability
+
+`POST /api/v1/schedule/slots`, `POST /api/v1/schedule/slots/generate`, and `POST /api/v1/schedule/recurring` accept nullable `branch_id` and `resource_id`. Assignment requires an owner or manager. Receptionists retain unassigned manual slot creation. A branch alone is valid. A resource requires a branch, and both must be active and scoped to the selected business. Invalid scope or inactive inventory returns the same 404 as missing inventory.
+
+Rolling rule revisions accept the same fields. An omitted field preserves its saved value, except that changing or clearing the branch clears the previous resource unless a replacement is supplied. Rule views include assignment IDs for owners and managers. Rule edits apply to newly generated slots. Reusing a generated interval requires an exact match including assignment. An overlapping professional or resource reservation rejects a manual or batch write with 409. Rolling generation counts each conflicting interval and continues.
+
+Slot, booking and appointment offer responses can include a nullable `branch_name` for the selected appointment. They omit private equipment and inventory IDs. Batch and rolling calendars continue to interpret working hours in the business timezone.

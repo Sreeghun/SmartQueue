@@ -31,3 +31,5 @@ The [Master Feature Registry](docs/master-feature-registry.md) maps eleven inter
 ## Final delivery grouping
 
 Three major deliveries: (1) core platform and premium experience, (2) intelligence, real-time integrations and commercial functionality, (3) production readiness. Smaller engineering increments are internal evidence, not completed delivery phases. The core candidate adds staff access, recurring revision, calendar retrieval and customer discovery foundations; remaining scope is explicitly tracked in `docs/master-feature-registry.md`.
+
+Phase 1 now includes optional branch and resource assignment for individual, batch and rolling appointment availability. Phase-wide acceptance and native-device verification remain open. See [the task board](TASKS.md).

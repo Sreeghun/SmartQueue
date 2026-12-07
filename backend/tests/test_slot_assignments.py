@@ -1,0 +1,164 @@
+"""Synthetic PostgreSQL coverage of manual, batch and rolling slot assignment."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.models import RecurringSchedule, ScheduleSlot
+from app.recurring import refresh_due
+
+from test_locations import _branch, _resource
+from test_schedule_api import login, schedule_client as booking_fixture, setup
+from test_service_modes import _member
+
+schedule_client = booking_fixture
+SCHEDULE = "/api/v1/schedule"
+SLOTS = SCHEDULE + "/slots"
+
+
+def professional(c: TestClient, headers: dict[str, str], name: str) -> dict[str, str]:
+    result = c.post(SCHEDULE + "/professionals", headers=headers, json={"name": name, "specialty": "Synthetic"})
+    assert result.status_code == 201, result.text
+    return {"professional_id": result.json()["id"]}
+
+
+def assign(branch: dict, resource: dict) -> dict:
+    return {"branch_id": branch["id"], "resource_id": resource["id"]}
+
+
+def test_manual_assignment_scope_and_customer_projection(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    foreign, _ = setup(c)
+    manager = _member(c, owner, "manager")
+    receptionist = _member(c, owner, "receptionist")
+    branch = _branch(c, owner, "Synthetic East")
+    other_branch = _branch(c, owner, "Synthetic West")
+    foreign_branch = _branch(c, foreign, "Synthetic Foreign")
+    resource = _resource(c, owner, branch["id"], "Private device")
+    foreign_resource = _resource(c, foreign, foreign_branch["id"], "Foreign device")
+    archived_branch = _branch(c, owner, "Inactive branch")
+    assert c.patch("/api/v1/branches/" + archived_branch["id"], headers=owner,
+                   json={"expected_version": 1, "active": False}).status_code == 200
+    body = ids | {"starts_at": (datetime.now(UTC) + timedelta(days=2)).isoformat(), "published": True}
+    for assignment in (assign(foreign_branch, foreign_resource), assign(branch, foreign_resource),
+                       assign(other_branch, resource), {"branch_id": archived_branch["id"]}):
+        assert c.post(SLOTS, headers=owner, json=body | assignment).status_code == 404
+    assert c.post(SLOTS, headers=owner, json=body | {"resource_id": resource["id"]}).status_code == 422
+    assert c.post(SLOTS, headers=receptionist, json=body | assign(branch, resource)).status_code == 403
+    assert c.post(SLOTS, headers=login(c) | {"X-Tenant-ID": owner["X-Tenant-ID"]},
+                  json=body | assign(branch, resource)).status_code == 404
+    created = c.post(SLOTS, headers=manager, json=body | assign(branch, resource))
+    assert created.status_code == 201, created.text
+    slot_id = created.json()["id"]
+    catalog = c.get(SCHEDULE + "/catalog", params={"tenant_id": owner["X-Tenant-ID"]}).json()
+    public = next(slot for slot in catalog if slot["id"] == slot_id)
+    assert public["branch_name"] == branch["name"]
+    assert {"resource_id", "resource_name", "branch_id"}.isdisjoint(public)
+    assert resource["name"] not in str(public)
+    assert c.patch("/api/v1/resources/" + resource["id"], headers=owner,
+                   json={"expected_version": 1, "active": False}).status_code == 200
+    assert c.post(SLOTS, headers=owner, json=body | assign(branch, resource)).status_code == 404
+    legacy = c.post(SLOTS, headers=receptionist, json=body | professional(c, owner, "Legacy professional"))
+    assert legacy.status_code == 201, legacy.text
+    customer = login(c)
+    booked = c.post(SCHEDULE + "/bookings", headers=customer | {"Idempotency-Key": uuid4().hex},
+                    json={"slot_id": legacy.json()["id"]})
+    assert booked.status_code == 201, booked.text
+    assert booked.json()["slot"]["branch_name"] is None
+
+    with Session(c.app.state.engine) as db, pytest.raises(IntegrityError):
+        db.execute(update(ScheduleSlot).where(ScheduleSlot.id == UUID(slot_id))
+                   .values(branch_id=UUID(other_branch["id"])))
+
+
+def test_concurrent_writers_respect_resource_buffer_and_professional_scope(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    branch = _branch(c, owner, "Synthetic East")
+    other_branch = _branch(c, owner, "Synthetic West")
+    resource = _resource(c, owner, branch["id"], "Shared device")
+    other = ids | professional(c, owner, "Second professional")
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    day = start.date().isoformat()
+    manual = ids | assign(branch, resource) | {"starts_at": start.isoformat()}
+    batch = other | assign(branch, resource) | {
+        "first_date": day, "last_date": day, "opens": "09:00", "closes": "09:40",
+        "weekdays": [start.weekday()],
+    }
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(c.post, SLOTS, headers=owner, json=manual)
+        second = pool.submit(c.post, SLOTS + "/generate", headers=owner, json=batch)
+        results = [first.result(), second.result()]
+    assert sorted(r.status_code for r in results) == [201, 409], [r.text for r in results]
+    winner, loser = (other, ids) if results[1].status_code == 201 else (ids, other)
+    reserved = c.get(SLOTS, headers=owner, params={"day": day}).json()
+    assert len(reserved) == 1 and reserved[0]["professional_id"] == winner["professional_id"]
+    for offset, expected in ((30, 409), (40, 201)):
+        collision = loser | assign(branch, resource) | {"starts_at": (start + timedelta(minutes=offset)).isoformat()}
+        assert c.post(SLOTS, headers=owner, json=collision).status_code == expected
+    assert c.post(SLOTS, headers=owner, json=winner | {
+        "branch_id": other_branch["id"], "starts_at": start.isoformat(),
+    }).status_code == 409
+    next_day = start + timedelta(days=1)
+    payload = batch | {"first_date": next_day.date().isoformat(), "last_date": next_day.date().isoformat(),
+                       "weekdays": [next_day.weekday()]}
+    generated = c.post(SLOTS + "/generate", headers=owner, json=payload)
+    assert generated.status_code == 201 and generated.json()["created"] == 1, generated.text
+    replay = c.post(SLOTS + "/generate", headers=owner, json=payload)
+    assert replay.status_code == 201 and replay.json()["existing"] == 1, replay.text
+    assert c.post(SLOTS + "/generate", headers=owner, json=payload | {"resource_id": None}).status_code == 409
+
+
+def test_rolling_assignment_generation_revision_and_archive(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    branch = _branch(c, owner, "Synthetic branch")
+    resource = _resource(c, owner, branch["id"], "Shared device")
+    alternative = _resource(c, owner, branch["id"], "Alternative device")
+    other = ids | professional(c, owner, "Second professional")
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    day = start.date().isoformat()
+    blocked = c.post(SLOTS, headers=owner, json=other | assign(branch, resource) | {"starts_at": start.isoformat()})
+    assert blocked.status_code == 201, blocked.text
+    policy = {"first_date": day, "opens": "09:00", "closes": "10:20",
+              "weekdays": [start.weekday()], "horizon_days": 7}
+    rules = SCHEDULE + "/recurring"
+    created = c.post(rules, headers=owner, json=ids | assign(branch, resource) | policy)
+    assert created.status_code == 201, created.text
+    rule = created.json()
+    assert (rule["created"], rule["conflicts"]) == (1, 1)
+    assert rule["resource_id"] == resource["id"]
+    rule_path = rules + "/" + rule["id"]
+    legacy_edit = c.patch(rule_path, headers=owner, json=policy)
+    assert legacy_edit.status_code == 200 and legacy_edit.json()["existing"] == 1, legacy_edit.text
+    available = c.get(SLOTS, headers=owner, params={"day": day}).json()
+    generated = next(slot for slot in available if slot["professional_id"] == ids["professional_id"])
+    customer = login(c)
+    booked = c.post(SCHEDULE + "/bookings", headers=customer | {"Idempotency-Key": uuid4().hex},
+                    json={"slot_id": generated["id"]})
+    assert booked.status_code == 201, booked.text
+    revised = c.patch(rule_path, headers=owner, json=policy | assign(branch, alternative))
+    assert revised.status_code == 200 and revised.json()["created"] == 1, revised.text
+    assert c.patch("/api/v1/resources/" + alternative["id"], headers=owner,
+                   json={"expected_version": 1, "active": False}).status_code == 200
+    with Session(c.app.state.engine) as db:
+        due = datetime(2000, 1, 1, tzinfo=UTC)
+        row = db.get(RecurringSchedule, UUID(rule["id"]))
+        assert row is not None
+        row.next_refresh_at = due
+        db.commit()
+    refresh_due(c.app.state.engine)
+    with Session(c.app.state.engine) as db:
+        row = db.get(RecurringSchedule, UUID(rule["id"]))
+        assert row is not None and row.next_refresh_at > due
+        slot = db.scalar(select(ScheduleSlot).where(ScheduleSlot.id == UUID(generated["id"])))
+        assert slot is not None and slot.resource_id == UUID(resource["id"])
+    assert c.get(SCHEDULE + "/bookings", headers=customer).json()[0]["id"] == booked.json()["id"]
+    assert c.post(rule_path + "/stop", headers=owner).status_code == 200
+    assert c.post(rule_path + "/resume", headers=owner).status_code == 404

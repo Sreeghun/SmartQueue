@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql.selectable import Exists
 
 from .appointment_waitlist_api import APPOINTMENT_MODES, PATH, _user_lock_hash
-from .models import AppointmentOffer, AppointmentWaitlist, Professional, ScheduleBooking, ScheduleSlot, Service, Tenant
+from .models import (
+    AppointmentOffer, AppointmentWaitlist, BusinessBranch, Professional, ScheduleBooking, ScheduleSlot, Service, Tenant,
+)
 from .schemas import ApiSchema
 from .staff_api import audit
 
@@ -34,6 +36,7 @@ class OfferView(ApiSchema):
     slot_id: UUID
     service_id: UUID
     business: str
+    branch_name: str | None = None
     service: str
     starts_at: datetime
     timezone: str
@@ -85,9 +88,10 @@ def revoke_service_offers(db: Session, tenant_id: UUID, service_id: UUID) -> Non
 
 
 def render_offer(row: AppointmentOffer, slot: ScheduleSlot, tenant: Tenant, service: Service,
-                 now: datetime) -> OfferView:
+                 now: datetime, branch_name: str | None) -> OfferView:
     state = "expired" if row.status == "offered" and row.expires_at <= now else cast(OfferStatus, row.status)
     return OfferView(id=row.id, slot_id=row.slot_id, service_id=row.service_id, business=tenant.name,
+                     branch_name=branch_name,
                      service=service.name, starts_at=slot.starts_at, timezone=tenant.timezone,
                      expires_at=row.expires_at, status=state, version=row.version)
 
@@ -95,6 +99,11 @@ def render_offer(row: AppointmentOffer, slot: ScheduleSlot, tenant: Tenant, serv
 def install_appointment_offer_routes(app: FastAPI) -> None:
     from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, service_role
     from .schedule_api import ACTIVE, RELEASED
+
+    def offer_view(db: Session, row: AppointmentOffer, slot: ScheduleSlot, tenant: Tenant,
+                   service: Service, now: datetime) -> OfferView:
+        branch = db.get(BusinessBranch, slot.branch_id) if slot.branch_id is not None else None
+        return render_offer(row, slot, tenant, service, now, branch.name if branch else None)
 
     def hidden() -> ApiError:
         return ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
@@ -126,7 +135,7 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
             raise hidden()
         now = datetime.now(UTC)
         if previous is not None:
-            return render_offer(previous, slot, tenant, service, now)
+            return offer_view(db, previous, slot, tenant, service, now)
         professional = db.scalar(select(Professional.id).where(
             Professional.tenant_id == tenant_id, Professional.id == slot.professional_id, Professional.active))
         if (not service.active or service.mode not in APPOINTMENT_MODES or professional is None
@@ -178,7 +187,7 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
                                created_at=now, expires_at=min(slot.starts_at, now + timedelta(minutes=OFFER_MINUTES)))
         db.add(row)
         audit(db, tenant_id, user_id, "appointment_offer_issued", row.id, {"slot_id": str(slot.id)})
-        result = render_offer(row, slot, tenant, service, now)
+        result = offer_view(db, row, slot, tenant, service, now)
         db.commit()
         return result
 
@@ -186,15 +195,17 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
     def my_appointment_offers(user_id: Principal, db: Database) -> OfferList:
         now = datetime.now(UTC)
         priority = case((and_(AppointmentOffer.status == "offered", AppointmentOffer.expires_at > now), 0), else_=1)
-        query = select(AppointmentOffer, ScheduleSlot, Tenant, Service).join(
+        query = select(AppointmentOffer, ScheduleSlot, Tenant, Service, BusinessBranch.name).join(
             ScheduleSlot, and_(ScheduleSlot.tenant_id == AppointmentOffer.tenant_id,
                                ScheduleSlot.id == AppointmentOffer.slot_id)
         ).join(Tenant, Tenant.id == AppointmentOffer.tenant_id).join(
             Service, and_(Service.id == AppointmentOffer.service_id, Service.tenant_id == AppointmentOffer.tenant_id)
-        ).where(AppointmentOffer.customer_id == user_id).order_by(
+        ).outerjoin(BusinessBranch, and_(
+            BusinessBranch.tenant_id == ScheduleSlot.tenant_id, BusinessBranch.id == ScheduleSlot.branch_id,
+        )).where(AppointmentOffer.customer_id == user_id).order_by(
             priority, AppointmentOffer.created_at.desc(), AppointmentOffer.id.desc()).limit(100)
-        return OfferList(items=[render_offer(row, slot, tenant, service, now)
-                                for row, slot, tenant, service in db.execute(query)])
+        return OfferList(items=[render_offer(row, slot, tenant, service, now, branch_name)
+                                for row, slot, tenant, service, branch_name in db.execute(query)])
 
     @app.patch(PATH + "/offers/{offer_id}/decline", responses=SERVICE_ERRORS)
     def decline_appointment_offer(offer_id: UUID, payload: DeclineOffer, user_id: Principal,
@@ -222,6 +233,6 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
             raise hidden()
         row.status = "declined"
         row.version += 1
-        result = render_offer(row, slot, tenant, service, now)
+        result = offer_view(db, row, slot, tenant, service, now)
         db.commit()
         return result

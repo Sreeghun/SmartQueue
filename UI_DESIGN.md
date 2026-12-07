@@ -53,3 +53,6 @@ Queue Command exposes an expandable service-session panel. Managers and owners c
 ## General walk-in waiting list
 
 Reception can open a service's waiting list, issue an anonymous token and cancel a waiting token after confirmation. The screen identifies this as waiting only, separate from reserving a walk-in time. Counter call/start/serve and kiosk remain pending.
+## Appointment location
+
+Configuration and Rolling schedules let managers choose an active branch and an optional resource from that branch. Calendar and Reception show the assigned branch. Customer slot choices, booking details and appointment offers show the branch display name when one is assigned.

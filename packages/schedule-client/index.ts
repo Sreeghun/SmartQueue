@@ -1,4 +1,4 @@
-export type Slot = {id:string; tenant_id:string; professional_id?:string; service_id?:string; business:string; category:string; timezone:string; professional:string; specialty:string; service:string; starts_at:string; ends_at:string; duration_min:number; buffer_min:number; allocation:string; available:boolean; published:boolean; estimated_start:string; estimated_finish:string; upper_finish:string};
+export type Slot = {id:string; tenant_id:string; professional_id?:string; service_id?:string; business:string; branch_name?:string|null; category:string; timezone:string; professional:string; specialty:string; service:string; starts_at:string; ends_at:string; duration_min:number; buffer_min:number; allocation:string; available:boolean; published:boolean; estimated_start:string; estimated_finish:string; upper_finish:string};
 export type Booking = {id:string; token_number:number; ahead:number|null; slot:Slot; source:string; status:string; deadline:string|null; risk:string; actual_start:string|null; actual_finish:string|null; version:number; counter_id?:string|null};
 export type Tenant = {id:string; name:string; role:string; timezone:string; status?:string};
 export type ServiceMode = "hybrid" | "appointment_only" | "queue_only";
@@ -67,4 +67,4 @@ export function calendarDays(first:string,count=60):string[] {
 export function catalogDayPath(tenant:string,day:string):string {
   return `/schedule/catalog?limit=100&tenant_id=${encodeURIComponent(tenant)}&day=${encodeURIComponent(day)}`;
 }
-export type RecurringRule={id:string;professional_id:string;service_id:string;first_date:string;opens:string;closes:string;weekdays:number[];break_start:string|null;break_end:string|null;buffer_min:number;walk_in_every:number;horizon_days:number;closed_dates:string[];active:boolean;next_refresh_at:string;created:number;existing:number;conflicts:number;skipped_days:number};
+export type RecurringRule={id:string;branch_id?:string|null;resource_id?:string|null;professional_id:string;service_id:string;first_date:string;opens:string;closes:string;weekdays:number[];break_start:string|null;break_end:string|null;buffer_min:number;walk_in_every:number;horizon_days:number;closed_dates:string[];active:boolean;next_refresh_at:string;created:number;existing:number;conflicts:number;skipped_days:number};

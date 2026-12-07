@@ -96,6 +96,7 @@ export function OperationsCalendar({ slots, timezone, busy, loaded, offset, onDa
       : <div className="sq-list">{daySlots.map(slot => <article key={slot.id}>
         <div>
           <strong>{slot.professional} · {slot.service}</strong>
+          {slot.branch_name && <p>{slot.branch_name}</p>}
           <p>{formatTime(slot.starts_at, timezone)} · {slot.duration_min} min + {slot.buffer_min} min buffer</p>
           <p>{slot.allocation.replaceAll("_", " ")} · {slot.published ? "Published" : "Internal"}</p>
         </div>

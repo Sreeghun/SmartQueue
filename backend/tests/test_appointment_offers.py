@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app import appointment_offers
 from app.models import ScheduleSlot
 
+from test_locations import _branch, _resource
 from test_schedule_api import login, schedule_client as booking_fixture, setup
 from test_service_modes import _member
 
@@ -48,7 +49,9 @@ def test_staff_fifo_is_concurrent_private_and_never_books(schedule_client: TestC
     crosstenant = login(c)
     now = datetime.now(UTC)
     start = now + timedelta(hours=2)
-    slot = _slot(c, owner, ids, start)
+    branch = _branch(c, owner, "Synthetic appointment location")
+    resource = _resource(c, owner, branch["id"], "Private equipment")
+    slot = _slot(c, owner, ids | {"branch_id": branch["id"], "resource_id": resource["id"]}, start)
     another = _slot(c, owner, ids, start + timedelta(hours=1), published=False)
     walk_in = _slot(c, owner, ids, start + timedelta(hours=2), published=False, allocation="walk_in")
     assert c.get(OFFERS).status_code == 401
@@ -67,7 +70,8 @@ def test_staff_fifo_is_concurrent_private_and_never_books(schedule_client: TestC
     offer = replies[0].json()
     assert all(r.json() == offer for r in replies)
     assert set(offer) == {"id", "slot_id", "service_id", "business", "service", "starts_at", "timezone",
-                          "expires_at", "status", "version"}
+                          "expires_at", "status", "version", "branch_name"}
+    assert offer["branch_name"] == branch["name"]
     assert offer["status"] == "offered" and offer["slot_id"] == slot
     assert datetime.fromisoformat(offer["expires_at"]) < start
     assert _issue(c, receptionist, another, key).json()["code"] == "IDEMPOTENCY_CONFLICT"

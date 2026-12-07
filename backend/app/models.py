@@ -120,6 +120,7 @@ class BusinessResource(CreatedAt, Base):
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id", "branch_id"], ["business_branches.tenant_id", "business_branches.id"]),
         UniqueConstraint("tenant_id", "branch_id", "name_key", name="uq_business_resource_name"),
+        UniqueConstraint("tenant_id", "branch_id", "id", name="uq_business_resource_assignment"),
         CheckConstraint("length(trim(name)) > 0 AND length(trim(name_key)) > 0 AND length(trim(kind)) > 0",
                         name="ck_business_resource_values"),
         CheckConstraint("version > 0", name="ck_business_resource_version"),
@@ -226,11 +227,21 @@ class ScheduleSlot(CreatedAt, Base):
         CheckConstraint("allocation IN ('appointment', 'walk_in', 'recovery')", name="ck_slot_allocation"),
         Index("ix_slot_provider_start", "tenant_id", "professional_id", "starts_at"),
         Index("ix_slot_tenant_day", "tenant_id", "starts_at", "id"),
+        Index("ix_slot_resource_start", "tenant_id", "resource_id", "starts_at",
+              postgresql_where=text("resource_id IS NOT NULL")),
+        ForeignKeyConstraint(["tenant_id", "branch_id"], ["business_branches.tenant_id", "business_branches.id"],
+                             name="fk_slot_branch"),
+        ForeignKeyConstraint(["tenant_id", "branch_id", "resource_id"],
+                             ["business_resources.tenant_id", "business_resources.branch_id", "business_resources.id"],
+                             name="fk_slot_resource"),
+        CheckConstraint("resource_id IS NULL OR branch_id IS NOT NULL", name="ck_slot_resource_branch"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
     professional_id: Mapped[UUID] = mapped_column()
     service_id: Mapped[UUID] = mapped_column()
+    branch_id: Mapped[UUID | None] = mapped_column()
+    resource_id: Mapped[UUID | None] = mapped_column()
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     duration_min: Mapped[int] = mapped_column()
@@ -311,11 +322,19 @@ class RecurringSchedule(CreatedAt, Base):
                              ["schedule_professionals.tenant_id", "schedule_professionals.id"]),
         ForeignKeyConstraint(["tenant_id", "service_id"], ["services.tenant_id", "services.id"]),
         Index("ix_recurring_due", "active", "next_refresh_at"),
+        ForeignKeyConstraint(["tenant_id", "branch_id"], ["business_branches.tenant_id", "business_branches.id"],
+                             name="fk_recurring_branch"),
+        ForeignKeyConstraint(["tenant_id", "branch_id", "resource_id"],
+                             ["business_resources.tenant_id", "business_resources.branch_id", "business_resources.id"],
+                             name="fk_recurring_resource"),
+        CheckConstraint("resource_id IS NULL OR branch_id IS NOT NULL", name="ck_recurring_resource_branch"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
     professional_id: Mapped[UUID] = mapped_column()
     service_id: Mapped[UUID] = mapped_column()
+    branch_id: Mapped[UUID | None] = mapped_column()
+    resource_id: Mapped[UUID | None] = mapped_column()
     created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     stopped_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

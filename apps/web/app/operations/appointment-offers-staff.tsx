@@ -8,6 +8,7 @@ import type { Session, Slot, Tenant } from "../../lib/schedule-api";
 type Props = {tenant: Tenant; session: Session; onExpired: () => void};
 type Offer = {
   id: string; slot_id: string; service_id: string; business: string; service: string;
+  branch_name?: string | null;
   starts_at: string; timezone: string; expires_at: string; status: string; version: number;
 };
 type Slots = {day: string; options: Slot[]; capped: boolean};
@@ -161,7 +162,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
           onChange={event=>{setSlotId(event.target.value);setError("");}}>
           <option value="">Choose a slot</option>
           {slots?.options.map(slot=><option key={slot.id} value={slot.id}>
-            {formatTime(slot.starts_at, tenant.timezone)} · {slot.service} · {slot.professional}
+            {formatTime(slot.starts_at, tenant.timezone)} · {slot.service} · {slot.professional}{slot.branch_name && ` · ${slot.branch_name}`}
           </option>)}
         </select>
       </label>

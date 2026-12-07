@@ -1,5 +1,11 @@
 # SmartQueue AI audit log
 
+## 2026-12-07 — GitHub branch publication
+
+- Reviewed the committed `development/scheduling-increment` branch against `origin/master`; `git diff --check` passed, and the committed-file scan found no matches for checked private-key, AWS key, GitHub token, or API-key formats.
+- Pushed the branch to `origin/development/scheduling-increment` at `ad8e69a`; GitHub confirmed the new branch and configured upstream tracking.
+- Left `.smartqueue-service-smoke-stage/`, `CONTINUATION_PROMPT.md`, `docs/m2-queue-contract.md`, and `smartqueue-m2-services.patch` untracked and unpublished. No tests were run for this Git-only publication task.
+
 ## 2026-12-07 — Reservation events and call-next replay
 
 - Reviewed event and queue API changes in parallel with scheduling and automation workstreams. Added migrations `0006_schedule_event_sequence` and `0007_schedule_call_receipts`.

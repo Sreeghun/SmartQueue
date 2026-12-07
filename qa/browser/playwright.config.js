@@ -14,6 +14,8 @@ export default defineConfig({
     baseURL,
     channel: process.env.SMARTQUEUE_BROWSER_CHANNEL,
     trace: 'retain-on-failure',
+    ...(process.env.SMARTQUEUE_ACTUAL_SHIFT === '1' && process.env.SMARTQUEUE_SHIFT_VISIBLE === '1'
+      ? { launchOptions: { slowMo: 1100 } } : {}),
   },
   webServer: {
     command: `npm run start -- --hostname ${host} --port ${port}`,

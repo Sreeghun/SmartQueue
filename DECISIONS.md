@@ -72,3 +72,7 @@ Counter configuration belongs to tenant owners and managers. Assignment only rel
 ## 2026-12-07: Session state before dispatch
 
 A service gets at most one open or paused queue session in a tenant, including across midnight. Opening computes the tenant-local business date on the server. Session changes are versioned, tenant-serialized and audited. The controls do not affect reservations. Before live dispatch is enabled, closing must also check outstanding tokens and the staffing and appointment-protection policy must be enforced server-side.
+
+## 2026-12-07: One booking authority for counter dispatch
+
+Calling does not start service. It atomically links the oldest waiting token to a booked walk-in reserve and an assigned counter, reusing the token number. Start, extension and completion use the scheduling transaction. This avoids a parallel occupancy ledger and protects upcoming published or booked appointment intervals for the professional. The current flow requires explicit walk-in reserves; queue-only capacity and the independent counter-staff workspace still need their own verified configuration and role surface.

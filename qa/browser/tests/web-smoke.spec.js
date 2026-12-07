@@ -353,3 +353,48 @@ test('reception issues a waiting token without selecting an appointment', async 
   await page.getByRole('button',{name:'Cancel WF-0051'}).click();
   await expect(page.getByText('No waiting tokens.',{exact:true})).toBeVisible();
 });
+
+test('reception calls the oldest general walk-in using an assigned counter and reserve', async ({ page }) => {
+  const tenant={id:'dispatch-tenant',name:'Maple Studio · Demo',timezone:'Asia/Kolkata',role:'receptionist',status:'active'};
+  const session={session_id:'demo-dispatch',user_id:'demo-operator',expires_at:new Date(Date.now()+3600000).toISOString(),can_use_operations:true,can_use_queue:true};
+  const service={id:'dispatch-service',name:'Consultation',active:true,duration_min:30};
+  const slot={id:'walk-in-1430',professional:'A. Mehta',service:service.name,starts_at:'2026-12-08T09:00:00Z',
+    estimated_finish:'2026-12-08T09:30:00Z',allocation:'walk_in',timezone:tenant.timezone};
+  const counter={id:'front-counter',name:'Counter 1'};
+  const lane={id:'live-service',service_id:service.id,status:'open',version:1,business_date:'2026-12-08'};
+  const path='/queue/sessions/'+lane.id;
+  const tokens=[{id:'walk-61',token_number:61,status:'waiting',version:1},{id:'walk-62',token_number:62,status:'waiting',version:1}];
+  const board=[];
+  await page.route('**/api/v1/**',async route=>{
+    const req=route.request();
+    const endpoint=new URL(req.url()).pathname.replace('/api/v1','');
+    if(endpoint===path+'/call-next'){
+      expect(req.method()).toBe('POST');
+      expect(req.headers()['x-tenant-id']).toBe(tenant.id);
+      expect(req.headers()['idempotency-key']).toBeTruthy();
+      expect(req.postDataJSON()).toEqual({counter_id:counter.id,slot_id:slot.id,expected_token_id:tokens[0].id,expected_version:1});
+      board.push({id:'called-61',token_number:tokens.shift().token_number,counter_id:counter.id,status:'checked_in',slot,version:1,ahead:0});
+      return route.fulfill({status:201,json:board[0]});
+    }
+    const payload={'/auth/web/session':session,'/tenants':{items:[tenant]},'/queue/sessions':[lane],
+      '/services':{items:[service]},'/schedule/queue':board,[path+'/tokens']:tokens,
+      [path+'/dispatch-options']:{counters:[counter],slots:[slot],timezone:tenant.timezone}}[endpoint];
+    return route.fulfill(payload?{json:payload}:{status:404});
+  });
+  await page.goto('/queue');
+  await page.getByText('Service queue sessions',{exact:true}).click();
+  await page.getByText('Waiting tokens for Consultation',{exact:true}).click();
+  await page.getByRole('button',{name:'Find available counters'}).click();
+  await page.getByLabel('Assigned counter').selectOption(counter.id);
+  await page.getByRole('combobox',{name:'Walk-in reserve',exact:true}).selectOption(slot.id);
+  const call=page.getByRole('button',{name:'Call next: WF-0061'});
+  await expect(call).toBeEnabled();
+  if(process.env.SMARTQUEUE_DISPATCH_SCREENSHOT){
+    await call.scrollIntoViewIfNeeded();
+    await page.screenshot({path:process.env.SMARTQUEUE_DISPATCH_SCREENSHOT,fullPage:true});
+  }
+  await call.click();
+  await expect(page.getByText('WF-0061 called to Counter 1.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Start service'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Cancel WF-0062'})).toBeVisible();
+});

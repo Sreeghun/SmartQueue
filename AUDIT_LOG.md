@@ -98,3 +98,7 @@ Verified tenant-local business dates, cross-tenant rejection, stale versions, te
 ## 2026-12-07: General waiting-token admission
 
 Tested concurrent issuance and same-key replay, authorized cancellation using the expected version, cross-tenant rejection, and protection of an already confirmed appointment. Verified the staff browser issue-and-cancel workflow. Migration and drift checks used only the disposable PostgreSQL database. No development database changes, merge, push or deployment.
+
+## 2026-12-07: Assigned counter dispatch
+
+Ruff, mypy, `alembic upgrade 0014_counter_dispatch` on the disposable PostgreSQL database, Alembic drift check, and four focused PostgreSQL tests passed. Verified FIFO, idempotent replay, assignment and tenant scope, pause, race protection, completion and protected appointment start/extension. Strict web lint, Webpack production build and types passed. Fourteen existing Chrome smoke tests passed; corrected the new test's reserve-field locator and its focused Chrome rerun passed. No development database migration, externally sent notifications, merge, push or deployment.

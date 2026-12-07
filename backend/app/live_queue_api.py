@@ -9,7 +9,7 @@ from pydantic import Field
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
-from .models import LiveQueueSession, LiveQueueToken, Service, Tenant
+from .models import LiveQueueSession, LiveQueueToken, ScheduleBooking, Service, Tenant
 from .schemas import ApiSchema
 from .staff_api import audit
 
@@ -123,8 +123,10 @@ def install_live_queue_routes(app: FastAPI) -> None:
             raise unavailable()
         if status == "closed" and db.scalar(select(exists().where(
                 LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == session_id,
-                LiveQueueToken.status != "cancelled"))):
-            raise ApiError(409, "QUEUE_HAS_WAITING_TOKENS", "Resolve the waiting tokens before closing this queue.")
+                (LiveQueueToken.status == "waiting") | exists().where(
+                    ScheduleBooking.tenant_id == tenant_id, ScheduleBooking.live_queue_token_id == LiveQueueToken.id,
+                    ScheduleBooking.status.in_(("checked_in", "serving")))))):
+            raise ApiError(409, "QUEUE_HAS_WAITING_TOKENS", "Resolve waiting and active tokens before closing this queue.")
         previous = row.status
         row.status = status
         row.version += 1

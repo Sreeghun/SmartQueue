@@ -54,13 +54,13 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
     const timer=setInterval(()=>{if(!mutation.current)void refresh(c.signal);},10000);
     return()=>{clearTimeout(initial);clearInterval(timer);c.abort();invalidateRefresh();};
   },[refresh,invalidateRefresh]);
-  async function action(b:Booking,a:"check_in"|"start"|"complete"|"no_show") {
+  async function action(b:Booking,a:"check_in"|"start"|"complete"|"no_show"|"cancel") {
     if(mutation.current||!loaded||stale)return;
     if(!window.confirm(`${a.replaceAll("_"," ")} ${tokenLabel(b.token_number)}?`))return;
     mutation.current=true;setPending(true);setError("");generation.current++;
     try {
       const opts={sessionRef:session.session_id,tenant:tenant.id};
-      if(a==="start"){
+      if(a==="start"&&!b.counter_id){
         const body={professional_id:b.slot.professional_id,expected_booking_id:b.id,expected_version:b.version};
         const command=JSON.stringify(body);
         if(callAttempt.current?.command!==command)callAttempt.current={command,key:crypto.randomUUID()};
@@ -87,7 +87,7 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
     <div className="wf-command-stats">{[{label:"Reserved",rows:confirmed,Icon:CalendarDays},{label:"Checked in",rows:waiting,Icon:Users},{label:"In service",rows:serving,Icon:Activity},{label:"Completed",rows:completed,Icon:CheckCircle2}].map(({label,rows:items,Icon})=><article className="wf-metric" key={label}><Icon size={21}/><span>{label}</span><strong>{loaded?items.length:"—"}</strong><small>Within displayed queue</small></article>)}</div>
     {error&&<div className="wf-alert" role="alert">{error}</div>}
     {loaded&&stale&&<p role="status">Showing the last successful update. Queue actions are paused until refresh succeeds.</p>}
-    <LiveQueueSessions session={session} tenant={tenant} onExpired={onExpired}/>
+    <LiveQueueSessions session={session} tenant={tenant} onExpired={onExpired} onDispatched={()=>void refresh()}/>
     <WalkInIntake session={session} tenant={tenant} disabled={pending} onIssued={()=>void refresh()} onExpired={onExpired}/>
     <section className="wf-floor"><div className="wf-floor-head"><div><p className="sq-kicker">Live service floor</p><h2>Reservations & tokens</h2><p>Business timezone: {tenant.timezone} · up to 100 records · refreshes every 10 seconds.</p></div><Link className="sq-outline" href="/operations">Scheduling studio <ArrowUpRight size={16}/></Link></div>
       <div className="wf-queue-filters">
@@ -102,7 +102,7 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
         <div className="wf-token"><small>QUEUE TOKEN</small><strong>{tokenLabel(b.token_number)}</strong><span>{b.slot.allocation.replaceAll("_"," ")}</span></div>
         <div><span className={`wf-status wf-status-${b.status}`}>{b.status.replaceAll("_"," ")}</span><h3>{b.slot.service}</h3><p>{b.slot.professional}</p></div>
         <div><small>Reserved start</small><strong>{formatTime(b.slot.starts_at,b.slot.timezone)}</strong><small>Estimated finish: {formatTime(b.slot.estimated_finish,b.slot.timezone)}</small>{b.ahead!==null&&<small>{b.ahead} earlier active reservations</small>}</div>
-        <div className="wf-queue-actions">{b.status==="confirmed"&&<><button className="sq-primary" disabled={pending||stale} onClick={()=>void action(b,"check_in")}>Check in</button><button className="sq-outline" disabled={pending||stale} onClick={()=>void action(b,"no_show")}>No show</button></>}{b.status==="checked_in"&&<button className="sq-primary" disabled={pending||stale||b.ahead!==0||updatedAt===null||Date.parse(b.slot.starts_at)>updatedAt} onClick={()=>void action(b,"start")}>Call & start</button>}{b.status==="serving"&&<button className="sq-primary" disabled={pending||stale} onClick={()=>void action(b,"complete")}>Complete</button>} {!active.has(b.status)&&<CheckCircle2 size={20} aria-label="Closed reservation"/>}</div>
+        <div className="wf-queue-actions">{b.status==="confirmed"&&<><button className="sq-primary" disabled={pending||stale} onClick={()=>void action(b,"check_in")}>Check in</button><button className="sq-outline" disabled={pending||stale} onClick={()=>void action(b,"no_show")}>No show</button></>}{b.status==="checked_in"&&<button className="sq-primary" disabled={pending||stale||b.ahead!==0||updatedAt===null||Date.parse(b.slot.starts_at)>updatedAt} onClick={()=>void action(b,"start")}>{b.counter_id?"Start service":"Call & start"}</button>}{b.status==="checked_in"&&b.counter_id&&<button className="sq-outline" disabled={pending||stale} onClick={()=>void action(b,"cancel")}>Cancel call</button>}{b.status==="serving"&&<button className="sq-primary" disabled={pending||stale} onClick={()=>void action(b,"complete")}>Complete</button>} {!active.has(b.status)&&<CheckCircle2 size={20} aria-label="Closed reservation"/>}</div>
       </article>)}</div>}
     </section>
     <p className="wf-queue-note">Protected appointment order takes precedence. Calling a token starts service only when the server confirms that the professional is free and the reservation is eligible.</p>

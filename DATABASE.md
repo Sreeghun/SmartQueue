@@ -61,3 +61,7 @@ Revision `0005_booking_token_counter` adds `tenants.last_booking_token`. It seed
 ## Revision 0013: General waiting tokens
 
 `live_queue_tokens` enforces composite session/issuer tenant consistency, unique tenant token numbers, per-issuer/session retry keys, valid versions and auditable cancellation. Allocation uses the same atomic tenant token counter as reservations; waiting admission does not write to appointment slots or reservations. No customer PII is stored in the token. Authorization and allocation use the existing tenant-first lock.
+
+## Revision 0014: Protected counter dispatch
+
+Optional paired counter and live-token links on `schedule_bookings` use composite tenant foreign keys. One booking can link to each waiting token, and a partial unique index allows only one checked-in or serving booking per counter. The admission row records that it was called, while serving and terminal states are read from the linked booking. Session closure checks both outstanding waiters and active linked bookings. Downgrade refuses to drop existing dispatch history.

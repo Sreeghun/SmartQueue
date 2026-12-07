@@ -9,8 +9,8 @@ import { WaitingTokens } from "./waiting-tokens";
 type Lane = { id:string; service_id:string; business_date:string; status:"open"|"paused"|"closed"; version:number };
 type Action = "pause"|"resume"|"close";
 
-export function LiveQueueSessions({session,tenant,onExpired}:{
-  session:Session; tenant:Tenant; onExpired:()=>void;
+export function LiveQueueSessions({session,tenant,onExpired,onDispatched}:{
+  session:Session; tenant:Tenant; onExpired:()=>void; onDispatched:()=>void;
 }){
   const manager=tenant.role==="owner"||tenant.role==="manager";
   const [open,setOpen]=useState(false);
@@ -77,7 +77,7 @@ export function LiveQueueSessions({session,tenant,onExpired}:{
   return <details className="sq-panel" onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>Service queue sessions</summary>
     <div className="sq-form">
-      <p>Manage the service queue and its waiting tokens. Existing appointments stay unchanged; counter dispatch is not enabled here yet.</p>
+      <p>Manage the waiting line and call the next token using a protected walk-in reserve.</p>
       {error&&<p className="sq-error" role="alert">{error}</p>}
       {notice&&<p className="sq-positive" role="status">{notice}</p>}
       {open&&lanes===null&&!error&&<p role="status">Loading queue sessions.</p>}
@@ -92,7 +92,7 @@ export function LiveQueueSessions({session,tenant,onExpired}:{
         </div>}
         <WaitingTokens session={session} tenant={tenant} laneId={lane.id}
           serviceName={services.find(service=>service.id===lane.service_id)?.name??"this service"}
-          disabled={busy} onExpired={onExpired}/>
+          dispatchAllowed={lane.status==="open"} disabled={busy} onExpired={onExpired} onDispatched={onDispatched}/>
       </div>)}
       {manager&&lanes&&<form className="sq-form" onSubmit={start}>
         <label>Service to open<select name="service" required disabled={busy||!eligible.length}>

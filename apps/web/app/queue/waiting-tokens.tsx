@@ -1,16 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiBase, ApiFailure, request, tokenLabel } from "../../lib/schedule-api";
+import type { FormEvent } from "react";
+import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
 
 type Token = { id:string; token_number:number; status:string; version:number };
+type Options = { counters:{id:string;name:string}[]; slots:{id:string;professional:string;starts_at:string}[]; timezone:string };
 
-export function WaitingTokens({session,tenant,laneId,serviceName,disabled,onExpired}:{
-  session:Session; tenant:Tenant; laneId:string; serviceName:string; disabled:boolean; onExpired:()=>void;
+export function WaitingTokens({session,tenant,laneId,serviceName,dispatchAllowed,disabled,onExpired,onDispatched}:{
+  session:Session; tenant:Tenant; laneId:string; serviceName:string; dispatchAllowed:boolean; disabled:boolean;
+  onExpired:()=>void; onDispatched:()=>void;
 }){
   const path=`/queue/sessions/${encodeURIComponent(laneId)}/tokens`;
   const [open,setOpen]=useState(false);
+  const [options,setOptions]=useState<Options|null>(null);
+  const callAttempt=useRef<{command:string;key:string}|null>(null);
+  const lanePath=`/queue/sessions/${encodeURIComponent(laneId)}`;
   const [tokens,setTokens]=useState<Token[]|null>(null);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -64,9 +70,50 @@ export function WaitingTokens({session,tenant,laneId,serviceName,disabled,onExpi
       setError(detail);
     }finally{working.current=false;setBusy(false);}
   }
+  async function loadDispatch(){
+    if(!dispatchAllowed||disabled||working.current)return;
+    working.current=true;setBusy(true);setError("");setOptions(null);
+    try{
+      setOptions(await request<Options>(apiBase,`${lanePath}/dispatch-options`,{
+        sessionRef:session.session_id,tenant:tenant.id,
+      }));
+    }catch(e){
+      setError(e instanceof Error?e.message:"Counter options are unavailable.");
+      if(e instanceof ApiFailure&&e.status===401)onExpired();
+    }finally{working.current=false;setBusy(false);}
+  }
+
+  async function call(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    const token=tokens?.[0];
+    if(!token||!options||!dispatchAllowed||disabled||working.current)return;
+    const form=new FormData(event.currentTarget);
+    const counter=options.counters.find(row=>row.id===form.get("counter"));
+    const slot=options.slots.find(row=>row.id===form.get("reserve"));
+    if(!counter||!slot)return;
+    const body={counter_id:counter.id,slot_id:slot.id,expected_token_id:token.id,expected_version:token.version};
+    const command=JSON.stringify(body);
+    if(callAttempt.current?.command!==command)callAttempt.current={command,key:crypto.randomUUID()};
+    working.current=true;invalidate();setBusy(true);setError("");setNotice("");
+    try{
+      const booking=await request<{token_number:number}>(apiBase,`${lanePath}/call-next`,{
+        sessionRef:session.session_id,tenant:tenant.id,method:"POST",key:callAttempt.current.key,body,
+      });
+      callAttempt.current=null;setOptions(null);
+      await refresh();onDispatched();
+      setNotice(`${tokenLabel(booking.token_number)} called to ${counter.name}.`);
+    }catch(e){
+      const detail=e instanceof Error?e.message:"The call could not be confirmed. Try again.";
+      if(e instanceof ApiFailure){
+        if(e.status===401)onExpired();
+        if([403,404,409].includes(e.status)){setOptions(null);await refresh();}
+      }
+      setError(detail);
+    }finally{working.current=false;setBusy(false);}
+  }
   return <details onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>Waiting tokens for {serviceName}</summary>
-    <p>Adding a walk-in here does not reserve an appointment or call the customer to a counter.</p>
+    <p>Issuing a token adds someone to the waitlist without taking a slot. Calling the next token requires an assigned counter and a walk-in reserve.</p>
     {error&&<p className="sq-error" role="alert">{error}</p>}
     {notice&&<p className="sq-positive" role="status">{notice}</p>}
     {open&&tokens===null&&!error&&<p role="status">Loading waiting tokens.</p>}
@@ -81,5 +128,25 @@ export function WaitingTokens({session,tenant,laneId,serviceName,disabled,onExpi
         onClick={()=>void change()}>{busy?"Saving.":"Issue general walk-in token"}</button>
       <button type="button" className="sq-outline" disabled={busy} onClick={()=>void refresh()}>Refresh waiting tokens</button>
     </div>
+    {dispatchAllowed&&!!tokens?.length&&<>
+      <button type="button" className="sq-outline" disabled={disabled||busy} onClick={()=>void loadDispatch()}>
+        Find available counters
+      </button>
+      {options&&(!options.counters.length?<p>No free counter assigned to you for this service.</p>
+        :!options.slots.length?<p>No available walk-in reserves for this service today. Appointment slots stay protected.</p>
+        :<form className="sq-form" onSubmit={call}>
+          <label>Assigned counter <select name="counter" required disabled={disabled||busy}>
+            <option value="">Choose a counter</option>
+            {options.counters.map(counter=><option key={counter.id} value={counter.id}>{counter.name}</option>)}
+          </select></label>
+          <label>Walk-in reserve <select name="reserve" required disabled={disabled||busy}>
+            <option value="">Choose a walk-in reserve</option>
+            {options.slots.map(slot=><option key={slot.id} value={slot.id}>
+              {slot.professional} / {formatTime(slot.starts_at,options.timezone)}
+            </option>)}
+          </select></label>
+          <button className="sq-primary" disabled={disabled||busy}>Call next: {tokenLabel(tokens[0].token_number)}</button>
+        </form>)}
+    </>}
   </details>;
 }

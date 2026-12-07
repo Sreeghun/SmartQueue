@@ -137,6 +137,14 @@ class ScheduleBooking(CreatedAt, Base):
         ForeignKeyConstraint(["tenant_id", "slot_id"], ["schedule_slots.tenant_id", "schedule_slots.id"]),
         UniqueConstraint("tenant_id", "actor_id", "idempotency_key", name="uq_booking_request"),
         UniqueConstraint("tenant_id", "token_number", name="uq_booking_token"),
+        ForeignKeyConstraint(["tenant_id", "live_queue_token_id"], ["live_queue_tokens.tenant_id", "live_queue_tokens.id"],
+                             name="fk_booking_live_queue_token"),
+        ForeignKeyConstraint(["tenant_id", "counter_id"], ["service_counters.tenant_id", "service_counters.id"],
+                             name="fk_booking_service_counter"),
+        UniqueConstraint("live_queue_token_id", name="uq_booking_live_queue_token"),
+        CheckConstraint("(counter_id IS NULL) = (live_queue_token_id IS NULL)", name="ck_booking_dispatch_link"),
+        Index("uq_booking_busy_counter", "tenant_id", "counter_id", unique=True,
+              postgresql_where=text("counter_id IS NOT NULL AND status IN ('checked_in', 'serving')")),
         CheckConstraint("token_number > 0", name="ck_booking_token"),
         CheckConstraint("status IN ('confirmed', 'checked_in', 'serving', 'completed', 'cancelled', 'no_show')",
                         name="ck_booking_status"),
@@ -156,6 +164,8 @@ class ScheduleBooking(CreatedAt, Base):
     request_hash: Mapped[str] = mapped_column(String(64))
     token_number: Mapped[int] = mapped_column(BigInteger)
     status: Mapped[str] = mapped_column(String(16), server_default="confirmed")
+    live_queue_token_id: Mapped[UUID | None] = mapped_column()
+    counter_id: Mapped[UUID | None] = mapped_column()
     deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     actual_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     actual_finish: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -318,7 +328,8 @@ class LiveQueueToken(CreatedAt, Base):
         ForeignKeyConstraint(["tenant_id", "issued_by"], ["tenant_memberships.tenant_id", "tenant_memberships.user_id"]),
         UniqueConstraint("tenant_id", "token_number", name="uq_live_queue_token_number"),
         UniqueConstraint("tenant_id", "session_id", "issued_by", "idempotency_key", name="uq_live_queue_issue_request"),
-        CheckConstraint("status IN ('waiting', 'cancelled')", name="ck_live_queue_token_status"),
+        UniqueConstraint("tenant_id", "id", name="uq_live_queue_token_tenant_id"),
+        CheckConstraint("status IN ('waiting', 'called', 'cancelled')", name="ck_live_queue_token_status"),
         CheckConstraint("version > 0 AND token_number > 0", name="ck_live_queue_token_positive"),
         CheckConstraint("(status = 'cancelled') = (cancelled_at IS NOT NULL)", name="ck_live_queue_token_cancelled_at"),
         Index("ix_live_queue_token_waiting", "tenant_id", "session_id", "token_number",

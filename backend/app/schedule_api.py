@@ -10,7 +10,10 @@ from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import exists, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
-from .models import Professional, RecurringSchedule, ScheduleBooking, ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, Tenant
+from .models import (
+    CounterAssignment, LiveQueueSession, LiveQueueToken, Professional, RecurringSchedule, ScheduleBooking,
+    ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, ServiceCounter, Tenant,
+)
 from .recurring import NewRecurring, RecurringPolicy, RecurringView, materialize
 from .schemas import ApiSchema
 from .scheduling import Forecast, ForecastItem, deadline_risk, forecast, generate_intervals, overlaps
@@ -104,6 +107,30 @@ class CallNext(ApiSchema):
     expected_version: int = Field(ge=1, strict=True)
 
 
+class DispatchWalkIn(ApiSchema):
+    counter_id: UUID
+    slot_id: UUID
+    expected_token_id: UUID
+    expected_version: int = Field(ge=1, strict=True)
+
+
+class DispatchCounterView(ApiSchema):
+    id: UUID
+    name: str
+
+
+class DispatchSlotView(ApiSchema):
+    id: UUID
+    professional: str
+    starts_at: datetime
+
+
+class DispatchOptions(ApiSchema):
+    counters: list[DispatchCounterView]
+    slots: list[DispatchSlotView]
+    timezone: str
+
+
 class BookingView(ApiSchema):
     id: UUID
     token_number: int
@@ -116,6 +143,7 @@ class BookingView(ApiSchema):
     actual_start: datetime | None
     actual_finish: datetime | None
     version: int
+    counter_id: UUID | None = None
 
 
 def install_schedule_routes(app: FastAPI) -> None:
@@ -230,7 +258,8 @@ def install_schedule_routes(app: FastAPI) -> None:
         return BookingView(id=b.id, token_number=b.token_number, ahead=ahead,
                            slot=slot_view(db, slot, projected), source=b.source, status=b.status,
                            deadline=b.deadline, risk=deadline_risk(projected, b.deadline),
-                           actual_start=b.actual_start, actual_finish=b.actual_finish, version=b.version)
+                           actual_start=b.actual_start, actual_finish=b.actual_finish, version=b.version,
+                           counter_id=b.counter_id)
 
     @app.get("/api/v1/schedule/catalog", responses=SERVICE_ERRORS)
     def catalog(db: Database, limit: Annotated[int, Query(ge=1, le=100)] = 40,
@@ -591,6 +620,117 @@ def install_schedule_routes(app: FastAPI) -> None:
         db.commit()
         return result
 
+    def assigned_counter(db: Session, tenant_id: UUID, user_id: UUID, counter_id: UUID,
+                         *, allow_supervisor: bool = False) -> None:
+        role = service_role(db, tenant_id, user_id)
+        if allow_supervisor and role in {"owner", "manager"}:
+            return
+        if role not in operators | {"counter_staff"} or db.get(
+            CounterAssignment, (tenant_id, counter_id, user_id)
+        ) is None:
+            raise error(403, "COUNTER_ASSIGNMENT_REQUIRED", "An active assignment to this counter is required.")
+
+    @app.get("/api/v1/queue/sessions/{session_id}/dispatch-options", responses=SERVICE_ERRORS)
+    def dispatch_options(session_id: UUID, user_id: Principal, db: Database,
+                         tenant_id: TenantSelector) -> DispatchOptions:
+        if service_role(db, tenant_id, user_id, lock=False) not in operators | {"counter_staff"}:
+            raise error(403, "PERMISSION_DENIED", "Permission denied.")
+        lane = db.scalar(select(LiveQueueSession).where(
+            LiveQueueSession.tenant_id == tenant_id, LiveQueueSession.id == session_id))
+        tenant = db.get(Tenant, tenant_id)
+        if lane is None or tenant is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        result = DispatchOptions(counters=[], slots=[], timezone=tenant.timezone)
+        now = datetime.now(UTC)
+        zone = ZoneInfo(tenant.timezone)
+        if lane.status != "open" or lane.business_date != now.astimezone(zone).date():
+            return result
+        counters = select(ServiceCounter).join(CounterAssignment, (
+            (CounterAssignment.tenant_id == ServiceCounter.tenant_id)
+            & (CounterAssignment.counter_id == ServiceCounter.id)
+        )).where(ServiceCounter.tenant_id == tenant_id, ServiceCounter.service_id == lane.service_id,
+                CounterAssignment.user_id == user_id, ~exists().where(
+                    ScheduleBooking.tenant_id == tenant_id, ScheduleBooking.counter_id == ServiceCounter.id,
+                    ScheduleBooking.status.in_(ACTIVE))).order_by(ServiceCounter.name_key).limit(100)
+        result.counters = [DispatchCounterView(id=row.id, name=row.name) for row in db.scalars(counters)]
+        if not result.counters:
+            return result
+        day_end = datetime.combine(lane.business_date + timedelta(days=1), time.min, zone)
+        slots = select(ScheduleSlot.id, Professional.name, ScheduleSlot.starts_at).join(
+            Professional, (Professional.tenant_id == tenant_id) & (Professional.id == ScheduleSlot.professional_id)
+        ).join(Service, (Service.tenant_id == tenant_id) & (Service.id == ScheduleSlot.service_id)).where(
+            ScheduleSlot.tenant_id == tenant_id, ScheduleSlot.service_id == lane.service_id,
+            ScheduleSlot.allocation == "walk_in", ScheduleSlot.starts_at > now, ScheduleSlot.starts_at < day_end,
+            Professional.active, Service.active, ~exists().where(ScheduleBooking.tenant_id == tenant_id,
+                ScheduleBooking.slot_id == ScheduleSlot.id,
+                ScheduleBooking.status.not_in(("cancelled", "no_show")))).order_by(ScheduleSlot.starts_at,
+                    ScheduleSlot.id).limit(100)
+        result.slots = [DispatchSlotView(id=slot, professional=name, starts_at=start)
+                        for slot, name, start in db.execute(slots)]
+        return result
+
+    @app.post("/api/v1/queue/sessions/{session_id}/call-next", status_code=201, responses=SERVICE_ERRORS)
+    def dispatch_walk_in(session_id: UUID, payload: DispatchWalkIn, user_id: Principal, db: Database,
+                         tenant_id: TenantSelector, key: Key) -> BookingView:
+        # Tenant lock is shared with issue/cancel, slot checkout, staff revocation and booking actions.
+        if service_role(db, tenant_id, user_id) not in operators | {"counter_staff"}:
+            raise error(403, "PERMISSION_DENIED", "Permission denied.")
+        lane = db.scalar(select(LiveQueueSession).where(
+            LiveQueueSession.tenant_id == tenant_id, LiveQueueSession.id == session_id))
+        counter = db.scalar(select(ServiceCounter).where(ServiceCounter.tenant_id == tenant_id,
+            ServiceCounter.id == payload.counter_id))
+        if lane is None or counter is None or lane.service_id != counter.service_id:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        assigned_counter(db, tenant_id, user_id, counter.id)
+        fingerprint = hashlib.sha256(
+            f"counter-dispatch:{session_id}:{payload.model_dump_json()}".encode()
+        ).hexdigest()
+        recorded = db.get(ScheduleCallReceipt, (tenant_id, user_id, key))
+        if recorded is not None:
+            if recorded.request_hash != fingerprint:
+                raise error(409, "IDEMPOTENCY_CONFLICT", "This key was used for a different queue command.")
+            return BookingView.model_validate(recorded.response)
+
+        tenant = tenant_lock(db, tenant_id)
+        now = datetime.now(UTC)
+        zone = ZoneInfo(tenant.timezone)
+        if lane.status != "open" or lane.business_date != now.astimezone(zone).date():
+            raise error(409, "QUEUE_NOT_DISPATCHABLE", "Open today's service queue before calling a token.")
+        if db.scalar(select(exists().where(ScheduleBooking.tenant_id == tenant_id,
+                ScheduleBooking.counter_id == counter.id, ScheduleBooking.status.in_(ACTIVE)))):
+            raise error(409, "COUNTER_BUSY", "Finish or cancel the active counter token first.")
+        token = db.scalar(select(LiveQueueToken).where(LiveQueueToken.tenant_id == tenant_id,
+            LiveQueueToken.session_id == session_id, LiveQueueToken.status == "waiting")
+            .order_by(LiveQueueToken.token_number).limit(1))
+        if token is None or token.id != payload.expected_token_id or token.version != payload.expected_version:
+            raise error(409, "QUEUE_CHANGED", "Refresh the waiting list before calling the next token.")
+        slot = get_slot(db, payload.slot_id, tenant_id)
+        if (slot.allocation != "walk_in" or slot.service_id != lane.service_id
+                or slot.starts_at.astimezone(zone).date() != lane.business_date):
+            raise error(409, "WALK_IN_RESERVE_REQUIRED", "Choose today's walk-in reserve for this service.")
+        if not slot_view(db, slot).available:
+            raise error(409, "SLOT_UNAVAILABLE", "This walk-in reserve is no longer available.")
+
+        # Reuse the displayed token number and the existing booking lifecycle, not a second queue engine.
+        booking_id = uuid4()
+        b = ScheduleBooking(id=booking_id, tenant_id=tenant_id, slot_id=slot.id, actor_id=user_id,
+            token_number=token.token_number, source="reception", status="checked_in", version=1,
+            request_hash=fingerprint, idempotency_key=f"dispatch:{booking_id}", live_queue_token_id=token.id,
+            counter_id=counter.id)
+        token.status = "called"
+        token.version += 1
+        db.add(b)
+        db.flush()
+        db.add(ScheduleEvent(tenant_id=tenant_id, actor_id=user_id, booking_id=b.id,
+                             action="call_walk_in", version=1))
+        audit(db, tenant_id, user_id, "waiting_token_called", token.id,
+              {"session_id": str(lane.id), "counter_id": str(counter.id), "booking_id": str(b.id)})
+        result = booking_view(db, b)
+        db.add(ScheduleCallReceipt(tenant_id=tenant_id, actor_id=user_id, key=key, request_hash=fingerprint,
+                                   response=result.model_dump(mode="json")))
+        db.commit()
+        return result
+
     @app.post("/api/v1/schedule/bookings", status_code=201, responses=SERVICE_ERRORS)
     def self_book(payload: NewBooking, user_id: Principal, db: Database, key: Key) -> BookingView:
         return book(payload, user_id, db, key, None)
@@ -631,7 +771,10 @@ def install_schedule_routes(app: FastAPI) -> None:
             if payload.action != "cancel":
                 raise error(403, "PERMISSION_DENIED", "Only staff may update service progress.")
         else:
-            staff(db, selected_tenant, user_id, operators)
+            if initial.counter_id is None:
+                staff(db, selected_tenant, user_id, operators)
+            else:
+                assigned_counter(db, selected_tenant, user_id, initial.counter_id, allow_supervisor=True)
         b = db.scalar(q.with_for_update())
         assert b is not None
         if b.version != payload.expected_version:
@@ -639,6 +782,18 @@ def install_schedule_routes(app: FastAPI) -> None:
         slot = get_slot(db, b.slot_id, selected_tenant)
         now = datetime.now(UTC)
         action = payload.action
+        def protect_counter_appointments(projected_end: datetime) -> None:
+            if b.counter_id is None:
+                return
+            next_slot = select(ScheduleSlot.id).where(
+                ScheduleSlot.tenant_id == selected_tenant, ScheduleSlot.professional_id == slot.professional_id,
+                ScheduleSlot.allocation == "appointment", ScheduleSlot.starts_at > slot.starts_at,
+                ScheduleSlot.starts_at < projected_end,
+                ScheduleSlot.published | exists().where(
+                    ScheduleBooking.slot_id == ScheduleSlot.id, ScheduleBooking.status.in_(ACTIVE)))
+            if db.scalar(select(next_slot.exists())):
+                raise error(409, "PROTECTED_APPOINTMENT", "Walk-in would overlap protected appointment time.")
+
         if action == "check_in" and b.status == "confirmed":
             b.status = "checked_in"
         elif action == "start" and b.status == "checked_in" and now >= slot.starts_at:
@@ -656,9 +811,11 @@ def install_schedule_routes(app: FastAPI) -> None:
                     ScheduleSlot.allocation == "appointment", ScheduleBooking.status.in_(ACTIVE))))
                 if conflict:
                     raise error(409, "PROTECTED_APPOINTMENT", "Walk-in would overlap a confirmed appointment.")
+            protect_counter_appointments(now + timedelta(minutes=slot.duration_min + slot.buffer_min))
             b.status, b.actual_start = "serving", now
             b.expected_end = now + timedelta(minutes=slot.duration_min)
         elif action == "extend" and b.status == "serving" and payload.remaining_min is not None:
+            protect_counter_appointments(now + timedelta(minutes=payload.remaining_min + slot.buffer_min))
             b.expected_end = now + timedelta(minutes=payload.remaining_min)
         elif action == "complete" and b.status == "serving":
             b.status, b.actual_finish = "completed", now

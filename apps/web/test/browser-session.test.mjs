@@ -37,3 +37,13 @@ test('server Retry-After is exposed to the OTP form', async t => {
   t.mock.method(globalThis,'fetch',async ()=>Response.json({code:'OTP_RATE_LIMIT',message:'Wait'},{status:429,headers:{'Retry-After':'60'}}));
   await assert.rejects(browserRequest('','/auth/login'),e=>e instanceof ApiFailure&&e.status===429&&e.retryAfter===60);
 });
+test('an authenticated dependent archive succeeds without a response body', async t => {
+  t.mock.method(globalThis,'fetch',async (url,opts)=>{
+    assert.equal(url,'/api/v1/account/dependents/profile-id');
+    assert.equal(opts.method,'DELETE');
+    assert.equal(opts.credentials,'include');
+    assert.equal(opts.headers['X-Winterfell-Session'],'reference');
+    return new Response(null,{status:204});
+  });
+  assert.equal(await browserRequest('','/account/dependents/profile-id',{method:'DELETE',sessionRef:'reference'}),undefined);
+});

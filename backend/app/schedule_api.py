@@ -12,10 +12,11 @@ from sqlalchemy.orm import Session
 
 from .appointment_closures import appointment_closed, closure_days, closure_for_slot, hits_closure, window_days
 from .appointment_offers import live_offer_for_slot, lock_offer_customer, offer_booking_snapshot
+from .dependent_profiles import DependentView, customer_booking_lock
 from .live_queue_api import require_queue_service
 from .service_capacity import allocation_allowed, effective_walk_in_frequency
 from .models import (
-    AppointmentWaitlist, BusinessBranch, CounterAssignment, LiveQueueSession, LiveQueueToken,
+    AppointmentWaitlist, BusinessBranch, CounterAssignment, DependentProfile, LiveQueueSession, LiveQueueToken,
     Professional, RecurringSchedule, RescheduleProposal, ScheduleBooking,
     ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, ServiceCounter, Tenant,
 )
@@ -68,6 +69,10 @@ class NewBooking(ApiSchema):
     slot_id: UUID
     deadline: AwareDatetime | None = None
     accept_risk: bool = False
+
+
+class CustomerBooking(NewBooking):
+    dependent_id: UUID | None = None
 
 
 class RescheduleBooking(NewBooking):
@@ -183,6 +188,7 @@ class BookingView(ApiSchema):
     actual_finish: datetime | None
     version: int
     counter_id: UUID | None = None
+    dependent: DependentView | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 RELEASED = ("cancelled", "no_show", "skipped")
@@ -311,7 +317,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                 branches.get(slot.branch_id) if slot.branch_id is not None else None))
         return result
 
-    def booking_view(db: Session, b: ScheduleBooking) -> BookingView:
+    def booking_view(db: Session, b: ScheduleBooking, *, customer_id: UUID | None = None) -> BookingView:
         slot = get_slot(db, b.slot_id, b.tenant_id)
         projected = estimate(db, slot, b)
         ahead = None
@@ -322,11 +328,16 @@ def install_schedule_routes(app: FastAPI) -> None:
                 ScheduleSlot.professional_id == slot.professional_id, ScheduleBooking.id != b.id,
                 ScheduleBooking.status.in_(ACTIVE),
                 (ScheduleBooking.status == "serving") | (ScheduleSlot.starts_at < slot.starts_at))) or 0
+        dependent = None
+        if customer_id is not None and b.customer_id == customer_id and b.dependent_id is not None:
+            profile = db.get(DependentProfile, b.dependent_id)
+            if profile is not None and profile.owner_id == customer_id:
+                dependent = DependentView(id=profile.id, name=profile.name)
         return BookingView(id=b.id, token_number=b.token_number, ahead=ahead,
                            slot=slot_view(db, slot, projected), source=b.source, status=b.status,
                            deadline=b.deadline, risk=deadline_risk(projected, b.deadline),
                            actual_start=b.actual_start, actual_finish=b.actual_finish, version=b.version,
-                           counter_id=b.counter_id)
+                           counter_id=b.counter_id, dependent=dependent)
 
     @app.get("/api/v1/schedule/catalog", responses=SERVICE_ERRORS)
     def catalog(db: Database, limit: Annotated[int, Query(ge=1, le=100)] = 40,
@@ -652,11 +663,11 @@ def install_schedule_routes(app: FastAPI) -> None:
              tenant_id: UUID | None, *, arrived_walk_in: bool = False,
              offer_id: UUID | None = None, offer_version: int | None = None,
              original_id: UUID | None = None, original_version: int | None = None,
-             proposal_id: UUID | None = None) -> BookingView:
+             proposal_id: UUID | None = None, dependent_id: UUID | None = None) -> BookingView:
         # Serialize self-bookings for this account across tenants before acquiring a tenant lock.
         # This protects overlapping reservations even when the requests target different businesses.
         if tenant_id is None:
-            advisory_lock(db, [hashlib.sha256(f"customer-booking:{user_id}".encode()).hexdigest()])
+            advisory_lock(db, [customer_booking_lock(user_id)])
         # Resolve only tenant ID first, then take the tenant lock before reading mutable state.
         target_tenant = tenant_id
         if original_id is not None:
@@ -685,6 +696,8 @@ def install_schedule_routes(app: FastAPI) -> None:
             operation = f"self-reschedule:{original_id}:{original_version}:{explicit_deadline}:"
         if proposal_id is not None:
             operation += f"proposal:{proposal_id}:"
+        if dependent_id is not None:
+            operation += f":dependent:{dependent_id}:"
         fingerprint = hashlib.sha256((operation + payload.model_dump_json()).encode()).hexdigest()
         previous = db.scalar(select(ScheduleBooking).where(ScheduleBooking.tenant_id == selected_tenant,
                                                            ScheduleBooking.actor_id == user_id,
@@ -692,7 +705,11 @@ def install_schedule_routes(app: FastAPI) -> None:
         if previous is not None:
             if previous.request_hash != fingerprint:
                 raise error(409, "IDEMPOTENCY_CONFLICT", "Idempotency key was used for another request.")
-            return booking_view(db, previous)
+            return booking_view(db, previous, customer_id=user_id if source == "self" else None)
+        if dependent_id is not None:
+            profile = db.get(DependentProfile, dependent_id)
+            if profile is None or profile.owner_id != user_id or profile.archived_at is not None:
+                raise error(404, "RESOURCE_NOT_FOUND", "Dependent profile unavailable.")
         if source == "self" and (not slot.published or slot.allocation != "appointment"):
             raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
         if arrived_walk_in:
@@ -727,6 +744,7 @@ def install_schedule_routes(app: FastAPI) -> None:
             # Nothing is committed until the replacement has passed the regular booking checks.
             original.status = "cancelled"
             original.version += 1
+            dependent_id = original.dependent_id
             db.flush()
         offer = None
         waitlist_row = None
@@ -788,6 +806,7 @@ def install_schedule_routes(app: FastAPI) -> None:
         row = ScheduleBooking(id=uuid4(), tenant_id=selected_tenant, slot_id=slot.id, actor_id=user_id,
                               token_number=number,
                               customer_id=user_id if source == "self" else None, source=source,
+                              dependent_id=dependent_id,
                               idempotency_key=key, request_hash=fingerprint,
                               status="checked_in" if arrived_walk_in else "confirmed",
                               deadline=deadline, version=1)
@@ -809,7 +828,7 @@ def install_schedule_routes(app: FastAPI) -> None:
         db.add(ScheduleEvent(tenant_id=selected_tenant, actor_id=user_id, booking_id=row.id,
                              action="rescheduled_to" if original is not None else "book_walk_in" if arrived_walk_in
                              else "book", version=1))
-        result = booking_view(db, row)
+        result = booking_view(db, row, customer_id=user_id if source == "self" else None)
         db.commit()
         return result
 
@@ -945,8 +964,9 @@ def install_schedule_routes(app: FastAPI) -> None:
         return result
 
     @app.post("/api/v1/schedule/bookings", status_code=201, responses=SERVICE_ERRORS)
-    def self_book(payload: NewBooking, user_id: Principal, db: Database, key: Key) -> BookingView:
-        return book(payload, user_id, db, key, None)
+    def self_book(payload: CustomerBooking, user_id: Principal, db: Database, key: Key) -> BookingView:
+        booking = NewBooking.model_validate(payload.model_dump(exclude={"dependent_id"}, exclude_unset=True))
+        return book(booking, user_id, db, key, None, dependent_id=payload.dependent_id)
 
     @app.post("/api/v1/schedule/bookings/{booking_id}/reschedule", status_code=201, responses=SERVICE_ERRORS)
     def reschedule_booking(booking_id: UUID, payload: RescheduleBooking, user_id: Principal,
@@ -1100,7 +1120,7 @@ def install_schedule_routes(app: FastAPI) -> None:
 
     @app.get("/api/v1/schedule/bookings", responses=SERVICE_ERRORS)
     def my_bookings(user_id: Principal, db: Database) -> list[BookingView]:
-        return [booking_view(db, b) for b in db.scalars(select(ScheduleBooking).where(
+        return [booking_view(db, b, customer_id=user_id) for b in db.scalars(select(ScheduleBooking).where(
             ScheduleBooking.customer_id == user_id).order_by(ScheduleBooking.created_at.desc()).limit(100))]
 
     @app.get("/api/v1/schedule/reception-bookings", responses=SERVICE_ERRORS)
@@ -1208,7 +1228,7 @@ def install_schedule_routes(app: FastAPI) -> None:
         db.add(ScheduleEvent(tenant_id=selected_tenant, actor_id=user_id, booking_id=b.id,
                              action=action, version=b.version))
         db.flush()
-        result = booking_view(db, b)
+        result = booking_view(db, b, customer_id=user_id if tenant_id is None else None)
         if receipt is not None:
             receipt.response = result.model_dump(mode="json")
             db.add(receipt)

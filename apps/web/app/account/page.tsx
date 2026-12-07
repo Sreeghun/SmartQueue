@@ -7,6 +7,7 @@ import { SignIn } from "../book/auth";
 import { useSession } from "../session-provider";
 import { MyInvitations } from "../operations/staff";
 import { SavedBusinesses } from "../book/profile";
+import { DependentProfiles } from "./dependent-profiles";
 
 type SessionItem = { session_id: string; created_at: string; expires_at: string; current: boolean };
 export default function AccountPage() {
@@ -61,6 +62,6 @@ function AccountWorkspace({ session }: { session: Session }) {
         finally { setBusy(false); }
       }}><label>Business name<input name="name" required maxLength={160}/></label><label>Business identifier<input name="slug" required maxLength={100} pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="my-business"/></label><label>Category<select name="category"><option value="healthcare">Healthcare</option><option value="salon">Salon</option><option value="spa">Spa</option><option value="diagnostics">Diagnostics</option><option value="bank">Bank</option><option value="other">Other</option></select></label><label>Business timezone<input name="timezone" defaultValue="Asia/Kolkata" required maxLength={128}/></label><button className="sq-primary" disabled={busy}>Submit business application</button></form>
       <small>Platform approval and credential review are pending implementation. Existing verified/demo business access is preserved.</small></section>
-    <MyInvitations session={session} onAccepted={()=>void refreshSession()}/><SavedBusinesses session={session}/>
+    <MyInvitations session={session} onAccepted={()=>void refreshSession()}/><SavedBusinesses session={session}/><DependentProfiles sessionRef={session.session_id} onExpired={()=>expireSession(session.session_id)}/>
     {error && <p role="alert" className="sq-error">{error}</p>}{notice && <p role="status" className="sq-notice">{notice}</p>}</div>;
 }

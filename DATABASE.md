@@ -103,3 +103,8 @@ The API, background worker, and inventory mutations use tenant-first PostgreSQL 
 ## Staff-proposed appointment changes
 
 Revision `0026_reschedule_proposals` stores consent proposals with the original booking version, expiry and decision. Composite foreign keys bind the booking, customer and both slots to the same tenant. Proposing or declining does not write to either booking or slot; acceptance uses the existing atomic reschedule flow and records an audit event.
+
+
+## Private dependent profiles
+
+Revision `0027_dependent_profiles` links account-owned, name-only profiles to customer bookings through an ownership-constrained foreign key. Archiving removes a profile from new-booking selection without changing existing appointments. Existing per-account overlap and active-booking limits apply.

@@ -37,5 +37,6 @@ export async function browserRequest<T>(base: string, path: string, options: Bro
       typeof data?.message === "string" ? data.message : `Request failed (${response.status}).`,
       seconds !== undefined && Number.isSafeInteger(seconds) ? Math.min(seconds, 86400) : undefined);
   }
+  if (response.status === 204) return undefined as T;
   return await response.json() as T;
 }

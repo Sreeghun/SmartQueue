@@ -21,6 +21,19 @@ class User(CreatedAt, Base):
     verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class DependentProfile(CreatedAt, Base):
+    __tablename__ = "dependent_profiles"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "id", name="uq_dependent_owner_identity"),
+        CheckConstraint("char_length(name) BETWEEN 1 AND 80", name="ck_dependent_name_length"),
+        Index("ix_dependents_owner_active", "owner_id", "archived_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    name: Mapped[str] = mapped_column(String(80))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Tenant(CreatedAt, Base):
     __tablename__ = "tenants"
     __table_args__ = (CheckConstraint(
@@ -261,6 +274,10 @@ class ScheduleBooking(CreatedAt, Base):
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id", "slot_id"], ["schedule_slots.tenant_id", "schedule_slots.id"]),
         UniqueConstraint("tenant_id", "actor_id", "idempotency_key", name="uq_booking_request"),
+        ForeignKeyConstraint(["customer_id", "dependent_id"], ["dependent_profiles.owner_id", "dependent_profiles.id"],
+                             name="fk_booking_dependent_owner"),
+        CheckConstraint("dependent_id IS NULL OR (customer_id IS NOT NULL AND source = 'self')",
+                        name="ck_booking_dependent_customer"),
         UniqueConstraint("tenant_id", "slot_id", "customer_id", "id", name="uq_schedule_booking_offer_identity"),
         UniqueConstraint("tenant_id", "token_number", name="uq_booking_token"),
         ForeignKeyConstraint(["tenant_id", "live_queue_token_id"], ["live_queue_tokens.tenant_id", "live_queue_tokens.id"],
@@ -285,6 +302,7 @@ class ScheduleBooking(CreatedAt, Base):
     slot_id: Mapped[UUID] = mapped_column()
     actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     customer_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    dependent_id: Mapped[UUID | None] = mapped_column()
     source: Mapped[str] = mapped_column(String(16))
     idempotency_key: Mapped[str] = mapped_column(String(128))
     request_hash: Mapped[str] = mapped_column(String(64))

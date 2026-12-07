@@ -126,3 +126,8 @@ Slot, booking and appointment offer responses can include a nullable `branch_nam
 
 - `POST /api/v1/schedule/reception-bookings/{booking_id}/proposals` takes `slot_id` and `expected_version`. An authorized owner, manager or receptionist can propose a different published time for the same service to the owner of an upcoming confirmed self-booking. Repeated submission of the same still-active proposal returns that proposal. Only one viable proposal may be outstanding for a booking version.
 - `GET /api/v1/schedule/reschedule-proposals` lists the signed-in customer’s recent proposals, with pending decisions first. `POST /api/v1/schedule/reschedule-proposals/{id}/decline` records a decline without moving the appointment. `POST /api/v1/schedule/reschedule-proposals/{id}/accept` requires an idempotency key and optional explicit `accept_risk`. The original booking changes only if the server confirms the replacement atomically; the proposed slot is not held. Proposals expire after at most 24 hours and no later than either appointment start.
+
+
+## Dependent profiles and single appointments
+
+`GET /api/v1/account/dependents` returns the signed-in account’s active profiles only. `POST` creates a name-only profile with explicit `confirm_authority: true`; `DELETE /api/v1/account/dependents/{id}` archives it without modifying reservations. Only `POST /api/v1/schedule/bookings` accepts optional `dependent_id`. The booking account must own an active profile to make a new booking; its private booking view includes `dependent: {id, name}`. Staff and public responses do not expose that profile. Existing appointments keep the association after archiving or rescheduling. This does not allocate group or simultaneous multi-person capacity.

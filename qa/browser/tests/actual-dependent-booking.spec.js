@@ -1,0 +1,89 @@
+import {test,expect} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+const base='http://127.0.0.1:8188/api/v1';
+const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
+
+test('real dependent booking stays private and archiving does not cancel it',async({page,playwright})=>{
+  test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
+  test.setTimeout(60000);
+  const apis=[];
+  async function call(api,path,method='GET',headers={},data,expected=200){
+    const res=await api.fetch(base+path,{method,headers,maxRedirects:0,...(data===undefined?{}:{data})});
+    expect(res.status(),method+' '+path).toBe(expected);
+    return expected===204?undefined:res.json();
+  }
+  async function login(){
+    const api=await playwright.request.newContext();apis.push(api);
+    const challenge=await call(api,'/auth/register','POST',{},
+      {channel:'email',identifier:'dependent-qa+'+randomUUID()+'@example.com'},202);
+    const response=await api.post(base+'/auth/web/verify-otp',{headers:web,data:{challenge_id:challenge.challenge_id,code:'640625'}});
+    expect(response.status()).toBe(200);
+    const session=await response.json();
+    const cookie=response.headers()['set-cookie']?.split(';',1)[0];
+    expect(cookie).toMatch(/^__Host-wf_session=/);
+    return {api,cookie,auth:{...web,Cookie:cookie,'X-Winterfell-Session':session.session_id}};
+  }
+  try{
+    const owner=await login(), customer=await login();
+    const create=(actor,path,data,headers=actor.auth)=>call(actor.api,path,'POST',{...headers,'Idempotency-Key':randomUUID()},data,201);
+    const run=randomUUID().slice(0,8);
+    const name='Maple Studio '+run;
+    const serviceName='Consultation '+run;
+    const tenant=await create(owner,'/tenants',{name,slug:'qa-'+randomUUID(),category:'salon',timezone:'UTC'});
+    const scope={...owner.auth,'X-Tenant-ID':tenant.id};
+    const service=await create(owner,'/services',{name:serviceName,duration_min:30,capacity:1},scope);
+    const stylist=await create(owner,'/schedule/professionals',{name:'Maple Stylist',specialty:'Consultation'},scope);
+    const start=new Date(Date.now()+86400000).toISOString();
+    const slot=await create(owner,'/schedule/slots',{service_id:service.id,professional_id:stylist.id,starts_at:start,
+      buffer_min:0,allocation:'appointment',published:true},scope);
+
+
+    await page.route('**/api/v1/**',async route=>{
+      const req=route.request(), observed=await req.allHeaders(), url=new URL(req.url());
+      const headers={...web,Cookie:customer.cookie};
+      for(const field of ['content-type','x-winterfell-session','idempotency-key']){
+        if(observed[field])headers[field]=observed[field];
+      }
+      const body=req.postDataBuffer();
+      const response=await customer.api.fetch(base+url.pathname.slice('/api/v1'.length)+url.search,
+        {method:req.method(),headers,...(body?{data:body}:{}),maxRedirects:0});
+      await route.fulfill({status:response.status(),contentType:'application/json',body:await response.body()});
+    });
+    await page.goto('/account#dependents');
+    await page.getByText('Dependent profiles',{exact:true}).click();
+    await page.getByRole('textbox',{name:'Dependent name'}).fill('Sample dependent');
+    const add=page.getByRole('button',{name:'Add dependent'});
+    await expect(add).toBeDisabled();
+    await page.getByRole('checkbox',{name:/I confirm I have permission/}).check();
+    await add.click();
+    await expect(page.getByText('Dependent profile added.',{exact:true})).toBeVisible();
+    const [profile]= (await call(customer.api,'/account/dependents','GET',customer.auth)).items;
+    expect(profile.name).toBe('Sample dependent');
+    await page.goto('/book');
+    await page.getByRole('textbox',{name:'Search by service'}).fill(serviceName);
+    await page.getByRole('button',{name:'Find service'}).click();
+    const card=page.getByRole('article').filter({has:page.getByRole('heading',{name,exact:true})});
+    await card.getByRole('button',{name:'Explore availability'}).click();
+    const dialog=page.getByRole('dialog',{name:'Book your visit'});
+    await dialog.getByRole('button',{name:new RegExp('Maple Stylist.*'+serviceName)}).click();
+    const choice=dialog.getByRole('combobox',{name:'Who is this appointment for?'});
+    await expect(choice).toHaveValue('');
+    await choice.selectOption(profile.id);
+    await dialog.getByRole('button',{name:'Confirm appointment'}).click();
+    await expect(page.getByText('Booked for Sample dependent',{exact:true})).toBeVisible();
+
+    const booking=(await call(customer.api,'/schedule/bookings','GET',customer.auth)).find(row=>row.slot.id===slot.id);
+    expect(booking).toMatchObject({dependent:profile,status:'confirmed'});
+    const staff=(await call(owner.api,'/schedule/reception-bookings','GET',scope)).find(row=>row.id===booking.id);
+    expect(staff.status).toBe('confirmed');
+    expect(staff).not.toHaveProperty('dependent');
+    await page.goto('/account#dependents');
+    await page.getByText('Dependent profiles',{exact:true}).click();
+    await page.getByRole('button',{name:'Archive Sample dependent'}).click();
+    await page.getByRole('button',{name:'Confirm archive'}).click();
+    await expect(page.getByText('Profile archived. Existing appointments were not changed.',{exact:true})).toBeVisible();
+    expect(await call(customer.api,'/account/dependents','GET',customer.auth)).toEqual({items:[]});
+    expect((await call(customer.api,'/schedule/bookings','GET',customer.auth)).find(row=>row.id===booking.id))
+      .toMatchObject({dependent:profile,status:'confirmed'});
+  }finally{await Promise.all(apis.map(api=>api.dispose()));}
+});

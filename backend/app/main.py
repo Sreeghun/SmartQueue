@@ -564,6 +564,7 @@ def create_service(
 def configure_schedule() -> None:
     from fastapi.middleware.cors import CORSMiddleware
 
+    from .dependent_profiles import install_dependent_routes
     from .schedule_api import install_schedule_routes
     from .schedule_events import install_schedule_event_routes
 
@@ -602,6 +603,7 @@ def configure_schedule() -> None:
     install_kiosk_routes(app)
     install_ticket_reference_routes(app)
     install_schedule_routes(app)
+    install_dependent_routes(app)
     install_schedule_event_routes(app)
 
 

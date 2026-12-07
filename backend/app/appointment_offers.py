@@ -7,8 +7,8 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Header
 from pydantic import Field
-from sqlalchemy import and_, case, exists, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, case, exists, func, select, update
+from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql.selectable import Exists
 
 from .appointment_waitlist_api import APPOINTMENT_MODES, PATH, _user_lock_hash
@@ -94,7 +94,7 @@ def render_offer(row: AppointmentOffer, slot: ScheduleSlot, tenant: Tenant, serv
 
 def install_appointment_offer_routes(app: FastAPI) -> None:
     from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, service_role
-    from .schedule_api import RELEASED
+    from .schedule_api import ACTIVE, RELEASED
 
     def hidden() -> ApiError:
         return ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
@@ -144,10 +144,22 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
         used = exists().where(*offer_for_entry, AppointmentOffer.slot_id == slot.id)
         occupied = exists().where(*offer_for_entry, (AppointmentOffer.status == "accepted") | and_(
             AppointmentOffer.status == "offered", AppointmentOffer.expires_at > now))
+        # Booking eligibility is private and this snapshot is advisory only. During acceptance
+        # the booking transaction still serializes and rechecks the same customer's live state.
+        booked_slot = aliased(ScheduleSlot)
+        customer_bookings = select(ScheduleBooking.id).join(booked_slot, and_(
+            booked_slot.id == ScheduleBooking.slot_id, booked_slot.tenant_id == ScheduleBooking.tenant_id
+        )).where(ScheduleBooking.customer_id == AppointmentWaitlist.customer_id,
+                 ScheduleBooking.status.in_(ACTIVE)).correlate(AppointmentWaitlist)
+        overlaps = customer_bookings.where(booked_slot.starts_at < slot.ends_at,
+                                          booked_slot.ends_at > slot.starts_at).exists()
+        upcoming_count = customer_bookings.where(booked_slot.ends_at > now).with_only_columns(
+            func.count(ScheduleBooking.id)).scalar_subquery()
         # No selected customer or caller-supplied day; stable earliest creation order.
         candidate = db.scalar(select(AppointmentWaitlist).where(
             AppointmentWaitlist.tenant_id == tenant_id, AppointmentWaitlist.service_id == service.id,
-            AppointmentWaitlist.day == day, AppointmentWaitlist.status == "waiting", ~used, ~occupied
+            AppointmentWaitlist.day == day, AppointmentWaitlist.status == "waiting",
+            ~used, ~occupied, ~overlaps, upcoming_count < 5,
         ).order_by(AppointmentWaitlist.created_at, AppointmentWaitlist.id).limit(1))
         if candidate is None:
             raise ApiError(409, "WAITLIST_NO_ELIGIBLE_ENTRY", "No eligible waitlist entry remains for this slot.")

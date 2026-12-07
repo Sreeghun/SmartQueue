@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Service, Session, Tenant } from "../../lib/schedule-api";
 import { WaitingTokens } from "./waiting-tokens";
+import { WaitingRoomControls } from "./waiting-room-controls";
 
 type Lane = { id:string; service_id:string; business_date:string; status:"open"|"paused"|"closed"; version:number };
 type Action = "pause"|"resume"|"close";
@@ -90,6 +91,7 @@ export function LiveQueueSessions({session,tenant,onExpired,onDispatched}:{
             :<button type="button" className="sq-outline" disabled={busy} onClick={()=>change(lane,"resume")}>Resume session</button>}
           <button type="button" className="sq-outline" disabled={busy} onClick={()=>change(lane,"close")}>Close session</button>
         </div>}
+        {manager&&<WaitingRoomControls session={session} tenant={tenant} laneId={lane.id} disabled={busy}/>}
         <WaitingTokens session={session} tenant={tenant} laneId={lane.id}
           serviceName={services.find(service=>service.id===lane.service_id)?.name??"this service"}
           dispatchAllowed={lane.status==="open"} disabled={busy} onExpired={onExpired} onDispatched={onDispatched}/>

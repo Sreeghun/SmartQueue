@@ -73,3 +73,7 @@ Expands the existing staff invitation role constraint to include `counter_staff`
 ## Revision 0016: Walk-in recovery
 
 Existing tokens are backfilled with initial queue order equal to their displayed number. Rejoin consumes a new monotonic ordering value, keeps the display number unchanged and is capped at one per session ticket. A booking in `skipped` status releases station and slot occupancy. Redispatch reuses the booking identity with a new version; audit events preserve old and new reserve and station. The migration does not alter any existing reservation assignment.
+
+## Revision 0017: Waiting-room display grants
+
+One grant per service session stores only a digest of its random viewer credential, expiry, and optional revocation time. The composite reference enforces tenant/session integrity. No personal, appointment, or presentation data is copied into the grant; the public projection uses the authoritative live queue and active booking only.

@@ -1,5 +1,6 @@
 param(
     [Parameter(Mandatory)][string]$Python,
+    [ValidateSet('Shift','WaitingRoom')][string]$Scenario = 'Shift',
     [switch]$Visible
 )
 $ErrorActionPreference = 'Stop'
@@ -52,7 +53,8 @@ try {
     if (!$ready) { throw 'The isolated test API did not report ready.' }
     Push-Location (Join-Path $root 'qa/browser')
     try {
-        $playwright = @('test','--','actual-shift.spec.js','--workers','1')
+        $spec = if ($Scenario -eq 'WaitingRoom') {'actual-waiting-room.spec.js'} else {'actual-shift.spec.js'}
+        $playwright = @('test','--',$spec,'--workers','1')
         if ($Visible) { $env:SMARTQUEUE_SHIFT_VISIBLE='1'; $playwright += '--headed' }
         & npm.cmd @playwright
         if ($LASTEXITCODE) { throw 'The actual browser shift check did not pass.' }

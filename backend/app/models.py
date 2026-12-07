@@ -321,6 +321,19 @@ class LiveQueueSession(CreatedAt, Base):
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class WaitingRoomGrant(Base):
+    __tablename__ = "waiting_room_grants"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "session_id"], ["live_queue_sessions.tenant_id", "live_queue_sessions.id"]),
+        UniqueConstraint("key_digest", name="uq_waiting_room_key_digest"),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    session_id: Mapped[UUID] = mapped_column(primary_key=True)
+    key_digest: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class LiveQueueToken(CreatedAt, Base):
     __tablename__ = "live_queue_tokens"
     __table_args__ = (

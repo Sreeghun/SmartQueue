@@ -86,6 +86,10 @@ Staff with existing queue permissions can list waiting tokens for an authorized 
 
 The staff booking action `skip` applies only to called, counter-linked general walk-ins. It requires `expected_version` and a bounded `skip_reason` (`not_present` or `not_ready`). Reception, managers and owners can list eligible parked tickets through `GET /api/v1/queue/sessions/{session_id}/skipped-tokens`, or return one through `PATCH /api/v1/queue/sessions/{session_id}/tokens/{token_id}/rejoin` with its expected version. The same ticket may rejoin once in today's active session and enters after people already waiting. Reopening a closed session, skipping confirmed appointments and cross-counter mutations are not permitted.
 
+### Waiting-room display
+
+Owners and managers can `GET`, `POST`, or `DELETE /api/v1/queue/sessions/{session_id}/display` to inspect, enable/rotate, or stop an active session's viewer link. The POST returns the key only once. A viewer calls `GET /api/v1/waiting-room` with `Authorization: Display <key>`, without a staff cookie, tenant selector, or URL query value. The only success data is `tokens`: token number, neutral counter label, and Called/Serving status. The key is scoped to one session and expires at the earlier of eight hours and business-day end; closure, revocation, and replacement invalidate access. No view caching, staff labels, customer data, booking IDs, or appointments.
+
 ### Assigned counter workspace
 
 `GET /api/v1/queue/my-counters` returns up to 100 assigned stations within the selected tenant. Each item has the station and service labels, session status, bounded waiting count, oldest token reference and the active booking's token, version, status and reserve start time; it does not contain customer or appointment data. An owner can invite the `counter_staff` role, and then an authorized manager or owner assigns specific stations separately. This role may open Queue Command's counter workspace; it does not gain Scheduling Studio or general reservation access.

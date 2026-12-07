@@ -60,3 +60,8 @@ See [web auth contract](docs/web-auth.openapi.draft.json) and [Phase 01 implemen
 - PATCH `/schedule/recurring/{id}` revises future generation; POST `/{id}/resume` resumes stopped rules. Existing slots and bookings remain intact. GET `/schedule/slots` accepts business-local `day`, `limit` (1–100), and `offset` (0–5000).
 - GET `/businesses/{id}/profile`, POST `/businesses/profile` (owner/manager), GET `/account/favorites`, POST `/account/favorites/{id}` (desired saved state), and GET/POST `/account/ratings/{booking_id}`. Rating ownership and completed status are derived server-side.
 - See `docs/core-platform.openapi.draft.json`.
+
+## Reception walk-in intake (review)
+
+- `GET /api/v1/schedule/reception-walk-ins/slots`: owner, manager or receptionist in the active tenant only. Returns up to 40 free, upcoming walk-in reserves for the current business-local date. No appointment or recovery capacity appears here.
+- `POST /api/v1/schedule/reception-walk-ins`: same roles. Requires a slot ID and idempotency key. Issues an anonymous checked-in token atomically on a same-day future walk-in reserve; it cannot consume an appointment or start service before the reserved time. Replays return the same booking. The general unscheduled queue remains separate work.

@@ -37,10 +37,10 @@ def login(client: TestClient) -> dict[str, str]:
     return {"Authorization": "Bearer " + r.json()["access_token"]}
 
 
-def setup(client: TestClient) -> tuple[dict[str, str], dict[str, str]]:
+def setup(client: TestClient, *, timezone: str = "Asia/Kolkata") -> tuple[dict[str, str], dict[str, str]]:
     owner = login(client)
     t = client.post("/api/v1/tenants", headers=owner, json={"name": "Synthetic salon", "slug": f"qa-{uuid4().hex}",
-                    "category": "salon"})
+                    "category": "salon", "timezone": timezone})
     assert t.status_code == 201, t.text
     owner["X-Tenant-ID"] = t.json()["id"]
     service = client.post("/api/v1/services", headers=owner, json={"name": "Synthetic service", "duration_min": 30,
@@ -313,3 +313,60 @@ def test_service_and_schedule_requests_share_lock_order(schedule_client: TestCli
     with ThreadPoolExecutor(max_workers=8) as pool:
         statuses = list(pool.map(request, range(36)))
     assert statuses == [200, 200, 200, 200, 200, 201] * 6
+
+
+def test_reception_walk_in_check_in_is_scoped_idempotent_and_reserve_only(schedule_client: TestClient) -> None:
+    from zoneinfo import ZoneInfo
+
+    c = schedule_client
+    now = datetime.now(UTC)
+    timezone = "UTC" if now.hour < 20 else "Pacific/Honolulu"
+    owner, ids = setup(c, timezone=timezone)
+    other, _ = setup(c)
+    customer = login(c)
+    path = "/api/v1/schedule/reception-walk-ins"
+    owner_scope = owner["X-Tenant-ID"]
+
+    def slot(start: datetime, allocation: str) -> str:
+        r = c.post("/api/v1/schedule/slots", headers=owner, json=ids | {
+            "starts_at": start.isoformat(), "buffer_min": 0, "allocation": allocation,
+        })
+        assert r.status_code == 201, r.text
+        return str(r.json()["id"])
+
+    first = slot(now + timedelta(minutes=30), "walk_in")
+    appointment = slot(now + timedelta(minutes=65), "appointment")
+    future = slot(now + timedelta(days=1), "walk_in")
+    assert c.get(path + "/slots").status_code == 401
+    assert c.get(path + "/slots", headers=customer | {"X-Tenant-ID": owner_scope}).status_code == 404
+    assert [row["id"] for row in c.get(path + "/slots", headers=owner).json()] == [first]
+    with_key = owner | {"Idempotency-Key": uuid4().hex}
+    assert c.post(path, headers=with_key, json={"slot_id": appointment}).status_code == 409
+    assert c.post(path, headers=with_key, json={"slot_id": future}).status_code == 409
+    assert c.post(path, headers=other | {"Idempotency-Key": uuid4().hex},
+                  json={"slot_id": first}).status_code == 404
+
+    accepted = c.post(path, headers=with_key, json={"slot_id": first})
+    assert accepted.status_code == 201, accepted.text
+    booking = accepted.json()
+    assert booking["status"] == "checked_in" and booking["version"] == 1 and booking["token_number"] > 0
+    assert c.post(path, headers=with_key, json={"slot_id": first}).json()["id"] == booking["id"]
+    assert c.post("/api/v1/schedule/reception-bookings", headers=with_key,
+                  json={"slot_id": first}).status_code == 409
+    assert c.post(path, headers=with_key, json={"slot_id": future}).status_code == 409
+    assert c.get(path + "/slots", headers=owner).json() == []
+    assert c.get("/api/v1/schedule/bookings", headers=customer).json() == []
+    # Approaching the reserve is not permission to start service before its scheduled time.
+    start = c.patch(f"/api/v1/schedule/reception-bookings/{booking['id']}", headers=owner,
+                    json={"action": "start", "expected_version": 1})
+    assert start.status_code == 409
+    second = slot(now + timedelta(minutes=100), "walk_in")
+
+    def attempt(_: int) -> int:
+        return c.post(path, headers=owner | {"Idempotency-Key": uuid4().hex},
+                      json={"slot_id": second}).status_code
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        assert sorted(pool.map(attempt, range(3))) == [201, 409, 409]
+    zone = ZoneInfo(timezone)
+    assert now.astimezone(zone).date() == (now + timedelta(minutes=100)).astimezone(zone).date()

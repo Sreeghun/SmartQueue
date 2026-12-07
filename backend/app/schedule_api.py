@@ -61,6 +61,10 @@ class NewBooking(ApiSchema):
     accept_risk: bool = False
 
 
+class NewWalkIn(ApiSchema):
+    slot_id: UUID
+
+
 class BookingAction(ApiSchema):
     action: Literal["check_in", "start", "complete", "cancel", "no_show", "extend"]
     expected_version: int = Field(ge=1, strict=True)
@@ -497,8 +501,25 @@ def install_schedule_routes(app: FastAPI) -> None:
         return slot_views(db, list(db.scalars(query.order_by(
             ScheduleSlot.starts_at, ScheduleSlot.id).offset(offset).limit(limit))))
 
+    @app.get("/api/v1/schedule/reception-walk-ins/slots", responses=SERVICE_ERRORS)
+    def reception_walk_in_slots(user_id: Principal, db: Database, tenant_id: TenantSelector) -> list[SlotView]:
+        staff(db, tenant_id, user_id, operators)
+        tenant = tenant_lock(db, tenant_id)
+        now = datetime.now(UTC)
+        zone = ZoneInfo(tenant.timezone)
+        tomorrow = now.astimezone(zone).date() + timedelta(days=1)
+        end = datetime.combine(tomorrow, time.min, zone).astimezone(UTC)
+        query = (select(ScheduleSlot).join(Service, Service.id == ScheduleSlot.service_id)
+                 .join(Professional, Professional.id == ScheduleSlot.professional_id)
+                 .where(ScheduleSlot.tenant_id == tenant_id, ScheduleSlot.allocation == "walk_in",
+                        ScheduleSlot.starts_at > now, ScheduleSlot.starts_at < end, Service.active, Professional.active,
+                        ~exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
+                                        ScheduleBooking.status.not_in(("cancelled", "no_show")))))
+        return slot_views(db, list(db.scalars(query.order_by(
+            ScheduleSlot.starts_at, ScheduleSlot.id).limit(40))))
+
     def book(payload: NewBooking, user_id: UUID, db: Session, key: str,
-             tenant_id: UUID | None) -> BookingView:
+             tenant_id: UUID | None, *, arrived_walk_in: bool = False) -> BookingView:
         # Serialize self-bookings for this account across tenants before acquiring a tenant lock.
         # This protects overlapping reservations even when the requests target different businesses.
         if tenant_id is None:
@@ -515,7 +536,8 @@ def install_schedule_routes(app: FastAPI) -> None:
             staff(db, selected_tenant, user_id, operators)
         slot = get_slot(db, payload.slot_id, selected_tenant)
         source = "self" if tenant_id is None else "reception"
-        fingerprint = hashlib.sha256((source + payload.model_dump_json()).encode()).hexdigest()
+        operation = "reception-walk-in:" if arrived_walk_in else source
+        fingerprint = hashlib.sha256((operation + payload.model_dump_json()).encode()).hexdigest()
         previous = db.scalar(select(ScheduleBooking).where(ScheduleBooking.tenant_id == selected_tenant,
                                                            ScheduleBooking.actor_id == user_id,
                                                            ScheduleBooking.idempotency_key == key))
@@ -525,6 +547,11 @@ def install_schedule_routes(app: FastAPI) -> None:
             return booking_view(db, previous)
         if source == "self" and (not slot.published or slot.allocation != "appointment"):
             raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        if arrived_walk_in:
+            tenant = tenant_lock(db, selected_tenant)
+            zone = ZoneInfo(tenant.timezone)
+            if slot.allocation != "walk_in" or slot.starts_at.astimezone(zone).date() != datetime.now(UTC).astimezone(zone).date():
+                raise error(409, "WALK_IN_RESERVE_REQUIRED", "Choose a walk-in reserve for today's business date.")
         view = slot_view(db, slot)
         if not view.available:
             raise error(409, "SLOT_UNAVAILABLE", "This slot is no longer available.")
@@ -553,12 +580,13 @@ def install_schedule_routes(app: FastAPI) -> None:
         row = ScheduleBooking(id=uuid4(), tenant_id=selected_tenant, slot_id=slot.id, actor_id=user_id,
                               token_number=number,
                               customer_id=user_id if source == "self" else None, source=source,
-                              idempotency_key=key, request_hash=fingerprint, status="confirmed",
+                              idempotency_key=key, request_hash=fingerprint,
+                              status="checked_in" if arrived_walk_in else "confirmed",
                               deadline=payload.deadline, version=1)
         db.add(row)
         db.flush()
         db.add(ScheduleEvent(tenant_id=selected_tenant, actor_id=user_id, booking_id=row.id,
-                             action="book", version=1))
+                             action="book_walk_in" if arrived_walk_in else "book", version=1))
         result = booking_view(db, row)
         db.commit()
         return result
@@ -571,6 +599,11 @@ def install_schedule_routes(app: FastAPI) -> None:
     def reception_book(payload: NewBooking, user_id: Principal, db: Database,
                        tenant_id: TenantSelector, key: Key) -> BookingView:
         return book(payload, user_id, db, key, tenant_id)
+
+    @app.post("/api/v1/schedule/reception-walk-ins", status_code=201, responses=SERVICE_ERRORS)
+    def reception_walk_in(payload: NewWalkIn, user_id: Principal, db: Database,
+                          tenant_id: TenantSelector, key: Key) -> BookingView:
+        return book(NewBooking(slot_id=payload.slot_id), user_id, db, key, tenant_id, arrived_walk_in=True)
 
     @app.get("/api/v1/schedule/bookings", responses=SERVICE_ERRORS)
     def my_bookings(user_id: Principal, db: Database) -> list[BookingView]:

@@ -239,3 +239,40 @@ test('OTP retry response prevents immediate resend', async ({ page }) => {
   await expect(page.getByText(/Try again in \d+ seconds/)).toBeVisible();
   expect(requests).toBe(1);
 });
+
+
+test('reception check-in uses a walk-in reserve and displays the issued token', async ({ page }) => {
+  const tenant = { id: 'walk-tenant', name: 'Walk-in business', timezone: 'UTC', role: 'receptionist', status: 'active' };
+  const session = { session_id: 'walk-session', user_id: 'walk-user', expires_at: new Date(Date.now()+1800000).toISOString(), can_use_operations: true, can_use_queue: true };
+  const slot = { id: 'walk-slot', professional: 'Test professional', service: 'Test service', starts_at: new Date(Date.now()+3600000).toISOString(),
+    available: true, allocation: 'walk_in', timezone: 'UTC' };
+  let issued = false;
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace('/api/v1', '');
+    if (path === '/schedule/reception-walk-ins') {
+      expect(request.method()).toBe('POST');
+      expect(request.headers()['x-tenant-id']).toBe(tenant.id);
+      expect(request.headers()['idempotency-key']).toBeTruthy();
+      expect(request.postDataJSON()).toEqual({ slot_id: slot.id });
+      issued = true;
+      return route.fulfill({ status: 201, json: { token_number: 44, slot, status: 'checked_in' } });
+    }
+    const payload = {
+      '/auth/web/session': session,
+      '/tenants': { items: [tenant] },
+      '/schedule/queue': [],
+      '/schedule/reception-walk-ins/slots': issued ? [] : [slot, { ...slot, id: 'appointment', allocation: 'appointment' }],
+    }[path];
+    await route.fulfill(payload ? { json: payload } : { status: 404 });
+  });
+  await page.goto('/queue');
+  await page.getByText('Check in a walk-in', { exact: true }).click();
+  const reserve = page.getByLabel('Reserved walk-in time');
+  await expect(reserve.locator('option')).toHaveCount(2);
+  await reserve.selectOption(slot.id);
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Issue walk-in token' }).click();
+  await expect(page.getByText(/Token .*044.*Reserved start/)).toBeVisible();
+  await expect(page.getByText('No walk-in times are available today.', { exact: false })).toBeVisible();
+});

@@ -55,3 +55,5 @@ Owner-approved feature expansion is recorded in [scope](docs/expanded-product-sc
 ## Rolling availability decisions (review)
 
 Recurring rules are one per professional, one service per rule, immutable, and generate 7–60 days ahead (maximum 2,000 intervals per rule). Owner/manager authorization and tenant composite FKs protect resource selection. The background worker uses the existing tenant lock and never overwrites or removes an interval, even on conflict. A stopped rule cannot yet be edited/resumed/replaced; existing published capacity remains. Closure dates exclude newly generated intervals only. Ambiguous DST days are skipped and counted. A future reviewed change must model slot provenance, safe editing and consent-based recovery before modifying existing capacity. Public date filtering uses business-local dates and returns up to 100 intervals; one representative available slot per business avoids domination by a single busy schedule. Pagination, service-specific cross-date search, verified photographs and broader discovery are open.
+
+- Acquire tenant and membership locks in a consistent order while preserving authorization checks.

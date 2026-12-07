@@ -373,7 +373,18 @@ def service_role(db: Session, tenant_id: UUID, user_id: UUID, *, lock: bool = Tr
         Membership.status == "active", Tenant.status == "active",
     )
     if lock:
-        membership = membership.with_for_update(of=[Membership.tenant_id, Tenant.id])
+        # Deny nonmembers before taking any tenant row lock. Recheck after locking
+        # so a concurrent membership revocation cannot authorize a stale role.
+        if db.scalar(membership) is None:
+            raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        # Match scheduling and recurring generation: tenant FIRST, membership
+        # SECOND. A joined FOR UPDATE can lock membership first depending on plan.
+        tenant = db.scalar(select(Tenant.id).where(
+            Tenant.id == tenant_id, Tenant.status == "active",
+        ).with_for_update(of=Tenant))
+        if tenant is None:
+            raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        membership = membership.with_for_update(of=Membership)
     role = db.scalar(membership)
     if role is None:
         raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")

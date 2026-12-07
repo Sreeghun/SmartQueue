@@ -127,7 +127,7 @@ def install_schedule_routes(app: FastAPI) -> None:
         return tenant
 
     def staff(db: Session, tenant_id: UUID, user_id: UUID, roles: set[str]) -> None:
-        tenant_lock(db, tenant_id)
+        # service_role acquires tenant then membership in a fixed order.
         if service_role(db, tenant_id, user_id) not in roles:
             raise error(403, "PERMISSION_DENIED", "Permission denied.")
 

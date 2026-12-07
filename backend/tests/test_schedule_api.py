@@ -269,3 +269,47 @@ def test_cross_business_overlap_and_logout(schedule_client: TestClient) -> None:
     assert c.post("/api/v1/auth/logout", headers=customer).status_code == 200
     assert c.get("/api/v1/schedule/bookings", headers=customer).status_code == 401
     assert c.get("/api/v1/schedule/queue", headers=owner1).status_code == 200
+
+
+def test_service_and_schedule_requests_share_lock_order(schedule_client: TestClient) -> None:
+    from sqlalchemy import event
+
+    c = schedule_client
+    owner, ids = setup(c)
+    outsider = login(c) | {"X-Tenant-ID": owner["X-Tenant-ID"]}
+    locked_statements: list[str] = []
+
+    def capture(_conn, _cursor, statement, _parameters, _context, _executemany):
+        if "FOR UPDATE" in statement.upper():
+            locked_statements.append(statement.upper())
+
+    # Observe the actual PostgreSQL SQL: do not depend on a planner choosing
+    # a particular join order to reproduce the original deadlock.
+    event.listen(app.state.engine, "before_cursor_execute", capture)
+    try:
+        assert c.get("/api/v1/services", headers=owner).status_code == 200
+        assert len(locked_statements) == 2
+        assert "FOR UPDATE OF TENANTS" in locked_statements[0]
+        assert "FOR UPDATE OF TENANT_MEMBERSHIPS" in locked_statements[1]
+        locked_statements.clear()
+        assert c.get("/api/v1/services", headers=outsider).status_code == 404
+        assert c.get("/api/v1/schedule/professionals", headers=outsider).status_code == 404
+        assert not locked_statements
+    finally:
+        event.remove(app.state.engine, "before_cursor_execute", capture)
+
+    paths = ["/api/v1/services", "/api/v1/schedule/professionals",
+             "/api/v1/schedule/slots", "/api/v1/schedule/reception-bookings",
+             "/api/v1/schedule/recurring"]
+    start = datetime.now(UTC) + timedelta(days=2)
+
+    def request(i: int) -> int:
+        if i % 6 == 5:
+            return c.post("/api/v1/schedule/slots", headers=owner, json=ids | {
+                "starts_at": (start + timedelta(hours=i)).isoformat(), "published": True,
+            }).status_code
+        return c.get(paths[i % 6], headers=owner).status_code
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        statuses = list(pool.map(request, range(36)))
+    assert statuses == [200, 200, 200, 200, 200, 201] * 6

@@ -67,3 +67,5 @@ Queue/security review increment: 25 selected Python tests and 12 Node tests pass
 ## Calendar reconciliation (review)
 
 Reconstructed the uploaded `b0f5954` archive plus seven uncommitted Codex files. Preserved its calendar component, CSS, receptionist selection callback, browser fixture and launcher documentation; inserted the recurring studio before the calendar. The calendar still displays only the loaded (up to 100) staff intervals, not full rolling capacity. Date-scoped staff calendar retrieval is a follow-up. Combined runtime verification remains pending.
+
+- Tenant lock-order correction: 54 backend tests passed. No new PostgreSQL errors reported during live verification.

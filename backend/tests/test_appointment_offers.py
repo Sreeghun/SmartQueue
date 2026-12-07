@@ -1,0 +1,145 @@
+"""Integration checks against an isolated real PostgreSQL appointment offer ledger."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import appointment_offers
+from app.models import ScheduleSlot
+
+from test_schedule_api import login, schedule_client as booking_fixture, setup
+from test_service_modes import _member
+
+schedule_client = booking_fixture
+WAITLIST = "/api/v1/appointment-waitlist"
+OFFERS = WAITLIST + "/offers"
+STAFF = WAITLIST + "/staff/offers"
+
+
+def _slot(c: TestClient, actor: dict, ids: dict, start: datetime, *, published=True, allocation="appointment") -> str:
+    result = c.post("/api/v1/schedule/slots", headers=actor, json=ids | {
+        "starts_at": start.isoformat(), "allocation": allocation, "published": published, "buffer_min": 0,
+    })
+    assert result.status_code == 201, result.text
+    return result.json()["id"]
+
+
+def _join(c: TestClient, actor: dict, ids: dict, start: datetime) -> dict:
+    result = c.post(WAITLIST, headers=actor, json={"service_id": ids["service_id"], "day": start.date().isoformat()})
+    assert result.status_code == 201, result.text
+    return result.json()
+
+
+def _issue(c: TestClient, actor: dict, slot: str, key: str | None = None):
+    return c.post(STAFF, headers=actor | {"Idempotency-Key": key or str(uuid4())}, json={"slot_id": slot})
+
+
+def test_staff_fifo_is_concurrent_private_and_never_books(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    other, _ = setup(c, timezone="UTC")
+    receptionist = _member(c, owner, "receptionist")
+    counter = _member(c, owner, "counter_staff")
+    first, next_customer = login(c), login(c)
+    crosstenant = login(c)
+    now = datetime.now(UTC)
+    start = now + timedelta(hours=2)
+    slot = _slot(c, owner, ids, start)
+    another = _slot(c, owner, ids, start + timedelta(hours=1), published=False)
+    walk_in = _slot(c, owner, ids, start + timedelta(hours=2), published=False, allocation="walk_in")
+    assert c.get(OFFERS).status_code == 401
+    assert _issue(c, other, slot).status_code == 404
+    assert _issue(c, counter, slot).status_code == 403
+    assert _issue(c, owner, another).json()["code"] == "SLOT_UNAVAILABLE"
+    assert _issue(c, owner, walk_in).json()["code"] == "SLOT_UNAVAILABLE"
+    assert _issue(c, owner, slot).json()["code"] == "WAITLIST_NO_ELIGIBLE_ENTRY"
+    _join(c, first, ids, start)
+    _join(c, next_customer, ids, start)
+    key = str(uuid4())
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        replies = list(pool.map(lambda _: _issue(c, receptionist, slot, key), range(3)))
+    assert [r.status_code for r in replies] == [201] * 3
+    offer = replies[0].json()
+    assert all(r.json() == offer for r in replies)
+    assert set(offer) == {"id", "slot_id", "service_id", "business", "service", "starts_at", "timezone",
+                          "expires_at", "status", "version"}
+    assert offer["status"] == "offered" and offer["slot_id"] == slot
+    assert datetime.fromisoformat(offer["expires_at"]) < start
+    assert _issue(c, receptionist, another, key).json()["code"] == "IDEMPOTENCY_CONFLICT"
+    assert _issue(c, owner, slot).json()["code"] == "SLOT_UNAVAILABLE"
+    assert c.get(OFFERS, headers=first).json() == {"items": [offer]}
+    assert c.get(OFFERS, headers=next_customer).json() == {"items": []}
+    assert c.get(OFFERS, headers=crosstenant).json() == {"items": []}
+    assert c.get("/api/v1/schedule/bookings", headers=first).json() == []
+    path = f"{OFFERS}/{offer['id']}/decline"
+    assert c.patch(path, headers=owner, json={"expected_version": 1}).status_code == 404
+    assert c.patch(path, headers=next_customer, json={"expected_version": 1}).status_code == 404
+    assert c.patch(path, headers=first, json={"expected_version": 7}).json()["code"] == "STALE_VERSION"
+    declined = c.patch(path, headers=first, json={"expected_version": 1})
+    assert declined.status_code == 200 and declined.json() == offer | {"status": "declined", "version": 2}
+    audit = c.get("/api/v1/staff/audit", headers=owner).json()
+    assert not any(r["action"] == "appointment_offer_declined" for r in audit)
+    subsequent = _issue(c, owner, slot)
+    assert subsequent.status_code == 201, subsequent.text
+    assert c.get(OFFERS, headers=next_customer).json() == {"items": [subsequent.json()]}
+    assert c.get(OFFERS, headers=first).json() == {"items": [declined.json()]}
+
+
+def test_expired_holds_release_before_cleanup_and_reissue_with_server_deadline(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    first, next_customer = login(c), login(c)
+    now = datetime.now(UTC)
+    start = now + timedelta(hours=2)
+    near = now + timedelta(minutes=5)
+    slot = _slot(c, owner, ids, start)
+    near_slot = _slot(c, owner, ids, near)
+    close = login(c)
+    _join(c, close, ids, near)
+    # If the dates happen to coincide, let the earliest entry take the near slot.
+    near_offer = _issue(c, owner, near_slot)
+    assert near_offer.status_code == 201, near_offer.text
+    assert datetime.fromisoformat(near_offer.json()["expires_at"]) == near
+    _join(c, first, ids, start)
+    _join(c, next_customer, ids, start)
+
+    class Clock(datetime):
+        stamp: datetime
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    Clock.stamp = now
+    monkeypatch.setattr(appointment_offers, "datetime", Clock)
+    initial = _issue(c, owner, slot)
+    assert initial.status_code == 201, initial.text
+    offer = initial.json()
+    expires = now + timedelta(minutes=15)
+    assert datetime.fromisoformat(offer["expires_at"]) == expires
+
+    def held(at: datetime, exclude: UUID | None = None) -> bool:
+        with Session(c.app.state.engine) as db:
+            return db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.id == UUID(slot),
+                appointment_offers.live_offer_for_slot(at, exclude_offer_id=exclude))) is not None
+
+    assert held(expires - timedelta(microseconds=1))
+    assert not held(now, UUID(offer["id"]))
+    assert not held(expires)
+    Clock.stamp = expires
+    assert c.get(OFFERS, headers=first).json()["items"][0]["status"] == "expired"
+    decline = c.patch(f"{OFFERS}/{offer['id']}/decline", headers=first, json={"expected_version": 1})
+    assert decline.status_code == 409 and decline.json()["code"] == "OFFER_EXPIRED"
+    reissued = _issue(c, owner, slot)
+    assert reissued.status_code == 201, reissued.text
+    active = [entry for actor in (close, next_customer) for entry in c.get(OFFERS, headers=actor).json()["items"]
+              if entry["slot_id"] == slot and entry["status"] == "offered"]
+    assert active == [reissued.json()]
+    assert c.get(OFFERS, headers=first).json()["items"][0]["status"] == "expired"

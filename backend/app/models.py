@@ -140,7 +140,8 @@ class AppointmentWaitlist(CreatedAt, Base):
     __tablename__ = "appointment_waitlist"
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id", "service_id"], ["services.tenant_id", "services.id"]),
-        CheckConstraint("status IN ('waiting', 'cancelled')", name="ck_appointment_waitlist_status"),
+        CheckConstraint("status IN ('waiting', 'cancelled', 'fulfilled')", name="ck_appointment_waitlist_status"),
+        UniqueConstraint("tenant_id", "id", "service_id", "customer_id", name="uq_appointment_waitlist_offer_identity"),
         CheckConstraint("version > 0", name="ck_appointment_waitlist_version"),
         CheckConstraint("(status = 'cancelled') = (cancelled_at IS NOT NULL)",
                         name="ck_appointment_waitlist_cancelled"),
@@ -157,6 +158,46 @@ class AppointmentWaitlist(CreatedAt, Base):
     status: Mapped[str] = mapped_column(String(16), server_default="waiting")
     version: Mapped[int] = mapped_column(server_default="1")
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AppointmentOffer(CreatedAt, Base):
+    __tablename__ = "appointment_offers"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "slot_id", "service_id"],
+                             ["schedule_slots.tenant_id", "schedule_slots.id", "schedule_slots.service_id"]),
+        ForeignKeyConstraint(["tenant_id", "waitlist_id", "service_id", "customer_id"],
+                             ["appointment_waitlist.tenant_id", "appointment_waitlist.id",
+                              "appointment_waitlist.service_id", "appointment_waitlist.customer_id"]),
+        ForeignKeyConstraint(["tenant_id", "created_by"], ["tenant_memberships.tenant_id", "tenant_memberships.user_id"]),
+        ForeignKeyConstraint(["tenant_id", "slot_id", "customer_id", "booking_id"],
+                             ["schedule_bookings.tenant_id", "schedule_bookings.slot_id",
+                              "schedule_bookings.customer_id", "schedule_bookings.id"]),
+        UniqueConstraint("tenant_id", "created_by", "request_digest", name="uq_appointment_offer_request"),
+        UniqueConstraint("tenant_id", "slot_id", "waitlist_id", name="uq_appointment_offer_attempt"),
+        UniqueConstraint("booking_id", name="uq_appointment_offer_booking"),
+        CheckConstraint("status IN ('offered', 'accepted', 'declined', 'revoked', 'expired')",
+                        name="ck_appointment_offer_status"),
+        CheckConstraint("version > 0 AND expires_at > created_at", name="ck_appointment_offer_validity"),
+        CheckConstraint("(status = 'accepted') = (booking_id IS NOT NULL)", name="ck_appointment_offer_booking"),
+        Index("uq_appointment_offer_slot_hold", "tenant_id", "slot_id", unique=True,
+              postgresql_where=text("status = 'offered'")),
+        Index("uq_appointment_offer_waitlist_hold", "tenant_id", "waitlist_id", unique=True,
+              postgresql_where=text("status = 'offered'")),
+        Index("ix_appointment_offers_customer", "customer_id", "created_at", "id"),
+        Index("ix_appointment_offers_service", "tenant_id", "service_id", "status"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column()
+    slot_id: Mapped[UUID] = mapped_column()
+    service_id: Mapped[UUID] = mapped_column()
+    waitlist_id: Mapped[UUID] = mapped_column()
+    customer_id: Mapped[UUID] = mapped_column()
+    created_by: Mapped[UUID] = mapped_column()
+    request_digest: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), server_default="offered")
+    version: Mapped[int] = mapped_column(server_default="1")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    booking_id: Mapped[UUID | None] = mapped_column()
 
 
 class Professional(CreatedAt, Base):
@@ -176,6 +217,7 @@ class ScheduleSlot(CreatedAt, Base):
     __tablename__ = "schedule_slots"
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_slot_tenant_id"),
+        UniqueConstraint("tenant_id", "id", "service_id", name="uq_schedule_slot_offer_identity"),
         ForeignKeyConstraint(["tenant_id", "professional_id"],
                              ["schedule_professionals.tenant_id", "schedule_professionals.id"]),
         ForeignKeyConstraint(["tenant_id", "service_id"], ["services.tenant_id", "services.id"]),
@@ -202,6 +244,7 @@ class ScheduleBooking(CreatedAt, Base):
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id", "slot_id"], ["schedule_slots.tenant_id", "schedule_slots.id"]),
         UniqueConstraint("tenant_id", "actor_id", "idempotency_key", name="uq_booking_request"),
+        UniqueConstraint("tenant_id", "slot_id", "customer_id", "id", name="uq_schedule_booking_offer_identity"),
         UniqueConstraint("tenant_id", "token_number", name="uq_booking_token"),
         ForeignKeyConstraint(["tenant_id", "live_queue_token_id"], ["live_queue_tokens.tenant_id", "live_queue_tokens.id"],
                              name="fk_booking_live_queue_token"),

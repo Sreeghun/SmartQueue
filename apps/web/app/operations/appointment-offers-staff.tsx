@@ -1,0 +1,185 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { apiBase, ApiFailure, calendarDays, formatTime, localDate, request } from "../../lib/schedule-api";
+import type { Session, Slot, Tenant } from "../../lib/schedule-api";
+
+type Props = {tenant: Tenant; session: Session; onExpired: () => void};
+type Offer = {
+  id: string; slot_id: string; service_id: string; business: string; service: string;
+  starts_at: string; timezone: string; expires_at: string; status: string; version: number;
+};
+type Slots = {day: string; options: Slot[]; capped: boolean};
+type Attempt = {slot: Slot; key: string};
+const staffRoles = new Set(["owner", "manager", "receptionist"]);
+
+async function catalog(tenant: Tenant, day: string, signal: AbortSignal): Promise<Slots> {
+  const params = new URLSearchParams({tenant_id: tenant.id, day, limit: "100"});
+  const rows = await request<Slot[]>(apiBase, "/schedule/catalog?" + params, {signal});
+  return {
+    day, capped: rows.length === 100,
+    options: rows.filter(slot => slot.tenant_id === tenant.id && slot.published && slot.available
+      && slot.allocation === "appointment" && localDate(slot.starts_at, tenant.timezone) === day),
+  };
+}
+
+function offerError(cause: ApiFailure): string {
+  if (cause.code === "WAITLIST_NO_ELIGIBLE_ENTRY") {
+    return "No eligible waitlist customer is waiting for this service and date.";
+  }
+  if (cause.code === "SLOT_UNAVAILABLE") {
+    return "This slot is no longer available for an offer. Load the available slots again.";
+  }
+  if (cause.status === 403) return "Your role cannot create a waitlist offer for this business.";
+  if (cause.status === 404 || cause.status === 409 || cause.status === 422) {
+    return "Could not create an offer. The slot may have changed or no eligible customer may be waiting. Load the available slots again.";
+  }
+  return "The offer could not be created. Try again after loading the available slots.";
+}
+
+function StaffOfferPanel({tenant, session, onExpired}: Props) {
+  const heading=useId();
+  const today=localDate(new Date().toISOString(), tenant.timezone);
+  const lastDay=calendarDays(today, 31).at(-1) ?? today;
+  const [day, setDay]=useState(today);
+  const validDay=Boolean(day&&day>=today&&day<=lastDay);
+  const [slots, setSlots]=useState<Slots|null>(null);
+  const [slotId, setSlotId]=useState("");
+  const [task, setTask]=useState<"load"|"offer"|null>(null);
+  const [offer, setOffer]=useState<Offer|null>(null);
+  const [uncertain, setUncertain]=useState(false);
+  const [error, setError]=useState("");
+  const [refreshError, setRefreshError]=useState(false);
+  const pending=useRef<AbortController|null>(null);
+  const attempt=useRef<Attempt|null>(null);
+  useEffect(()=>()=>pending.current?.abort(),[]);
+
+  function updateDay(value: string) {
+    setSlots(null);
+    setSlotId("");
+    setError("");
+    setRefreshError(false);
+    setOffer(null);
+    setDay(value);
+  }
+
+  async function load(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!validDay || pending.current || attempt.current) return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    pending.current=controller;
+    setTask("load");
+    setError("");
+    setRefreshError(false);
+    setSlots(null);
+    setSlotId("");
+    try {
+      const result=await catalog(tenant, day, signal);
+      if (!signal.aborted) setSlots(result);
+    } catch {
+      if (!signal.aborted) setError("Could not load appointment slots. Try again.");
+    } finally {
+      if (pending.current===controller) pending.current=null;
+      if (!signal.aborted) setTask(null);
+    }
+  }
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending.current) return;
+    const slot=attempt.current?.slot ?? slots?.options.find(item=>item.id===slotId);
+    if (!slot) return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    const current=attempt.current ?? {slot, key:crypto.randomUUID()};
+    attempt.current=current;
+    pending.current=controller;
+    setError("");
+    setRefreshError(false);
+    setOffer(null);
+    setTask("offer");
+    try {
+      let result: Offer;
+      try {
+        result=await request<Offer>(apiBase, "/appointment-waitlist/staff/offers", {
+          method:"POST", key:current.key, sessionRef:session.session_id, tenant:tenant.id,
+          body:{slot_id:current.slot.id}, signal,
+        });
+      } catch (cause) {
+        if (signal.aborted) return;
+        if (cause instanceof ApiFailure && cause.status===401) {onExpired(); return;}
+        if (cause instanceof ApiFailure && [400,403,404,409,422].includes(cause.status)) {
+          attempt.current=null;
+          setUncertain(false);
+          setSlots(null);
+          setSlotId("");
+          setError(offerError(cause));
+        } else {
+          setUncertain(true);
+          setError("Could not confirm the offer. Retry the same request to check without creating a duplicate.");
+        }
+        return;
+      }
+      if (signal.aborted) return;
+      attempt.current=null;
+      setUncertain(false);
+      setOffer(result);
+      setSlotId("");
+      setSlots(null);
+      try {
+        const updated=await catalog(tenant, day, signal);
+        if (!signal.aborted) setSlots(updated);
+      } catch {
+        if (!signal.aborted) setRefreshError(true);
+      }
+    } finally {
+      if (pending.current===controller) pending.current=null;
+      if (!signal.aborted) setTask(null);
+    }
+  }
+
+  const currentSlot=slots?.options.find(slot=>slot.id===slotId);
+  return <section className="sq-panel" aria-labelledby={heading}>
+    <h2 id={heading}>Offer an appointment from the waitlist</h2>
+    <p>The next eligible customer for this service and date gets a hold for up to 15 minutes. This does not book the appointment or send a notification.</p>
+    <form className="sq-form" onSubmit={load}>
+      <label>Offer appointment date ({tenant.timezone})
+        <input required type="date" min={today} max={lastDay} value={day} disabled={task!==null||uncertain}
+          onChange={event=>updateDay(event.target.value)} />
+      </label>
+      <button type="submit" className="sq-outline" disabled={!validDay||task!==null||uncertain}>
+        {task==="load"?"Loading available slots":"Load available slots"}
+      </button>
+    </form>
+    {slots?.day===day&&slots.options.length===0&&<p role="status">No available appointment slots for this date.</p>}
+    {slots?.capped&&<p>Showing up to the first 100 published slots for this date.</p>}
+    {((slots?.day===day&&slots.options.length>0)||uncertain)&&<form className="sq-form" onSubmit={create}>
+      <label>Appointment slot
+        <select value={slotId} required disabled={task!==null||uncertain}
+          onChange={event=>{setSlotId(event.target.value);setError("");}}>
+          <option value="">Choose a slot</option>
+          {slots?.options.map(slot=><option key={slot.id} value={slot.id}>
+            {formatTime(slot.starts_at, tenant.timezone)} · {slot.service} · {slot.professional}
+          </option>)}
+        </select>
+      </label>
+      <button type="submit" className="sq-primary" disabled={task!==null||(!currentSlot&&!uncertain)}>
+        {task==="offer"?"Checking offer":uncertain?"Retry same offer":"Create temporary offer"}
+      </button>
+    </form>}
+    {error&&<p role="alert" className="sq-error">{error}</p>}
+    {offer&&<p role="status">
+      <strong>Offer status: {offer.status.replaceAll("_"," ")}.</strong>{" "}
+      {offer.service} at {formatTime(offer.starts_at, offer.timezone)}. Hold deadline:{" "}
+      {localDate(offer.expires_at, offer.timezone)} at {formatTime(offer.expires_at, offer.timezone)} ({offer.timezone}).
+    </p>}
+    {refreshError&&<p role="alert">The offer was confirmed. Could not refresh availability; load the available slots again.</p>}
+  </section>;
+}
+
+export function AppointmentOffersStaff(props: Props) {
+  if (!staffRoles.has(props.tenant.role)) return null;
+  return <StaffOfferPanel key={props.tenant.id+":"+props.tenant.timezone+":"+props.session.session_id} {...props}/>;
+}

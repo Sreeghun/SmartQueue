@@ -19,7 +19,7 @@ APPOINTMENT_MODES = ("hybrid", "appointment_only")
 CUSTOMER_CAP = 5
 SERVICE_DAY_CAP = 100
 ISO_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-WaitlistState = Literal["waiting", "cancelled", "expired"]
+WaitlistState = Literal["waiting", "cancelled", "expired", "fulfilled"]
 ENTRY_COLUMNS = load_only(AppointmentWaitlist.id, AppointmentWaitlist.service_id, AppointmentWaitlist.day,
                           AppointmentWaitlist.status, AppointmentWaitlist.version, raiseload=True)
 
@@ -73,6 +73,8 @@ def _view(entry: AppointmentWaitlist, business: str, service: str, today: date) 
     state: WaitlistState = "waiting"
     if entry.status == "cancelled":
         state = "cancelled"
+    elif entry.status == "fulfilled":
+        state = "fulfilled"
     elif entry.day < today:
         state = "expired"
     return WaitlistEntry(id=entry.id, service_id=entry.service_id, day=entry.day, status=state,
@@ -85,6 +87,7 @@ def _user_lock_hash(user_id: UUID) -> str:
 
 
 def install_appointment_waitlist_routes(app: FastAPI) -> None:
+    from .appointment_offers import revoke_waitlist_offers
     from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, advisory_lock, service_role
 
     def hidden() -> ApiError:
@@ -199,7 +202,10 @@ def install_appointment_waitlist_routes(app: FastAPI) -> None:
         if service is None:
             raise hidden()
         now = datetime.now(UTC)
+        if row.status == "fulfilled":
+            raise ApiError(409, "WAITLIST_ALREADY_FULFILLED", "This waitlist entry has already been fulfilled.")
         if row.status != "cancelled":
+            revoke_waitlist_offers(db, tenant_id, row.id)
             row.status = "cancelled"
             row.cancelled_at = now
             row.version += 1

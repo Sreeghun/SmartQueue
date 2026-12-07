@@ -7,6 +7,7 @@ from pydantic import Field
 from sqlalchemy import and_, exists, select
 from sqlalchemy.orm import Session
 
+from .appointment_offers import revoke_service_offers
 from .counter_api import OPERATIONAL
 from .live_queue_api import ACTIVE_STATES
 from .models import (
@@ -75,6 +76,8 @@ def install_service_mode_routes(app: FastAPI) -> None:
             if not _has_counter(db, service):
                 raise ApiError(409, "QUEUE_MODE_NEEDS_COUNTER", "Assign active staff to a counter for this service first.")
         previous = service.mode
+        if payload.mode == "queue_only":
+            revoke_service_offers(db, tenant_id, service_id)
         service.mode = payload.mode
         service.mode_version += 1
         audit(db, tenant_id, user_id, "service_mode_changed", service_id, {

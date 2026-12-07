@@ -4,7 +4,7 @@ import type { FormEvent } from "react";
 import { apiBase, ApiFailure, localDate, request } from "../../lib/schedule-api";
 import type { Service, Session, Tenant } from "../../lib/schedule-api";
 
-type Entry = {id: string; status: "waiting" | "cancelled" | "expired"};
+type Entry = {id: string; status: "waiting" | "cancelled" | "expired" | "fulfilled"};
 type Props = {services: Service[]; session: Session; tenant: Tenant; onExpired: () => void};
 
 export function AppointmentWaitlistStaff({services, session, tenant, onExpired}: Props) {

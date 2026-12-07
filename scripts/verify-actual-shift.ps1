@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][string]$Python,
-    [ValidateSet('Shift','WaitingRoom','Ticket','Kiosk','CounterFloor','TicketStatus','ServiceModes','AppointmentWaitlist','Locations')][string]$Scenario = 'Shift',
+    [ValidateSet('Shift','WaitingRoom','Ticket','Kiosk','CounterFloor','TicketStatus','ServiceModes','AppointmentWaitlist','Locations','AppointmentOffers')][string]$Scenario = 'Shift',
     [switch]$Visible
 )
 $ErrorActionPreference = 'Stop'
@@ -62,6 +62,7 @@ try {
             'ServiceModes' { 'actual-service-modes.spec.js' }
             'AppointmentWaitlist' { 'actual-appointment-waitlist.spec.js' }
             'Locations' { 'actual-locations.spec.js' }
+            'AppointmentOffers' { 'actual-appointment-offers.spec.js' }
             'CounterFloor' { 'actual-shift.spec.js'; 'actual-kiosk.spec.js' }
             default { 'actual-shift.spec.js' }
         }

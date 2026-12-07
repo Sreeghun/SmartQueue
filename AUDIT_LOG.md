@@ -133,4 +133,8 @@ Migration 0021 was applied on the disposable database only and showed no schema 
 
 ## 2026-12-07: Branches and resources
 
-Migration 0022 and drift were checked only on the disposable PostgreSQL database. Both focused real DB tests passed, including tenant isolation, stale versions, and an archive/reactivation race. Strict web lint and production build/types passed. The visible local Chrome owner flow verified persisted branch and resource creation, conflict on archiving a branch with an active resource, correct archive order, and unchanged bookings. The inventory does not yet participate in booking capacity.
+Migration 0022 and drift were checked only on the disposable PostgreSQL database. Both focused real DB tests passed, including tenant isolation, stale versions, and an archive/reactivation race. Strict web lint and production build/types passed. The visible local Chrome owner flow verified persisted branch and resource creation, conflict on archiving a branch with an active resource, correct archive order, and unchanged bookings. The inventory does not yet participate in booking capacity. Full checkpoint regression: 83 backend and 19 standard Chrome tests passed.
+
+## 2026-12-07: Temporary appointment offers
+
+Applied 0023 to disposable PostgreSQL only, checked Alembic drift, and passed 11 targeted tests. The offer endpoint does not return the recipient to staff. Customer ownership, tenant scoping, server-authoritative expiration, slot conflicts, and concurrent idempotent confirmation were tested. A visible Chrome journey demonstrated staff issue, a private unbooked hold, and explicit acceptance with one confirmed booking. Strict web types/build/lint, 19 standard Chrome checks, and mobile lint/types/six unit tests passed. No native device or production test.

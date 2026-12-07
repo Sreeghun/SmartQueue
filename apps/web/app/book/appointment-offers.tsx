@@ -1,0 +1,197 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/schedule-api";
+import type { Booking, Session } from "../../lib/schedule-api";
+
+type Status = "offered" | "accepted" | "declined" | "revoked" | "expired";
+type Offer = {
+  id: string; slot_id: string; service_id: string; business: string; service: string;
+  starts_at: string; timezone: string; expires_at: string; status: Status; version: number;
+};
+type Props = {session: Session; onExpired: () => void; onAccepted: (booking: Booking) => void};
+type Attempt = {offer: Offer; key: string};
+const endpoint = "/appointment-waitlist/offers";
+const statuses: Record<Status, string> = {
+  offered: "Available to accept", accepted: "Accepted", declined: "Declined", revoked: "Withdrawn", expired: "Expired",
+};
+const signature = (offer: Offer) => offer.id + ":" + offer.version;
+const hasTime = (offer: Offer, now: number) => Date.parse(offer.expires_at) > now;
+
+function Offers({session, onExpired, onAccepted}: Props) {
+  const [items, setItems] = useState<Offer[] | null>(null);
+  const [opened, setOpened] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [reviewing, setReviewing] = useState("");
+  const [uncertain, setUncertain] = useState<Attempt | null>(null);
+  const [now, setNow] = useState(0);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const operation = useRef<AbortController | null>(null);
+  const retry = useRef<Attempt | null>(null);
+
+  useEffect(() => () => operation.current?.abort(), []);
+  useEffect(() => {
+    if (!opened || !items?.some(item => item.status === "offered")) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [opened, items]);
+
+  async function load(signal: AbortSignal) {
+    const response = await request<{items: Offer[]}>(apiBase, endpoint, {sessionRef: session.session_id, signal});
+    if (!signal.aborted) {setNow(Date.now()); setItems(response.items);}
+  }
+
+  function report(cause: unknown) {
+    if (cause instanceof ApiFailure && cause.status === 401) {
+      onExpired();
+      return;
+    }
+    setError(cause instanceof Error ? cause.message : "Could not update appointment offers.");
+  }
+
+  async function run(task: (signal: AbortSignal) => Promise<void>) {
+    if (operation.current) return;
+    const controller = new AbortController();
+    operation.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      await task(controller.signal);
+    } catch (cause) {
+      if (!controller.signal.aborted) report(cause);
+    } finally {
+      if (operation.current === controller) operation.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  function reload() {
+    return run(async signal => {
+      setReviewing("");
+      await load(signal);
+    });
+  }
+
+  function accept(offer: Offer, replay = false) {
+    if (operation.current) return;
+    const current = retry.current;
+    const sameAttempt = current && signature(current.offer) === signature(offer);
+    if (replay ? !sameAttempt : (current || reviewing !== signature(offer) || offer.status !== "offered" || !hasTime(offer, Date.now()))) return;
+    const attempt = sameAttempt ? current : {offer, key: crypto.randomUUID()};
+    retry.current = attempt;
+    void run(async signal => {
+      const version = offer.version;
+      const path = endpoint + "/" + encodeURIComponent(offer.id) + "/accept";
+      setNotice("");
+      let booking: Booking;
+      try {
+        booking = await request<Booking>(apiBase, path, {method: "POST", sessionRef: session.session_id,
+          signal, key: attempt.key, body: {expected_version: version}});
+      } catch (cause) {
+        if (signal.aborted) return;
+        const definitive = cause instanceof ApiFailure && cause.status < 500 && cause.status !== 408 && cause.status !== 429;
+        if (!definitive) {
+          setUncertain(attempt);
+          setReviewing("");
+          setError("The booking response was not confirmed. Check this acceptance before taking another offer.");
+          return;
+        }
+        retry.current = null;
+        setUncertain(null);
+        setReviewing("");
+        if (cause instanceof ApiFailure && [404, 409, 410, 422].includes(cause.status)) {
+          await load(signal).catch(() => undefined);
+        }
+        if (!signal.aborted) report(cause);
+        return;
+      }
+      if (signal.aborted) return;
+      retry.current = null;
+      setUncertain(null);
+      setReviewing("");
+      // Never infer a booking from an offer or from the countdown.
+      setItems(previous => previous?.map(item => item.id === offer.id ? {...item,status:"accepted"} : item) ?? null);
+      setNotice("Appointment booked. Your booking reference is " + tokenLabel(booking.token_number) + ".");
+      onAccepted(booking);
+      if (!signal.aborted) await load(signal);
+    });
+  }
+
+  function decline(offer: Offer) {
+    if (operation.current || retry.current || offer.status !== "offered" || !hasTime(offer, Date.now())) return;
+    void run(async signal => {
+      setNotice("");
+      try {
+        const result = await request<Offer>(apiBase, endpoint + "/" + encodeURIComponent(offer.id) + "/decline", {
+          method: "PATCH", sessionRef: session.session_id, signal, body: {expected_version: offer.version},
+        });
+        if (signal.aborted) return;
+        setItems(previous => previous?.map(item => item.id === offer.id ? {...item, ...result,status:"declined"} : item) ?? null);
+        setReviewing("");
+        setNotice("Offer declined. No appointment was booked.");
+      } catch (cause) {
+        if (signal.aborted) return;
+        setReviewing("");
+        if (!(cause instanceof ApiFailure) || [404, 409, 410, 422].includes(cause.status)) {
+          await load(signal).catch(() => undefined);
+        }
+        if (!signal.aborted) report(cause);
+        return;
+      }
+      await load(signal);
+    });
+  }
+
+  return <details className="sq-panel" onToggle={event => {
+    if (event.currentTarget.open && !opened) {setOpened(true); void reload();}
+  }}>
+    <summary>Appointment offers</summary>
+    <p>An offer is not a booking. To book, review its time and confirm before it expires.</p>
+    <div className="sq-actions">
+      <button type="button" className="sq-outline" disabled={busy} onClick={() => void reload()}>Refresh offers</button>
+    </div>
+    {notice && <p className="sq-positive" role="status">{notice}</p>}
+    {error && <p className="sq-error" role="alert">{error}</p>}
+    {busy && <p role="status">Checking appointment offers.</p>}
+    {uncertain && <p>
+      The acceptance for {uncertain.offer.business} / {uncertain.offer.service} still needs verification.{" "}
+      <button type="button" className="sq-outline" disabled={busy}
+        onClick={() => accept(uncertain.offer, true)}>Check acceptance</button>
+    </p>}
+    {items?.length === 0 && <p>No appointment offers yet.</p>}
+    {items && items.length > 0 && <div className="sq-list">
+      {items.map(offer => {
+        const open = offer.status === "offered" && hasTime(offer, now);
+        const actualStatus = offer.status === "offered" && !open ? "Expired" : statuses[offer.status];
+        const confirming = open && reviewing === signature(offer);
+        const localSlot = formatTime(offer.starts_at, offer.timezone);
+        const localExpiry = formatTime(offer.expires_at, offer.timezone);
+        return <article key={offer.id} className="sq-panel">
+          <div><h3>{offer.business} / {offer.service}</h3>
+            <p>Appointment: <time dateTime={offer.starts_at}>{localSlot}</time> ({offer.timezone})</p>
+            <p>Offer expires: <time dateTime={offer.expires_at}>{localExpiry}</time> ({offer.timezone})</p>
+            <p>{actualStatus}</p>
+          </div>
+          {open && <div className="sq-actions">
+            {confirming ? <>
+              <p>Confirm to book the {localSlot} appointment ({offer.timezone}).</p>
+              <button type="button" className="sq-primary" disabled={busy || Boolean(uncertain)}
+                onClick={() => accept(offer)}>Confirm and book</button>
+              <button type="button" className="sq-outline" disabled={busy} onClick={() => setReviewing("")}>Go back</button>
+            </> : <>
+              <button type="button" className="sq-primary" disabled={busy || Boolean(uncertain)}
+                onClick={() => {setReviewing(signature(offer)); setNotice(""); setError("");}}>Review offer</button>
+              <button type="button" className="sq-outline" disabled={busy || Boolean(uncertain)}
+                onClick={() => decline(offer)}>Decline offer</button>
+            </>}
+          </div>}
+        </article>;
+      })}
+    </div>}
+  </details>;
+}
+
+export function AppointmentOffers(props: Props) {
+  return <Offers key={props.session.session_id} {...props}/>;
+}

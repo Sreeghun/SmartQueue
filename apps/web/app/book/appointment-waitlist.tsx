@@ -134,7 +134,7 @@ function Waitlist({session, onExpired}: Props) {
 
   return <section className="sq-section" aria-labelledby={prefix + "-heading"}>
     <h2 id={prefix + "-heading"}>Appointment waitlist</h2>
-    <p>Join for a service and date, even when appointments are sold out. Joining does not reserve or confirm an appointment. Offers and notifications are not available yet.</p>
+    <p>Join for a service and date, even when appointments are sold out. Joining does not reserve or confirm an appointment. Check Appointment offers for any slot held for you. No external notification is sent.</p>
     {notice && <p role="status" className="sq-positive">{notice}</p>}
     {error && <p role="alert" className="sq-error">{error}</p>}
     {!loaded ? <div className="sq-actions">
@@ -169,7 +169,7 @@ function Waitlist({session, onExpired}: Props) {
           {items.map(entry => {
             const label = entry.business + " / " + entry.service;
             const entryDate = displayDate(entry.day);
-            const labelStatus = entry.status === "cancelled" ? "Cancelled" : entry.status === "expired" ? "Expired" : "Waiting";
+            const labelStatus = entry.status === "cancelled" ? "Cancelled" : entry.status === "expired" ? "Expired" : entry.status === "fulfilled" ? "Booked" : "Waiting";
             return <article key={entry.id}>
               <div><strong>{label}</strong><p>{entryDate} · {labelStatus}</p></div>
               {entry.status === "waiting" && <button type="button" className="sq-outline" disabled={busy}

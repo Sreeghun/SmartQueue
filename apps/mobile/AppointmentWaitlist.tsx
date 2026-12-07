@@ -2,10 +2,11 @@ import {useTheme} from "@react-navigation/native";
 import {useCallback, useEffect, useRef, useState} from "react";
 import {Pressable, ScrollView, StyleSheet, Text, View} from "react-native";
 import {ApiFailure, request} from "../../packages/schedule-client/index";
+import {AppointmentOffers} from "./AppointmentOffers";
 import {waitlistPath, waitlistPageSize, waitlistOptionsPath, waitlistCancelPath, waitlistDays} from "./lib/appointment-waitlist";
 
 type Option = {service_id: string; business: string; service: string; timezone: string};
-type Entry = {id: string; service_id: string; business: string; service: string; day: string; status: "waiting" | "cancelled" | "expired"; version: number};
+type Entry = {id: string; service_id: string; business: string; service: string; day: string; status: "waiting" | "cancelled" | "expired" | "fulfilled"; version: number};
 type Items<T> = {items: T[]};
 type Props = {base: string; token: string};
 
@@ -119,11 +120,12 @@ export function AppointmentWaitlist({base, token}: Props) {
   const copy = {color:colors.text};
   return <View style={styles.section}>
     <Text accessibilityRole="header" style={[copy,styles.heading]}>Appointment waitlist</Text>
-    <Text style={copy}>Join even when a service is sold out. The waitlist does not hold or book an appointment. Slot offers and notifications are not available yet.</Text>
+    <Text style={copy}>Join even when a service is sold out. The waitlist does not hold or book an appointment. If staff offer a slot, you can review it here. No external notification is sent.</Text>
     {error && <Text accessibilityRole="alert" style={copy}>{error}</Text>}
     {note && <Text accessibilityLiveRegion="polite" style={copy}>{note}</Text>}
     {busy && <Text accessibilityLiveRegion="polite" style={copy}>Working on the waitlist…</Text>}
     {!!error && <Action label="Reload waitlist" disabled={busy} onPress={() => void reload()}/>}
+    <AppointmentOffers base={base} token={token} onBooked={() => void reload()}/>
     {ready && <View style={styles.section}>
       <Text accessibilityRole="header" style={copy}>Choose a service</Text>
       {!options.length && <Text style={copy}>No services are accepting waitlist entries right now.</Text>}
@@ -145,7 +147,7 @@ export function AppointmentWaitlist({base, token}: Props) {
       {!entries.length && <Text style={copy}>No waitlist entries yet.</Text>}
       {entries.map(entry => <View key={entry.id} style={[styles.entry,{borderColor:colors.border}]}>
         <Text style={copy}>{entry.business} / {entry.service}</Text>
-        <Text style={copy}>{dateLabel(entry.day)} · {entry.status === "waiting" ? "Waiting" : entry.status === "expired" ? "Expired" : "Cancelled"}</Text>
+        <Text style={copy}>{dateLabel(entry.day)} · {entry.status === "waiting" ? "Waiting" : entry.status === "expired" ? "Expired" : entry.status === "fulfilled" ? "Booked" : "Cancelled"}</Text>
         {entry.status === "waiting" && <Action disabled={busy} label={"Cancel waitlist entry for " + entry.service + " on " + dateLabel(entry.day)}
           onPress={() => cancel(entry)}/>}
       </View>)}

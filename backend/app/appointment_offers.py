@@ -1,0 +1,215 @@
+"""Issue and release private, expiring appointment holds without booking a slot."""
+import hashlib
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Literal, cast
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
+
+from fastapi import FastAPI, Header
+from pydantic import Field
+from sqlalchemy import and_, case, exists, select, update
+from sqlalchemy.orm import Session
+from sqlalchemy.sql.selectable import Exists
+
+from .appointment_waitlist_api import APPOINTMENT_MODES, PATH, _user_lock_hash
+from .models import AppointmentOffer, AppointmentWaitlist, Professional, ScheduleBooking, ScheduleSlot, Service, Tenant
+from .schemas import ApiSchema
+from .staff_api import audit
+
+OFFER_MINUTES = 15
+OfferStatus = Literal["offered", "accepted", "declined", "revoked", "expired"]
+IssueKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
+
+
+class IssueOffer(ApiSchema):
+    slot_id: UUID
+
+
+class DeclineOffer(ApiSchema):
+    expected_version: int = Field(strict=True, ge=1, le=2147483647)
+
+
+class OfferView(ApiSchema):
+    id: UUID
+    slot_id: UUID
+    service_id: UUID
+    business: str
+    service: str
+    starts_at: datetime
+    timezone: str
+    expires_at: datetime
+    status: OfferStatus
+    version: int
+
+
+class OfferList(ApiSchema):
+    items: list[OfferView]
+
+
+def live_offer_for_slot(now: datetime, *, exclude_offer_id: UUID | None = None) -> Exists:
+    """A ScheduleSlot-correlated hold predicate, including expiry on every read."""
+    live = select(AppointmentOffer.id).where(
+        AppointmentOffer.tenant_id == ScheduleSlot.tenant_id, AppointmentOffer.slot_id == ScheduleSlot.id,
+        AppointmentOffer.status == "offered", AppointmentOffer.expires_at > now).correlate(ScheduleSlot)
+    if exclude_offer_id is not None:
+        live = live.where(AppointmentOffer.id != exclude_offer_id)
+    return live.exists()
+
+
+def offer_booking_snapshot(db: Session, offer_id: UUID, user_id: UUID,
+                           *, tenant_id: UUID | None = None) -> AppointmentOffer | None:
+    query = select(AppointmentOffer).where(AppointmentOffer.id == offer_id, AppointmentOffer.customer_id == user_id)
+    if tenant_id is not None:
+        query = query.where(AppointmentOffer.tenant_id == tenant_id)
+    return db.scalar(query.execution_options(populate_existing=True))
+
+
+def lock_offer_customer(db: Session, user_id: UUID) -> None:
+    from .main import advisory_lock
+
+    advisory_lock(db, [_user_lock_hash(user_id)])
+
+
+def revoke_waitlist_offers(db: Session, tenant_id: UUID, waitlist_id: UUID) -> None:
+    db.execute(update(AppointmentOffer).where(AppointmentOffer.tenant_id == tenant_id,
+        AppointmentOffer.waitlist_id == waitlist_id, AppointmentOffer.status == "offered",
+        AppointmentOffer.expires_at > datetime.now(UTC)).values(
+            status="revoked", version=AppointmentOffer.version + 1))
+
+
+def revoke_service_offers(db: Session, tenant_id: UUID, service_id: UUID) -> None:
+    db.execute(update(AppointmentOffer).where(AppointmentOffer.tenant_id == tenant_id,
+        AppointmentOffer.service_id == service_id, AppointmentOffer.status == "offered",
+        AppointmentOffer.expires_at > datetime.now(UTC)).values(
+            status="revoked", version=AppointmentOffer.version + 1))
+
+
+def render_offer(row: AppointmentOffer, slot: ScheduleSlot, tenant: Tenant, service: Service,
+                 now: datetime) -> OfferView:
+    state = "expired" if row.status == "offered" and row.expires_at <= now else cast(OfferStatus, row.status)
+    return OfferView(id=row.id, slot_id=row.slot_id, service_id=row.service_id, business=tenant.name,
+                     service=service.name, starts_at=slot.starts_at, timezone=tenant.timezone,
+                     expires_at=row.expires_at, status=state, version=row.version)
+
+
+def install_appointment_offer_routes(app: FastAPI) -> None:
+    from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, service_role
+    from .schedule_api import RELEASED
+
+    def hidden() -> ApiError:
+        return ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+
+    def unavailable() -> ApiError:
+        return ApiError(409, "SLOT_UNAVAILABLE", "This appointment slot is not available for an offer.")
+
+    def slot_for(db: Session, tenant_id: UUID, slot_id: UUID) -> ScheduleSlot:
+        row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.id == slot_id, ScheduleSlot.tenant_id == tenant_id))
+        if row is None:
+            raise hidden()
+        return row
+
+    @app.post(PATH + "/staff/offers", status_code=201, responses=SERVICE_ERRORS)
+    def issue_appointment_offer(payload: IssueOffer, key: IssueKey, user_id: Principal,
+                                db: Database, tenant_id: TenantSelector) -> OfferView:
+        if service_role(db, tenant_id, user_id, lock=True) not in {"owner", "manager", "receptionist"}:
+            raise ApiError(403, "PERMISSION_DENIED", "Only appointment staff may issue an offer.")
+        # Bound to the issuing actor and tenant, without storing the raw header.
+        request_digest = hashlib.sha256(b"winterfell:appointment-offer:v1:" + key.encode()).hexdigest()
+        previous = db.scalar(select(AppointmentOffer).where(AppointmentOffer.tenant_id == tenant_id,
+            AppointmentOffer.created_by == user_id, AppointmentOffer.request_digest == request_digest))
+        if previous is not None and previous.slot_id != payload.slot_id:
+            raise ApiError(409, "IDEMPOTENCY_CONFLICT", "This request key was already used for a different slot.")
+        slot = slot_for(db, tenant_id, payload.slot_id)
+        tenant = db.get(Tenant, tenant_id)
+        service = db.scalar(select(Service).where(Service.tenant_id == tenant_id, Service.id == slot.service_id))
+        if tenant is None or service is None:
+            raise hidden()
+        now = datetime.now(UTC)
+        if previous is not None:
+            return render_offer(previous, slot, tenant, service, now)
+        professional = db.scalar(select(Professional.id).where(
+            Professional.tenant_id == tenant_id, Professional.id == slot.professional_id, Professional.active))
+        if (not service.active or service.mode not in APPOINTMENT_MODES or professional is None
+                or not slot.published or slot.allocation != "appointment" or slot.starts_at <= now):
+            raise unavailable()
+        held = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.tenant_id == tenant_id,
+            ScheduleSlot.id == slot.id, live_offer_for_slot(now)))
+        already_booked = db.scalar(select(exists().where(ScheduleBooking.tenant_id == tenant_id,
+            ScheduleBooking.slot_id == slot.id, ScheduleBooking.status.not_in(RELEASED))))
+        if held is not None or already_booked:
+            raise unavailable()
+        day = slot.starts_at.astimezone(ZoneInfo(tenant.timezone)).date()
+        offer_for_entry = (AppointmentOffer.tenant_id == tenant_id,
+                           AppointmentOffer.waitlist_id == AppointmentWaitlist.id)
+        used = exists().where(*offer_for_entry, AppointmentOffer.slot_id == slot.id)
+        occupied = exists().where(*offer_for_entry, (AppointmentOffer.status == "accepted") | and_(
+            AppointmentOffer.status == "offered", AppointmentOffer.expires_at > now))
+        # No selected customer or caller-supplied day; stable earliest creation order.
+        candidate = db.scalar(select(AppointmentWaitlist).where(
+            AppointmentWaitlist.tenant_id == tenant_id, AppointmentWaitlist.service_id == service.id,
+            AppointmentWaitlist.day == day, AppointmentWaitlist.status == "waiting", ~used, ~occupied
+        ).order_by(AppointmentWaitlist.created_at, AppointmentWaitlist.id).limit(1))
+        if candidate is None:
+            raise ApiError(409, "WAITLIST_NO_ELIGIBLE_ENTRY", "No eligible waitlist entry remains for this slot.")
+        lock_offer_customer(db, candidate.customer_id)
+        now = datetime.now(UTC)
+        if slot.starts_at <= now:
+            raise unavailable()
+        # Partial uniqueness persists past expiry until we retire the relevant stale rows.
+        db.execute(update(AppointmentOffer).where(AppointmentOffer.tenant_id == tenant_id,
+            (AppointmentOffer.slot_id == slot.id) | (AppointmentOffer.waitlist_id == candidate.id),
+            AppointmentOffer.status == "offered", AppointmentOffer.expires_at <= now
+        ).values(status="expired", version=AppointmentOffer.version + 1))
+        row = AppointmentOffer(id=uuid4(), tenant_id=tenant_id, slot_id=slot.id, service_id=service.id,
+                               waitlist_id=candidate.id, customer_id=candidate.customer_id, created_by=user_id,
+                               request_digest=request_digest, status="offered", version=1,
+                               created_at=now, expires_at=min(slot.starts_at, now + timedelta(minutes=OFFER_MINUTES)))
+        db.add(row)
+        audit(db, tenant_id, user_id, "appointment_offer_issued", row.id, {"slot_id": str(slot.id)})
+        result = render_offer(row, slot, tenant, service, now)
+        db.commit()
+        return result
+
+    @app.get(PATH + "/offers", responses=SERVICE_ERRORS)
+    def my_appointment_offers(user_id: Principal, db: Database) -> OfferList:
+        now = datetime.now(UTC)
+        priority = case((and_(AppointmentOffer.status == "offered", AppointmentOffer.expires_at > now), 0), else_=1)
+        query = select(AppointmentOffer, ScheduleSlot, Tenant, Service).join(
+            ScheduleSlot, and_(ScheduleSlot.tenant_id == AppointmentOffer.tenant_id,
+                               ScheduleSlot.id == AppointmentOffer.slot_id)
+        ).join(Tenant, Tenant.id == AppointmentOffer.tenant_id).join(
+            Service, and_(Service.id == AppointmentOffer.service_id, Service.tenant_id == AppointmentOffer.tenant_id)
+        ).where(AppointmentOffer.customer_id == user_id).order_by(
+            priority, AppointmentOffer.created_at.desc(), AppointmentOffer.id.desc()).limit(100)
+        return OfferList(items=[render_offer(row, slot, tenant, service, now)
+                                for row, slot, tenant, service in db.execute(query)])
+
+    @app.patch(PATH + "/offers/{offer_id}/decline", responses=SERVICE_ERRORS)
+    def decline_appointment_offer(offer_id: UUID, payload: DeclineOffer, user_id: Principal,
+                                  db: Database) -> OfferView:
+        lookup = offer_booking_snapshot(db, offer_id, user_id)
+        if lookup is None:
+            raise hidden()
+        tenant = db.scalar(select(Tenant).where(Tenant.id == lookup.tenant_id).with_for_update(of=Tenant))
+        if tenant is None:
+            raise hidden()
+        lock_offer_customer(db, user_id)
+        row = offer_booking_snapshot(db, offer_id, user_id, tenant_id=tenant.id)
+        if row is None:
+            raise hidden()
+        if row.version != payload.expected_version:
+            raise ApiError(409, "STALE_VERSION", "Refresh the offer before retrying.")
+        now = datetime.now(UTC)
+        if row.expires_at <= now and row.status in ("offered", "expired"):
+            raise ApiError(409, "OFFER_EXPIRED", "This appointment offer has expired.")
+        if row.status != "offered":
+            raise ApiError(409, "OFFER_NOT_ACTIVE", "This appointment offer is no longer active.")
+        slot = slot_for(db, tenant.id, row.slot_id)
+        service = db.scalar(select(Service).where(Service.tenant_id == tenant.id, Service.id == row.service_id))
+        if service is None:
+            raise hidden()
+        row.status = "declined"
+        row.version += 1
+        result = render_offer(row, slot, tenant, service, now)
+        db.commit()
+        return result

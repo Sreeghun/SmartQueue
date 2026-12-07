@@ -121,4 +121,9 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 ## Phase 1: Branch and resource inventory
 
 - Owners and managers can create and edit branches and equipment, then archive or reactivate them without altering availability or bookings. An active resource prevents archiving its branch. Staff and customers cannot access this private inventory unless their role permits it.
-- Migration 0022, drift, two PostgreSQL authorization and concurrency tests, strict web lint/build/types, and the live Chrome create/archive workflow passed. Scheduling based on branch and resource capacity remains open.
+- Migration 0022, drift, two PostgreSQL authorization and concurrency tests, strict web lint/build/types, and the live Chrome create/archive workflow passed. Scheduling based on branch and resource capacity remains open. That integrated checkpoint passed 83 full backend and 19 standard Chrome tests.
+
+## Phase 1: Expiring appointment offers
+
+- Staff can put one published appointment slot on hold for the next matching waitlist customer, up to 15 minutes. Customers explicitly accept or decline on web and mobile. While held, the slot cannot be booked through normal customer or reception flows. Expiration releases it without a scheduled job. No external notifications or automatic booking.
+- Disposable migration 0023 and drift, 11 targeted PostgreSQL tests, strict web checks and 19 Chrome checks passed. In visible Chrome, staff issued an offer, another account could not see it, and explicit acceptance produced one confirmed booking. Native build checks and six unit tests passed; real-device review remains open.

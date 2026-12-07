@@ -10,10 +10,11 @@ from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import exists, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
+from .appointment_offers import live_offer_for_slot, lock_offer_customer, offer_booking_snapshot
 from .live_queue_api import require_queue_service
 from .service_capacity import allocation_allowed, effective_walk_in_frequency
 from .models import (
-    CounterAssignment, LiveQueueSession, LiveQueueToken, Professional, RecurringSchedule, ScheduleBooking,
+    AppointmentWaitlist, CounterAssignment, LiveQueueSession, LiveQueueToken, Professional, RecurringSchedule, ScheduleBooking,
     ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, ServiceCounter, Tenant,
 )
 from .recurring import NewRecurring, RecurringPolicy, RecurringView, materialize
@@ -64,6 +65,10 @@ class NewBooking(ApiSchema):
     slot_id: UUID
     deadline: AwareDatetime | None = None
     accept_risk: bool = False
+
+
+class AcceptAppointmentOffer(ApiSchema):
+    expected_version: int = Field(ge=1, le=2147483647, strict=True)
 
 
 class NewWalkIn(ApiSchema):
@@ -212,15 +217,20 @@ def install_schedule_routes(app: FastAPI) -> None:
                         published=slot.published, estimated_start=projected.start, estimated_finish=projected.finish,
                         upper_finish=projected.upper_finish)
 
-    def slot_view(db: Session, slot: ScheduleSlot, projection: Forecast | None = None) -> SlotView:
+    def slot_view(db: Session, slot: ScheduleSlot, projection: Forecast | None = None, *,
+                  exclude_offer_id: UUID | None = None, now: datetime | None = None) -> SlotView:
         tenant = db.get(Tenant, slot.tenant_id)
         professional = db.get(Professional, slot.professional_id)
         service = db.get(Service, slot.service_id)
         assert tenant is not None and professional is not None and service is not None
         taken = db.scalar(select(exists().where(ScheduleBooking.slot_id == slot.id,
                                                 ScheduleBooking.status.not_in(RELEASED))))
-        return make_slot_view(slot, tenant, professional, service, bool(taken),
-                              projection or estimate(db, slot), datetime.now(UTC))
+        now = now or datetime.now(UTC)
+        held = not taken and slot.allocation == "appointment" and db.scalar(
+            select(ScheduleSlot.id).where(ScheduleSlot.id == slot.id,
+                                          live_offer_for_slot(now, exclude_offer_id=exclude_offer_id))) is not None
+        return make_slot_view(slot, tenant, professional, service, bool(taken or held),
+                              projection or estimate(db, slot), now)
 
     def slot_views(db: Session, rows: list[ScheduleSlot]) -> list[SlotView]:
         # A bounded page uses batched lookups rather than per-slot database queries.
@@ -242,6 +252,8 @@ def install_schedule_routes(app: FastAPI) -> None:
             active.setdefault((s.tenant_id, s.professional_id), []).append(ForecastItem(
                 str(b.id), s.starts_at, s.duration_min, s.buffer_min, b.actual_start, b.expected_end))
         now = datetime.now(UTC)
+        taken.update(db.scalars(select(ScheduleSlot.id).where(
+            ScheduleSlot.id.in_({s.id for s in rows if s.allocation == "appointment"}), live_offer_for_slot(now))))
         result = []
         for slot in rows:
             items = active.get((slot.tenant_id, slot.professional_id), [])
@@ -273,12 +285,14 @@ def install_schedule_routes(app: FastAPI) -> None:
                 tenant_id: UUID | None = None, from_time: AwareDatetime | None = None,
                 until_time: AwareDatetime | None = None, day: date | None = None,
                 one_per_business: bool = False) -> list[SlotView]:
+        now = datetime.now(UTC)
         query = (select(ScheduleSlot).join(Tenant, Tenant.id == ScheduleSlot.tenant_id)
                            .join(Service, Service.id == ScheduleSlot.service_id)
                            .join(Professional, Professional.id == ScheduleSlot.professional_id)
                            .where(ScheduleSlot.published, ScheduleSlot.allocation == "appointment",
-                                  ScheduleSlot.starts_at > datetime.now(UTC), Tenant.status == "active",
+                                  ScheduleSlot.starts_at > now, Tenant.status == "active",
                                   Service.active, Service.mode != "queue_only", Professional.active,
+                                  ~live_offer_for_slot(now),
                                   ~exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
                                                   ScheduleBooking.status.not_in(RELEASED))))
         if tenant_id is not None:
@@ -558,7 +572,8 @@ def install_schedule_routes(app: FastAPI) -> None:
             ScheduleSlot.starts_at, ScheduleSlot.id).limit(40))))
 
     def book(payload: NewBooking, user_id: UUID, db: Session, key: str,
-             tenant_id: UUID | None, *, arrived_walk_in: bool = False) -> BookingView:
+             tenant_id: UUID | None, *, arrived_walk_in: bool = False,
+             offer_id: UUID | None = None, offer_version: int | None = None) -> BookingView:
         # Serialize self-bookings for this account across tenants before acquiring a tenant lock.
         # This protects overlapping reservations even when the requests target different businesses.
         if tenant_id is None:
@@ -566,16 +581,19 @@ def install_schedule_routes(app: FastAPI) -> None:
         # Resolve only tenant ID first, then take the tenant lock before reading mutable state.
         lookup = get_slot(db, payload.slot_id, tenant_id)
         selected_tenant = lookup.tenant_id
-        if tenant_id is None and (not lookup.published or lookup.allocation != "appointment"):
+        if tenant_id is None and offer_id is None and (not lookup.published or lookup.allocation != "appointment"):
             raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
         db.expire(lookup)
+        selected_business = None
         if tenant_id is None:
-            tenant_lock(db, selected_tenant)
+            selected_business = tenant_lock(db, selected_tenant)
         else:
             staff(db, selected_tenant, user_id, operators)
         slot = get_slot(db, payload.slot_id, selected_tenant)
         source = "self" if tenant_id is None else "reception"
         operation = "reception-walk-in:" if arrived_walk_in else source
+        if offer_id is not None:
+            operation = f"appointment-offer:{offer_id}:{offer_version}:"
         fingerprint = hashlib.sha256((operation + payload.model_dump_json()).encode()).hexdigest()
         previous = db.scalar(select(ScheduleBooking).where(ScheduleBooking.tenant_id == selected_tenant,
                                                            ScheduleBooking.actor_id == user_id,
@@ -591,12 +609,35 @@ def install_schedule_routes(app: FastAPI) -> None:
             zone = ZoneInfo(tenant.timezone)
             if slot.allocation != "walk_in" or slot.starts_at.astimezone(zone).date() != datetime.now(UTC).astimezone(zone).date():
                 raise error(409, "WALK_IN_RESERVE_REQUIRED", "Choose a walk-in reserve for today's business date.")
+        offer = None
+        waitlist_row = None
+        if offer_id is not None:
+            lock_offer_customer(db, user_id)
+            offer = offer_booking_snapshot(db, offer_id, user_id, tenant_id=selected_tenant)
+            if offer is None or offer.slot_id != slot.id or offer.service_id != slot.service_id:
+                raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+            now = datetime.now(UTC)
+            if offer.status == "expired" or offer.expires_at <= now:
+                raise error(409, "OFFER_EXPIRED", "This offer has expired.")
+            if offer.status != "offered":
+                raise error(409, "OFFER_NOT_ACTIVE", "This offer is no longer active.")
+            if offer_version != offer.version:
+                raise error(409, "STALE_VERSION", "Refresh the offer before retrying.")
+            assert selected_business is not None
+            waitlist_row = db.scalar(select(AppointmentWaitlist).where(
+                AppointmentWaitlist.id == offer.waitlist_id, AppointmentWaitlist.tenant_id == selected_tenant,
+                AppointmentWaitlist.service_id == slot.service_id, AppointmentWaitlist.customer_id == user_id,
+                AppointmentWaitlist.status == "waiting",
+                AppointmentWaitlist.day == slot.starts_at.astimezone(ZoneInfo(selected_business.timezone)).date(),
+            ))
+            if waitlist_row is None:
+                raise error(409, "OFFER_NOT_ACTIVE", "This offer is no longer active.")
         service = db.get(Service, slot.service_id)
         if service is None or not allocation_allowed(service.mode, slot.allocation):
             if source == "self":
                 raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
             raise error(409, "SERVICE_MODE_CONFLICT", "This type of booking is unavailable for the current service mode.")
-        view = slot_view(db, slot)
+        view = slot_view(db, slot, exclude_offer_id=offer_id)
         if not view.available:
             raise error(409, "SLOT_UNAVAILABLE", "This slot is no longer available.")
         if source == "self":
@@ -615,6 +656,8 @@ def install_schedule_routes(app: FastAPI) -> None:
             raise error(422, "INVALID_DEADLINE", "Deadline must be after the booked start.")
         if payload.deadline is not None and view.upper_finish > payload.deadline and not payload.accept_risk:
             raise error(409, "DEADLINE_RISK", "Estimated completion may exceed the deadline. Select another slot or accept the risk.")
+        if offer is not None and offer.expires_at <= datetime.now(UTC):
+            raise error(409, "OFFER_EXPIRED", "This offer has expired.")
         # Allocation rolls back with the booking and survives gaps in booking history.
         number = db.execute(
             update(Tenant).where(Tenant.id == selected_tenant)
@@ -629,6 +672,12 @@ def install_schedule_routes(app: FastAPI) -> None:
                               deadline=payload.deadline, version=1)
         db.add(row)
         db.flush()
+        if offer is not None and waitlist_row is not None:
+            offer.status = "accepted"
+            offer.booking_id = row.id
+            offer.version += 1
+            waitlist_row.status = "fulfilled"
+            waitlist_row.version += 1
         db.add(ScheduleEvent(tenant_id=selected_tenant, actor_id=user_id, booking_id=row.id,
                              action="book_walk_in" if arrived_walk_in else "book", version=1))
         result = booking_view(db, row)
@@ -769,6 +818,15 @@ def install_schedule_routes(app: FastAPI) -> None:
     @app.post("/api/v1/schedule/bookings", status_code=201, responses=SERVICE_ERRORS)
     def self_book(payload: NewBooking, user_id: Principal, db: Database, key: Key) -> BookingView:
         return book(payload, user_id, db, key, None)
+
+    @app.post("/api/v1/appointment-waitlist/offers/{offer_id}/accept", status_code=201, responses=SERVICE_ERRORS)
+    def accept_appointment_offer(offer_id: UUID, payload: AcceptAppointmentOffer, user_id: Principal,
+                                 db: Database, key: Key) -> BookingView:
+        offer = offer_booking_snapshot(db, offer_id, user_id)
+        if offer is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        return book(NewBooking(slot_id=offer.slot_id), user_id, db, key, None,
+                    offer_id=offer_id, offer_version=payload.expected_version)
 
     @app.post("/api/v1/schedule/reception-bookings", status_code=201, responses=SERVICE_ERRORS)
     def reception_book(payload: NewBooking, user_id: Principal, db: Database,

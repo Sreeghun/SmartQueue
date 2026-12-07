@@ -13,3 +13,7 @@ M7 Production readiness: load/security/recovery, accessibility, monitoring, pilo
 M1 is integrated on `master` in `D:\SmartQueue-AI`. Local contract tests, PostgreSQL migration and tenant isolation checks, the web build and browser tests, and Expo exports provide implementation evidence. M1 remains in acceptance review while hosted CI, Compose service startup, Redis runtime, and native device smoke are unverified.
 
 M2 uses the approved FIFO and audited priority rules, transactional outbox and optimistic versioning. Appointment capacity and rejoin policy remain open. Keep the end-to-end booking and concurrency gate in place.
+
+## Expanded scheduling development checkpoint
+
+Expanded owner-approved scope is in [delivery map](docs/expanded-product-scope.md). This increment adds appointment foundation alongside (not instead of) the M2 queue engine. All integration/acceptance gates remain open.

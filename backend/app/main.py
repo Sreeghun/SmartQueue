@@ -90,7 +90,7 @@ async def request_context(
     request.state.request_id = str(uuid4())
     response = await call_next(request)
     response.headers["X-Request-ID"] = request.state.request_id
-    if request.url.path.startswith(f"{API}/auth/"):
+    if request.url.path.startswith((f"{API}/auth/", f"{API}/schedule/")):
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -383,3 +383,21 @@ def create_service(
     response = ServiceResponse.model_validate(service)
     db.commit()
     return response
+
+
+def configure_schedule() -> None:
+    from fastapi.middleware.cors import CORSMiddleware
+
+    from .schedule_api import install_schedule_routes
+
+    # Same-origin production deployment remains the default. Only loopback previews
+    # may use direct cross-origin calls when development is explicitly selected.
+    if os.environ.get("SMARTQUEUE_ENV") == "development":
+        app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:3000", "http://localhost:3000",
+                                                        "http://127.0.0.1:8081", "http://localhost:8081"],
+                           allow_methods=["GET", "POST", "PATCH"],
+                           allow_headers=["Authorization", "Content-Type", "X-Tenant-ID", "Idempotency-Key"])
+    install_schedule_routes(app)
+
+
+configure_schedule()

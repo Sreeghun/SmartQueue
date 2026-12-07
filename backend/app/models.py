@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, UniqueConstraint, func, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -81,6 +81,7 @@ class Service(CreatedAt, Base):
         CheckConstraint("capacity >= 1", name="ck_services_capacity"),
         CheckConstraint("length(trim(name)) > 0", name="ck_services_name"),
         Index("ix_services_tenant_id_id", "tenant_id", "id"),
+        UniqueConstraint("tenant_id", "id", name="uq_service_tenant_id"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
@@ -88,3 +89,79 @@ class Service(CreatedAt, Base):
     duration_min: Mapped[int] = mapped_column()
     capacity: Mapped[int] = mapped_column()
     active: Mapped[bool] = mapped_column(server_default="true")
+
+
+class Professional(CreatedAt, Base):
+    __tablename__ = "schedule_professionals"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_professional_tenant_id"),
+        CheckConstraint("length(trim(name)) > 0", name="ck_professional_name"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    name: Mapped[str] = mapped_column(String(120))
+    specialty: Mapped[str] = mapped_column(String(120))
+    active: Mapped[bool] = mapped_column(server_default="true")
+
+
+class ScheduleSlot(CreatedAt, Base):
+    __tablename__ = "schedule_slots"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_slot_tenant_id"),
+        ForeignKeyConstraint(["tenant_id", "professional_id"],
+                             ["schedule_professionals.tenant_id", "schedule_professionals.id"]),
+        ForeignKeyConstraint(["tenant_id", "service_id"], ["services.tenant_id", "services.id"]),
+        CheckConstraint("ends_at > starts_at", name="ck_slot_interval"),
+        CheckConstraint("duration_min > 0 AND buffer_min >= 0", name="ck_slot_duration"),
+        CheckConstraint("allocation IN ('appointment', 'walk_in', 'recovery')", name="ck_slot_allocation"),
+        Index("ix_slot_provider_start", "tenant_id", "professional_id", "starts_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    professional_id: Mapped[UUID] = mapped_column()
+    service_id: Mapped[UUID] = mapped_column()
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    duration_min: Mapped[int] = mapped_column()
+    buffer_min: Mapped[int] = mapped_column()
+    allocation: Mapped[str] = mapped_column(String(16))
+    published: Mapped[bool] = mapped_column(server_default="false")
+
+
+class ScheduleBooking(CreatedAt, Base):
+    __tablename__ = "schedule_bookings"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "slot_id"], ["schedule_slots.tenant_id", "schedule_slots.id"]),
+        UniqueConstraint("tenant_id", "actor_id", "idempotency_key", name="uq_booking_request"),
+        CheckConstraint("status IN ('confirmed', 'checked_in', 'serving', 'completed', 'cancelled', 'no_show')",
+                        name="ck_booking_status"),
+        CheckConstraint("version > 0", name="ck_booking_version"),
+        CheckConstraint("source IN ('self', 'reception')", name="ck_booking_source"),
+        Index("uq_booking_active_slot", "tenant_id", "slot_id", unique=True,
+              postgresql_where=text("status NOT IN ('cancelled', 'no_show')")),
+        Index("ix_booking_customer", "customer_id", "tenant_id"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    slot_id: Mapped[UUID] = mapped_column()
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    customer_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    source: Mapped[str] = mapped_column(String(16))
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    request_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), server_default="confirmed")
+    deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    actual_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    actual_finish: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expected_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    version: Mapped[int] = mapped_column(server_default="1")
+
+
+class ScheduleEvent(CreatedAt, Base):
+    __tablename__ = "schedule_events"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    booking_id: Mapped[UUID] = mapped_column(ForeignKey("schedule_bookings.id"))
+    action: Mapped[str] = mapped_column(String(32))
+    version: Mapped[int] = mapped_column()

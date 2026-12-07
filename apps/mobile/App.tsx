@@ -5,113 +5,66 @@ import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import { DarkTheme, DefaultTheme, NavigationContainer, useTheme } from "@react-navigation/native";
 import { dark, light } from "@smartqueue/design-tokens";
 import { StatusBar } from "expo-status-bar";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Pressable, ScrollView, Text, useColorScheme, View } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
-import { describeToken, mockToken } from "./lib/mock-token";
+import { AccessibilityInfo, Animated, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { ApiFailure, formatTime, request, riskFor, groupBusinesses, choices, professionalKey, serviceKey, localDate, deadlineValid } from "../../packages/schedule-client/index";
+import type { Booking, Session, Slot } from "../../packages/schedule-client/index";
+import { BrandIntro } from "./BrandIntro";
 
-type AppTabs = {
-  Home: undefined;
-  Explore: undefined;
-  "My Token": undefined;
-  Notifications: undefined;
-  Profile: undefined;
-};
-
-const Tab = createBottomTabNavigator<AppTabs>();
-
-function Screen({ heading, children }: Readonly<{ heading: string; children: ReactNode }>) {
-  const { colors } = useTheme();
-  return (
-    <ScrollView contentContainerStyle={{ flexGrow: 1 }} style={{ backgroundColor: colors.background }}>
-      <View className="gap-4 px-5 py-6">
-        <Text className="text-2xl font-semibold" accessibilityRole="header" style={{ color: colors.text }}>{heading}</Text>
-        <Text style={{ color: colors.text }}>Mock workspace using synthetic data</Text>
-        {children}
-      </View>
-    </ScrollView>
-  );
+type AppTabs = { Home:undefined; Explore:undefined; "My Token":undefined; Notifications:undefined; Profile:undefined };
+const Tab=createBottomTabNavigator<AppTabs>();
+const base=process.env.EXPO_PUBLIC_SMARTQUEUE_API_URL ?? (Platform.OS==="web" ? "http://127.0.0.1:8000" : "");
+const paletteDark=dark; const paletteLight=light;
+const errorText=(e:unknown)=>e instanceof Error?e.message:"Service is unavailable.";
+const uniqueKey=()=>`${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+type State={session:Session|null;setSession:(s:Session|null)=>void;slots:Slot[];bookings:Booking[];refresh:()=>Promise<void>;loading:boolean;error:string;setError:(s:string)=>void;reduced:boolean;book:(slot:Slot,deadline:string,acceptRisk:boolean,key:string)=>Promise<Booking>;cancel:(b:Booking)=>Promise<void>};
+const Context=createContext<State|null>(null);
+function useApp(){const v=useContext(Context);if(!v)throw new Error("Missing app state");return v;}
+function Store({children}:{children:ReactNode}){
+  const [session,setSessionState]=useState<Session|null>(null);const [slots,setSlots]=useState<Slot[]>([]);const [bookings,setBookings]=useState<Booking[]>([]);const [loading,setLoading]=useState(false);const [error,setError]=useState("");const [reduced,setReduced]=useState(true);const current=useRef<Session|null>(null);
+  const setSession=(s:Session|null)=>{current.current=s;setSessionState(s);setBookings([]);};
+  useEffect(()=>{let mounted=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(mounted)setReduced(v);}).catch(()=>{});const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReduced);return()=>{mounted=false;sub.remove();};},[]);
+  const refresh=useCallback(async()=>{if(!base){setError("Set EXPO_PUBLIC_SMARTQUEUE_API_URL to your approved API endpoint for native testing.");return;}setLoading(true);const active=current.current;try{const data=await request<Slot[]>(base,"/schedule/catalog?limit=100");setSlots(data);if(active){const b=await request<Booking[]>(base,"/schedule/bookings",{token:active.access_token});if(current.current===active)setBookings(b);}setError("");}catch(e){setError(errorText(e));if(e instanceof ApiFailure&&e.status===401&&current.current===active){setSession(null);}}finally{setLoading(false);}},[]);
+  useEffect(()=>{void refresh();const t=setInterval(()=>void refresh(),20000);return()=>clearInterval(t);},[session,refresh]);
+  const book=async(slot:Slot,deadline:string,acceptRisk:boolean,key:string)=>{const active=current.current;if(!active)throw new Error("Sign in before booking.");const b=await request<Booking>(base,"/schedule/bookings",{method:"POST",token:active.access_token,key,body:{slot_id:slot.id,deadline:deadline?new Date(deadline).toISOString():null,accept_risk:acceptRisk}});if(active===current.current){setBookings(old=>[b,...old.filter(x=>x.id!==b.id)]);void refresh();}return b;};
+  const cancel=async(b:Booking)=>{const active=current.current;if(!active)return;await request(base,`/schedule/bookings/${b.id}`,{method:"PATCH",token:active.access_token,body:{action:"cancel",expected_version:b.version}});await refresh();};
+  return <Context.Provider value={{session,setSession,slots,bookings,refresh,loading,error,setError,reduced,book,cancel}}>{children}</Context.Provider>;
 }
-
-function ScreenText({ children }: Readonly<{ children: ReactNode }>) {
-  const { colors } = useTheme();
-  return <Text className="text-base" style={{ color: colors.text }}>{children}</Text>;
+function Copy({children,muted=false,size=15,weight="400"}:{children:ReactNode;muted?:boolean;size?:number;weight?:"400"|"600"|"700"}){const {colors}=useTheme();return <Text style={{color:muted?colors.border===paletteDark.border?paletteDark.muted:paletteLight.muted:colors.text,fontSize:size,fontWeight:weight,lineHeight:size*1.38}}>{children}</Text>}
+function Button({children,onPress,disabled=false,secondary=false}:{children:ReactNode;onPress:()=>void;disabled?:boolean;secondary?:boolean}){const {colors}=useTheme();return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({pressed})=>[styles.button,{backgroundColor:secondary?colors.card:"#6846c4",borderColor:secondary?colors.border:"#6846c4",opacity:disabled?.45:pressed?.75:1,transform:[{scale:pressed?.98:1}]}]}><Text style={{color:secondary?colors.text:"white",fontWeight:"600",textAlign:"center"}}>{children}</Text></Pressable>}
+function Field({label,value,onChange,placeholder,keyboardType="default"}:{label:string;value:string;onChange:(s:string)=>void;placeholder?:string;keyboardType?:"default"|"email-address"|"number-pad"}){const {colors}=useTheme();return <View style={styles.stack}><Copy muted size={13}>{label}</Copy><TextInput accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} keyboardType={keyboardType} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor="#88839a" style={[styles.input,{color:colors.text,backgroundColor:colors.background,borderColor:colors.border}]}/></View>}
+function Panel({children}:{children:ReactNode}){const {colors}=useTheme();return <View style={[styles.panel,{backgroundColor:colors.card,borderColor:colors.border}]}>{children}</View>}
+function Screen({heading,kicker,children}:{heading:string;kicker:string;children:ReactNode}){const {colors}=useTheme();const a=useApp();return <SafeAreaView edges={["top"]} style={{flex:1,backgroundColor:colors.background}}><ScrollView refreshControl={<RefreshControl refreshing={a.loading} onRefresh={()=>void a.refresh()}/>} contentContainerStyle={styles.screen}><Copy size={12} weight="700" muted>{kicker.toUpperCase()}</Copy><Copy size={32} weight="700">{heading}</Copy>{a.error!==""&&<Copy muted>Connection: {a.error}. Last fetched data may be stale.</Copy>}{children}</ScrollView></SafeAreaView>}
+function FloatingHero(){const y=useRef(new Animated.Value(0)).current;const {reduced}=useApp();useEffect(()=>{if(reduced){y.setValue(0);return;}const animation=Animated.loop(Animated.sequence([Animated.timing(y,{toValue:-7,duration:1900,useNativeDriver:true}),Animated.timing(y,{toValue:0,duration:1900,useNativeDriver:true})]));animation.start();return()=>animation.stop();},[y,reduced]);return <View style={styles.hero}><View style={styles.orbit}/><View style={[styles.orbit,{right:-65,top:10,left:undefined}]}/><Animated.View style={[styles.heroTicket,{transform:[{translateY:y},{rotate:"-3deg"}]}]}><Text style={styles.heroLabel}>SMARTQUEUE / YOUR TIME</Text><Text style={styles.heroHeadline}>Less waiting.\nMore living.</Text><View style={styles.track}><View style={styles.trackFill}/></View><Text style={styles.heroLabel}>Book your preferred professional</Text></Animated.View></View>}
+function Home({navigation}:BottomTabScreenProps<AppTabs,"Home">){const a=useApp();const active=a.bookings.find(b=>["confirmed","checked_in","serving"].includes(b.status));return <Screen heading="Make room for your day." kicker="WINTERFELL"><FloatingHero/><Button onPress={()=>navigation.navigate("Explore")}>Explore appointments</Button>{active&&<Panel><Copy muted>Next appointment</Copy><Copy weight="700" size={22}>{active.slot.service}</Copy><Copy>{active.slot.business} · {active.slot.professional}</Copy><Copy>Booked {formatTime(active.slot.starts_at,active.slot.timezone)}</Copy><Button secondary onPress={()=>navigation.navigate("My Token")}>View booking</Button></Panel>}<Copy muted>Appointments are updated from the scheduling API. Estimated times are not guarantees.</Copy></Screen>}
+function SignIn(){const a=useApp();const [email,setEmail]=useState("");const [code,setCode]=useState("");const [challenge,setChallenge]=useState("");const [register,setRegister]=useState(false);const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");if(a.session)return <Panel><Copy weight="700">Signed in</Copy><Button secondary onPress={()=>a.setSession(null)}>Sign out</Button></Panel>;return <Panel><Copy weight="700" size={20}>{challenge?"Verify code":register?"Create an account":"Sign in"}</Copy>{challenge?<Field label="Six-digit verification code" value={code} onChange={setCode} keyboardType="number-pad"/>:<Field label="Email" value={email} onChange={setEmail} keyboardType="email-address"/>}<Button disabled={busy||(!challenge?!email:code.length!==6)} onPress={()=>{void(async()=>{setBusy(true);setMessage("");try{if(!base)throw new Error("Configure an approved API endpoint.");if(challenge){a.setSession(await request<Session>(base,"/auth/verify-otp",{method:"POST",body:{challenge_id:challenge,code}}));setChallenge("");setCode("");}else{const r=await request<{challenge_id:string}>(base,`/auth/${register?"register":"login"}`,{method:"POST",body:{channel:"email",identifier:email}});setChallenge(r.challenge_id);}}catch(e){setMessage(errorText(e));}finally{setBusy(false);}})();}}>{busy?"Working…":challenge?"Verify":"Request code"}</Button><Button secondary onPress={()=>{if(challenge){setChallenge("");setCode("");}else setRegister(v=>!v);}}>{challenge?"Use another email":register?"Use existing account":"Create account"}</Button>{message&&<Copy muted>{message}</Copy>}<Copy muted size={12}>Configured synthetic OTP in local development only. Real delivery is pending.</Copy></Panel>}
+function Explore(){
+  const a=useApp();const {colors}=useTheme();
+  const [query,setQuery]=useState("");const [category,setCategory]=useState("All");
+  const [business,setBusiness]=useState<string|null>(null);const [detail,setDetail]=useState<Slot[]>([]);const [detailError,setDetailError]=useState("");
+  const [service,setService]=useState("");const [professional,setProfessional]=useState("");const [day,setDay]=useState("");
+  const [selectedId,setSelectedId]=useState<string|null>(null);const [deadline,setDeadline]=useState("");const [riskAccepted,setRiskAccepted]=useState(false);const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");
+  const key=useRef<{payload:string;key:string}|null>(null);
+  const categories=["All",...Array.from(new Set(a.slots.map(s=>s.category)))];
+  const groups=groupBusinesses(a.slots.filter(s=>s.available&&(category==="All"||s.category===category)&&`${s.business} ${s.professional} ${s.service}`.toLowerCase().includes(query.toLowerCase())));
+  useEffect(()=>{if(!business||!base)return;const c=new AbortController();const load=()=>{request<Slot[]>(base,`/schedule/catalog?limit=100&tenant_id=${encodeURIComponent(business)}`,{signal:c.signal}).then(r=>{if(!c.signal.aborted){setDetail(r);setDetailError("");}}).catch(e=>{if(!c.signal.aborted)setDetailError(errorText(e));});};load();const timer=setInterval(load,15000);return()=>{c.abort();clearInterval(timer);};},[business]);
+  const services=[...new Map(detail.map(s=>[serviceKey(s),s])).entries()];const eligible=choices(detail,service,"","");const professionals=[...new Map(eligible.map(s=>[professionalKey(s),s])).entries()];const times=choices(eligible,"",professional,"");const days=[...new Set(times.map(s=>localDate(s.starts_at,s.timezone)))].sort();const selectedDay=days.includes(day)?day:days[0]??"";const visible=choices(times,"","",selectedDay);
+  const selected=visible.find(s=>s.id===selectedId)??null;const valid=selected?deadlineValid(selected,deadline):false;const selectedRisk=selected&&valid?riskFor(selected,deadline):"none";
+  const clearChoice=()=>{setSelectedId(null);setDeadline("");setRiskAccepted(false);key.current=null;};
+  const pill=(label:string,active:boolean,onPress:()=>void,id:string)=> <Pressable key={id} disabled={busy} accessibilityRole="button" accessibilityState={{selected:active,disabled:busy}} onPress={onPress} style={[styles.pill,{backgroundColor:active?"#6846c4":colors.card,borderColor:active?"#a78bfa":colors.border}]}><Text style={{color:active?"white":colors.text}}>{label}</Text></Pressable>;
+  async function confirm(){if(!selected||!valid||busy||detailError)return;setBusy(true);try{if(deadline&&(!/([+-]\d{2}:\d{2}|Z)$/i.test(deadline)||!Number.isFinite(Date.parse(deadline))))throw new Error("Enter a valid deadline with a timezone offset.");const payload=JSON.stringify([selected.id,deadline,riskAccepted]);if(key.current?.payload!==payload)key.current={payload,key:uniqueKey()};await a.book(selected,deadline,riskAccepted,key.current.key);setMessage("Appointment confirmed. See My Token for details.");setBusiness(null);clearChoice();}catch(e){setMessage(errorText(e));if(e instanceof ApiFailure&&e.code==="SLOT_UNAVAILABLE")setDetail(old=>old.filter(s=>s.id!==selected.id));}finally{setBusy(false);}}
+  return <Screen heading="Discover your next visit" kicker="WINTERFELL / Explore"><Field label="Search" value={query} onChange={setQuery} placeholder="Businesses, services, professionals"/><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{categories.map(c=>pill(c,category===c,()=>setCategory(c),c))}</ScrollView>{message&&!business&&<Copy muted>{message}</Copy>}{!groups.length&&<Panel><Copy>No available appointments found.</Copy><Copy muted>Refresh or try another search.</Copy></Panel>}{groups.map(group=>{const s=group[0];return <Panel key={s.tenant_id}><View style={[styles.art,{backgroundColor:/salon|spa/i.test(s.category)?"#603750":/health|clinic|hospital/i.test(s.category)?"#244e59":"#3b2b65"}]}><View style={styles.artCircle}/><Text style={{color:"#fff",fontSize:16,fontWeight:"700",letterSpacing:3}}>{s.category.toUpperCase()}</Text></View><Copy size={22} weight="700">{s.business}</Copy><Copy muted>{group.length} available times shown · {new Set(group.map(professionalKey)).size} professionals</Copy><Copy>Next: {formatTime(s.starts_at,s.timezone)}</Copy><Button onPress={()=>{setBusiness(s.tenant_id);setDetail(group);setDetailError("");setService("");setProfessional("");setDay("");clearChoice();setMessage("");}}>Explore availability</Button></Panel>;})}
+  <Modal visible={business!==null} transparent animationType={a.reduced?"none":"slide"} onRequestClose={()=>{if(!busy)setBusiness(null);}}><View style={styles.backdrop}><SafeAreaView edges={["bottom"]} style={[styles.sheet,{backgroundColor:colors.card}]}><ScrollView contentContainerStyle={{gap:14,padding:20}} keyboardShouldPersistTaps="handled"><View style={styles.handle}/><Button secondary disabled={busy} onPress={()=>setBusiness(null)}>Close</Button><Copy muted>YOUR VISIT / AVAILABILITY</Copy><Copy size={25} weight="700">{detail[0]?.business??"Choose a time"}</Copy><Copy muted>Showing up to 100 available intervals · {detail[0]?.timezone??"Business timezone"}</Copy>{detailError&&<Copy muted>{detailError}</Copy>}
+  <Copy weight="700">01 / Choose a service</Copy><ScrollView horizontal contentContainerStyle={{gap:8}}>{services.map(([id,s])=>pill(`${s.service} · ${s.duration_min} min`,service===id,()=>{setService(id);setProfessional("");setDay("");clearChoice();},id))}</ScrollView>
+  <Copy weight="700">02 / Choose a professional</Copy><ScrollView horizontal contentContainerStyle={{gap:8}}>{pill("Any available",!professional,()=>{setProfessional("");setDay("");clearChoice();},"any")}{professionals.map(([id,s])=>pill(s.professional,professional===id,()=>{setProfessional(id);setDay("");clearChoice();},id))}</ScrollView>
+  <Copy weight="700">03 / Choose your date and time</Copy><ScrollView horizontal contentContainerStyle={{gap:8}}>{days.map(d=>pill(new Date(d+"T12:00:00Z").toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}),selectedDay===d,()=>{setDay(d);clearChoice();},d))}</ScrollView><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{visible.map(s=>pill(`${new Date(s.starts_at).toLocaleTimeString("en-IN",{timeZone:s.timezone,hour:"numeric",minute:"2-digit"})} · ${s.professional} · ${s.service}`,selectedId===s.id,()=>{clearChoice();setSelectedId(s.id);},s.id))}</View>{!visible.length&&<Copy muted>No matching available time. Try another selection.</Copy>}{selectedId&&!selected&&<Copy muted>This time is no longer available.</Copy>}
+  {selected&&<Panel><Copy weight="700" size={21}>Your reservation</Copy><Copy>{selected.service} · {selected.professional}</Copy><Copy>Start {formatTime(selected.starts_at,selected.timezone)}</Copy><Copy>Estimated finish {formatTime(selected.estimated_finish,selected.timezone)}</Copy><Copy muted>Optional finish-by preference</Copy><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{[30,60,120].map(m=>{const value=new Date(Date.parse(selected.starts_at)+m*60000).toISOString();return pill(`+${m} min`,deadline===value,()=>{setDeadline(value);setRiskAccepted(false);},String(m));})}{pill("Flexible",!deadline,()=>{setDeadline("");setRiskAccepted(false);},"none")}</View><Field label="Custom deadline (ISO with timezone offset)" value={deadline} onChange={v=>{setDeadline(v);setRiskAccepted(false);}} placeholder="2026-12-08T14:00:00+05:30"/>{!valid&&<Copy muted>Finish-by time must be after the appointment starts.</Copy>}{selectedRisk!=="none"&&<Copy muted>Deadline {selectedRisk.replaceAll("_"," ")} · estimate only</Copy>}{["at_risk","tight"].includes(selectedRisk)&&<Button secondary disabled={busy} onPress={()=>setRiskAccepted(v=>!v)}>{riskAccepted?"Risk accepted — undo":"Accept estimated deadline risk"}</Button>}{!a.session?<SignIn/>:<Button disabled={busy||!valid||!!detailError||(["tight","at_risk"].includes(selectedRisk)&&!riskAccepted)} onPress={()=>void confirm()}>{busy?"Confirming…":"Confirm appointment"}</Button>}</Panel>}{message&&<Copy muted>{message}</Copy>}</ScrollView></SafeAreaView></View></Modal></Screen>;
 }
-
-function TokenSummary() {
-  const { colors } = useTheme();
-  const { queuePosition, estimate } = describeToken(mockToken);
-  return (
-    <View className="gap-2 rounded-xl border p-4" style={{ backgroundColor: colors.card, borderColor: colors.border }}>
-      <Text className="text-xl font-semibold" accessibilityRole="header" style={{ color: colors.text }}>Token {mockToken.display_number}</Text>
-      <ScreenText>Waiting</ScreenText>
-      <ScreenText>{queuePosition}</ScreenText>
-      <ScreenText>{estimate}</ScreenText>
-    </View>
-  );
-}
-
-function Home({ navigation }: BottomTabScreenProps<AppTabs, "Home">) {
-  const { colors } = useTheme();
-  return (
-    <Screen heading="Active token">
-      <TokenSummary />
-      <Pressable
-        accessibilityRole="button"
-        className="min-h-12 justify-center self-start rounded-lg border px-4"
-        style={({ pressed }) => ({ borderColor: colors.primary, opacity: pressed ? 0.75 : 1 })}
-        onPress={() => navigation.navigate("My Token")}
-      >
-        <Text className="font-semibold" style={{ color: colors.primary }}>View my token</Text>
-      </Pressable>
-    </Screen>
-  );
-}
-
-function Explore() {
-  return <Screen heading="Explore businesses"><ScreenText>No mock businesses are available.</ScreenText></Screen>;
-}
-
-function MyToken() {
-  return <Screen heading="My token"><TokenSummary /></Screen>;
-}
-
-function Notifications() {
-  return <Screen heading="Notifications"><ScreenText>No mock notifications.</ScreenText></Screen>;
-}
-
-function Profile() {
-  return <Screen heading="Profile"><ScreenText>Mock customer session</ScreenText></Screen>;
-}
-
-export default function App() {
-  const isDark = useColorScheme() !== "light";
-  const palette = isDark ? dark : light;
-  const baseTheme = isDark ? DarkTheme : DefaultTheme;
-  const theme = {
-    ...baseTheme,
-    colors: {
-      ...baseTheme.colors,
-      background: palette.background,
-      border: palette.border,
-      card: palette.surface,
-      primary: palette.primary,
-      text: palette.text,
-    },
-  };
-
-  return (
-    <SafeAreaProvider>
-      <StatusBar style={isDark ? "light" : "dark"} />
-      <NavigationContainer theme={theme}>
-        <Tab.Navigator screenOptions={{ animation: "none", tabBarInactiveTintColor: palette.muted }}>
-          <Tab.Screen name="Home" component={Home} />
-          <Tab.Screen name="Explore" component={Explore} />
-          <Tab.Screen name="My Token" component={MyToken} />
-          <Tab.Screen name="Notifications" component={Notifications} />
-          <Tab.Screen name="Profile" component={Profile} />
-        </Tab.Navigator>
-      </NavigationContainer>
-    </SafeAreaProvider>
-  );
-}
+function MyToken(){const a=useApp();const [confirm,setConfirm]=useState<string|null>(null);return <Screen heading="Your appointments" kicker="My bookings">{!a.session?<SignIn/>:!a.bookings.length?<Panel><Copy>No appointments booked yet.</Copy></Panel>:a.bookings.map(b=><Panel key={b.id}><Copy muted>{b.status.replaceAll("_"," ")} / {b.id.slice(0,8).toUpperCase()}</Copy><Copy size={23} weight="700">{b.slot.service}</Copy><Copy>{b.slot.business} · {b.slot.professional}</Copy><Copy>Confirmed {formatTime(b.slot.starts_at,b.slot.timezone)}</Copy><Copy>Estimated finish {formatTime(b.slot.estimated_finish,b.slot.timezone)}</Copy>{b.deadline&&<Copy muted>Deadline {formatTime(b.deadline,b.slot.timezone)} · {b.risk.replaceAll("_"," ")}</Copy>}{["confirmed","checked_in"].includes(b.status)&&<Button secondary onPress={()=>{if(confirm!==b.id){setConfirm(b.id);return;}void a.cancel(b).then(()=>setConfirm(null)).catch(e=>a.setError(errorText(e)));}}>{confirm===b.id?"Confirm cancellation":"Cancel booking"}</Button>}</Panel>)}</Screen>}
+function Notifications(){const a=useApp();const risky=a.bookings.filter(b=>["confirmed","checked_in","serving"].includes(b.status)&&["tight","at_risk"].includes(b.risk));return <Screen heading="Updates" kicker="Appointment monitoring">{risky.length?risky.map(b=><Panel key={b.id}><Copy weight="700">Deadline may be at risk</Copy><Copy>{b.slot.service} · {b.slot.business}</Copy><Copy muted>Estimated finish {formatTime(b.slot.estimated_finish,b.slot.timezone)}</Copy></Panel>):<Panel><Copy>No active deadline warnings.</Copy></Panel>}<Copy muted>In-app estimates refresh while the app is open. Push and WhatsApp notifications are not connected yet.</Copy></Screen>}
+function Profile(){return <Screen heading="Your account" kicker="Profile"><SignIn/><Copy muted>Sessions are held in memory during this development increment.</Copy></Screen>}
+function NavIcon({name,color}:{name:keyof AppTabs;color:string}){const circle={width:16,height:16,borderColor:color,borderWidth:2,borderRadius:8};if(name==="Explore")return <View style={{width:25,height:24,alignItems:"center",justifyContent:"center"}}><View style={circle}/><View style={{position:"absolute",bottom:1,right:2,width:8,height:2,backgroundColor:color,transform:[{rotate:"45deg"}]}}/></View>;if(name==="Home")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center"}}><View style={{width:14,height:14,borderLeftWidth:2,borderTopWidth:2,borderColor:color,transform:[{rotate:"45deg"}],position:"absolute",top:3}}/><View style={{width:16,height:11,borderWidth:2,borderTopWidth:0,borderColor:color,position:"absolute",bottom:2}}/></View>;if(name==="Profile")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center",gap:2}}><View style={{...circle,width:9,height:9}}/><View style={{width:17,height:9,borderWidth:2,borderColor:color,borderTopLeftRadius:10,borderTopRightRadius:10}}/></View>;if(name==="Notifications")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center",gap:2}}><View style={{width:15,height:14,borderWidth:2,borderColor:color,borderTopLeftRadius:9,borderTopRightRadius:9}}/><View style={{width:5,height:3,borderRadius:2,backgroundColor:color}}/></View>;return <View style={{width:20,height:14,borderWidth:2,borderColor:color,borderRadius:3,justifyContent:"center",alignItems:"center"}}><View style={{width:2,height:8,backgroundColor:color}}/></View>}
+export default function App(){const isDark=useColorScheme()!=="light";const palette=isDark?dark:light;const baseTheme=isDark?DarkTheme:DefaultTheme;const theme={...baseTheme,colors:{...baseTheme.colors,background:palette.background,border:palette.border,card:palette.surface,primary:palette.primary,text:palette.text}};return <SafeAreaProvider><StatusBar style={isDark?"light":"dark"}/><Store><NavigationContainer theme={theme}><Tab.Navigator screenOptions={({route})=>({headerShown:false,animation:"none",tabBarInactiveTintColor:palette.muted,tabBarLabelStyle:{fontSize:11},tabBarIcon:({color})=><NavIcon name={route.name} color={color}/>})}><Tab.Screen name="Home" component={Home}/><Tab.Screen name="Explore" component={Explore}/><Tab.Screen name="My Token" component={MyToken}/><Tab.Screen name="Notifications" component={Notifications}/><Tab.Screen name="Profile" component={Profile}/></Tab.Navigator></NavigationContainer><BrandIntro/></Store></SafeAreaProvider>}
+const styles=StyleSheet.create({screen:{padding:20,paddingBottom:32,gap:18},stack:{gap:6},panel:{padding:16,borderWidth:1,borderRadius:18,gap:12},button:{minHeight:48,borderWidth:1,borderRadius:12,padding:12,alignItems:"center",justifyContent:"center"},input:{minHeight:46,padding:12,borderWidth:1,borderRadius:10},pill:{paddingVertical:10,paddingHorizontal:16,borderWidth:1,borderRadius:20},hero:{height:232,backgroundColor:"#211733",borderRadius:24,overflow:"hidden",justifyContent:"center",alignItems:"center"},orbit:{width:200,height:200,borderRadius:100,borderWidth:1,borderColor:"#8c65cb55",position:"absolute",left:-50,top:-45},heroTicket:{backgroundColor:"#33234e",borderWidth:1,borderColor:"#a78bfa88",padding:20,borderRadius:19,width:"78%",gap:12},heroLabel:{fontSize:11,letterSpacing:1.2,color:"#cfbdf6"},heroHeadline:{fontSize:28,fontWeight:"700",color:"#fff"},track:{height:4,backgroundColor:"#52436b",borderRadius:3},trackFill:{height:4,width:"70%",backgroundColor:"#b795ff",borderRadius:3},art:{height:104,borderRadius:12,overflow:"hidden",alignItems:"center",justifyContent:"center"},artCircle:{position:"absolute",width:180,height:180,borderWidth:1,borderColor:"#ffffff55",borderRadius:90,right:-10,top:-50},backdrop:{flex:1,backgroundColor:"#0008",justifyContent:"flex-end"},sheet:{maxHeight:"92%",borderTopLeftRadius:24,borderTopRightRadius:24},handle:{height:4,width:38,borderRadius:3,alignSelf:"center",backgroundColor:"#88839a"}});

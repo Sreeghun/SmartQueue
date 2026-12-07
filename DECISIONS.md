@@ -33,3 +33,7 @@ Use deterministic provider-independent mocks in development and test only. Runti
 Use `D:\SmartQueue-AI` on `master` as the visible integration checkpoint. Keep independent development on the seven project worktrees. Review branch tips, uncommitted state and test evidence before integrating verified increments. Perform documentation synchronization in the primary checkout and verify it alongside the code. This prevents a clean primary checkout from displaying a stale specification snapshot while implementation progresses elsewhere.
 
 The Expo SDK 54 build stays on the Metro 0.83 line. A direct image-size override broke Metro's asset file-path API. The upstream Metro 0.83.8 decoder backport and pinned compatible PostCSS and tar patches preserve all-platform export. Moderate transitive tooling advisories remain tracked in the audit log.
+
+## Expanded scheduling development checkpoint
+
+Owner-approved feature expansion is recorded in [scope](docs/expanded-product-scope.md). Increment decisions: one-provider intervals with explicit appointment/walk-in/recovery allocation; opt-in public slots; coarse tenant lock; anonymous reception reservation pending guest grant; 10-minute initial grace; polling instead of unverified WebSocket implementation; no new dependencies or paid services. All are reviewable incremental choices, not final product limitations.

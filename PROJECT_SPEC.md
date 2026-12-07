@@ -8,3 +8,7 @@ Onboarding, tenant verification, subscription tiers, usage tracking, billing, su
 ## M1 implementation checkpoint
 
 The staff and customer shells, PostgreSQL auth and tenant APIs, and provider-independent development mocks are present. Live queue actions, booking, customer authentication delivery and channel integrations are future product work. See [TASKS.md](TASKS.md) for evidence and [ROADMAP.md](ROADMAP.md) for acceptance gates.
+
+## Expanded scheduling development checkpoint
+
+All expanded requirements approved by the owner are tracked in [expanded product scope](docs/expanded-product-scope.md); acceptance remains open.

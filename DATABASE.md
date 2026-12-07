@@ -26,3 +26,7 @@ Use UUID primary keys, UTC timestamps, foreign keys, tenant-scoped indexes and c
 - idempotency_records: tenant, actor/channel, operation, key, request hash, response; unique scope/key. outbox_events: event ID, tenant, aggregate, version, payload, delivery state.
 ## Transactions
 Lock session row or atomically increment sequence within token transaction; never use MAX+1. Insert token and outbox atomically. Same idempotency key and payload returns original response; changed payload conflicts. Call-next locks eligible row and counter, prevents double assignment. Use optimistic version checks for updates. Appointment capacity must be enforced under concurrent requests. State transitions: waiting -> called -> serving -> completed; waiting/called -> skipped or cancelled; skipped -> waiting by authorized rejoin; terminal states immutable except audited correction workflow to be designed. Queue session pause blocks call-next, not data reads. Validate tenant boundaries and indexes with tests.
+
+## Expanded scheduling development checkpoint
+
+Draft migration `0003_scheduling` adds `schedule_professionals`, `schedule_slots`, `schedule_bookings`, `schedule_events` and tenant-aware service keys. See [scope](docs/expanded-product-scope.md). Actual migration/drift acceptance pending.

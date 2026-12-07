@@ -1,0 +1,436 @@
+"""Draft scheduling API. All scheduling mutations serialize on the tenant row."""
+import hashlib
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
+
+from fastapi import FastAPI, Header, Query
+from pydantic import AwareDatetime, Field, StringConstraints
+from sqlalchemy import exists, func, select
+from sqlalchemy.orm import Session
+
+from .models import Professional, ScheduleBooking, ScheduleEvent, ScheduleSlot, Service, Tenant
+from .schemas import ApiSchema
+from .scheduling import Forecast, ForecastItem, deadline_risk, forecast, generate_intervals, overlaps
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
+ACTIVE = ("confirmed", "checked_in", "serving")
+
+
+class NewProfessional(ApiSchema):
+    name: Name
+    specialty: Name
+
+
+class NewSlot(ApiSchema):
+    professional_id: UUID
+    service_id: UUID
+    starts_at: AwareDatetime
+    buffer_min: int = Field(default=10, ge=0, le=120, strict=True)
+    allocation: Literal["appointment", "walk_in", "recovery"] = "appointment"
+    published: bool = False
+
+
+class GenerateSlots(ApiSchema):
+    professional_id: UUID
+    service_id: UUID
+    first_date: date
+    last_date: date
+    opens: time
+    closes: time
+    weekdays: list[int] = Field(min_length=1, max_length=7)
+    break_start: time | None = None
+    break_end: time | None = None
+    buffer_min: int = Field(default=10, ge=0, le=120, strict=True)
+    walk_in_every: int = Field(default=0, ge=0, le=30, strict=True)
+
+
+class GeneratedSlots(ApiSchema):
+    created: int
+    existing: int
+    skipped_past: int
+
+
+class NewBooking(ApiSchema):
+    slot_id: UUID
+    deadline: AwareDatetime | None = None
+    accept_risk: bool = False
+
+
+class BookingAction(ApiSchema):
+    action: Literal["check_in", "start", "complete", "cancel", "no_show", "extend"]
+    expected_version: int = Field(ge=1, strict=True)
+    remaining_min: int | None = Field(default=None, ge=1, le=1440, strict=True)
+
+
+class ProfessionalView(NewProfessional):
+    id: UUID
+
+
+class SlotView(ApiSchema):
+    id: UUID
+    tenant_id: UUID
+    professional_id: UUID
+    service_id: UUID
+    business: str
+    category: str
+    timezone: str
+    professional: str
+    specialty: str
+    service: str
+    starts_at: datetime
+    ends_at: datetime
+    duration_min: int
+    buffer_min: int
+    allocation: str
+    available: bool
+    published: bool
+    estimated_start: datetime
+    estimated_finish: datetime
+    upper_finish: datetime
+
+
+class BookingView(ApiSchema):
+    id: UUID
+    slot: SlotView
+    source: str
+    status: str
+    deadline: datetime | None
+    risk: str
+    actual_start: datetime | None
+    actual_finish: datetime | None
+    version: int
+
+
+def install_schedule_routes(app: FastAPI) -> None:
+    # Import existing app dependencies only after they have been defined.
+    from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, service_role
+
+    def error(status: int, code: str, message: str) -> ApiError:
+        return ApiError(status, code, message)
+
+    def tenant_lock(db: Session, tenant_id: UUID) -> Tenant:
+        tenant = db.scalar(select(Tenant).where(Tenant.id == tenant_id, Tenant.status == "active").with_for_update())
+        if tenant is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        return tenant
+
+    def staff(db: Session, tenant_id: UUID, user_id: UUID, roles: set[str]) -> None:
+        tenant_lock(db, tenant_id)
+        if service_role(db, tenant_id, user_id) not in roles:
+            raise error(403, "PERMISSION_DENIED", "Permission denied.")
+
+    operators = {"owner", "manager", "receptionist"}
+
+    def get_slot(db: Session, slot_id: UUID, tenant_id: UUID | None = None) -> ScheduleSlot:
+        q = select(ScheduleSlot).where(ScheduleSlot.id == slot_id)
+        if tenant_id is not None:
+            q = q.where(ScheduleSlot.tenant_id == tenant_id)
+        slot = db.scalar(q)
+        if slot is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        return slot
+
+    def provider_items(db: Session, slot: ScheduleSlot) -> list[ForecastItem]:
+        rows = db.execute(select(ScheduleBooking, ScheduleSlot).join(
+            ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id,
+        ).where(ScheduleSlot.tenant_id == slot.tenant_id,
+                ScheduleSlot.professional_id == slot.professional_id,
+                ScheduleBooking.status.in_(ACTIVE))).all()
+        return [ForecastItem(str(b.id), s.starts_at, s.duration_min, s.buffer_min,
+                             b.actual_start, b.expected_end) for b, s in rows]
+
+    def estimate(db: Session, slot: ScheduleSlot, booking: ScheduleBooking | None = None) -> Forecast:
+        now = datetime.now(UTC)
+        if booking is not None and booking.actual_finish is not None and booking.actual_start is not None:
+            return Forecast(booking.actual_start, booking.actual_finish, booking.actual_finish)
+        items = provider_items(db, slot)
+        key = str(booking.id) if booking is not None else "candidate"
+        if not any(item.id == key for item in items):
+            items.append(ForecastItem(key, slot.starts_at, slot.duration_min, slot.buffer_min))
+        return forecast(items, now)[key]
+
+    def slot_view(db: Session, slot: ScheduleSlot, projection: Forecast | None = None) -> SlotView:
+        tenant = db.get(Tenant, slot.tenant_id)
+        professional = db.get(Professional, slot.professional_id)
+        service = db.get(Service, slot.service_id)
+        assert tenant is not None and professional is not None and service is not None
+        taken = db.scalar(select(exists().where(ScheduleBooking.slot_id == slot.id,
+                                                ScheduleBooking.status.not_in(("cancelled", "no_show")))))
+        projected = projection or estimate(db, slot)
+        return SlotView(id=slot.id, tenant_id=tenant.id, professional_id=professional.id, service_id=service.id, business=tenant.name, category=tenant.category,
+                        timezone=tenant.timezone, professional=professional.name, specialty=professional.specialty,
+                        service=service.name, starts_at=slot.starts_at, ends_at=slot.ends_at,
+                        duration_min=slot.duration_min, buffer_min=slot.buffer_min, allocation=slot.allocation,
+                        available=not taken and slot.starts_at > datetime.now(UTC) and service.active and professional.active,
+                        published=slot.published, estimated_start=projected.start, estimated_finish=projected.finish,
+                        upper_finish=projected.upper_finish)
+
+    def booking_view(db: Session, b: ScheduleBooking) -> BookingView:
+        slot = get_slot(db, b.slot_id, b.tenant_id)
+        projected = estimate(db, slot, b)
+        return BookingView(id=b.id, slot=slot_view(db, slot, projected), source=b.source, status=b.status,
+                           deadline=b.deadline, risk=deadline_risk(projected, b.deadline),
+                           actual_start=b.actual_start, actual_finish=b.actual_finish, version=b.version)
+
+    @app.get("/api/v1/schedule/catalog", responses=SERVICE_ERRORS)
+    def catalog(db: Database, limit: Annotated[int, Query(ge=1, le=100)] = 40,
+                tenant_id: UUID | None = None, from_time: AwareDatetime | None = None,
+                until_time: AwareDatetime | None = None) -> list[SlotView]:
+        query = (select(ScheduleSlot).join(Tenant, Tenant.id == ScheduleSlot.tenant_id)
+                           .join(Service, Service.id == ScheduleSlot.service_id)
+                           .join(Professional, Professional.id == ScheduleSlot.professional_id)
+                           .where(ScheduleSlot.published, ScheduleSlot.allocation == "appointment",
+                                  ScheduleSlot.starts_at > datetime.now(UTC), Tenant.status == "active",
+                                  Service.active, Professional.active,
+                                  ~exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
+                                                  ScheduleBooking.status.not_in(("cancelled", "no_show")))))
+        if tenant_id is not None:
+            query = query.where(ScheduleSlot.tenant_id == tenant_id)
+        if from_time is not None:
+            query = query.where(ScheduleSlot.starts_at >= from_time)
+        if until_time is not None:
+            query = query.where(ScheduleSlot.starts_at < until_time)
+        return [slot_view(db, s) for s in db.scalars(query.order_by(ScheduleSlot.starts_at, ScheduleSlot.id).limit(limit))]
+
+    @app.post("/api/v1/schedule/slots/generate", status_code=201, responses=SERVICE_ERRORS)
+    def generate_slots(payload: GenerateSlots, user_id: Principal, db: Database,
+                       tenant_id: TenantSelector) -> GeneratedSlots:
+        staff(db, tenant_id, user_id, {"owner", "manager"})
+        tenant = tenant_lock(db, tenant_id)
+        service = db.scalar(select(Service).where(Service.id == payload.service_id,
+                                                 Service.tenant_id == tenant_id, Service.active))
+        professional = db.scalar(select(Professional).where(Professional.id == payload.professional_id,
+                                                            Professional.tenant_id == tenant_id, Professional.active))
+        if service is None or professional is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        now = datetime.now(UTC)
+        if payload.last_date > now.date() + timedelta(days=365) or service.duration_min > 1440:
+            raise error(422, "INVALID_SLOT", "Generate dates within one year and services up to 24 hours.")
+        try:
+            planned = generate_intervals(payload.first_date, payload.last_date, payload.opens, payload.closes,
+                                         set(payload.weekdays), ZoneInfo(tenant.timezone), service.duration_min,
+                                         payload.buffer_min, payload.break_start, payload.break_end,
+                                         payload.walk_in_every)
+        except ValueError as exc:
+            raise error(422, "INVALID_SCHEDULE", str(exc)) from exc
+        future = [(start, end, allocation) for start, end, allocation in planned if start > now]
+        if not future:
+            raise error(422, "INVALID_SCHEDULE", "No future intervals fit the selected working hours.")
+        existing = list(db.scalars(select(ScheduleSlot).where(
+            ScheduleSlot.tenant_id == tenant_id, ScheduleSlot.professional_id == professional.id,
+            ScheduleSlot.starts_at < future[-1][1], ScheduleSlot.ends_at > future[0][0])))
+        created = reused = 0
+        for start, end, allocation in future:
+            matches = [s for s in existing if overlaps(start, end, s.starts_at, s.ends_at)]
+            if matches:
+                if len(matches) == 1 and all((matches[0].starts_at == start, matches[0].ends_at == end,
+                    matches[0].service_id == service.id, matches[0].allocation == allocation,
+                    matches[0].duration_min == service.duration_min, matches[0].buffer_min == payload.buffer_min,
+                    matches[0].published == (allocation == "appointment"))):
+                    reused += 1
+                    continue
+                raise error(409, "OVERLAPPING_SLOT", "Existing reservation conflicts; no new intervals were saved.")
+            db.add(ScheduleSlot(id=uuid4(), tenant_id=tenant_id, professional_id=professional.id,
+                                service_id=service.id, starts_at=start, ends_at=end, duration_min=service.duration_min,
+                                buffer_min=payload.buffer_min, allocation=allocation, published=allocation == "appointment"))
+            created += 1
+        db.commit()
+        return GeneratedSlots(created=created, existing=reused, skipped_past=len(planned) - len(future))
+
+    @app.post("/api/v1/schedule/professionals", status_code=201, responses=SERVICE_ERRORS)
+    def create_professional(payload: NewProfessional, user_id: Principal, db: Database,
+                            tenant_id: TenantSelector) -> ProfessionalView:
+        staff(db, tenant_id, user_id, {"owner", "manager"})
+        row = Professional(id=uuid4(), tenant_id=tenant_id, **payload.model_dump())
+        db.add(row)
+        db.commit()
+        return ProfessionalView(id=row.id, name=row.name, specialty=row.specialty)
+
+    @app.get("/api/v1/schedule/professionals", responses=SERVICE_ERRORS)
+    def professionals(user_id: Principal, db: Database, tenant_id: TenantSelector) -> list[ProfessionalView]:
+        staff(db, tenant_id, user_id, operators)
+        return [ProfessionalView(id=p.id, name=p.name, specialty=p.specialty) for p in db.scalars(
+            select(Professional).where(Professional.tenant_id == tenant_id, Professional.active)
+            .order_by(Professional.name, Professional.id).limit(100))]
+
+    @app.post("/api/v1/schedule/slots", status_code=201, responses=SERVICE_ERRORS)
+    def create_slot(payload: NewSlot, user_id: Principal, db: Database, tenant_id: TenantSelector) -> SlotView:
+        staff(db, tenant_id, user_id, operators)
+        service = db.scalar(select(Service).where(Service.id == payload.service_id,
+                                                 Service.tenant_id == tenant_id, Service.active))
+        professional = db.scalar(select(Professional).where(Professional.id == payload.professional_id,
+                                                            Professional.tenant_id == tenant_id, Professional.active))
+        if service is None or professional is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        now = datetime.now(UTC)
+        start = payload.starts_at.astimezone(UTC)
+        if start <= now or start > now + timedelta(days=366) or service.duration_min > 1440:
+            raise error(422, "INVALID_SLOT", "Choose a future slot within one year and a service up to 24 hours.")
+        if payload.published and payload.allocation != "appointment":
+            raise error(422, "INVALID_SLOT", "Only appointment slots can be published.")
+        end = start + timedelta(minutes=service.duration_min + payload.buffer_min)
+        conflict = db.scalar(select(exists().where(ScheduleSlot.tenant_id == tenant_id,
+                                                    ScheduleSlot.professional_id == professional.id,
+                                                    ScheduleSlot.starts_at < end, ScheduleSlot.ends_at > start)))
+        if conflict:
+            raise error(409, "OVERLAPPING_SLOT", "Professional already has a reserved interval.")
+        slot = ScheduleSlot(id=uuid4(), tenant_id=tenant_id, professional_id=professional.id, service_id=service.id,
+                            starts_at=start, ends_at=end, duration_min=service.duration_min,
+                            buffer_min=payload.buffer_min, allocation=payload.allocation, published=payload.published)
+        db.add(slot)
+        db.flush()
+        result = slot_view(db, slot)
+        db.commit()
+        return result
+
+    @app.get("/api/v1/schedule/slots", responses=SERVICE_ERRORS)
+    def slots(user_id: Principal, db: Database, tenant_id: TenantSelector) -> list[SlotView]:
+        staff(db, tenant_id, user_id, operators)
+        return [slot_view(db, s) for s in db.scalars(select(ScheduleSlot).where(
+            ScheduleSlot.tenant_id == tenant_id, ScheduleSlot.ends_at >= datetime.now(UTC))
+            .order_by(ScheduleSlot.starts_at, ScheduleSlot.id).limit(100))]
+
+    def book(payload: NewBooking, user_id: UUID, db: Session, key: str,
+             tenant_id: UUID | None) -> BookingView:
+        # Resolve only tenant ID first, then take the tenant lock before reading mutable state.
+        lookup = get_slot(db, payload.slot_id, tenant_id)
+        selected_tenant = lookup.tenant_id
+        if tenant_id is None and (not lookup.published or lookup.allocation != "appointment"):
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        db.expire(lookup)
+        if tenant_id is None:
+            tenant_lock(db, selected_tenant)
+        else:
+            staff(db, selected_tenant, user_id, operators)
+        slot = get_slot(db, payload.slot_id, selected_tenant)
+        source = "self" if tenant_id is None else "reception"
+        fingerprint = hashlib.sha256((source + payload.model_dump_json()).encode()).hexdigest()
+        previous = db.scalar(select(ScheduleBooking).where(ScheduleBooking.tenant_id == selected_tenant,
+                                                           ScheduleBooking.actor_id == user_id,
+                                                           ScheduleBooking.idempotency_key == key))
+        if previous is not None:
+            if previous.request_hash != fingerprint:
+                raise error(409, "IDEMPOTENCY_CONFLICT", "Idempotency key was used for another request.")
+            return booking_view(db, previous)
+        if source == "self" and (not slot.published or slot.allocation != "appointment"):
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        view = slot_view(db, slot)
+        if not view.available:
+            raise error(409, "SLOT_UNAVAILABLE", "This slot is no longer available.")
+        if payload.deadline is not None and payload.deadline <= slot.starts_at:
+            raise error(422, "INVALID_DEADLINE", "Deadline must be after the booked start.")
+        if payload.deadline is not None and view.upper_finish > payload.deadline and not payload.accept_risk:
+            raise error(409, "DEADLINE_RISK", "Estimated completion may exceed the deadline. Select another slot or accept the risk.")
+        row = ScheduleBooking(id=uuid4(), tenant_id=selected_tenant, slot_id=slot.id, actor_id=user_id,
+                              customer_id=user_id if source == "self" else None, source=source,
+                              idempotency_key=key, request_hash=fingerprint, status="confirmed",
+                              deadline=payload.deadline, version=1)
+        db.add(row)
+        db.flush()
+        db.add(ScheduleEvent(tenant_id=selected_tenant, actor_id=user_id, booking_id=row.id,
+                             action="book", version=1))
+        result = booking_view(db, row)
+        db.commit()
+        return result
+
+    @app.post("/api/v1/schedule/bookings", status_code=201, responses=SERVICE_ERRORS)
+    def self_book(payload: NewBooking, user_id: Principal, db: Database, key: Key) -> BookingView:
+        return book(payload, user_id, db, key, None)
+
+    @app.post("/api/v1/schedule/reception-bookings", status_code=201, responses=SERVICE_ERRORS)
+    def reception_book(payload: NewBooking, user_id: Principal, db: Database,
+                       tenant_id: TenantSelector, key: Key) -> BookingView:
+        return book(payload, user_id, db, key, tenant_id)
+
+    @app.get("/api/v1/schedule/bookings", responses=SERVICE_ERRORS)
+    def my_bookings(user_id: Principal, db: Database) -> list[BookingView]:
+        return [booking_view(db, b) for b in db.scalars(select(ScheduleBooking).where(
+            ScheduleBooking.customer_id == user_id).order_by(ScheduleBooking.created_at.desc()).limit(100))]
+
+    @app.get("/api/v1/schedule/reception-bookings", responses=SERVICE_ERRORS)
+    def reception_bookings(user_id: Principal, db: Database, tenant_id: TenantSelector) -> list[BookingView]:
+        staff(db, tenant_id, user_id, operators)
+        return [booking_view(db, b) for b in db.scalars(select(ScheduleBooking).where(
+            ScheduleBooking.tenant_id == tenant_id).order_by(ScheduleBooking.created_at.desc()).limit(100))]
+
+    def update_booking(booking_id: UUID, payload: BookingAction, user_id: UUID, db: Session,
+                       tenant_id: UUID | None) -> BookingView:
+        q = select(ScheduleBooking).where(ScheduleBooking.id == booking_id)
+        q = q.where(ScheduleBooking.customer_id == user_id) if tenant_id is None else q.where(
+            ScheduleBooking.tenant_id == tenant_id)
+        initial = db.scalar(q)
+        if initial is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        selected_tenant = initial.tenant_id
+        db.expire(initial)
+        if tenant_id is None:
+            tenant_lock(db, selected_tenant)
+            if payload.action != "cancel":
+                raise error(403, "PERMISSION_DENIED", "Only staff may update service progress.")
+        else:
+            staff(db, selected_tenant, user_id, operators)
+        b = db.scalar(q.with_for_update())
+        assert b is not None
+        if b.version != payload.expected_version:
+            raise error(409, "STALE_VERSION", "Refresh booking before retrying.")
+        slot = get_slot(db, b.slot_id, selected_tenant)
+        now = datetime.now(UTC)
+        action = payload.action
+        if action == "check_in" and b.status == "confirmed":
+            b.status = "checked_in"
+        elif action == "start" and b.status == "checked_in" and now >= slot.starts_at:
+            earlier = db.scalar(select(exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
+                ScheduleSlot.tenant_id == selected_tenant, ScheduleSlot.professional_id == slot.professional_id,
+                ScheduleBooking.id != b.id, ScheduleBooking.status.in_(ACTIVE),
+                (ScheduleBooking.status == "serving") | (ScheduleSlot.starts_at < slot.starts_at))))
+            if earlier:
+                raise error(409, "PROFESSIONAL_BUSY", "Resolve the earlier appointment before starting this service.")
+            if slot.allocation == "walk_in":
+                projected_end = now + timedelta(minutes=slot.duration_min + slot.buffer_min)
+                conflict = db.scalar(select(exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
+                    ScheduleSlot.tenant_id == selected_tenant, ScheduleSlot.professional_id == slot.professional_id,
+                    ScheduleSlot.starts_at > slot.starts_at, ScheduleSlot.starts_at < projected_end,
+                    ScheduleSlot.allocation == "appointment", ScheduleBooking.status.in_(ACTIVE))))
+                if conflict:
+                    raise error(409, "PROTECTED_APPOINTMENT", "Walk-in would overlap a confirmed appointment.")
+            b.status, b.actual_start = "serving", now
+            b.expected_end = now + timedelta(minutes=slot.duration_min)
+        elif action == "extend" and b.status == "serving" and payload.remaining_min is not None:
+            b.expected_end = now + timedelta(minutes=payload.remaining_min)
+        elif action == "complete" and b.status == "serving":
+            b.status, b.actual_finish = "completed", now
+        elif action == "cancel" and b.status in ("confirmed", "checked_in"):
+            b.status = "cancelled"
+        elif action == "no_show" and b.status == "confirmed" and now >= slot.starts_at + timedelta(minutes=10):
+            # If earlier work remains, do not penalize a customer for business delay.
+            earlier = db.scalar(select(exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
+                ScheduleSlot.tenant_id == selected_tenant, ScheduleSlot.professional_id == slot.professional_id,
+                ScheduleSlot.starts_at < slot.starts_at, ScheduleBooking.status.in_(ACTIVE))))
+            latest_finish = db.scalar(select(func.max(ScheduleBooking.actual_finish)).join(
+                ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id).where(
+                ScheduleSlot.tenant_id == selected_tenant, ScheduleSlot.professional_id == slot.professional_id,
+                ScheduleSlot.starts_at < slot.starts_at))
+            if earlier or (latest_finish is not None and now < latest_finish + timedelta(minutes=10)):
+                raise error(409, "BUSINESS_DELAY", "Earlier service is unresolved or grace period is still active.")
+            b.status = "no_show"
+        else:
+            raise error(409, "INVALID_TRANSITION", "This action is not currently allowed.")
+        b.version += 1
+        db.add(ScheduleEvent(tenant_id=selected_tenant, actor_id=user_id, booking_id=b.id,
+                             action=action, version=b.version))
+        db.flush()
+        result = booking_view(db, b)
+        db.commit()
+        return result
+
+    @app.patch("/api/v1/schedule/bookings/{booking_id}", responses=SERVICE_ERRORS)
+    def customer_action(booking_id: UUID, payload: BookingAction, user_id: Principal, db: Database) -> BookingView:
+        return update_booking(booking_id, payload, user_id, db, None)
+
+    @app.patch("/api/v1/schedule/reception-bookings/{booking_id}", responses=SERVICE_ERRORS)
+    def staff_action(booking_id: UUID, payload: BookingAction, user_id: Principal, db: Database,
+                     tenant_id: TenantSelector) -> BookingView:
+        return update_booking(booking_id, payload, user_id, db, tenant_id)

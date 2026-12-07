@@ -12,3 +12,11 @@ Auth: login/register/reset/OTP; onboarding wizard for business, services, hours,
 Splash, welcome, phone login/OTP, profile; bottom tabs Home, Explore, My Token, Notifications, Profile. Home: active token and quick booking. Explore: search/filter businesses, business details, service selection. Booking: choose token or appointment, review, confirm. Token generated and live queue: A042 (example), serving A038, 4 ahead (illustrative), 15–25 min range, progress, counter, status, cancel/contact. Booking detail, reschedule, history, notifications, help, settings. Never show an exact guaranteed ETA. Handle offline, stale data, reconnect and permission denial.
 ## Receptionist/kiosk/display
 Receptionist responsive workspace: walk-in registration, search, booking lookup, queue controls. Kiosk: service selection, minimal contact details, token confirmation, reset session. Public display: logo, current/next tokens, counters, announcements, paused state; no names or phone numbers. Large readable typography. All screens need loading, empty, error, unauthorized and success states. Visual references are conceptual, not supplied production assets.
+
+## Expanded scheduling development checkpoint
+
+New `/book`, `/operations` and native customer flows use responsive editorial design, category scroll, floating motion, a sliding booking sheet and API polling. Original category artwork is not business photography. Full interaction/visual acceptance and advanced approved effects remain open; see [scope](docs/expanded-product-scope.md).
+
+### Winterfell working identity and availability journey (review)
+
+The provisional animated brand intro must not block loading or reduced-motion users. Customer discovery groups by business, then service/professional/date/time; existing time choice is never silently substituted. The final brand, real imagery and full premium design system are still pending. See `docs/availability-brand-increment.md`.

@@ -3,6 +3,7 @@
 import { dark, light, status } from "@smartqueue/design-tokens";
 import { Clock3, Layers3, Moon, Search, Sun } from "lucide-react";
 import { useState } from "react";
+import Link from "next/link";
 import type { CSSProperties } from "react";
 import { filterTokens, formatEstimate, mockTokens } from "../lib/mock-queue";
 import type { MockState } from "../lib/mock-queue";
@@ -44,6 +45,7 @@ export default function Dashboard() {
       </header>
       <main id="main" tabIndex={-1} className="max-w-6xl mx-auto px-5 py-7 space-y-6">
         <div>
+          <div className="flex flex-wrap gap-3 mb-4"><Link className="action" href="/book">Customer booking</Link><Link className="action" href="/operations">Appointment operations</Link></div>
           <h1 className="text-3xl font-semibold">Staff workspace</h1>
           <p className="muted mt-1">Mock data from a synthetic queue</p>
         </div>

@@ -10,3 +10,11 @@ Provider outages: manual fallback, retries, delivery tracking and alternate chan
 The local suite checks the approved contract and generated TypeScript definitions, the five implemented auth and tenant operations, mock OTP lifetime and throttling, membership isolation, tenant timezone default and overrides, and production mock rejection. The backend suite uses a disposable PostgreSQL database. Web checks include token and theme unit tests plus a production build browser smoke for keyboard focus, reduced motion and a narrow viewport. Expo checks cover lint, type checking, fixture tests and bundle export for Android, iOS and web.
 
 Native device smoke, hosted CI execution and actual Compose service startup remain open. The queue concurrency, appointment, webhook, recovery and provider scenarios above apply when those features land. See [AUDIT_LOG.md](AUDIT_LOG.md) for exact executed commands and results.
+
+## Expanded scheduling development checkpoint
+
+Run `scripts/verify-scheduling.ps1` on the existing Windows setup after patch review; optionally `-RunClientBuilds`. It uses only `smartqueue_test`, restores process environment, and does not provision services. PostgreSQL integration tests include overlap, replay, role isolation, deadline warning and 12 concurrent reception attempts. Current environment results and limitations in [delivery map](docs/expanded-product-scope.md).
+
+### Availability increment gates
+
+Run the existing `scripts/verify-scheduling.ps1 -RunClientBuilds` after applying the availability patch. The new PostgreSQL test covers generation, replay, protected walk-ins, tenant scope and conflict rollback. See `docs/availability-brand-increment.md` for exact current verification limits and acceptance steps.

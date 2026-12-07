@@ -34,3 +34,7 @@ No paid or live integrations were activated. All test data was synthetic.
 - Verified `https://github.com/Sreeghun/SmartQueue-AI.git` was reachable and empty with `git ls-remote`, and scanned committed files for common private-key and GitHub/AWS token patterns; no matches were found.
 - Added the `origin` remote and ran `git push --set-upstream origin master`. The push created remote branch `master` from local commit `d53f183` and configured upstream tracking.
 - Only the committed primary `master` history was published. The untracked `.smartqueue-service-smoke-stage/` directory and `docs/m2-queue-contract.md`, and the staged changes in the separate `codex/smartqueue-web` worktree, were not included.
+
+## Expanded scheduling development checkpoint
+
+Consolidated increment from uploaded `6726063` archive; added 0003 scheduling, policy and APIs, shared client, web and mobile screens, tests and verification script. Executed selected Python tests (21 pass/2 skip), baseline QA (5 pass), Node pure tests (7 web/2 mobile pass after local design-token link), offline Alembic SQL up/down, Python compile and shared TS strict/TSX syntax checks. Full exact dependency environment missing; no deployment, credentials or local PC access.

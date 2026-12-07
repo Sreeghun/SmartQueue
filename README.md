@@ -22,3 +22,7 @@ The two app shells use labeled synthetic fixtures. The backend implements the M1
 - Use a disposable test database for migration and backend tests. See the [backend guide](backend/README.md) for the test database environment variable and commands.
 
 Use `D:\SmartQueue-AI` on `master` for the primary integration checkpoint. See [TASKS.md](TASKS.md) for current work, [DECISIONS.md](DECISIONS.md) for approved choices and open items, [AUDIT_LOG.md](AUDIT_LOG.md) for executed checks, and [ROADMAP.md](ROADMAP.md) for release gates.
+
+## Expanded scheduling development checkpoint
+
+Review [expanded scope and verification](docs/expanded-product-scope.md). New customer view `/book`, scheduling operations `/operations`, original `/` still mock queue. Apply code only to a review branch/checkout; run test-only verification before development DB migration or restarting. Native API base must be configured; web local API is loopback in development.

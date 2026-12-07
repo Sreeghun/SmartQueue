@@ -17,3 +17,7 @@ The local foundation covers authentication and tenant data, and the clients use 
 ## Repository publication
 
 The committed `master` history was pushed to `https://github.com/Sreeghun/SmartQueue-AI.git` on 2026-12-06. Only `master` was published; local untracked files and changes in other worktrees were not included.
+
+## Expanded scheduling development checkpoint
+
+M2 scheduling foundation: **REVIEW**. Code, migration, shared client, web and mobile screens added. 21 selected Python tests passed, 2 PostgreSQL tests skipped, 5 QA checks passed, 7 web and 2 mobile pure tests passed. Full runtime verification pending. Queue token engine remains pending. See [delivery map](docs/expanded-product-scope.md).

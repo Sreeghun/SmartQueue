@@ -17,3 +17,11 @@ Errors carry `code`, `message`, and `request_id`. The API also returns the reque
 ## Approved API surface
 Prefix /api/v1. JSON, UTC ISO timestamps, UUID IDs, pagination, consistent errors {code,message,request_id}. Auth context determines tenant; never trust supplied tenant alone. 401 unauthenticated, 403 forbidden, 404 inaccessible resource, 409 conflict, 422 invalid, 429 rate limit. Idempotency-Key on booking and retryable mutations. Version on state changes. OpenAPI is authoritative after review.
 POST /auth/register, /auth/login, /auth/verify-otp; GET/POST /tenants; GET/POST /services; GET /queues/{id}; POST /tokens (service_id, customer_id or verified self, source, optional appointment_id); GET /tokens/{id}; PATCH /tokens/{id}/status (action, expected_version, counter_id, reason); POST /queues/{id}/call-next; GET/POST /appointments; PATCH /appointments/{id}; GET /customers; GET /analytics/overview; POST /ai/tools/book-token, /check-queue, /cancel-token; POST /webhooks/whatsapp, /webhooks/voice. Define authorization and response schemas for each before coding. Token response includes id, display_number, status, position, estimated_wait_min/max nullable, version. WebSocket authenticated tenant/customer-scoped subscriptions: queue.token_created, queue.token_called, queue.token_completed, queue.token_skipped, queue.position_updated, queue.paused, notification.delivery_updated; envelope event_id, type, aggregate_id, version, occurred_at, payload. No PII on public display events. Mock fixtures must conform to reviewed schemas.
+
+## Expanded scheduling development checkpoint
+
+New scheduling paths are isolated in [scheduling OpenAPI draft](docs/schedule.openapi.draft.json); existing contract remains unchanged pending consumer review. Idempotent replay returns current representation of the same booking. Customer self-booking and staff-only reception routes have distinct auth checks.
+
+### Availability increment (review)
+
+See `docs/availability-brand-increment.md` and `docs/schedule.openapi.draft.json` for the batch generation endpoint, additive slot IDs and catalog filters. Existing booking route remains the authority for reservation and conflict validation.

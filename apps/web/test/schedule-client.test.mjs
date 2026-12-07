@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { ApiFailure, request, riskFor } from '../../../packages/schedule-client/index.ts';
+
+test('deadline risk respects buffered estimates', () => {
+  const slot = { estimated_finish:'2026-01-01T13:55:00Z', upper_finish:'2026-01-01T14:10:00Z' };
+  assert.equal(riskFor(slot,''),'none');
+  assert.equal(riskFor(slot,'2026-01-01T13:50:00Z'),'at_risk');
+  assert.equal(riskFor(slot,'2026-01-01T14:00:00Z'),'tight');
+  assert.equal(riskFor(slot,'2026-01-01T14:15:00Z'),'on_track');
+});
+test('request forwards scoped credentials and idempotency key', async t => {
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    assert.equal(url,'http://localhost:8000/api/v1/schedule/reception-bookings');
+    assert.equal(options.headers.Authorization,'Bearer synthetic');
+    assert.equal(options.headers['X-Tenant-ID'],'tenant-fixture');
+    assert.equal(options.headers['Idempotency-Key'],'fixture-key');
+    assert.equal(options.method,'POST');
+    assert.deepEqual(JSON.parse(options.body),{slot_id:'slot-fixture'});
+    return Response.json({id:'booking-fixture'});
+  });
+  assert.deepEqual(await request('http://localhost:8000/','/schedule/reception-bookings',{
+    method:'POST',token:'synthetic',tenant:'tenant-fixture',key:'fixture-key',body:{slot_id:'slot-fixture'}
+  }),{id:'booking-fixture'});
+});
+test('request preserves structured conflict without fabricating availability', async t => {
+  t.mock.method(globalThis,'fetch',async()=>Response.json({code:'SLOT_UNAVAILABLE',message:'Unavailable'},{status:409}));
+  await assert.rejects(request('http://localhost:8000','/schedule/catalog'),e=>e instanceof ApiFailure&&e.code==='SLOT_UNAVAILABLE'&&e.status===409);
+});
+
+import { choices, deadlineValid, groupBusinesses, localDate } from '../../../packages/schedule-client/index.ts';
+const sample = {tenant_id:'tenant-a',professional_id:'p1',service_id:'s1',business:'Demo',professional:'Same name',specialty:'Demo',service:'Demo',available:true,timezone:'Asia/Kolkata',starts_at:'2026-12-08T19:00:00Z'};
+test('group businesses by tenant and filter date in business timezone',()=>{
+  const slots=[{...sample,id:'a'},{...sample,id:'b',professional_id:'p2'},{...sample,id:'c',tenant_id:'tenant-b'},{...sample,id:'d',available:false}];
+  const groups=groupBusinesses(slots);
+  assert.equal(groups.length,2);assert.equal(groups[0].length,2);
+  assert.equal(localDate(sample.starts_at,sample.timezone),'2026-12-09');
+  assert.deepEqual(choices(groups[0],'s1','p2','2026-12-09').map(s=>s.id),['b']);
+  assert.deepEqual(choices(groups[0],'s1','p2','2026-12-08'),[]);
+});
+test('invalid finish-by time never passes selection validation',()=>{
+  assert.equal(deadlineValid(sample,''),true);
+  assert.equal(deadlineValid(sample,'invalid'),false);
+  assert.equal(deadlineValid(sample,sample.starts_at),false);
+  assert.equal(deadlineValid(sample,'2026-12-08T19:30:00Z'),true);
+});

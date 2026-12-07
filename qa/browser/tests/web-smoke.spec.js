@@ -217,6 +217,7 @@ test('customer-only account cannot open staff workspace or load tenant data', as
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/auth/web/session')) return route.fulfill({json:session});
     if (path.endsWith('/tenants') || path.endsWith('/schedule/queue')) staffReads++;
+    if (path.endsWith('/appointment-waitlist') || path.endsWith('/appointment-waitlist/options')) return route.fulfill({json:{items:[]}});
     return route.fulfill({json:[]});
   });
   await page.goto('/book');

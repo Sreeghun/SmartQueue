@@ -170,6 +170,11 @@ test('one web sign-in survives navigation and reload; logout revokes the shared 
     }
     if (path === '/schedule/catalog') return route.fulfill({ json: [] });
     const headers = route.request().headers();
+    if (path === '/appointment-waitlist/options') {
+      expect(headers['x-winterfell-session']).toBeUndefined();
+      expect(headers.authorization).toBeUndefined();
+      return route.fulfill({ json: { items: [] } });
+    }
     if (!signedIn || headers['x-winterfell-session'] !== metadata.session_id || headers.authorization) return route.fulfill({ status: 401, json: { message: 'Invalid session' } });
     authorizedRequests++;
     if (path === '/auth/web/logout') {
@@ -178,7 +183,7 @@ test('one web sign-in survives navigation and reload; logout revokes the shared 
       return route.fulfill({ json: { status: 'signed_out' } });
     }
     if (path === '/tenants') return route.fulfill({ json: { items: [{ id: 'navigation-tenant', name: 'Navigation business', role: 'receptionist', status: 'active', timezone: 'Asia/Kolkata' }] } });
-    if (path === '/services') return route.fulfill({ json: { items: [] } });
+    if (path === '/services' || path === '/appointment-waitlist') return route.fulfill({ json: { items: [] } });
     return route.fulfill({ json: [] });
   });
   await page.goto('/queue');

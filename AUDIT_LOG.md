@@ -125,4 +125,8 @@ Added pinned [qrcode-generator](https://www.npmjs.com/package/qrcode-generator) 
 
 ## 2026-12-07: Booking and walk-in modes
 
-On the disposable PostgreSQL database only, applied migration 0020 and verified schema drift, Ruff/mypy and targeted service-mode, protected booking, and queue tests. The strict production web build and types passed. The live Chrome test changed modes through the owner controls, checked that new appointment checkout was blocked in walk-ins-only, confirmed a previously booked appointment remained, and verified that appointments-only blocked opening a walk-in queue. Existing business data and scheduled reservations were not migrated or modified outside test fixtures.
+On the disposable PostgreSQL database only, applied migration 0020 and verified schema drift, Ruff/mypy and targeted service-mode, protected booking, and queue tests. The strict production web build and types passed. The live Chrome test changed modes through the owner controls, checked that new appointment checkout was blocked in walk-ins-only, confirmed a previously booked appointment remained, and verified that appointments-only blocked opening a walk-in queue. Existing business data and scheduled reservations were not migrated or modified outside test fixtures. The service-mode baseline passed 78 backend tests and all 17 standard Chrome checks.
+
+## 2026-12-07: Appointment waitlist intake
+
+Migration 0021 was applied on the disposable database only and showed no schema drift. Targeted PostgreSQL tests checked sold-out options, duplicate and cross-tenant quotas, stale writes, ownership, appointment preservation and protected modes. Live Chrome used three isolated synthetic logins: a customer joined without creating an appointment; another could neither see nor cancel it; staff saw a count with no identity and confirmed that it decreased after cancellation. No offer delivery, slot reservation, production migration or deployment.

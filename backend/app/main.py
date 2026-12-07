@@ -576,6 +576,7 @@ def configure_schedule() -> None:
                            allow_headers=["Authorization", "Content-Type", "X-Tenant-ID", "Idempotency-Key",
                                           WEB_HEADER, SESSION_HEADER],
                            allow_credentials=True, expose_headers=["Retry-After"])
+    from .appointment_waitlist_api import install_appointment_waitlist_routes
     from .counter_api import install_counter_routes
     from .discovery_api import install_discovery_routes
     from .kiosk_api import install_kiosk_routes
@@ -586,6 +587,7 @@ def configure_schedule() -> None:
     from .waiting_room_api import install_waiting_room_routes
 
     install_discovery_routes(app)
+    install_appointment_waitlist_routes(app)
     install_staff_routes(app)
     install_counter_routes(app)
     install_live_queue_routes(app)

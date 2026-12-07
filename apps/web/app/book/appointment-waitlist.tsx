@@ -1,0 +1,188 @@
+"use client";
+
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { apiBase, ApiFailure, calendarDays, localDate, request } from "../../lib/schedule-api";
+import type { Session } from "../../lib/schedule-api";
+
+type Option = {service_id: string; business: string; service: string; timezone: string};
+type Entry = {id: string; service_id: string; business: string; service: string; day: string; status: string; version: number};
+type Props = {session: Session; onExpired: () => void};
+const endpoint = "/appointment-waitlist";
+const pageSize = 25;
+
+function displayDate(value: string) {
+  const date = new Date(value + "T12:00:00Z");
+  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "long", timeZone: "UTC",
+  }).format(date) : value;
+}
+
+function Waitlist({session, onExpired}: Props) {
+  const prefix = useId();
+  const [options, setOptions] = useState<Option[]>([]);
+  const [items, setItems] = useState<Entry[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [nextPage, setNextPage] = useState<string>();
+  const [loadingOptions, setLoadingOptions] = useState(false);
+  const [serviceId, setServiceId] = useState("");
+  const [day, setDay] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  const reading = useRef<AbortController | null>(null);
+  const expired = useRef(onExpired);
+  useEffect(() => {expired.current = onExpired;}, [onExpired]);
+
+  const report = useCallback((cause: unknown) => {
+    if (cause instanceof ApiFailure && cause.status === 401) {
+      expired.current();
+      return;
+    }
+    setError(cause instanceof Error ? cause.message : "The appointment waitlist request failed.");
+  }, []);
+
+  const load = useCallback(async (entriesOnly = false) => {
+    reading.current?.abort();
+    const next = new AbortController();
+    reading.current = next;
+    setLoaded(false);
+    setError("");
+    try {
+      const [choices, entries] = await Promise.all([
+        entriesOnly ? null : request<{items: Option[]}>(apiBase, endpoint + "/options?limit=" + pageSize, {signal: next.signal}),
+        request<{items: Entry[]}>(apiBase, endpoint, {sessionRef: session.session_id, signal: next.signal}),
+      ]);
+      if (next.signal.aborted) return;
+      if (choices) {
+        setOptions(choices.items);
+        setNextPage(choices.items.length === pageSize ? choices.items.at(-1)?.service_id : undefined);
+      }
+      setItems(entries.items);
+      setLoaded(true);
+    } catch (cause) {
+      if (!next.signal.aborted) report(cause);
+    } finally {
+      if (reading.current === next) reading.current = null;
+    }
+  }, [session.session_id, report]);
+
+  useEffect(() => {
+    const job = setTimeout(() => void load(), 0);
+    return () => {clearTimeout(job); reading.current?.abort(); pending.current?.abort();};
+  }, [load]);
+
+  const selected = options.find(option => option.service_id === serviceId);
+  const today = selected ? localDate(new Date().toISOString(), selected.timezone) : "";
+  const cutoff = today ? calendarDays(today, 31).at(-1) : undefined;
+  const active = items.filter(entry => entry.status === "waiting");
+  const duplicate = active.some(entry => entry.service_id === serviceId && entry.day === day);
+  const valid = Boolean(selected && /^\d{4}-\d{2}-\d{2}$/.test(day) && cutoff && day >= today && day <= cutoff);
+
+  async function mutate(path: string, method: "POST" | "PATCH", body: unknown, success: string) {
+    if (!loaded || pending.current || reading.current) return;
+    const next = new AbortController();
+    pending.current = next;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await request<unknown>(apiBase, path, {method, body, signal: next.signal,
+        sessionRef: session.session_id, ...(method === "POST" ? {key: crypto.randomUUID()} : {})});
+      if (next.signal.aborted) return;
+      setNotice(success);
+      if (method === "POST") setDay("");
+      await load(true);
+    } catch (cause) {
+      if (next.signal.aborted) return;
+      if (cause instanceof ApiFailure && cause.status === 409) {
+        await load(true);
+        if (!next.signal.aborted) report(cause);
+      } else report(cause);
+    } finally {
+      if (pending.current === next) pending.current = null;
+      if (!next.signal.aborted) setBusy(false);
+    }
+  }
+
+  async function showMore() {
+    if (!nextPage || pending.current || reading.current) return;
+    const next = new AbortController();
+    reading.current = next;
+    setLoadingOptions(true);
+    setError("");
+    try {
+      const result = await request<{items: Option[]}>(apiBase, endpoint + "/options?limit=" + pageSize +
+        "&after=" + encodeURIComponent(nextPage), {signal: next.signal});
+      if (next.signal.aborted) return;
+      setOptions(previous => [...previous, ...result.items]);
+      setNextPage(result.items.length === pageSize ? result.items.at(-1)?.service_id : undefined);
+    } catch (cause) {
+      if (!next.signal.aborted) report(cause);
+    } finally {
+      if (reading.current === next) reading.current = null;
+      if (!next.signal.aborted) setLoadingOptions(false);
+    }
+  }
+
+  function join(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!valid || duplicate) return;
+    void mutate(endpoint, "POST", {service_id: serviceId, day}, "You joined the appointment waitlist. No appointment was reserved.");
+  }
+
+  return <section className="sq-section" aria-labelledby={prefix + "-heading"}>
+    <h2 id={prefix + "-heading"}>Appointment waitlist</h2>
+    <p>Join for a service and date, even when appointments are sold out. Joining does not reserve or confirm an appointment. Offers and notifications are not available yet.</p>
+    {notice && <p role="status" className="sq-positive">{notice}</p>}
+    {error && <p role="alert" className="sq-error">{error}</p>}
+    {!loaded ? <div className="sq-actions">
+      {error ? <button type="button" className="sq-outline" disabled={busy} onClick={() => void load()}>Reload waitlist</button>
+        : <p role="status">Loading appointment waitlist.</p>}
+    </div> : <>
+      {options.length === 0 ? <p>No services are accepting waitlist entries right now.</p>
+        : <form className="sq-form" onSubmit={join}>
+          <label htmlFor={prefix + "-service"}>Waitlist service</label>
+          <select id={prefix + "-service"} value={serviceId} disabled={busy} required
+            onChange={event => {setServiceId(event.target.value); setDay(""); setNotice(""); setError("");}}>
+            <option value="">Choose a service</option>
+            {options.map(option => <option key={option.service_id} value={option.service_id}>
+              {option.business} / {option.service}
+            </option>)}
+          </select>
+          <label htmlFor={prefix + "-date"}>Preferred date</label>
+          <input type="date" id={prefix + "-date"} aria-describedby={prefix + "-date-help"}
+            value={day} min={today || undefined} max={cutoff} disabled={busy || !selected} required
+            onChange={event => {setDay(event.target.value); setNotice(""); setError("");}} />
+          <small id={prefix + "-date-help"}>{selected && cutoff
+            ? "Pick a date from " + displayDate(today) + " to " + displayDate(cutoff) + " in the business timezone (" + selected.timezone + ")."
+            : "Choose a service to see dates in its business timezone."}</small>
+          {duplicate && <p role="status">You already joined for this service and date.</p>}
+          <button className="sq-primary" type="submit" disabled={busy || loadingOptions || !valid || duplicate}>Join waitlist</button>
+        </form>}
+      {nextPage && <button type="button" className="sq-outline" disabled={busy || loadingOptions}
+        onClick={() => void showMore()}>{loadingOptions ? "Loading services" : "Load more services"}</button>}
+      <h3>Your waitlist entries</h3>
+      {items.length === 0 ? <p>You do not have any appointment waitlist entries.</p>
+        : <div className="sq-list">
+          {items.map(entry => {
+            const label = entry.business + " / " + entry.service;
+            const entryDate = displayDate(entry.day);
+            const labelStatus = entry.status === "cancelled" ? "Cancelled" : entry.status === "expired" ? "Expired" : "Waiting";
+            return <article key={entry.id}>
+              <div><strong>{label}</strong><p>{entryDate} · {labelStatus}</p></div>
+              {entry.status === "waiting" && <button type="button" className="sq-outline" disabled={busy}
+                aria-label={"Cancel waitlist entry for " + label + " on " + entryDate}
+                onClick={() => void mutate(endpoint + "/" + encodeURIComponent(entry.id) + "/cancel", "PATCH",
+                  {expected_version: entry.version}, "Waitlist entry cancelled.")}>Cancel waitlist entry</button>}
+            </article>;
+          })}
+        </div>}
+    </>}
+  </section>;
+}
+
+export function AppointmentWaitlist(props: Props) {
+  return <Waitlist key={props.session.session_id} {...props} />;
+}

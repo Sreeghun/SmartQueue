@@ -111,4 +111,9 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 ## Phase 1: Service operating modes
 
 - Owners can set each service to appointments only, walk-ins only, or both. Existing services default to both. Switching preserves existing bookings and requires an available staffed walk-in reserve for walk-ins-only; appointment-only requires closing an active walk-in queue first.
-- Disposable migration 0020 and schema drift, targeted PostgreSQL authorization/capacity tests, booking and replay compatibility, lint/types and production web build passed. Automatic slot generation honors the mode while retaining existing capacity. Live Chrome passed against the actual API/database: mode changes persisted, hid new appointment availability when appropriate, and preserved a confirmed appointment. The standard browser and full backend regressions are running.
+- Disposable migration 0020 and schema drift, targeted PostgreSQL authorization/capacity tests, booking and replay compatibility, lint/types and production web build passed. Automatic slot generation honors the mode while retaining existing capacity. Live Chrome passed against the actual API/database: mode changes persisted, hid new appointment availability when appropriate, and preserved a confirmed appointment. The service-mode baseline passed 17 standard Chrome checks and all 78 backend tests.
+
+## Phase 1: Appointment waitlist intake
+
+- Customers may join a service and business-local date, including sold-out services, and cancel their own entry. Staff can view a scoped count without customer contact details. Joining does not hold a slot, book, or notify. Expiring offers remain open.
+- Migration 0021 and drift verified on disposable PostgreSQL. Three waitlist scenarios, strict web lint/build/types, 19 unit tests, 17 standard Chrome tests, and the live real-API Chrome privacy, join and cancellation scenario passed.

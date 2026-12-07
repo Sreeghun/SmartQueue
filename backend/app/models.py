@@ -97,6 +97,29 @@ class Service(CreatedAt, Base):
     mode_version: Mapped[int] = mapped_column(server_default="1")
 
 
+class AppointmentWaitlist(CreatedAt, Base):
+    __tablename__ = "appointment_waitlist"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "service_id"], ["services.tenant_id", "services.id"]),
+        CheckConstraint("status IN ('waiting', 'cancelled')", name="ck_appointment_waitlist_status"),
+        CheckConstraint("version > 0", name="ck_appointment_waitlist_version"),
+        CheckConstraint("(status = 'cancelled') = (cancelled_at IS NOT NULL)",
+                        name="ck_appointment_waitlist_cancelled"),
+        Index("uq_appointment_waitlist_active", "customer_id", "service_id", "day", unique=True,
+              postgresql_where=text("status = 'waiting'")),
+        Index("ix_appointment_waitlist_customer", "customer_id", "created_at", "id"),
+        Index("ix_appointment_waitlist_service_day", "tenant_id", "service_id", "day", "status", "created_at", "id"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column()
+    service_id: Mapped[UUID] = mapped_column()
+    customer_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    day: Mapped[date] = mapped_column()
+    status: Mapped[str] = mapped_column(String(16), server_default="waiting")
+    version: Mapped[int] = mapped_column(server_default="1")
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Professional(CreatedAt, Base):
     __tablename__ = "schedule_professionals"
     __table_args__ = (

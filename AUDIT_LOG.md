@@ -85,3 +85,4 @@ Base: uploaded archive commit `2c4c1a7cee214189f5ca3eb6ba608309da9cc1eb`. Implem
 
 - Verified synthetic PostgreSQL cases for tenant isolation, appointment protection, idempotent replay and a concurrent three-way contest for one reserve. Verified the staff UI using the candidate production build and all 11 Chrome tests.
 - Owner requested development in the main checkout. Verified branch ancestry, clean tracked content and absence of new-file collisions. Used a fast-forward; all original untracked entries remained. No bundle updater, development database migration, deployment or push.
+- Integrated regression: 63 backend tests passed on the migrated disposable PostgreSQL database in 296.35 seconds. Mobile lint, type check and both mobile unit tests passed; native device acceptance remains open.

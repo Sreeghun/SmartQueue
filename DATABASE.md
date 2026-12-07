@@ -49,3 +49,7 @@ Revision `0005_booking_token_counter` adds `tenants.last_booking_token`. It seed
 ## Core candidate migrations
 
 `0009_staff_access`: staff invitations (identity HMAC, role, expiry, state; partial unique pending invitation per tenant and identity) and tenant-scoped workspace audit. `0010_business_discovery`: business profiles, user-private favorites, one numeric rating per completed booking and indexed calendar date retrieval. Both are additive. Existing rows and bookings are preserved. Live migration and drift remain local verification gates.
+
+## Revision 0011: Service counters and assignments
+
+`service_counters` stores up to 100 named stations per business. Create requires an active service in the same tenant, with a case-folded tenant-unique label. `counter_assignments` uses both tenant/counter and tenant/member composite foreign keys; up to 20 active staff assignments per counter. Assignment changes and membership revocation follow the existing tenant lock and audit path. No booking, slot, or token schema changes.

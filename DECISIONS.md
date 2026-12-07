@@ -64,3 +64,7 @@ Recurring rules are one per professional, one service per rule, immutable, and g
 - Recurring rule revisions only govern new capacity; existing published intervals are not withdrawn automatically. Stopped rules require explicit resume. Calendar retrieves bounded pages for the selected business-local date.
 - Public profile descriptions/location are business-provided, not verified credentials. Numeric reviews are tied to completed self-bookings; no unmoderated free-text patient feedback or fabricated ratings.
 - Package source plus manifest-guarded installer; retain existing Git history, local secrets, Docker volumes and unrelated files. No paid integrations.
+
+## 2026-12-07: Counter permissions and routing boundary
+
+Counter configuration belongs to tenant owners and managers. Assignment only relates an already active tenant member to an existing counter, and cannot modify that member's role. Revocation destroys these grants, so reinvitation does not silently restore them. This configuration does not participate in token routing until the queue session, counter occupancy and authorization checks are implemented together.

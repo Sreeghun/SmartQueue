@@ -261,3 +261,30 @@ class VerifiedRating(CreatedAt, Base):
     booking_id: Mapped[UUID] = mapped_column(ForeignKey("schedule_bookings.id"), primary_key=True)
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
     stars: Mapped[int] = mapped_column()
+
+
+class ServiceCounter(CreatedAt, Base):
+    __tablename__ = "service_counters"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_counter_tenant_id"),
+        UniqueConstraint("tenant_id", "name_key", name="uq_counter_tenant_name"),
+        ForeignKeyConstraint(["tenant_id", "service_id"], ["services.tenant_id", "services.id"]),
+        CheckConstraint("length(trim(name)) > 0", name="ck_counter_name"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    service_id: Mapped[UUID] = mapped_column()
+    name: Mapped[str] = mapped_column(String(60))
+    name_key: Mapped[str] = mapped_column(String(180))
+
+
+class CounterAssignment(CreatedAt, Base):
+    __tablename__ = "counter_assignments"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "counter_id"], ["service_counters.tenant_id", "service_counters.id"]),
+        ForeignKeyConstraint(["tenant_id", "user_id"], ["tenant_memberships.tenant_id", "tenant_memberships.user_id"]),
+        Index("ix_counter_assignments_tenant_staff", "tenant_id", "user_id"),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    counter_id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(primary_key=True)

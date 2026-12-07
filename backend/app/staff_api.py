@@ -4,10 +4,10 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from .models import Membership, StaffInvitation, Tenant, User, WorkspaceAudit
+from .models import CounterAssignment, Membership, StaffInvitation, Tenant, User, WorkspaceAudit
 from .schemas import ApiSchema, Identity
 
 
@@ -177,6 +177,9 @@ def install_staff_routes(app: FastAPI) -> None:
             raise ApiError(403, "OWNER_PROTECTED", "Owner access cannot be revoked here.")
         if row.status == "active":
             row.status = "inactive"
+            # Old counter grants must not reappear if this identity joins again.
+            db.execute(delete(CounterAssignment).where(
+                CounterAssignment.tenant_id == tenant_id, CounterAssignment.user_id == member_id))
             audit(db, tenant_id, user_id, "staff_revoked", member_id, {"role": row.role})
         db.commit()
         return {"status": "inactive"}

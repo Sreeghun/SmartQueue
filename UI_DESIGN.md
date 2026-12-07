@@ -41,3 +41,7 @@ Owner staff management and audit, identity-bound invitations in Account, recurri
 ## Protected walk-in intake
 
 Queue Command lets reception select a current-day walk-in reserve, confirm the action and view a server-issued token with its reserved time. It never presents normal appointment capacity in this control. General walk-in lanes, counters, kiosk, printing, QR and public displays remain open.
+
+## Service counter management
+
+Owners and managers can open Service counters in Operations, name a station, select its service, and assign or remove an existing active member. The screen distinguishes configuration from future live token routing.

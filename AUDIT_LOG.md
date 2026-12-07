@@ -86,3 +86,7 @@ Base: uploaded archive commit `2c4c1a7cee214189f5ca3eb6ba608309da9cc1eb`. Implem
 - Verified synthetic PostgreSQL cases for tenant isolation, appointment protection, idempotent replay and a concurrent three-way contest for one reserve. Verified the staff UI using the candidate production build and all 11 Chrome tests.
 - Owner requested development in the main checkout. Verified branch ancestry, clean tracked content and absence of new-file collisions. Used a fast-forward; all original untracked entries remained. No bundle updater, development database migration, deployment or push.
 - Integrated regression: 63 backend tests passed on the migrated disposable PostgreSQL database in 296.35 seconds. Mobile lint, type check and both mobile unit tests passed; native device acceptance remains open.
+
+## 2026-12-07: Service counter configuration
+
+Added scoped creation, list and explicit assignment/removal with audit records. Membership revocation deletes counter grants in the same tenant transaction. Verified with `ruff check --no-cache .`, `mypy --no-incremental app`, `alembic upgrade 0011_service_counters` and `alembic check` on the disposable PostgreSQL database, and 11 focused pytest checks. Web strict lint, production Webpack build, types, 19 unit tests and the full 12-case Chrome suite passed. Only the named checkout and disposable database were used; no development migration, paid provider or deployment.

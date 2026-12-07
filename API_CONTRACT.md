@@ -65,3 +65,7 @@ See [web auth contract](docs/web-auth.openapi.draft.json) and [Phase 01 implemen
 
 - `GET /api/v1/schedule/reception-walk-ins/slots`: owner, manager or receptionist in the active tenant only. Returns up to 40 free, upcoming walk-in reserves for the current business-local date. No appointment or recovery capacity appears here.
 - `POST /api/v1/schedule/reception-walk-ins`: same roles. Requires a slot ID and idempotency key. Issues an anonymous checked-in token atomically on a same-day future walk-in reserve; it cannot consume an appointment or start service before the reserved time. Replays return the same booking. The general unscheduled queue remains separate work.
+
+## Service counter configuration (Phase 1 draft)
+
+See [Counter OpenAPI draft](docs/counter.openapi.draft.json). Owners and managers in an active tenant can list and create service counters and assign existing active operational staff. Assignments are idempotent, do not confer a role, never cross tenants, and are removed with membership revocation. The manager staff projection exposes only role and opaque member ID. Counter management does not yet route or allocate tokens.

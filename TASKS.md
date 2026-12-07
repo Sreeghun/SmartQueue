@@ -56,3 +56,9 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 - Disposable PostgreSQL migrations and drift check passed; 14 candidate-focused tests and the walk-in concurrency test passed. Web lint and types, 19 unit tests, the production build, and 11 Chrome tests passed.
 - Remaining core work includes general walk-in queue sessions and counter assignments, kiosk/QR/public display, advanced group/resource bookings and waitlist recovery, staff/access gaps, and secure media. No development migration or phase completion is claimed.
 - Integrated regression: 63 backend tests passed on the migrated disposable PostgreSQL database in 296.35 seconds. Mobile lint, type check and both mobile unit tests passed; native device acceptance remains open.
+
+## Phase 1: Counter configuration (review)
+
+- A business owner or manager can create a service counter and assign existing active staff from Operations. Assignments cannot grant membership or roles, and revoked staff do not recover their old assignments on reinvitation.
+- Migration `0011_service_counters` and schema drift check passed on the disposable test database. Backend lint/types and 11 focused PostgreSQL and contract tests passed. Web lint with zero warnings, web types/build, 19 unit tests and 12 Chrome tests passed.
+- Counter-based token routing, service queue sessions, station availability and public display are still open. No development migration or Phase 1 completion.

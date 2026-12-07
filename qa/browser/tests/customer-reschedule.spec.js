@@ -27,6 +27,9 @@ test('customer can review a new time, retry a conflict, and confirm the change',
     return route.fulfill({status:404,json:{}});
   });
   await page.goto('/book');
+  const card=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Move fixture',exact:true})});
+  await expect(card).toBeVisible();
+  expect((await card.boundingBox()).width).toBeLessThanOrEqual(545);
   await page.getByRole('button',{name:'Change appointment time'}).click();
   const dialog=page.getByRole('dialog',{name:'Change appointment time'});
   await expect(dialog.getByText(/stays booked unless/)).toBeVisible();
@@ -40,7 +43,7 @@ test('customer can review a new time, retry a conflict, and confirm the change',
   await dialog.getByRole('button',{name:'Confirm new time'}).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText('Appointment changed. Your new reference is WF-0002.')).toBeVisible();
-  await pause(12000);
+  await pause(Math.min(180_000, Math.max(12_000, Number(process.env.SMARTQUEUE_PREVIEW_HOLD_MS) || 12_000)));
   expect(requests).toHaveLength(2);
   expect(requests[0]).toEqual(requests[1]);
   expect(requests[0].idempotency).toBeTruthy();

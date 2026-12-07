@@ -90,3 +90,4 @@ tr:last-child td { border-bottom: none; }
 .wf-auth-form { gap:14px; }
 .wf-auth-form h3 { font-size:clamp(22px,4vw,30px); letter-spacing:-.04em; }
 .wf-session-warning { position:relative; z-index:2; padding:10px 16px; background:#241a3c; color:#f5f3ff; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.wf-customer .sq-results>.wf-business:only-child,.wf-customer .sq-results>.sq-booking-card:only-child{width:100%;max-width:34rem}

@@ -1,0 +1,123 @@
+"""Service mode readiness and authorized, serialized transitions in PostgreSQL."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from test_schedule_api import schedule_client as booking_fixture, setup
+
+schedule_client = booking_fixture
+QUEUE = "/api/v1/queue"
+
+
+def _member(c: TestClient, owner: dict[str, str], role: str) -> dict[str, str]:
+    identity = {"channel": "email", "identifier": f"qa+{uuid4().hex}@example.com"}
+    invitation = c.post("/api/v1/staff/invitations", headers=owner, json=identity | {"role": role})
+    assert invitation.status_code == 201, invitation.text
+    challenge = c.post("/api/v1/auth/register", json=identity)
+    assert challenge.status_code == 202, challenge.text
+    verified = c.post("/api/v1/auth/verify-otp", json={"challenge_id": challenge.json()["challenge_id"],
+                                                      "code": "640625"})
+    assert verified.status_code == 200, verified.text
+    headers = owner | {"Authorization": "Bearer " + verified.json()["access_token"]}
+    accepted = c.post(f"/api/v1/account/invitations/{invitation.json()['id']}/accept", headers=headers)
+    assert accepted.status_code == 200, accepted.text
+    return headers
+
+
+def test_mode_permissions_and_staff_finish_active_lane(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    other, _ = setup(c)
+    manager = _member(c, owner, "manager")
+    mode_path = "/api/v1/services/" + ids["service_id"] + "/mode"
+    payload = {"mode": "appointment_only", "expected_version": 1}
+    assert c.patch(mode_path, json=payload).status_code == 401
+    assert c.patch(mode_path, headers=other, json=payload).status_code == 404
+    assert c.patch(mode_path, headers=manager, json=payload).status_code == 403
+    assert c.patch(mode_path, headers=owner, json=payload | {"unexpected": "invalid"}).status_code == 422
+    listed = c.get("/api/v1/services", headers=owner).json()["items"][0]
+    assert listed["mode"] == "hybrid" and listed["mode_version"] == 1
+    unchanged = c.patch(mode_path, headers=owner, json=payload | {"mode": "hybrid"})
+    assert unchanged.status_code == 200 and unchanged.json() == listed
+
+    lane = c.post(QUEUE + "/sessions", headers=owner, json={"service_id": ids["service_id"]})
+    assert lane.status_code == 201, lane.text
+    lane_path = QUEUE + "/sessions/" + lane.json()["id"]
+    open_kiosk = c.post(lane_path + "/kiosk", headers=owner)
+    assert open_kiosk.status_code == 200, open_kiosk.text
+    kiosk_header = {"Authorization": "Kiosk " + open_kiosk.json()["kiosk_key"]}
+    locked = c.patch(mode_path, headers=owner, json=payload)
+    assert locked.status_code == 409 and locked.json()["code"] == "QUEUE_SESSION_EXISTS"
+    paused = c.patch(lane_path, headers=owner, json={"action": "pause", "expected_version": 1})
+    assert paused.status_code == 200, paused.text
+    assert c.patch(mode_path, headers=owner, json=payload).json()["code"] == "QUEUE_SESSION_EXISTS"
+    closed = c.patch(lane_path, headers=owner, json={"action": "close", "expected_version": 2})
+    assert closed.status_code == 200, closed.text
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        rs = list(pool.map(lambda _: c.patch(mode_path, headers=owner, json=payload), range(2)))
+    assert sorted(r.status_code for r in rs) == [200, 409]
+    assert next(r for r in rs if r.status_code == 409).json()["code"] == "STALE_VERSION"
+    updated = next(r for r in rs if r.status_code == 200).json()
+    assert updated == listed | {"mode": "appointment_only", "mode_version": 2}
+    disabled = c.post(QUEUE + "/sessions", headers=owner, json={"service_id": ids["service_id"]})
+    assert disabled.status_code == 409 and disabled.json()["code"] == "SERVICE_MODE_CONFLICT"
+    assert c.get("/api/v1/kiosk", headers=kiosk_header).status_code == 404
+    assert c.post(lane_path + "/kiosk", headers=owner).json()["code"] == "SERVICE_MODE_CONFLICT"
+    history = c.get("/api/v1/staff/audit", headers=owner).json()
+    assert sum(row["action"] == "service_mode_changed" for row in history) == 1
+
+
+def test_queue_only_needs_same_service_unoccupied_reserve_and_staffed_counter(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 16 else "Pacific/Honolulu")
+    other, other_ids = setup(c)
+    mode_path = "/api/v1/services/" + ids["service_id"] + "/mode"
+    payload = {"mode": "queue_only", "expected_version": 1}
+
+    def create_slot(headers: dict, slot_ids: dict, hours: int, allocation: str) -> str:
+        slot = c.post("/api/v1/schedule/slots", headers=headers, json=slot_ids | {
+            "starts_at": (now + timedelta(hours=hours)).isoformat(),
+            "allocation": allocation, "published": allocation == "appointment", "buffer_min": 0,
+        })
+        assert slot.status_code == 201, slot.text
+        return slot.json()["id"]
+
+    def attempt() -> str:
+        r = c.patch(mode_path, headers=owner, json=payload)
+        assert r.status_code == 409, r.text
+        return r.json()["code"]
+
+    create_slot(owner, ids, 2, "appointment")
+    create_slot(other, other_ids, 4, "walk_in")
+    assert attempt() == "QUEUE_MODE_NEEDS_RESERVE"
+    slot_id = create_slot(owner, ids, 4, "walk_in")
+    assert attempt() == "QUEUE_MODE_NEEDS_COUNTER"
+    counter = c.post(QUEUE + "/counters", headers=owner, json={"name": "Desk", "service_id": ids["service_id"]})
+    assert counter.status_code == 201, counter.text
+    assert attempt() == "QUEUE_MODE_NEEDS_COUNTER"
+    member = c.get("/api/v1/staff/members", headers=owner).json()[0]
+    assigned = c.put(f"{QUEUE}/counters/{counter.json()['id']}/assignments/{member['user_id']}",
+                     headers=owner, json={"assigned": True})
+    assert assigned.status_code == 200, assigned.text
+    opened = c.post(QUEUE + "/sessions", headers=owner, json={"service_id": ids["service_id"]})
+    assert opened.status_code == 201, opened.text
+    lane = QUEUE + "/sessions/" + opened.json()["id"]
+    token = c.post(lane + "/tokens", headers=owner | {"Idempotency-Key": str(uuid4())})
+    assert token.status_code == 201, token.text
+    called = c.post(lane + "/call-next", headers=owner | {"Idempotency-Key": str(uuid4())}, json={
+        "counter_id": counter.json()["id"], "slot_id": slot_id,
+        "expected_token_id": token.json()["id"], "expected_version": token.json()["version"],
+    })
+    assert called.status_code == 201, called.text
+    assert attempt() == "QUEUE_MODE_NEEDS_RESERVE"
+    create_slot(owner, ids, 5, "walk_in")
+    accepted = c.patch(mode_path, headers=owner, json=payload)
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["mode"] == "queue_only" and accepted.json()["mode_version"] == 2
+    kiosk = c.post(lane + "/kiosk", headers=owner)
+    assert kiosk.status_code == 200, kiosk.text

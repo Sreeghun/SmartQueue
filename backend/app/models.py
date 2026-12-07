@@ -81,6 +81,8 @@ class Service(CreatedAt, Base):
     __table_args__ = (
         CheckConstraint("duration_min >= 1", name="ck_services_duration"),
         CheckConstraint("capacity >= 1", name="ck_services_capacity"),
+        CheckConstraint("mode IN ('hybrid', 'appointment_only', 'queue_only')", name="ck_services_mode"),
+        CheckConstraint("mode_version > 0", name="ck_services_mode_version"),
         CheckConstraint("length(trim(name)) > 0", name="ck_services_name"),
         Index("ix_services_tenant_id_id", "tenant_id", "id"),
         UniqueConstraint("tenant_id", "id", name="uq_service_tenant_id"),
@@ -91,6 +93,8 @@ class Service(CreatedAt, Base):
     duration_min: Mapped[int] = mapped_column()
     capacity: Mapped[int] = mapped_column()
     active: Mapped[bool] = mapped_column(server_default="true")
+    mode: Mapped[str] = mapped_column(String(16), server_default="hybrid")
+    mode_version: Mapped[int] = mapped_column(server_default="1")
 
 
 class Professional(CreatedAt, Base):

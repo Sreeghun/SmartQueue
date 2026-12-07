@@ -10,6 +10,8 @@ from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import exists, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
+from .live_queue_api import require_queue_service
+from .service_capacity import allocation_allowed, effective_walk_in_frequency
 from .models import (
     CounterAssignment, LiveQueueSession, LiveQueueToken, Professional, RecurringSchedule, ScheduleBooking,
     ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, ServiceCounter, Tenant,
@@ -205,7 +207,8 @@ def install_schedule_routes(app: FastAPI) -> None:
                         professional=professional.name, specialty=professional.specialty,
                         service=service.name, starts_at=slot.starts_at, ends_at=slot.ends_at,
                         duration_min=slot.duration_min, buffer_min=slot.buffer_min, allocation=slot.allocation,
-                        available=not taken and slot.starts_at > now and service.active and professional.active,
+                        available=not taken and slot.starts_at > now and service.active and professional.active
+                        and allocation_allowed(service.mode, slot.allocation),
                         published=slot.published, estimated_start=projected.start, estimated_finish=projected.finish,
                         upper_finish=projected.upper_finish)
 
@@ -275,7 +278,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                            .join(Professional, Professional.id == ScheduleSlot.professional_id)
                            .where(ScheduleSlot.published, ScheduleSlot.allocation == "appointment",
                                   ScheduleSlot.starts_at > datetime.now(UTC), Tenant.status == "active",
-                                  Service.active, Professional.active,
+                                  Service.active, Service.mode != "queue_only", Professional.active,
                                   ~exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
                                                   ScheduleBooking.status.not_in(RELEASED))))
         if tenant_id is not None:
@@ -440,7 +443,7 @@ def install_schedule_routes(app: FastAPI) -> None:
             planned = generate_intervals(payload.first_date, payload.last_date, payload.opens, payload.closes,
                                          set(payload.weekdays), ZoneInfo(tenant.timezone), service.duration_min,
                                          payload.buffer_min, payload.break_start, payload.break_end,
-                                         payload.walk_in_every)
+                                         effective_walk_in_frequency(service.mode, payload.walk_in_every))
         except ValueError as exc:
             raise error(422, "INVALID_SCHEDULE", str(exc)) from exc
         future = [(start, end, allocation) for start, end, allocation in planned if start > now]
@@ -498,6 +501,8 @@ def install_schedule_routes(app: FastAPI) -> None:
             raise error(422, "INVALID_SLOT", "Choose a future slot within one year and a service up to 24 hours.")
         if payload.published and payload.allocation != "appointment":
             raise error(422, "INVALID_SLOT", "Only appointment slots can be published.")
+        if not allocation_allowed(service.mode, payload.allocation):
+            raise error(409, "SERVICE_MODE_CONFLICT", "This type of slot is unavailable for the current service mode.")
         end = start + timedelta(minutes=service.duration_min + payload.buffer_min)
         conflict = db.scalar(select(exists().where(ScheduleSlot.tenant_id == tenant_id,
                                                     ScheduleSlot.professional_id == professional.id,
@@ -545,7 +550,8 @@ def install_schedule_routes(app: FastAPI) -> None:
         query = (select(ScheduleSlot).join(Service, Service.id == ScheduleSlot.service_id)
                  .join(Professional, Professional.id == ScheduleSlot.professional_id)
                  .where(ScheduleSlot.tenant_id == tenant_id, ScheduleSlot.allocation == "walk_in",
-                        ScheduleSlot.starts_at > now, ScheduleSlot.starts_at < end, Service.active, Professional.active,
+                        ScheduleSlot.starts_at > now, ScheduleSlot.starts_at < end, Service.active,
+                        Service.mode != "appointment_only", Professional.active,
                         ~exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
                                         ScheduleBooking.status.not_in(RELEASED))))
         return slot_views(db, list(db.scalars(query.order_by(
@@ -585,6 +591,11 @@ def install_schedule_routes(app: FastAPI) -> None:
             zone = ZoneInfo(tenant.timezone)
             if slot.allocation != "walk_in" or slot.starts_at.astimezone(zone).date() != datetime.now(UTC).astimezone(zone).date():
                 raise error(409, "WALK_IN_RESERVE_REQUIRED", "Choose a walk-in reserve for today's business date.")
+        service = db.get(Service, slot.service_id)
+        if service is None or not allocation_allowed(service.mode, slot.allocation):
+            if source == "self":
+                raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+            raise error(409, "SERVICE_MODE_CONFLICT", "This type of booking is unavailable for the current service mode.")
         view = slot_view(db, slot)
         if not view.available:
             raise error(409, "SLOT_UNAVAILABLE", "This slot is no longer available.")
@@ -649,6 +660,7 @@ def install_schedule_routes(app: FastAPI) -> None:
         tenant = db.get(Tenant, tenant_id)
         if lane is None or tenant is None:
             raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        require_queue_service(db, tenant_id, lane.service_id)
         result = DispatchOptions(counters=[], slots=[], timezone=tenant.timezone)
         now = datetime.now(UTC)
         zone = ZoneInfo(tenant.timezone)
@@ -701,6 +713,7 @@ def install_schedule_routes(app: FastAPI) -> None:
             return BookingView.model_validate(recorded.response)
 
         tenant = tenant_lock(db, tenant_id)
+        require_queue_service(db, tenant_id, lane.service_id)
         now = datetime.now(UTC)
         zone = ZoneInfo(tenant.timezone)
         if lane.status != "open" or lane.business_date != now.astimezone(zone).date():

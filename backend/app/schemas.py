@@ -111,9 +111,14 @@ class CreateService(ApiSchema):
         return value.strip() if isinstance(value, str) else value
 
 
+ServiceMode = Literal["hybrid", "appointment_only", "queue_only"]
+
+
 class ServiceResponse(CreateService):
     id: UUID
     active: bool
+    mode: ServiceMode
+    mode_version: int
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
 

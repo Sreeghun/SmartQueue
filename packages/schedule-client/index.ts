@@ -1,7 +1,8 @@
 export type Slot = {id:string; tenant_id:string; professional_id?:string; service_id?:string; business:string; category:string; timezone:string; professional:string; specialty:string; service:string; starts_at:string; ends_at:string; duration_min:number; buffer_min:number; allocation:string; available:boolean; published:boolean; estimated_start:string; estimated_finish:string; upper_finish:string};
 export type Booking = {id:string; token_number:number; ahead:number|null; slot:Slot; source:string; status:string; deadline:string|null; risk:string; actual_start:string|null; actual_finish:string|null; version:number; counter_id?:string|null};
 export type Tenant = {id:string; name:string; role:string; timezone:string; status?:string};
-export type Service = {id:string; name:string; duration_min:number; capacity:number; active:boolean};
+export type ServiceMode = "hybrid" | "appointment_only" | "queue_only";
+export type Service = {id:string; name:string; duration_min:number; capacity:number; active:boolean; mode?:ServiceMode; mode_version?:number};
 export type Professional = {id:string; name:string; specialty:string};
 export type Session = {access_token:string; expires_at:string; user_id:string};
 export class ApiFailure extends Error {

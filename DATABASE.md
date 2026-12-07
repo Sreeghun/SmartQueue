@@ -85,3 +85,7 @@ A kiosk grant is distinct from the waiting-room grant and belongs to one tenant 
 ## Revision 0019: Private ticket references
 
 An optional unique lookup digest on the anonymous live token supports a day-bounded, read-only attendee reference. The encoded reference contains no database IDs or customer fields and is derived in a separate HMAC domain. Staff reprinting and kiosk retry reuse the reference for the same ticket. Closed/inactive sessions and retired server secrets invalidate it. There are no additional appointment, booking, or queue write permissions.
+
+## Revision 0020: Service mode and optimistic version
+
+Per-service mode defaults to `hybrid`; owner changes use an expected version and the tenant lock. Active queues must close before switching off admission. Walk-ins-only needs an available future reserve and active assignment to a service counter. Mode never rewrites existing slots or reservations; it governs new allocation visibility, generation and checkout.

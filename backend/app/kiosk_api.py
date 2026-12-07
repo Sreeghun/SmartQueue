@@ -11,7 +11,7 @@ from fastapi import FastAPI, Header, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .live_queue_api import ACTIVE_STATES, KIOSK_ISSUANCE_KEY_PREFIX, allocate_waiting_token
+from .live_queue_api import ACTIVE_STATES, KIOSK_ISSUANCE_KEY_PREFIX, allocate_waiting_token, require_queue_service
 from .models import KioskGrant, KioskReceipt, LiveQueueSession, LiveQueueToken, Membership, Service, Tenant
 from .schemas import ApiSchema
 from .staff_api import audit
@@ -79,7 +79,8 @@ def install_kiosk_routes(app: FastAPI) -> None:
         if lane.business_date != now.astimezone(zone).date():
             return None
         active = db.scalar(select(Service.id).where(Service.tenant_id == lane.tenant_id,
-                                                   Service.id == lane.service_id, Service.active))
+                                                   Service.id == lane.service_id, Service.active,
+                                                   Service.mode != "appointment_only"))
         if active is None:
             return None
         return datetime.combine(lane.business_date + timedelta(days=1), time.min, zone)
@@ -104,6 +105,7 @@ def install_kiosk_routes(app: FastAPI) -> None:
     def start_kiosk(session_id: UUID, user_id: Principal, db: Database, tenant_id: TenantSelector,
                     response: Response) -> KioskStarted:
         lane = manage(db, tenant_id, user_id, session_id, lock=True)
+        require_queue_service(db, tenant_id, lane.service_id)
         now = datetime.now(UTC)
         end = eligible_end(db, lane, now)
         if end is None:

@@ -52,6 +52,17 @@ class WaitingTokenView(ApiSchema):
     version: int
 
 
+def require_queue_service(db: Session, tenant_id: UUID, service_id: UUID) -> None:
+    from .main import ApiError
+
+    mode = db.scalar(select(Service.mode).where(Service.id == service_id, Service.tenant_id == tenant_id,
+                                                Service.active))
+    if mode is None:
+        raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+    if mode == "appointment_only":
+        raise ApiError(409, "SERVICE_MODE_CONFLICT", "This service accepts appointments only.")
+
+
 def allocate_waiting_token(db: Session, lane: LiveQueueSession, actor_id: UUID, key: str, *,
                            now: datetime, kiosk: bool = False) -> LiveQueueToken:
     """Create one waiting token while the caller holds the tenant row lock; never commit here."""
@@ -63,10 +74,9 @@ def allocate_waiting_token(db: Session, lane: LiveQueueSession, actor_id: UUID, 
     if kiosk and lane.status != "open":
         raise ApiError(409, "KIOSK_PAUSED", "This kiosk is not accepting walk-ins.")
     tenant = db.get(Tenant, tenant_id)
-    service = db.scalar(select(Service.id).where(Service.tenant_id == tenant_id,
-                                               Service.id == lane.service_id, Service.active))
-    if tenant is None or service is None:
+    if tenant is None:
         raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+    require_queue_service(db, tenant_id, lane.service_id)
     if lane.business_date != now.astimezone(ZoneInfo(tenant.timezone)).date():
         raise ApiError(409, "QUEUE_DAY_CHANGED", "Resolve the previous day's queue before taking new walk-ins.")
     for waiting_only, limit, code, message in (
@@ -121,10 +131,10 @@ def install_live_queue_routes(app: FastAPI) -> None:
         # service_role takes the tenant lock before checking membership.
         authorize(db, tenant_id, user_id, write=True)
         tenant = db.get(Tenant, tenant_id)
-        service = db.scalar(select(Service.id).where(Service.id == payload.service_id,
-            Service.tenant_id == tenant_id, Service.active))
-        if tenant is None or service is None:
+        if tenant is None:
             raise unavailable()
+        service = payload.service_id
+        require_queue_service(db, tenant_id, service)
         active = db.scalar(select(LiveQueueSession.id).where(
             LiveQueueSession.tenant_id == tenant_id, LiveQueueSession.service_id == service,
             LiveQueueSession.status.in_(ACTIVE_STATES)))
@@ -160,9 +170,8 @@ def install_live_queue_routes(app: FastAPI) -> None:
         status = TRANSITIONS.get((row.status, payload.action))
         if status is None:
             raise ApiError(409, "INVALID_QUEUE_TRANSITION", "This queue session cannot perform that action.")
-        if status == "open" and db.scalar(select(Service.id).where(
-                Service.id == row.service_id, Service.tenant_id == tenant_id, Service.active)) is None:
-            raise unavailable()
+        if status == "open":
+            require_queue_service(db, tenant_id, row.service_id)
         if status == "closed" and db.scalar(select(exists().where(
                 LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == session_id,
                 (LiveQueueToken.status == "waiting") | exists().where(
@@ -219,10 +228,9 @@ def install_live_queue_routes(app: FastAPI) -> None:
         row = db.scalar(select(LiveQueueToken).where(LiveQueueToken.tenant_id == tenant_id,
             LiveQueueToken.session_id == session_id, LiveQueueToken.id == token_id).with_for_update())
         tenant = db.get(Tenant, tenant_id)
-        service = db.scalar(select(Service.id).where(Service.tenant_id == tenant_id,
-                                                   Service.id == lane.service_id, Service.active))
-        if row is None or tenant is None or service is None:
+        if row is None or tenant is None:
             raise unavailable()
+        require_queue_service(db, tenant_id, lane.service_id)
         if lane.status not in ACTIVE_STATES or lane.business_date != datetime.now(UTC).astimezone(
             ZoneInfo(tenant.timezone)
         ).date():

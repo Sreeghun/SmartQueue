@@ -98,6 +98,10 @@ Owners and managers use `GET/POST/DELETE /api/v1/queue/sessions/{session_id}/kio
 
 Staff can use `POST /api/v1/queue/sessions/{session_id}/tokens/{token_id}/reference` within their authorized tenant to retrieve a stable attendee reference. A successful kiosk issuance or replay includes the same opaque reference. `GET /api/v1/ticket-status` takes `Authorization: Ticket <reference>` and returns only number, business date and current status. The browser puts the reference in the URL fragment, not the HTTP URL or local storage, and sends no cookies. The lookup is read-only and expires when the business day/session ends or the key is retired.
 
+### Service operating modes
+
+`GET /api/v1/services` includes `mode` and `mode_version`. Owners can use `PATCH /api/v1/services/{service_id}/mode` with `{mode,expected_version}`, where modes are `hybrid`, `appointment_only` and `queue_only`. Stale writes conflict. Appointment-only rejects new queue operations and incompatible slots; switching with an open/paused queue conflicts. Queue-only requires available future walk-in capacity and assigned active staff, hides appointment slots from public discovery and blocks fresh appointment checkout. Existing confirmed appointments and idempotent replays are preserved. Scheduled generation materializes only allocations permitted by the current service mode.
+
 ### Assigned counter workspace
 
 `GET /api/v1/queue/my-counters` returns up to 100 assigned stations within the selected tenant. Each item has the station and service labels, session status, bounded waiting count, oldest token reference and the active booking's token, version, status and reserve start time; it does not contain customer or appointment data. An owner can invite the `counter_staff` role, and then an authorized manager or owner assigns specific stations separately. This role may open Queue Command's counter workspace; it does not gain Scheduling Studio or general reservation access.

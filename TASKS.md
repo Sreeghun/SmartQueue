@@ -106,4 +106,9 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 ## Phase 1: Read-only QR ticket status
 
 - Reception prints a QR with an existing walk-in ticket; the kiosk shows the same QR for the issued or safely replayed ticket. The status page shows only the ticket number, business date, and current status. It sends no staff cookies and cannot issue or edit bookings.
-- Applied revision 0019 and checked schema drift on the disposable database. Seven focused PostgreSQL scenarios, backend lint/types, strict web lint/build/types and 19 web unit tests passed. The live Chrome QR workflow passed: an independent decoder read the rendered code, and the status page updated on real cancellation. The next full regression is running. No physical phone camera or production deployment was tested.
+- Applied revision 0019 and checked schema drift on the disposable database. Seven focused PostgreSQL scenarios, backend lint/types, strict web lint/build/types and 19 web unit tests passed. The live Chrome QR workflow passed: an independent decoder read the rendered code, and the status page updated on real cancellation. The full QR regression passed 75 backend and 17 standard Chrome checks. No physical phone camera or production deployment was tested.
+
+## Phase 1: Service operating modes
+
+- Owners can set each service to appointments only, walk-ins only, or both. Existing services default to both. Switching preserves existing bookings and requires an available staffed walk-in reserve for walk-ins-only; appointment-only requires closing an active walk-in queue first.
+- Disposable migration 0020 and schema drift, targeted PostgreSQL authorization/capacity tests, booking and replay compatibility, lint/types and production web build passed. Automatic slot generation honors the mode while retaining existing capacity. Live Chrome passed against the actual API/database: mode changes persisted, hid new appointment availability when appropriate, and preserved a confirmed appointment. The standard browser and full backend regressions are running.

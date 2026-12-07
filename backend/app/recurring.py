@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .models import Professional, RecurringSchedule, ScheduleSlot, Service, Tenant
+from .service_capacity import effective_walk_in_frequency
 from .schemas import ApiSchema
 from .scheduling import generate_intervals, overlaps
 
@@ -97,6 +98,7 @@ def materialize(db: Session, rule: RecurringSchedule, tenant: Tenant,
                 service: Service, now: datetime) -> None:
     """Caller holds tenant row lock. Existing intervals are never changed or removed."""
     policy = RecurringPolicy.model_validate(rule.policy)
+    policy = policy.model_copy(update={"walk_in_every": effective_walk_in_frequency(service.mode, policy.walk_in_every)})
     planned, skipped = plan_rolling(policy, now, ZoneInfo(tenant.timezone), service.duration_min)
     created = existing = conflicts = 0
     if planned:

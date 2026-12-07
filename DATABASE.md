@@ -77,3 +77,7 @@ Existing tokens are backfilled with initial queue order equal to their displayed
 ## Revision 0017: Waiting-room display grants
 
 One grant per service session stores only a digest of its random viewer credential, expiry, and optional revocation time. The composite reference enforces tenant/session integrity. No personal, appointment, or presentation data is copied into the grant; the public projection uses the authoritative live queue and active booking only.
+
+## Revision 0018: Kiosk lifecycle and retry receipts
+
+A kiosk grant is distinct from the waiting-room grant and belongs to one tenant queue session. It persists a key digest, activation actor, expiry/revocation and issuance budget. The active enabling staff membership is checked again at issuance. Retry receipts store the request digest scoped to the current grant generation and the original token number. Kiosk issuance uses the existing atomic tenant number allocator and never writes a reservation.

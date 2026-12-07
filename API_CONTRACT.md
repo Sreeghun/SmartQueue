@@ -90,6 +90,10 @@ The staff booking action `skip` applies only to called, counter-linked general w
 
 Owners and managers can `GET`, `POST`, or `DELETE /api/v1/queue/sessions/{session_id}/display` to inspect, enable/rotate, or stop an active session's viewer link. The POST returns the key only once. A viewer calls `GET /api/v1/waiting-room` with `Authorization: Display <key>`, without a staff cookie, tenant selector, or URL query value. The only success data is `tokens`: token number, neutral counter label, and Called/Serving status. The key is scoped to one session and expires at the earlier of eight hours and business-day end; closure, revocation, and replacement invalidate access. No view caching, staff labels, customer data, booking IDs, or appointments.
 
+### Anonymous kiosk intake and printable tickets
+
+Owners and managers use `GET/POST/DELETE /api/v1/queue/sessions/{session_id}/kiosk` to inspect, activate or revoke one service-session kiosk. POST returns its key once. A kiosk sends `Authorization: Kiosk <key>` to `GET /api/v1/kiosk` and `POST /api/v1/kiosk/check-in`. The POST accepts an empty JSON object and a UUID `Idempotency-Key`, and returns only its token number and business date. Kiosk and display credentials are unrelated. Paused sessions cannot issue new kiosk tickets, and revoked, closed, rotated or expired grants cannot issue or replay. Print previews reuse already-issued waiting tokens; printing is not an API write.
+
 ### Assigned counter workspace
 
 `GET /api/v1/queue/my-counters` returns up to 100 assigned stations within the selected tenant. Each item has the station and service labels, session status, bounded waiting count, oldest token reference and the active booking's token, version, status and reserve start time; it does not contain customer or appointment data. An owner can invite the `counter_staff` role, and then an authorized manager or owner assigns specific stations separately. This role may open Queue Command's counter workspace; it does not gain Scheduling Studio or general reservation access.

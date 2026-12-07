@@ -7,6 +7,7 @@ import { SessionProvider } from "./session-provider";
 
 export function AppFrame({children}:{children:ReactNode}){
   // An unattended waiting-room screen never restores a staff session.
-  if(usePathname()==="/waiting-room")return children;
+  const path=usePathname();
+  if(path==="/waiting-room"||path==="/kiosk")return children;
   return <><SessionProvider>{children}</SessionProvider><BrandIntro/></>;
 }

@@ -95,4 +95,10 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 ## Phase 1: Privacy-safe waiting-room display
 
 - Owners and managers can open, replace, or stop a viewer link for one service session. Viewers see only called or serving walk-in numbers and numbered counters. The link expires no later than the end of the business day and stops on closure. Staff names, internal counter labels and reservations are not exposed.
-- Migration 0017 and schema drift passed on the disposable database. Ruff, mypy, three focused PostgreSQL scenarios, strict web lint and production build/types passed. The actual HTTP-to-PostgreSQL live Chrome test passed: the viewer showed a called token and cleared after a staff member stopped its link. Full regression is running. Kiosk intake, QR tickets and a production pilot are still open.
+- Migration 0017 and schema drift passed on the disposable database. Ruff, mypy, three focused PostgreSQL scenarios, strict web lint and production build/types passed. The actual HTTP-to-PostgreSQL live Chrome test passed: the viewer showed a called token and cleared after a staff member stopped its link. The full backend regression passed 70 tests and the 17 standard Chrome checks passed. QR tickets and a production pilot remain open.
+
+## Phase 1: Printable walk-in tickets and kiosk intake
+
+- Reception can preview and print an existing waiting token. Only the ticket number and business date print; the rest of the staff page is hidden. Previewing or printing does not create another token or an appointment.
+- A kiosk link must be explicitly enabled for a service session. Check-in creates an anonymous waiting ticket using the same server-side queue, without reserving appointment capacity. Retry keys prevent duplicates; after confirmation the kiosk clears before accepting the next visitor.
+- The disposable 0018 migration, schema drift, seven targeted PostgreSQL tests, backend lint/types, web strict lint/build/types and 19 web unit tests passed. Both combined live Chrome scenarios passed against the actual HTTP API and database. The full regression is running. QR and verification links, configurable queue-only capacity, physical printer hardware, and deployment remain open.

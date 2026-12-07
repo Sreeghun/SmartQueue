@@ -4,12 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
+import { TicketPreview } from "./ticket-preview";
 
 type Token = { id:string; token_number:number; status:string; version:number };
 type Options = { counters:{id:string;name:string}[]; slots:{id:string;professional:string;starts_at:string}[]; timezone:string };
 
-export function WaitingTokens({session,tenant,laneId,serviceName,dispatchAllowed,disabled,onExpired,onDispatched}:{
-  session:Session; tenant:Tenant; laneId:string; serviceName:string; dispatchAllowed:boolean; disabled:boolean;
+export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,dispatchAllowed,disabled,onExpired,onDispatched}:{
+  session:Session; tenant:Tenant; laneId:string; businessDate:string; serviceName:string; dispatchAllowed:boolean; disabled:boolean;
   onExpired:()=>void; onDispatched:()=>void;
 }){
   const path=`/queue/sessions/${encodeURIComponent(laneId)}/tokens`;
@@ -19,6 +20,8 @@ export function WaitingTokens({session,tenant,laneId,serviceName,dispatchAllowed
   const callAttempt=useRef<{command:string;key:string}|null>(null);
   const lanePath=`/queue/sessions/${encodeURIComponent(laneId)}`;
   const [tokens,setTokens]=useState<Token[]|null>(null);
+  const [printId,setPrintId]=useState("");
+  const selected=tokens?.find(token=>token.id===printId&&token.status==="waiting");
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
@@ -142,8 +145,12 @@ export function WaitingTokens({session,tenant,laneId,serviceName,dispatchAllowed
     {tokens&&tokens.length>0&&<ol>{tokens.map(token=><li key={token.id}>
       <strong>{tokenLabel(token.token_number)}</strong>{" "}
       <button type="button" className="sq-outline" disabled={disabled||busy} aria-label={`Cancel ${tokenLabel(token.token_number)}`}
-        onClick={()=>void change(token)}>Cancel</button>
+        onClick={()=>void change(token)}>Cancel</button>{" "}
+      <button type="button" className="sq-outline" disabled={disabled||busy} onClick={()=>setPrintId(token.id)}
+        aria-label={`Preview ticket ${tokenLabel(token.token_number)}`}>Preview ticket</button>
     </li>)}</ol>}
+    {selected&&<TicketPreview label={tokenLabel(selected.token_number)} businessDate={businessDate}
+      onClose={()=>setPrintId("")}/>}
     <div className="sq-actions">
       <button type="button" className="sq-primary" disabled={disabled||busy||tokens===null}
         onClick={()=>void change()}>{busy?"Saving.":"Issue general walk-in token"}</button>

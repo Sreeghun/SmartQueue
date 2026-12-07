@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][string]$Python,
-    [ValidateSet('Shift','WaitingRoom')][string]$Scenario = 'Shift',
+    [ValidateSet('Shift','WaitingRoom','Ticket','Kiosk','CounterFloor')][string]$Scenario = 'Shift',
     [switch]$Visible
 )
 $ErrorActionPreference = 'Stop'
@@ -18,6 +18,8 @@ $env:SMARTQUEUE_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToS
 $env:SMARTQUEUE_ENABLE_MOCK_OTP = 'true'
 $env:SMARTQUEUE_MOCK_OTP_CODE = '640625'
 $env:SMARTQUEUE_ACTUAL_SHIFT = '1'
+$env:SMARTQUEUE_PRINTABLE_TICKET = if($Scenario -in @('Ticket','CounterFloor')) {'1'} else {'0'}
+$env:SMARTQUEUE_SHIFT_BUNDLE = if($Scenario -eq 'CounterFloor') {'1'} else {'0'}
 $env:SMARTQUEUE_BROWSER_CHANNEL = 'chrome'
 
 $logs = Join-Path $root '.m1-local'
@@ -53,8 +55,13 @@ try {
     if (!$ready) { throw 'The isolated test API did not report ready.' }
     Push-Location (Join-Path $root 'qa/browser')
     try {
-        $spec = if ($Scenario -eq 'WaitingRoom') {'actual-waiting-room.spec.js'} else {'actual-shift.spec.js'}
-        $playwright = @('test','--',$spec,'--workers','1')
+        $spec = switch($Scenario) {
+            'WaitingRoom' { 'actual-waiting-room.spec.js' }
+            'Kiosk' { 'actual-kiosk.spec.js' }
+            'CounterFloor' { 'actual-shift.spec.js'; 'actual-kiosk.spec.js' }
+            default { 'actual-shift.spec.js' }
+        }
+        $playwright = @('test','--') + @($spec) + @('--workers','1')
         if ($Visible) { $env:SMARTQUEUE_SHIFT_VISIBLE='1'; $playwright += '--headed' }
         & npm.cmd @playwright
         if ($LASTEXITCODE) { throw 'The actual browser shift check did not pass.' }

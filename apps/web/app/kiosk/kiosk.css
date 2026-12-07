@@ -1,0 +1,14 @@
+.wf-kiosk {
+  min-height:100dvh;
+  padding:clamp(1.4rem,6vw,5rem);
+  background:radial-gradient(ellipse at 75% 0%,#302351,#0d0b14 64%);
+  color:#fcf8ff;
+  text-align:center;
+}
+.wf-kiosk h1 {font-size:clamp(2.5rem,8vw,5.4rem);line-height:1.04;margin:.3em 0 .7em}
+.wf-kiosk-card {
+  width:min(100%,44rem);margin-inline:auto;padding:clamp(1.5rem,5vw,3.5rem);
+  background:#221a31;border:1px solid #655580;border-radius:1.25rem;font-size:clamp(1.1rem,3vw,1.6rem);
+}
+.wf-kiosk-card button {min-height:3.4rem;margin-top:1.4rem;padding:.8rem 1.4rem;font-size:1.02em}
+.wf-kiosk-number {display:block;color:#eedbff;font-size:clamp(2rem,8vw,5.7rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}

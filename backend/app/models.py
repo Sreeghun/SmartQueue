@@ -334,6 +334,36 @@ class WaitingRoomGrant(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class KioskGrant(Base):
+    __tablename__ = "kiosk_grants"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "session_id"], ["live_queue_sessions.tenant_id", "live_queue_sessions.id"]),
+        ForeignKeyConstraint(["tenant_id", "enabled_by"], ["tenant_memberships.tenant_id", "tenant_memberships.user_id"]),
+        UniqueConstraint("key_digest", name="uq_kiosk_grant_digest"),
+        CheckConstraint("issued_count >= 0 AND issued_count <= 100", name="ck_kiosk_issued_count"),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    session_id: Mapped[UUID] = mapped_column(primary_key=True)
+    enabled_by: Mapped[UUID] = mapped_column()
+    key_digest: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    issued_count: Mapped[int] = mapped_column(server_default="0")
+
+
+class KioskReceipt(Base):
+    __tablename__ = "kiosk_receipts"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "session_id"], ["kiosk_grants.tenant_id", "kiosk_grants.session_id"]),
+        CheckConstraint("token_number > 0", name="ck_kiosk_receipt_token"),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    session_id: Mapped[UUID] = mapped_column(primary_key=True)
+    request_digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    token_number: Mapped[int] = mapped_column(BigInteger)
+
+
 class LiveQueueToken(CreatedAt, Base):
     __tablename__ = "live_queue_tokens"
     __table_args__ = (

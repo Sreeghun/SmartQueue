@@ -349,6 +349,15 @@ test('reception issues a waiting token without selecting an appointment', async 
   await page.getByText('Waiting tokens for Consultation',{exact:true}).click();
   await page.getByRole('button',{name:'Issue general walk-in token'}).click();
   await expect(page.getByText('Issued waiting token WF-0051.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Preview ticket WF-0051'}).click();
+  const ticket=page.getByRole('dialog',{name:'Walk-in ticket preview'});
+  await expect(ticket.getByText('WF-0051',{exact:true})).toBeVisible();
+  await page.emulateMedia({media:'print'});
+  await expect(page.locator('main.wf-command-main')).toBeHidden();
+  await expect(ticket.getByText('WF-0051',{exact:true})).toBeVisible();
+  await page.emulateMedia({media:'screen'});
+  await ticket.getByRole('button',{name:'Close preview'}).click();
+  await expect(ticket).toHaveCount(0);
   page.once('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'Cancel WF-0051'}).click();
   await expect(page.getByText('No waiting tokens.',{exact:true})).toBeVisible();

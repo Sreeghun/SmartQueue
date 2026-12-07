@@ -578,6 +578,7 @@ def configure_schedule() -> None:
                            allow_credentials=True, expose_headers=["Retry-After"])
     from .counter_api import install_counter_routes
     from .discovery_api import install_discovery_routes
+    from .kiosk_api import install_kiosk_routes
     from .live_queue_api import install_live_queue_routes
     from .staff_api import install_staff_routes
     from .waiting_room_api import install_waiting_room_routes
@@ -587,6 +588,7 @@ def configure_schedule() -> None:
     install_counter_routes(app)
     install_live_queue_routes(app)
     install_waiting_room_routes(app)
+    install_kiosk_routes(app)
     install_schedule_routes(app)
     install_schedule_event_routes(app)
 

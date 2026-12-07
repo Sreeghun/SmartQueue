@@ -18,7 +18,8 @@ schedule_client = booking_fixture
 
 def test_invitation_and_rating_input_are_strict() -> None:
     assert Invite(channel="email", identifier="Example@EXAMPLE.COM", role="manager").identifier == "example@example.com"
-    for invalid in ("owner", "super_admin", "counter_staff"):
+    assert Invite(channel="email", identifier="station@example.com", role="counter_staff").role == "counter_staff"
+    for invalid in ("owner", "super_admin", "customer"):
         with pytest.raises(ValidationError):
             Invite.model_validate({"channel": "email", "identifier": "x@example.com", "role": invalid})
     for invalid in (True, "5", 0, 6):

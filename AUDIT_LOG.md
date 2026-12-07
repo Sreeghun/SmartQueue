@@ -130,3 +130,7 @@ On the disposable PostgreSQL database only, applied migration 0020 and verified 
 ## 2026-12-07: Appointment waitlist intake
 
 Migration 0021 was applied on the disposable database only and showed no schema drift. Targeted PostgreSQL tests checked sold-out options, duplicate and cross-tenant quotas, stale writes, ownership, appointment preservation and protected modes. Live Chrome used three isolated synthetic logins: a customer joined without creating an appointment; another could neither see nor cancel it; staff saw a count with no identity and confirmed that it decreased after cancellation. No offer delivery, slot reservation, production migration or deployment.
+
+## 2026-12-07: Branches and resources
+
+Migration 0022 and drift were checked only on the disposable PostgreSQL database. Both focused real DB tests passed, including tenant isolation, stale versions, and an archive/reactivation race. Strict web lint and production build/types passed. The visible local Chrome owner flow verified persisted branch and resource creation, conflict on archiving a branch with an active resource, correct archive order, and unchanged bookings. The inventory does not yet participate in booking capacity.

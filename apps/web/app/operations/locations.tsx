@@ -1,0 +1,225 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
+import type { Session, Tenant } from "../../lib/schedule-api";
+
+type Branch = {id: string; name: string; timezone: string; active: boolean; version: number};
+type Resource = {id: string; branch_id: string; name: string; kind: string; active: boolean; version: number};
+type Page<T> = {items: T[]; next_cursor: string | null};
+type Props = {tenant: Tenant; session: Session; onExpired: () => void};
+type Save = (path: string, method: "POST" | "PATCH", body: unknown, notice: string) => Promise<boolean>;
+
+const text = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
+const merged = <T extends {id: string},>(previous: T[], incoming: T[]) =>
+  [...new Map([...previous, ...incoming].map(item => [item.id, item])).values()];
+
+function InventoryForm({label, submitLabel, disabled, onSubmit, children}: {
+  label: string; submitLabel: string; disabled: boolean; onSubmit: (data: FormData) => Promise<boolean>; children: ReactNode;
+}) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (disabled) return;
+    const form = event.currentTarget;
+    if (await onSubmit(new FormData(form))) form.reset();
+  }
+  return <form aria-label={label} className="sq-form" onSubmit={submit}>
+    <fieldset disabled={disabled} className="sq-form">{children}
+      <button className="sq-outline" type="submit">{submitLabel}</button>
+    </fieldset>
+  </form>;
+}
+
+function InventoryItem({item, branch, disabled, save}: {
+  item: Branch | Resource; branch?: Branch; disabled: boolean; save: Save;
+}) {
+  const isBranch = "timezone" in item;
+  const label = isBranch ? "branch" : "resource";
+  const path = "/" + (isBranch ? "branches" : "resources") + "/" + encodeURIComponent(item.id);
+  const activationDisabled = !isBranch && !item.active && !branch?.active;
+  return <article className="sq-panel">
+    <div><h4>{item.name}</h4><p>{item.active ? "Active" : "Archived"} / {isBranch ? item.timezone : item.kind}</p></div>
+    <details>
+      <summary>Edit {label}</summary>
+      <InventoryForm label={"Edit " + label + " " + item.name} submitLabel={"Save " + label} disabled={disabled}
+        onSubmit={data => {
+          const name = text(data, "name");
+          const metadataKey = isBranch ? "timezone" : "kind";
+          const metadata = text(data, metadataKey);
+          if (!name || !metadata) return Promise.resolve(false);
+          return save(path, "PATCH", {expected_version: item.version, name, [metadataKey]: metadata},
+            isBranch ? "Branch updated." : "Resource updated.");
+        }}>
+        <label>{isBranch ? "Branch name" : "Resource name"}<input name="name" defaultValue={item.name} required maxLength={120}/></label>
+        {isBranch ? <label>Timezone (IANA)<input name="timezone" defaultValue={item.timezone} required maxLength={128}/></label>
+          : <label>Resource type<input name="kind" defaultValue={item.kind} required maxLength={60}/></label>}
+      </InventoryForm>
+    </details>
+    <button type="button" className="sq-outline" disabled={disabled || activationDisabled}
+      aria-label={(item.active ? "Archive " : "Reactivate ") + label + " " + item.name}
+      onClick={() => void save(path, "PATCH", {expected_version: item.version, active: !item.active},
+        (isBranch ? "Branch " : "Resource ") + (item.active ? "archived." : "reactivated."))}>
+      {item.active ? "Archive " : "Reactivate "}{label}
+    </button>
+    {activationDisabled && <small>Reactivate the branch before reactivating this resource.</small>}
+  </article>;
+}
+
+function Inventory({tenant, session, onExpired}: Props) {
+  const [branches, setBranches] = useState<Page<Branch> | null>(null);
+  const [resources, setResources] = useState<Page<Resource> | null>(null);
+  const [branchId, setBranchId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [opened, setOpened] = useState(false);
+  const inFlight = useRef<AbortController | null>(null);
+  useEffect(() => () => inFlight.current?.abort(), []);
+
+  async function run(task: (signal: AbortSignal) => Promise<void>) {
+    if (inFlight.current) return false;
+    const controller = new AbortController();
+    inFlight.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      await task(controller.signal);
+      return !controller.signal.aborted;
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        if (cause instanceof ApiFailure && cause.status === 401) onExpired();
+        else if (cause instanceof ApiFailure && cause.code === "STALE_VERSION") {
+          setError("This item was changed elsewhere. Refresh the inventory and review the latest details before trying again.");
+        } else if (cause instanceof ApiFailure && cause.code === "LOCATION_NAME_CONFLICT") {
+          setError("That name is already in use. Choose a different name.");
+        } else if (cause instanceof ApiFailure && cause.code === "BRANCH_HAS_ACTIVE_RESOURCES") {
+          setError("Archive this branch's active resources before archiving the branch.");
+        } else if (cause instanceof ApiFailure && cause.code === "BRANCH_INACTIVE") {
+          setError("Reactivate the branch before adding or reactivating resources.");
+        } else {
+          setError(cause instanceof Error ? cause.message : "The inventory request failed.");
+        }
+      }
+      return false;
+    } finally {
+      if (inFlight.current === controller) inFlight.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  function branchPage(cursor: string | null, signal: AbortSignal) {
+    const params = new URLSearchParams({limit: "25"});
+    if (cursor) params.set("cursor", cursor);
+    return request<Page<Branch>>(apiBase, "/branches?" + params, {tenant: tenant.id, sessionRef: session.session_id, signal});
+  }
+
+  function resourcePage(id: string, cursor: string | null, signal: AbortSignal) {
+    const params = new URLSearchParams({limit: "25", branch_id: id});
+    if (cursor) params.set("cursor", cursor);
+    return request<Page<Resource>>(apiBase, "/resources?" + params, {tenant: tenant.id, sessionRef: session.session_id, signal});
+  }
+
+  function loadBranches(cursor: string | null = null) {
+    return run(async signal => {
+      const page = await branchPage(cursor, signal);
+      if (signal.aborted) return;
+      setBranches(previous => ({...page, items: cursor && previous ? merged(previous.items, page.items) : page.items}));
+    });
+  }
+
+  function loadResources(id: string, cursor: string | null = null) {
+    return run(async signal => {
+      const page = await resourcePage(id, cursor, signal);
+      if (signal.aborted) return;
+      setResources(previous => ({...page, items: cursor && previous ? merged(previous.items, page.items) : page.items}));
+    });
+  }
+
+  function refresh() {
+    return run(async signal => {
+      const page = await branchPage(null, signal);
+      const selected = page.items.some(item => item.id === branchId);
+      const detail = selected ? await resourcePage(branchId, null, signal) : null;
+      if (signal.aborted) return;
+      setBranches(page);
+      setResources(detail);
+      if (!selected) setBranchId("");
+    });
+  }
+
+  const save: Save = (path, method, body, message) => {
+    setNotice("");
+    return run(async signal => {
+      const scope = {method, body, tenant: tenant.id, sessionRef: session.session_id, signal};
+      if (path.startsWith("/branches")) {
+        const value = await request<Branch>(apiBase, path, scope);
+        if (!signal.aborted) setBranches(previous => previous ? {...previous, items: merged(previous.items, [value])} : {items: [value], next_cursor: null});
+      } else {
+        const value = await request<Resource>(apiBase, path, scope);
+        if (!signal.aborted) setResources(previous => previous ? {...previous, items: merged(previous.items, [value])} : {items: [value], next_cursor: null});
+      }
+      if (!signal.aborted) setNotice(message);
+    });
+  };
+
+  const branch = branches?.items.find(item => item.id === branchId);
+  return <details className="sq-panel" id="locations-inventory" onToggle={event => {
+    if (event.currentTarget.open && !opened) {setOpened(true); void loadBranches();}
+  }}>
+    <summary>Branches and resources</summary>
+    <p>Manage locations and physical resources. These changes do not move, cancel or reschedule bookings.</p>
+    {error && <p role="alert" className="sq-error">{error}</p>}
+    <p role="status" className="sq-positive">{notice || (busy ? "Updating inventory." : "")}</p>
+    <button type="button" className="sq-outline" disabled={busy} onClick={() => void refresh()}>Refresh inventory</button>
+    {branches && <>
+      <h3>Branches</h3>
+      <InventoryForm label="Create branch" submitLabel="Create branch" disabled={busy} onSubmit={data => {
+        const name = text(data, "name"), timezone = text(data, "timezone");
+        return name && timezone ? save("/branches", "POST", {name, timezone}, "Branch created.") : Promise.resolve(false);
+      }}>
+        <label>Branch name<input name="name" required maxLength={120}/></label>
+        <label>Timezone (IANA)<input name="timezone" required maxLength={128} defaultValue={tenant.timezone} placeholder="Asia/Kolkata"/></label>
+      </InventoryForm>
+      {!branches.items.length && <p>No branches yet.</p>}
+      <div className="sq-list">{branches.items.map(item => <InventoryItem key={item.id + ":" + item.version}
+        item={item} disabled={busy} save={save}/>)}</div>
+      {branches.next_cursor && <button type="button" className="sq-outline" disabled={busy}
+        onClick={() => void loadBranches(branches.next_cursor)}>Load more branches</button>}
+
+      <h3>Resources</h3>
+      <label>Branch for resources<select value={branchId} disabled={busy} onChange={event => {
+        const id = event.target.value;
+        setBranchId(id);
+        setResources(null);
+        setNotice("");
+        if (id) void loadResources(id);
+      }}>
+        <option value="">Choose a branch</option>
+        {branches.items.map(item => <option key={item.id} value={item.id}>
+          {item.name}{item.active ? "" : " (archived)"}
+        </option>)}
+      </select></label>
+      {branch && !branch.active && <p>This branch is archived. Reactivate it before adding or reactivating resources.</p>}
+      {branch && resources && <>
+        {branch.active && <InventoryForm label="Create resource" submitLabel="Create resource" disabled={busy} onSubmit={data => {
+          const name = text(data, "name"), kind = text(data, "kind");
+          return name && kind ? save("/resources", "POST", {branch_id: branch.id, name, kind}, "Resource created.") : Promise.resolve(false);
+        }}>
+          <label>Resource name<input name="name" required maxLength={120}/></label>
+          <label>Resource type<input name="kind" required maxLength={60} placeholder="Room or equipment"/></label>
+        </InventoryForm>}
+        {!resources.items.length && <p>No resources in this branch.</p>}
+        <div className="sq-list">{resources.items.map(item => <InventoryItem key={item.id + ":" + item.version}
+          item={item} branch={branch} disabled={busy} save={save}/>)}</div>
+        {resources.next_cursor && <button type="button" className="sq-outline" disabled={busy}
+          onClick={() => void loadResources(branch.id, resources.next_cursor)}>Load more resources</button>}
+      </>}
+    </>}
+  </details>;
+}
+
+export function LocationsStudio(props: Props) {
+  if (!["owner", "manager"].includes(props.tenant.role)) return null;
+  return <Inventory key={props.tenant.id + ":" + props.session.session_id} {...props}/>;
+}

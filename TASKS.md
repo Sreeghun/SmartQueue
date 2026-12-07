@@ -117,3 +117,8 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 
 - Customers may join a service and business-local date, including sold-out services, and cancel their own entry. Staff can view a scoped count without customer contact details. Joining does not hold a slot, book, or notify. Expiring offers remain open.
 - Migration 0021 and drift verified on disposable PostgreSQL. Three waitlist scenarios, strict web lint/build/types, 19 unit tests, 17 standard Chrome tests, and the live real-API Chrome privacy, join and cancellation scenario passed.
+
+## Phase 1: Branch and resource inventory
+
+- Owners and managers can create and edit branches and equipment, then archive or reactivate them without altering availability or bookings. An active resource prevents archiving its branch. Staff and customers cannot access this private inventory unless their role permits it.
+- Migration 0022, drift, two PostgreSQL authorization and concurrency tests, strict web lint/build/types, and the live Chrome create/archive workflow passed. Scheduling based on branch and resource capacity remains open.

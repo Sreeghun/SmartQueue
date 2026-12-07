@@ -97,6 +97,45 @@ class Service(CreatedAt, Base):
     mode_version: Mapped[int] = mapped_column(server_default="1")
 
 
+class BusinessBranch(CreatedAt, Base):
+    __tablename__ = "business_branches"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_business_branch_tenant"),
+        UniqueConstraint("tenant_id", "name_key", name="uq_business_branch_name"),
+        CheckConstraint("length(trim(name)) > 0 AND length(trim(name_key)) > 0 AND length(trim(timezone)) > 0",
+                        name="ck_business_branch_values"),
+        CheckConstraint("version > 0", name="ck_business_branch_version"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    name: Mapped[str] = mapped_column(String(120))
+    name_key: Mapped[str] = mapped_column(String(360))
+    timezone: Mapped[str] = mapped_column(String(128))
+    active: Mapped[bool] = mapped_column(server_default="true")
+    version: Mapped[int] = mapped_column(server_default="1")
+
+
+class BusinessResource(CreatedAt, Base):
+    __tablename__ = "business_resources"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "branch_id"], ["business_branches.tenant_id", "business_branches.id"]),
+        UniqueConstraint("tenant_id", "branch_id", "name_key", name="uq_business_resource_name"),
+        CheckConstraint("length(trim(name)) > 0 AND length(trim(name_key)) > 0 AND length(trim(kind)) > 0",
+                        name="ck_business_resource_values"),
+        CheckConstraint("version > 0", name="ck_business_resource_version"),
+        Index("ix_business_resources_tenant_id", "tenant_id", "id"),
+        Index("ix_business_resources_branch_id", "tenant_id", "branch_id", "id"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column()
+    branch_id: Mapped[UUID] = mapped_column()
+    name: Mapped[str] = mapped_column(String(120))
+    name_key: Mapped[str] = mapped_column(String(360))
+    kind: Mapped[str] = mapped_column(String(60))
+    active: Mapped[bool] = mapped_column(server_default="true")
+    version: Mapped[int] = mapped_column(server_default="1")
+
+
 class AppointmentWaitlist(CreatedAt, Base):
     __tablename__ = "appointment_waitlist"
     __table_args__ = (

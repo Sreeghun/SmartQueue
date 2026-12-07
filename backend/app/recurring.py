@@ -11,6 +11,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from .appointment_closures import closure_days, hits_closure, window_days
 from .models import Professional, RecurringSchedule, ScheduleSlot, Service, Tenant
 from .service_capacity import effective_walk_in_frequency
 from .schemas import ApiSchema
@@ -104,13 +105,20 @@ def materialize(db: Session, rule: RecurringSchedule, tenant: Tenant,
     """Caller holds tenant row lock. Existing intervals are never changed or removed."""
     policy = RecurringPolicy.model_validate(rule.policy)
     policy = policy.model_copy(update={"walk_in_every": effective_walk_in_frequency(service.mode, policy.walk_in_every)})
-    planned, skipped = plan_rolling(policy, now, ZoneInfo(tenant.timezone), service.duration_min)
+    zone = ZoneInfo(tenant.timezone)
+    planned, skipped = plan_rolling(policy, now, zone, service.duration_min)
     created = existing = conflicts = 0
     if planned:
+        first, last = window_days(planned[0][0], planned[-1][1], zone)
+        closed = closure_days(db, tenant.id, first, last)
+        closed_start_days: set[date] = set()
         occupied = list(db.scalars(occupied_slots(
             tenant.id, rule.professional_id, rule.resource_id, planned[0][0], planned[-1][1],
         )))
         for start, end, allocation in planned:
+            if allocation == "appointment" and hits_closure(start, end, zone, closed):
+                closed_start_days.add(start.astimezone(zone).date())
+                continue
             matches = [slot for slot in occupied if overlaps(start, end, slot.starts_at, slot.ends_at)]
             if matches:
                 if len(matches) == 1 and same_slot(
@@ -127,6 +135,7 @@ def materialize(db: Session, rule: RecurringSchedule, tenant: Tenant,
                                 duration_min=service.duration_min, buffer_min=policy.buffer_min,
                                 allocation=allocation, published=allocation == "appointment"))
             created += 1
+        skipped += len(closed_start_days)
     rule.created = created
     rule.existing = existing
     rule.conflicts = conflicts

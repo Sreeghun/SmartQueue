@@ -161,3 +161,27 @@ test('receptionist cannot open a restricted workspace tab by deep link',async({p
   await expect(page).toHaveURL(/\/operations\?tab=reception$/);
   await activePanel(page,tabs.find(tab=>tab.id==='reception'));
 });
+
+test('owner closes and reopens a date explicitly in Configuration',async({page})=>{
+  const {tenant}=await workspaceFixture(page,'owner');
+  const day=new Date(Date.now()+86400000).toISOString().slice(0,10);
+  let closed=false;
+  await page.route('**/api/v1/schedule/appointment-closures**',async route=>{
+    const req=route.request();
+    expect(req.headers()['x-tenant-id']).toBe(tenant.id);
+    if(req.method()==='GET')return route.fulfill({json:{days:closed?[day]:[],timezone:'Asia/Kolkata'}});
+    if(req.method()==='PUT')expect(req.postDataJSON()).toEqual({day});
+    if(req.method()==='DELETE')expect(new URL(req.url()).pathname).toMatch(new RegExp('/'+day+'$'));
+    closed=req.method()==='PUT';
+    return route.fulfill({json:{day,closed}});
+  });
+  await page.goto('/operations?tab=configuration');
+  await page.getByText('Appointment closures',{exact:true}).click();
+  await expect(page.getByText('Existing appointments stay booked.',{exact:false})).toBeVisible();
+  await page.getByLabel(/Close appointment date/).fill(day);
+  await page.getByRole('button',{name:'Close date for new appointments'}).click();
+  await expect(page.getByText('Date closed for new appointments.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Reopen '+day,exact:true}).click();
+  await expect(page.getByText('Date reopened for new appointments.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Reopen '+day,exact:true})).toHaveCount(0);
+});

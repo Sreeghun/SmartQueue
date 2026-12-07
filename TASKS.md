@@ -1,5 +1,9 @@
 # Foundation task board
 
+## Phase 1: Appointment closure dates
+
+- Implemented and verified: owners and managers can close and reopen business-local appointment dates in Configuration. Existing reservations and walk-ins are unaffected. Phone acceptance remains deferred.
+
 Primary integration checkout: `D:\SmartQueue-AI` on `master`. M1 is integrated and in acceptance review. Column hashes identify the reviewed source worktree tips and key integration checkpoints.
 
 | ID | Worktree branch | Source tip | Implementation and evidence | Status |

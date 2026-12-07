@@ -1,5 +1,9 @@
 # API contract
 
+## Phase 1 appointment closures
+
+`GET`, `PUT`, and `DELETE /api/v1/schedule/appointment-closures` list, close, and reopen appointment dates for an authorized owner or manager. Closure dates use the business timezone. Overlapping appointment slots cannot be newly booked, moved into, or claimed from an offer. Existing reservations remain valid; reopening restores otherwise eligible capacity. Walk-ins are unaffected. Manual slot batches fail atomically if they include closed appointment time; recurring generation skips closed time.
+
 The [approved OpenAPI baseline](docs/openapi.draft.json) defines the shared schemas used by the generated TypeScript client types. FastAPI exposes the currently implemented subset at `/openapi.json`.
 
 ## Implemented M1 routes

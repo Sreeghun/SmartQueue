@@ -1,5 +1,9 @@
 # Data model
 
+## Appointment closures
+
+Alembic revision `0025_appointment_closures` adds `appointment_closures`, keyed by tenant and business-local date. Booking logic treats slot intervals as half-open: a slot ending at midnight does not overlap the next date. Closing and reopening do not modify existing reservations.
+
 ## Applied M1 migration
 
 Alembic revision [`0001_tenant_auth`](backend/migrations/versions/0001_tenant_auth.py) creates these PostgreSQL tables:

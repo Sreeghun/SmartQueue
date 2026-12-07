@@ -11,6 +11,7 @@ from sqlalchemy import and_, case, exists, func, select, update
 from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql.selectable import Exists
 
+from .appointment_closures import appointment_closed
 from .appointment_waitlist_api import APPOINTMENT_MODES, PATH, _user_lock_hash
 from .models import (
     AppointmentOffer, AppointmentWaitlist, BusinessBranch, Professional, ScheduleBooking, ScheduleSlot, Service, Tenant,
@@ -140,6 +141,8 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
             Professional.tenant_id == tenant_id, Professional.id == slot.professional_id, Professional.active))
         if (not service.active or service.mode not in APPOINTMENT_MODES or professional is None
                 or not slot.published or slot.allocation != "appointment" or slot.starts_at <= now):
+            raise unavailable()
+        if appointment_closed(db, tenant, slot.starts_at, slot.ends_at):
             raise unavailable()
         held = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.tenant_id == tenant_id,
             ScheduleSlot.id == slot.id, live_offer_for_slot(now)))

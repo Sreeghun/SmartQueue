@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import exists, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
+from .appointment_closures import appointment_closed, closure_days, closure_for_slot, hits_closure, window_days
 from .appointment_offers import live_offer_for_slot, lock_offer_customer, offer_booking_snapshot
 from .live_queue_api import require_queue_service
 from .service_capacity import allocation_allowed, effective_walk_in_frequency
@@ -245,7 +246,9 @@ def install_schedule_routes(app: FastAPI) -> None:
             select(ScheduleSlot.id).where(ScheduleSlot.id == slot.id,
                                           live_offer_for_slot(now, exclude_offer_id=exclude_offer_id))) is not None
         branch = db.get(BusinessBranch, slot.branch_id) if slot.branch_id is not None else None
-        return make_slot_view(slot, tenant, professional, service, bool(taken or held),
+        closed = not taken and not held and slot.allocation == "appointment" and appointment_closed(
+            db, tenant, slot.starts_at, slot.ends_at)
+        return make_slot_view(slot, tenant, professional, service, bool(taken or held or closed),
                               projection or estimate(db, slot), now, branch.name if branch else None)
 
     def slot_views(db: Session, rows: list[ScheduleSlot]) -> list[SlotView]:
@@ -272,8 +275,9 @@ def install_schedule_routes(app: FastAPI) -> None:
             active.setdefault((s.tenant_id, s.professional_id), []).append(ForecastItem(
                 str(b.id), s.starts_at, s.duration_min, s.buffer_min, b.actual_start, b.expected_end))
         now = datetime.now(UTC)
-        taken.update(db.scalars(select(ScheduleSlot.id).where(
-            ScheduleSlot.id.in_({s.id for s in rows if s.allocation == "appointment"}), live_offer_for_slot(now))))
+        taken.update(db.scalars(select(ScheduleSlot.id).join(Tenant, Tenant.id == ScheduleSlot.tenant_id).where(
+            ScheduleSlot.id.in_({s.id for s in rows if s.allocation == "appointment"}),
+            live_offer_for_slot(now) | closure_for_slot())))
         result = []
         for slot in rows:
             items = active.get((slot.tenant_id, slot.professional_id), [])
@@ -313,7 +317,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                            .where(ScheduleSlot.published, ScheduleSlot.allocation == "appointment",
                                   ScheduleSlot.starts_at > now, Tenant.status == "active",
                                   Service.active, Service.mode != "queue_only", Professional.active,
-                                  ~live_offer_for_slot(now),
+                                  ~live_offer_for_slot(now), ~closure_for_slot(),
                                   ~exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
                                                   ScheduleBooking.status.not_in(RELEASED))))
         if tenant_id is not None:
@@ -500,6 +504,12 @@ def install_schedule_routes(app: FastAPI) -> None:
         future = [(start, end, allocation) for start, end, allocation in planned if start > now]
         if not future:
             raise error(422, "INVALID_SCHEDULE", "No future intervals fit the selected working hours.")
+        zone = ZoneInfo(tenant.timezone)
+        first, last = window_days(future[0][0], future[-1][1], zone)
+        closed = closure_days(db, tenant_id, first, last)
+        if any(allocation == "appointment" and hits_closure(start, end, zone, closed)
+               for start, end, allocation in future):
+            raise error(409, "APPOINTMENT_DATE_CLOSED", "The batch includes a closed appointment date.")
         existing = list(db.scalars(occupied_slots(tenant_id, professional.id, payload.resource_id,
                                                  future[0][0], future[-1][1])))
         created = reused = 0
@@ -557,6 +567,8 @@ def install_schedule_routes(app: FastAPI) -> None:
         if not allocation_allowed(service.mode, payload.allocation):
             raise error(409, "SERVICE_MODE_CONFLICT", "This type of slot is unavailable for the current service mode.")
         end = start + timedelta(minutes=service.duration_min + payload.buffer_min)
+        if payload.allocation == "appointment" and appointment_closed(db, tenant_lock(db, tenant_id), start, end):
+            raise error(409, "APPOINTMENT_DATE_CLOSED", "This appointment date is closed.")
         conflict = db.scalar(select(occupied_slots(tenant_id, professional.id, payload.resource_id, start, end).exists()))
         if conflict:
             raise error(409, "OVERLAPPING_SLOT", "The professional or resource already has a reserved interval.")

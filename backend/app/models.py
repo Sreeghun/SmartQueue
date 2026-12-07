@@ -214,6 +214,12 @@ class Professional(CreatedAt, Base):
     active: Mapped[bool] = mapped_column(server_default="true")
 
 
+class AppointmentClosure(Base):
+    __tablename__ = "appointment_closures"
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+
+
 class ScheduleSlot(CreatedAt, Base):
     __tablename__ = "schedule_slots"
     __table_args__ = (

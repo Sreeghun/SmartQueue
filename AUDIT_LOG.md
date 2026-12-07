@@ -1,5 +1,10 @@
 # SmartQueue AI audit log
 
+## 2026-12-07 - Business-local appointment closures
+
+- Verified migration 0025 and schema drift against isolated PostgreSQL; Ruff, mypy, and seven targeted backend tests passed. Tests cover tenant separation, roles, existing reservations, offers, rolling schedules, and midnight boundaries.
+- Web lint and production build passed. Chrome verified closing and reopening a date in Configuration. No change was applied to the development database.
+
 ## 2026-12-07 — GitHub branch publication
 
 - Reviewed the committed `development/scheduling-increment` branch against `origin/master`; `git diff --check` passed, and the committed-file scan found no matches for checked private-key, AWS key, GitHub token, or API-key formats.

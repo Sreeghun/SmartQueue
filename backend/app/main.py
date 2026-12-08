@@ -24,11 +24,6 @@ from sqlalchemy.orm import Session
 
 from .database_admission import DatabaseAdmission, DatabaseAdmissionMiddleware
 from .environment import runtime_environment
-from .security import response_security_headers
-from .web_session import (
-    SESSION_HEADER, WEB_HEADER, browser_request_allowed, valid_session_token,
-    web_cookie_name, web_cookie_secure,
-)
 from .models import AccessSession, Membership, OtpChallenge, Service, Tenant, User
 from .schemas import (
     Challenge,
@@ -44,6 +39,15 @@ from .schemas import (
     TenantResponse,
     Verify,
     WebSessionResponse,
+)
+from .security import response_security_headers
+from .web_session import (
+    SESSION_HEADER,
+    WEB_HEADER,
+    browser_request_allowed,
+    valid_session_token,
+    web_cookie_name,
+    web_cookie_secure,
 )
 
 API = "/api/v1"
@@ -576,12 +580,13 @@ def configure_schedule() -> None:
     if os.environ.get("SMARTQUEUE_ENV") == "development":
         app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:3000", "http://localhost:3000",
                                                         "http://127.0.0.1:8081", "http://localhost:8081"],
-                           allow_methods=["GET", "POST", "PATCH"],
+                           allow_methods=["GET", "POST", "PATCH", "PUT"],
                            allow_headers=["Authorization", "Content-Type", "X-Tenant-ID", "Idempotency-Key",
                                           WEB_HEADER, SESSION_HEADER],
                            allow_credentials=True, expose_headers=["Retry-After", "X-Media-Preview-Token"])
     from .appointment_closures import install_appointment_closure_routes
     from .appointment_offers import install_appointment_offer_routes
+    from .appointment_queue_policy import install_appointment_queue_policy_routes
     from .appointment_recovery import install_appointment_recovery_routes
     from .appointment_waitlist_api import install_appointment_waitlist_routes
     from .counter_api import install_counter_routes
@@ -592,6 +597,7 @@ def configure_schedule() -> None:
     from .locations_api import install_location_routes
     from .media_intake_api import install_media_intake_routes
     from .media_review_api import install_private_media_review_routes
+    from .privileged_mfa_enrollment_api import install_privileged_mfa_routes
     from .service_mode_api import install_service_mode_routes
     from .staff_api import install_staff_routes
     from .ticket_reference_api import install_ticket_reference_routes
@@ -609,6 +615,8 @@ def configure_schedule() -> None:
     install_location_routes(app)
     install_media_intake_routes(app)
     install_private_media_review_routes(app)
+    install_privileged_mfa_routes(app)
+    install_appointment_queue_policy_routes(app)
     install_service_mode_routes(app)
     install_waiting_room_routes(app)
     install_kiosk_routes(app)

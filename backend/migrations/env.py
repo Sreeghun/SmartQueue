@@ -4,7 +4,8 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 from sqlalchemy.engine import make_url
 
-from app import privileged_mfa_store  # noqa: F401  # Register isolated MFA Core tables.
+from app import appointment_queue_policy  # noqa: F401  # Register isolated policy table.
+from app import privileged_mfa_challenges, privileged_mfa_store  # noqa: F401  # Register isolated MFA Core tables.
 from app.models import Base
 
 value = os.environ.get("DATABASE_URL", "")

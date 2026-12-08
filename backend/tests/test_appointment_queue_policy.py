@@ -1,0 +1,114 @@
+"""Tenant policy, booking transitions and fairness on disposable PostgreSQL."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import schedule_api
+from app.appointment_queue_policy import PATH
+from app.models import WorkspaceAudit
+from test_appointment_check_in import staff_session
+from test_customer_reschedule import book, slot
+from test_schedule_api import login, schedule_client as schedule_fixture, setup
+
+schedule_client = schedule_fixture
+
+
+def settings(arrival: int = 10, recovery: int = 10, version: int = 1) -> dict:
+    return {"arrival_grace_minutes": arrival, "business_recovery_grace_minutes": recovery, "version": version}
+
+
+def request(arrival: int, recovery: int, version: int = 1) -> dict:
+    payload = settings(arrival, recovery, version)
+    payload["expected_version"] = payload.pop("version")
+    return payload
+
+
+def test_owner_manager_scoped_policy_versions_and_audit(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    other_owner, _ = setup(c)
+    manager = staff_session(c, owner, "manager")
+    receptionist = staff_session(c, owner, "receptionist")
+    outsider = login(c) | {"X-Tenant-ID": owner["X-Tenant-ID"]}
+    assert c.get(PATH).status_code == 401
+    assert c.get(PATH, headers=outsider).status_code == 404
+    assert c.get(PATH, headers=receptionist).status_code == 403
+    assert c.put(PATH, headers=receptionist, json=request(20, 30)).status_code == 403
+    assert c.get(PATH, headers=owner).json() == settings()
+    assert c.get(PATH, headers=owner).headers["Cache-Control"] == "no-store"
+    assert c.put(PATH, headers=owner, json=request(10, 10)).json() == settings()
+    for body in (request(4, 10), request(20, 9), request(121, 120), request(5, 121)):
+        assert c.put(PATH, headers=owner, json=body).status_code == 422
+
+    def write(actor: dict, body: dict) -> int:
+        return c.put(PATH, headers=actor, json=body).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = [pool.submit(write, owner, request(5, 30)), pool.submit(write, manager, request(20, 120))]
+        assert sorted(result.result() for result in results) == [200, 409]
+    effective = c.get(PATH, headers=manager).json()
+    assert effective in (settings(5, 30, 2), settings(20, 120, 2))
+    assert c.get(PATH, headers=other_owner).json() == settings()
+    assert c.put(PATH, headers=manager, json=request(30, 40, 2)).json() == settings(30, 40, 3)
+    with Session(c.app.state.engine) as db:
+        audit = list(db.scalars(select(WorkspaceAudit).where(
+            WorkspaceAudit.tenant_id == UUID(owner["X-Tenant-ID"]),
+            WorkspaceAudit.action == "appointment_queue_policy_updated",
+        ).order_by(WorkspaceAudit.created_at)))
+        assert [entry.detail for entry in audit] == [
+            {"before": settings(), "after": effective},
+            {"before": effective, "after": settings(30, 40, 3)},
+        ]
+
+
+def action(c: TestClient, owner: dict, booking_id: str, transition: str, version: int = 1):
+    return c.patch(f"/api/v1/schedule/reception-bookings/{booking_id}", headers=owner,
+                   json={"action": transition, "expected_version": version})
+
+
+def test_default_and_custom_timing_do_not_penalize_business_delay(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    default_owner, default_ids = setup(c)
+    custom_owner, custom_ids = setup(c)
+    customer = login(c)
+    later_customer = login(c)
+    now = datetime.now(UTC)
+    target = now + timedelta(hours=4)
+    earlier = target - timedelta(hours=2)
+    default_booking = book(c, customer, slot(c, default_owner, default_ids, target))
+    earlier_booking = book(c, customer, slot(c, custom_owner, custom_ids, earlier))
+    custom_booking = book(c, later_customer, slot(c, custom_owner, custom_ids, target))
+
+    class Clock(datetime):
+        at: datetime
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.at if tz is None else cls.at.astimezone(tz)
+
+    Clock.at = now
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    assert c.put(PATH, headers=custom_owner, json=request(5, 30)).status_code == 200
+    assert c.get("/api/v1/schedule/bookings", headers=later_customer).json()[0]["status"] == "confirmed"
+    Clock.at = target + timedelta(minutes=4)
+    assert action(c, custom_owner, custom_booking["id"], "no_show").json()["code"] == "INVALID_TRANSITION"
+    Clock.at = target + timedelta(minutes=5)
+    assert action(c, custom_owner, custom_booking["id"], "no_show").json()["code"] == "BUSINESS_DELAY"
+    assert action(c, custom_owner, earlier_booking["id"], "check_in").status_code == 200
+    assert action(c, custom_owner, earlier_booking["id"], "start", 2).status_code == 200
+    assert action(c, custom_owner, earlier_booking["id"], "complete", 3).status_code == 200
+    Clock.at = target + timedelta(minutes=9)
+    assert action(c, default_owner, default_booking["id"], "no_show").json()["code"] == "INVALID_TRANSITION"
+    Clock.at = target + timedelta(minutes=10)
+    assert action(c, default_owner, default_booking["id"], "no_show").json()["status"] == "no_show"
+    Clock.at = target + timedelta(minutes=34)
+    assert action(c, custom_owner, custom_booking["id"], "no_show").json()["code"] == "BUSINESS_DELAY"
+    Clock.at = target + timedelta(minutes=35)
+    assert action(c, custom_owner, custom_booking["id"], "no_show").json()["status"] == "no_show"

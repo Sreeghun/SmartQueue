@@ -1,0 +1,221 @@
+"""Real HTTP and PostgreSQL coverage using only synthetic MFA credentials."""
+
+import base64
+import hashlib
+import hmac
+import os
+import secrets
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pyotp
+import pytest
+import sqlalchemy as sa
+from fastapi.testclient import TestClient
+from sqlalchemy.engine import Engine
+
+from app.main import app
+from app.models import AccessSession, Membership, Tenant, User
+from app.privileged_mfa_challenges import challenges
+from app.privileged_mfa_enrollment_api import install_privileged_mfa_routes
+from app.privileged_mfa_store import factors
+
+BASE = "/api/v1/privileged-mfa"
+FIXTURE_KEY = "58" * 32
+FIXTURE_SESSION_KEY = "synthetic_session_test_key_not_for_use"
+FIXTURE_IDENTITY_CODE = "178582"
+
+
+class Setup:
+    def __init__(self, engine: Engine, client: TestClient) -> None:
+        self.engine, self.client = engine, client
+        self.user, self.tenant, self.other_tenant = uuid4(), uuid4(), uuid4()
+        self.identity = self.user.hex * 2
+        self.token, self.other_token = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        self.session, self.other_session = uuid4(), uuid4()
+        now = datetime.now(UTC)
+        with engine.begin() as conn:
+            conn.execute(sa.insert(User).values(
+                id=self.user, identity_digest=self.identity, verified_at=now - timedelta(days=7),
+            ))
+            conn.execute(sa.insert(Tenant), [
+                {"id": tenant, "name": "Synthetic", "slug": tenant.hex,
+                 "timezone": "UTC", "category": "test"}
+                for tenant in (self.tenant, self.other_tenant)
+            ])
+            conn.execute(sa.insert(Membership), [
+                {"tenant_id": tenant, "user_id": self.user, "role": "owner"}
+                for tenant in (self.tenant, self.other_tenant)
+            ])
+            conn.execute(sa.insert(AccessSession), [
+                {"id": sid, "user_id": self.user, "expires_at": now + timedelta(minutes=10),
+                 "token_digest": hmac.new(
+                     FIXTURE_SESSION_KEY.encode(), f"session:{token}".encode(), hashlib.sha256
+                 ).hexdigest()}
+                for sid, token in [(self.session, self.token), (self.other_session, self.other_token)]
+            ])
+        self.headers = {"Authorization": "Bearer " + self.token, "X-Tenant-ID": str(self.tenant)}
+
+    def challenge(self, purpose: str = "enroll") -> str:
+        response = self.client.post(BASE + "/challenges", headers=self.headers, json={"purpose": purpose})
+        assert response.status_code == 202
+        return str(response.json()["challenge_id"])
+
+
+@pytest.fixture
+def setup(monkeypatch: pytest.MonkeyPatch) -> Iterator[Setup]:
+    raw = os.environ.get("MFA_TEST_DATABASE_URL")
+    if not raw:
+        pytest.skip("Requires the dedicated local MFA PostgreSQL test cluster")
+    url = sa.engine.make_url(raw)
+    assert url.drivername == "postgresql+psycopg"
+    assert url.host == "127.0.0.1" and url.port == 55463 and not url.query
+    assert url.database == "winterfell_privileged_mfa_test"
+    monkeypatch.setenv("DATABASE_URL", raw)
+    monkeypatch.setenv("SMARTQUEUE_ENV", "test")
+    monkeypatch.setenv("SMARTQUEUE_SECRET", FIXTURE_SESSION_KEY)
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_PRIVILEGED_MFA_TEST", "true")
+    monkeypatch.setenv("SMARTQUEUE_MFA_TEST_KEY", FIXTURE_KEY)
+    monkeypatch.setenv("SMARTQUEUE_MFA_TEST_IDENTITY_CODE", FIXTURE_IDENTITY_CODE)
+    monkeypatch.delenv("SMARTQUEUE_ENABLE_MOCK_OTP", raising=False)
+    engine = sa.create_engine(url, hide_parameters=True)
+    install_privileged_mfa_routes(app)
+    try:
+        with TestClient(app, base_url="https://winterfell.test") as client:
+            yield Setup(engine, client)
+    finally:
+        engine.dispose()
+
+
+def test_active_owner_requires_fresh_identity_and_authenticator_code(setup: Setup) -> None:
+    s = setup
+    challenge_id = s.challenge()
+    code_payload = {"challenge_id": challenge_id, "code": FIXTURE_IDENTITY_CODE}
+    assert s.client.post(BASE + "/confirm", headers=s.headers, json=code_payload).status_code == 401
+    identity = s.client.post(BASE + "/identity", headers=s.headers, json=code_payload)
+    assert identity.status_code == 200 and "no-store" in identity.headers["Cache-Control"]
+    setup_key = identity.json()["setup_key"]
+    assert s.client.post(BASE + "/identity", headers=s.headers, json=code_payload).status_code == 401
+    totp = pyotp.TOTP(setup_key)
+    bad = next(code for code in ("000000", "111111", "222222") if code not in {
+        totp.now(), totp.at(datetime.now(UTC) - timedelta(seconds=30)),
+    })
+    assert s.client.post(BASE + "/confirm", headers=s.headers, json={
+        **code_payload, "code": bad,
+    }).status_code == 401
+    with s.engine.connect() as conn:
+        assert conn.scalar(sa.select(factors.c.version).where(factors.c.user_id == s.user)) is None
+    confirm = s.client.post(BASE + "/confirm", headers=s.headers, json={
+        **code_payload, "code": totp.now(),
+    })
+    assert confirm.status_code == 200 and confirm.json() == {"status": "enrolled"}
+    assert s.client.post(BASE + "/confirm", headers=s.headers, json=code_payload).status_code == 401
+    assert s.client.post(BASE + "/challenges", headers=s.headers, json={
+        "purpose": "enroll",
+    }).status_code == 409
+    with s.engine.connect() as conn:
+        encrypted, counter = conn.execute(sa.select(
+            factors.c.sealed_payload, factors.c.last_counter,
+        ).where(factors.c.user_id == s.user)).one()
+        persisted = conn.execute(sa.select(
+            challenges.c.pending_payload, challenges.c.totp_attempts,
+        ).where(challenges.c.id == challenge_id)).one()
+    assert encrypted.startswith(b"WF1") and base64.b32decode(setup_key) not in encrypted
+    assert counter is not None and persisted == (None, 1)
+
+
+def test_identity_proof_is_bound_to_actual_business_session_and_account_digest(setup: Setup) -> None:
+    s = setup
+    challenge_id = s.challenge()
+    payload = {"challenge_id": challenge_id, "code": FIXTURE_IDENTITY_CODE}
+    for headers in [
+        {**s.headers, "X-Tenant-ID": str(s.other_tenant)},
+        {**s.headers, "Authorization": "Bearer " + s.other_token},
+    ]:
+        assert s.client.post(BASE + "/identity", headers=headers, json=payload).status_code == 401
+    assert s.client.post(BASE + "/identity", headers=s.headers, json={
+        **payload, "identity": "claimed-by-client",
+    }).status_code == 422
+    with s.engine.begin() as conn:
+        conn.execute(sa.update(User).where(User.id == s.user).values(identity_digest=uuid4().hex * 2))
+    assert s.client.post(BASE + "/identity", headers=s.headers, json=payload).status_code == 401
+
+
+def test_scoped_reverification_discloses_no_key_and_cannot_enroll(setup: Setup) -> None:
+    s = setup
+    payload = {"challenge_id": s.challenge("reverify"), "code": FIXTURE_IDENTITY_CODE}
+    response = s.client.post(BASE + "/identity", headers=s.headers, json=payload)
+    assert response.status_code == 200 and set(response.json()) == {"verified_until"}
+    assert s.client.post(BASE + "/identity", headers=s.headers, json=payload).status_code == 401
+    assert s.client.post(BASE + "/confirm", headers=s.headers, json=payload).status_code == 401
+
+
+def test_attempt_limits_expiry_and_lost_owner_permission(setup: Setup) -> None:
+    s = setup
+    challenge_id = s.challenge()
+    payload = {"challenge_id": challenge_id, "code": FIXTURE_IDENTITY_CODE}
+    assert s.client.post(BASE + "/challenges", headers=s.headers, json={
+        "purpose": "reverify",
+    }).status_code == 429
+    for _ in range(5):
+        assert s.client.post(BASE + "/identity", headers=s.headers, json={
+            **payload, "code": "000000",
+        }).status_code == 401
+    assert s.client.post(BASE + "/identity", headers=s.headers, json=payload).status_code == 401
+    with s.engine.begin() as conn:
+        conn.execute(sa.update(challenges).where(challenges.c.id == challenge_id).values(
+            identity_attempts=0, created_at=sa.func.now() - timedelta(minutes=8),
+            expires_at=sa.func.now() - timedelta(minutes=3),
+        ))
+    assert s.client.post(BASE + "/identity", headers=s.headers, json=payload).status_code == 401
+    with s.engine.begin() as conn:
+        conn.execute(sa.update(Membership).where(
+            Membership.user_id == s.user, Membership.tenant_id == s.tenant,
+        ).values(role="manager"))
+    assert s.client.post(BASE + "/challenges", headers=s.headers, json={
+        "purpose": "reverify",
+    }).status_code == 403
+
+
+def test_web_mutations_require_existing_origin_and_session_reference(setup: Setup) -> None:
+    s = setup
+    s.client.cookies.set("__Host-wf_session", s.token)
+    headers = {
+        "X-Tenant-ID": str(s.tenant), "X-Winterfell-Web": "1",
+        "X-Winterfell-Session": str(s.session),
+    }
+    payload = {"purpose": "reverify"}
+    assert s.client.post(BASE + "/challenges", headers={**headers, "Origin": "https://wrong.test"},
+                         json=payload).status_code == 403
+    valid = {**headers, "Origin": "https://winterfell.test"}
+    assert s.client.post(BASE + "/challenges", headers={**valid, "X-Winterfell-Session": str(uuid4())},
+                         json=payload).status_code == 401
+    assert s.client.post(BASE + "/challenges", headers=valid, json=payload).status_code == 202
+
+
+def test_configuration_fails_closed_without_delivery_key_and_in_production(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = setup
+    monkeypatch.delenv("SMARTQUEUE_MFA_TEST_KEY")
+    payload = {"purpose": "enroll"}
+    first = s.client.post(BASE + "/challenges", headers=s.headers, json=payload)
+    assert first.status_code == 503
+    monkeypatch.setenv("SMARTQUEUE_MFA_TEST_KEY", FIXTURE_KEY)
+    monkeypatch.setenv("SMARTQUEUE_ENV", "production")
+    denied = s.client.post(BASE + "/challenges", headers=s.headers, json=payload)
+    assert denied.status_code == 404
+
+
+def test_concurrent_identity_submissions_return_setup_once(setup: Setup) -> None:
+    s = setup
+    payload = {"challenge_id": s.challenge(), "code": FIXTURE_IDENTITY_CODE}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        responses = list(pool.map(
+            lambda _: s.client.post(BASE + "/identity", headers=s.headers, json=payload),
+            range(4),
+        ))
+    assert sorted(response.status_code for response in responses) == [200, 401, 401, 401]
+    assert sum("setup_key" in response.json() for response in responses) == 1

@@ -13,6 +13,7 @@ from sqlalchemy import exists, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from .appointment_closures import appointment_closed, closure_days, closure_for_slot, hits_closure, window_days
+from .appointment_queue_policy import QueuePolicyView, appointment_queue_policy
 from .appointment_offers import live_offer_for_slot, lock_offer_customer, offer_booking_snapshot
 from .dependent_profiles import DependentView, customer_booking_lock
 from .group_booking_policy import (
@@ -1618,7 +1619,11 @@ def install_schedule_routes(app: FastAPI) -> None:
                    "booking_id": str(b.id), "version": token.version})
         elif action == "cancel" and b.status in ("confirmed", "checked_in"):
             b.status = "cancelled"
-        elif action == "no_show" and b.status == "confirmed" and now >= slot.starts_at + timedelta(minutes=10):
+        elif action == "no_show" and b.status == "confirmed":
+            policy = (appointment_queue_policy(db, selected_tenant) if slot.allocation == "appointment"
+                      else QueuePolicyView())
+            if now < slot.starts_at + timedelta(minutes=policy.arrival_grace_minutes):
+                raise error(409, "INVALID_TRANSITION", "This action is not currently allowed.")
             # If earlier work remains, do not penalize a customer for business delay.
             earlier = db.scalar(select(exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
                 ScheduleSlot.tenant_id == selected_tenant, ScheduleSlot.professional_id == slot.professional_id,
@@ -1627,7 +1632,8 @@ def install_schedule_routes(app: FastAPI) -> None:
                 ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id).where(
                 ScheduleSlot.tenant_id == selected_tenant, ScheduleSlot.professional_id == slot.professional_id,
                 ScheduleSlot.starts_at < slot.starts_at))
-            if earlier or (latest_finish is not None and now < latest_finish + timedelta(minutes=10)):
+            if earlier or (latest_finish is not None
+                           and now < latest_finish + timedelta(minutes=policy.business_recovery_grace_minutes)):
                 raise error(409, "BUSINESS_DELAY", "Earlier service is unresolved or grace period is still active.")
             b.status = "no_show"
         else:

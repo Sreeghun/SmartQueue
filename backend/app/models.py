@@ -708,3 +708,24 @@ class BusinessMediaReview(Base):
     decision: Mapped[str] = mapped_column(String(8))
     artifact_sha256: Mapped[str] = mapped_column(String(64))
     reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class BusinessCoverPublication(Base):
+    __tablename__ = "business_cover_publications"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "media_id", "review_revision"],
+            ["business_media_reviews.tenant_id", "business_media_reviews.media_id",
+             "business_media_reviews.revision"],
+            name="fk_business_cover_review",
+        ),
+        CheckConstraint(
+            "version > 0 AND ((media_id IS NULL AND review_revision IS NULL) OR "
+            "(media_id IS NOT NULL AND review_revision IS NOT NULL AND review_revision = 1))",
+            name="ck_business_cover_publication_pointer",
+        ),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
+    version: Mapped[int] = mapped_column()
+    media_id: Mapped[UUID | None] = mapped_column()
+    review_revision: Mapped[int | None] = mapped_column()

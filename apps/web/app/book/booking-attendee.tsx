@@ -6,7 +6,7 @@ import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
 import type {Dependent,Session} from "../../lib/schedule-api";
 
 export function BookingAttendee({session,selected,disabled,onSelect,onExpired}:{
-  session:Session;selected:string;disabled:boolean;onSelect:(id:string)=>void;onExpired:()=>void;
+  session:Session;selected:string;disabled:boolean;onSelect:(id:string,name:string)=>void;onExpired:()=>void;
 }){
   const [profiles,setProfiles]=useState<Dependent[]|null>(null);
   const [error,setError]=useState("");
@@ -30,7 +30,10 @@ export function BookingAttendee({session,selected,disabled,onSelect,onExpired}:{
 
   return <div>
     <label>Who is this appointment for?
-      <select value={selected} disabled={disabled} onChange={event=>onSelect(event.target.value)}>
+      <select value={selected} disabled={disabled} onChange={event=>{
+        const id=event.target.value;
+        onSelect(id,profiles?.find(profile=>profile.id===id)?.name??"Myself");
+      }}>
         <option value="">Myself</option>
         {selected&&!profiles?.some(profile=>profile.id===selected)&&<option value={selected}>Selected profile (check availability)</option>}
         {profiles?.map(profile=><option key={profile.id} value={profile.id}>{profile.name}</option>)}

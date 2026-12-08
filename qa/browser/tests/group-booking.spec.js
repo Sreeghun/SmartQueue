@@ -1,0 +1,94 @@
+import { expect, test } from '@playwright/test';
+
+test.use({ timezoneId: 'UTC' });
+
+test('mock API group checkout reviews deadline risk and reuses the confirmation key after a lost response', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const day = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const session = {
+    session_id: 'group-session', user_id: 'group-user',
+    expires_at: new Date(Date.now() + 1800000).toISOString(), can_use_operations: false, can_use_queue: false,
+  };
+  const dependent = { id: 'dependent-example', name: 'Casey Example' };
+  const start = day + 'T10:00:00Z';
+  const finish = day + 'T10:30:00Z';
+  const upper = day + 'T10:45:00Z';
+  const slots = [
+    { id: 'haircut-slot', professional: 'Stylist One', service: 'Haircut', professional_id: 'stylist-1', service_id: 'cut' },
+    { id: 'nails-slot', professional: 'Stylist Two', service: 'Nail care', professional_id: 'stylist-2', service_id: 'nails' },
+  ].map(slot => ({
+    ...slot, tenant_id: 'test-studio', business: 'Sample Group Studio', category: 'salon', timezone: 'UTC',
+    specialty: 'Salon', starts_at: start, ends_at: upper, estimated_start: start, estimated_finish: finish,
+    upper_finish: upper, duration_min: 30, buffer_min: 15, allocation: 'appointment', available: true, published: true,
+  }));
+  const expectedItems = [{ slot_id: slots[0].id, dependent_id: null }, { slot_id: slots[1].id, dependent_id: dependent.id }];
+  const writes = [];
+  let receipt;
+  await page.route('**/api/v1/**', route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.replace('/api/v1', '');
+    if (path === '/auth/web/session') return route.fulfill({ json: session });
+    if (path === '/account/dependents') return route.fulfill({ json: { items: [dependent] } });
+    if (path === '/schedule/catalog') return route.fulfill({ json: receipt ? [] : slots });
+    if (path === '/schedule/bookings') return route.fulfill({ json: receipt?.items ?? [] });
+    if (path === '/schedule/booking-groups/preview' || path === '/schedule/booking-groups') {
+      expect(req.headers()['x-winterfell-session']).toBe(session.session_id);
+      if (req.method() === 'GET') return route.fulfill({ json: receipt ? [receipt] : [] });
+      const payload = req.postDataJSON();
+      const estimate = { estimated_finish: finish, upper_finish: upper, deadline: payload.deadline, risk: 'tight' };
+      expect(payload.items).toEqual(expectedItems);
+      if (path.endsWith('/preview')) {
+        expect(payload.accept_risk).toBe(false);
+        return route.fulfill({ json: { ...estimate, slots } });
+      }
+      expect(payload.accept_risk).toBe(true);
+      writes.push({ payload, key: req.headers()['idempotency-key'] });
+      if (!receipt) {
+        receipt = {
+          ...estimate, id: 'private-group',
+          items: slots.map((slot, index) => ({
+            id: 'booking-' + index, status: 'confirmed', token_number: index + 1, version: 1,
+            source: 'self', slot, dependent: index ? dependent : null, ...estimate,
+          })),
+        };
+        return route.abort('connectionreset');
+      }
+      return route.fulfill({ status: 201, json: receipt });
+    }
+    if (path === '/schedule/reschedule-proposals') return route.fulfill({ json: [] });
+    if (path.startsWith('/appointment-waitlist')) return route.fulfill({ json: { items: [] } });
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto('/book');
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await page.getByRole('button', { name: 'Explore availability' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Book your visit' });
+  await dialog.getByRole('button', { name: 'Book multiple appointments' }).click();
+  const add = dialog.getByRole('button', { name: 'Add selected appointment to group' });
+  await expect(add).toBeDisabled();
+  await dialog.getByRole('button', { name: /Stylist One.*Haircut/ }).click();
+  await add.click();
+  await expect(add).toBeDisabled();
+  await dialog.getByRole('button', { name: /Stylist Two.*Nail care/ }).click();
+  await dialog.getByRole('combobox', { name: 'Who is this appointment for?' }).selectOption(dependent.id);
+  await add.click();
+  await dialog.getByLabel('Group finish-by deadline', { exact: false }).fill(day + 'T10:40');
+  await dialog.getByRole('button', { name: 'Review group appointments' }).click();
+  await expect(dialog.getByText('Estimated group finish')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Confirm all appointments' })).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: /I accept that this group/ }).check();
+  await dialog.getByRole('button', { name: 'Confirm all appointments' }).click();
+  await dialog.getByRole('button', { name: 'Retry group confirmation' }).click();
+  await expect(page.getByText('Group booking confirmed.', { exact: false })).toBeVisible();
+  expect(writes).toHaveLength(2);
+  expect(writes[0].key).toBeTruthy();
+  expect(writes[1]).toEqual(writes[0]);
+
+  await page.reload();
+  const groups = page.getByRole('region', { name: 'Private group receipts' });
+  await groups.getByRole('button', { name: 'View group bookings' }).click();
+  await groups.getByText('Sample Group Studio · 2 appointments · WF-0001', { exact: true }).click();
+  await expect(groups.getByText('Haircut · Myself', { exact: true })).toBeVisible();
+  await expect(groups.getByText('Nail care · Casey Example', { exact: true })).toBeVisible();
+  await expect(groups.getByText('WF-0002 · confirmed', { exact: true })).toBeVisible();
+});

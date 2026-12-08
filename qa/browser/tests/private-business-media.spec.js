@@ -60,7 +60,7 @@ test('private business photos require raw bounded intake, sanitized preview and 
   await expect(upload).toBeDisabled();
   await file.setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
   await upload.click();
-  await expect(page.getByText('Photo quarantined. No photo is public.')).toBeVisible();
+  await expect(page.getByText('Photo quarantined. This upload does not publish it.')).toBeVisible();
   await page.getByRole('button',{name:'Review gallery photo 1'}).click();
   const panel=page.getByRole('region',{name:'Private scan and review'});
   await expect(panel.getByRole('button',{name:'Approve privately',exact:true})).toBeDisabled();
@@ -69,12 +69,12 @@ test('private business photos require raw bounded intake, sanitized preview and 
   await panel.getByRole('button',{name:'Approve privately',exact:true}).click();
   expect(writes).toEqual(['upload']);
   await panel.getByRole('button',{name:'Confirm: Approve privately'}).click();
-  await expect(panel.getByRole('status')).toHaveText('Approved privately. No photo is public.');
+  await expect(panel.getByRole('status')).toHaveText('Approved privately. This review does not publish the photo.');
   await expect(panel.getByRole('img')).toHaveCount(0);
   await panel.getByRole('button',{name:'Revoke approval',exact:true}).click();
   expect(writes).toEqual(['upload','approve']);
   await panel.getByRole('button',{name:'Confirm: Revoke approval'}).click();
-  await expect(panel.getByRole('status')).toHaveText('Approval revoked. No photo is public.');
+  await expect(panel.getByRole('status')).toHaveText('Approval revoked. This review does not publish the photo.');
   await expect(panel.getByRole('button',{name:'Open verified preview'})).toHaveCount(0);
   expect(writes).toEqual(['upload','approve','revoke']);
 });

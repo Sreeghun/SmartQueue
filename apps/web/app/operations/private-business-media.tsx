@@ -2,6 +2,7 @@
 
 import {useEffect,useEffectEvent,useId,useRef,useState} from "react";
 import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
+import {TestCoverPublication} from "./test-cover-publication";
 import styles from "./private-business-media.module.css";
 
 const endpoint="/business-media";
@@ -61,10 +62,10 @@ function failure(error:unknown,fallback:string){
 
 export function PrivateBusinessMedia({tenant,sessionRef,role,onExpired}:Props){
   if(!tenant||!sessionRef||!["owner","manager"].includes(role))return null;
-  return <PrivatePanel key={tenant+":"+sessionRef} {...{tenant,sessionRef,onExpired}}/>;
+  return <PrivatePanel key={tenant+":"+sessionRef+":"+role} {...{tenant,sessionRef,onExpired,role}}/>;
 }
 
-function PrivatePanel(props:WorkingProps){
+function PrivatePanel(props:WorkingProps&{role:string}){
   const {tenant,sessionRef,onExpired}=props;
   const [photos,setPhotos]=useState<Media[]|null>(null);
   const [open,setOpen]=useState(false);
@@ -72,6 +73,8 @@ function PrivatePanel(props:WorkingProps){
   const [purpose,setPurpose]=useState<Purpose>("gallery");
   const [photo,setPhoto]=useState<File|null>(null);
   const [selected,setSelected]=useState<Media|null>(null);
+  const [checkedReview,setCheckedReview]=useState<Review|null>(null);
+  function select(row:Media|null){setCheckedReview(null);setSelected(row);}
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -96,14 +99,14 @@ function PrivatePanel(props:WorkingProps){
   async function submit(){
     if(upload.current||!photo||!photos||photos.length>=20)return;
     const ctrl=new AbortController();
-    upload.current=ctrl;setBusy(true);setError("");setNotice("");setSelected(null);
+    upload.current=ctrl;setBusy(true);setError("");setNotice("");select(null);
     try{
       const response=await raw(endpoint+"?purpose="+purpose,props,ctrl.signal,photo);
       const row=await response.json() as Media;
       if(ctrl.signal.aborted)return;
       if(!photoId.test(row.id)||row.status!=="quarantined")throw new Error("Unknown intake result");
       setPhotos(old=>old?[row,...old].slice(0,20):[row]);
-      clearInput();setNotice("Photo quarantined. No photo is public.");
+      clearInput();setNotice("Photo quarantined. This upload does not publish it.");
     }catch(e){
       if(ctrl.signal.aborted)return;
       clearInput();setPhotos(null);
@@ -117,11 +120,11 @@ function PrivatePanel(props:WorkingProps){
 
   return <details className="sq-panel wf-config-card" onToggle={e=>{
     const next=e.currentTarget.open;setOpen(next);
-    if(!next){upload.current?.abort();setPhotos(null);setSelected(null);setBusy(false);clearInput();setError("");setNotice("");}
+    if(!next){upload.current?.abort();setPhotos(null);select(null);setBusy(false);clearInput();setError("");setNotice("");}
   }}>
     <summary>Private business photos</summary>
     {open&&<>
-      <p>Upload for security scanning and private staff review. No photo is published from this workspace.</p>
+      <p>Upload for security scanning and private staff review. Private approval never publishes a photo.</p>
       <form className="sq-form" onSubmit={e=>{e.preventDefault();void submit();}}>
         <label>Photo purpose<select value={purpose} onChange={e=>setPurpose(e.target.value as Purpose)} disabled={busy}>
           <option value="gallery">Gallery photo</option><option value="cover">Cover photo</option>
@@ -136,7 +139,7 @@ function PrivatePanel(props:WorkingProps){
         <button type="submit" className="sq-primary" disabled={!photo||!photos||photos.length>=20||busy}>{busy?"Uploading…":"Upload to private quarantine"}</button>
       </form>
       <div className={styles.list}>
-        <button type="button" className="sq-outline" disabled={busy} onClick={()=>{setSelected(null);setError("");setNotice("");setPhotos(null);setReload(n=>n+1);}}>Refresh photo list</button>
+        <button type="button" className="sq-outline" disabled={busy} onClick={()=>{select(null);setError("");setNotice("");setPhotos(null);setReload(n=>n+1);}}>Refresh photo list</button>
         {!photos&&!error&&<p role="status">Loading private photo list.</p>}
         {photos?.length===0&&<p>No private photos uploaded.</p>}
         {photos&&photos.length>0&&<ul aria-label="Private photo records">
@@ -144,18 +147,19 @@ function PrivatePanel(props:WorkingProps){
             <span><strong>{row.purpose==="cover"?"Cover photo":"Gallery photo"}</strong><br/>
             {labels[row.status]} · {Math.ceil(row.byte_count/1024)} KiB · <time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString()}</time></span>
             <button type="button" className="sq-outline" disabled={busy||row.status!=="quarantined"} aria-pressed={selected?.id===row.id}
-              aria-label={`Review ${row.purpose} photo ${index+1}`} onClick={()=>setSelected(selected?.id===row.id?null:row)}>Review status</button>
+              aria-label={`Review ${row.purpose} photo ${index+1}`} onClick={()=>select(selected?.id===row.id?null:row)}>Review status</button>
           </li>)}
         </ul>}
       </div>
-      {selected&&<PhotoReview key={selected.id} id={selected.id} {...props} onClose={()=>setSelected(null)}/>}
+      {selected&&<PhotoReview key={selected.id} id={selected.id} {...props} onClose={()=>select(null)} onChecked={setCheckedReview}/>}
+      <TestCoverPublication {...props} candidate={selected?.purpose==="cover"&&checkedReview?.id===selected.id&&checkedReview.processing==="ready"&&checkedReview.review==="approved"&&checkedReview.revision===1?{id:selected.id,revision:1}:null}/>
       {error&&<p role="alert" className="sq-error">{error}</p>}
       {notice&&<p role="status" className="sq-positive">{notice}</p>}
     </>}
   </details>;
 }
 
-function PhotoReview({id,onClose,...props}:WorkingProps&{id:string;onClose:()=>void}){
+function PhotoReview({id,onClose,onChecked,...props}:WorkingProps&{id:string;onClose:()=>void;onChecked:(row:Review|null)=>void}){
   const {tenant,sessionRef,onExpired}=props;
   const title=useId();
   const root=endpoint+"/"+id;
@@ -174,14 +178,14 @@ function PhotoReview({id,onClose,...props}:WorkingProps&{id:string;onClose:()=>v
   useEffect(()=>{
     const ctrl=new AbortController();
     void request<Review>(apiBase,root+"/review",{tenant,sessionRef,signal:ctrl.signal}).then(row=>{
-      if(!ctrl.signal.aborted)setReview(row);
+      if(!ctrl.signal.aborted){setReview(row);onChecked(row);}
     }).catch(e=>{
       if(ctrl.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401){expire();return;}
       setError(e instanceof ApiFailure&&e.status===404?"Private photo review is disabled or this photo is unavailable.":failure(e,"Could not load scan status."));
     });
     return()=>ctrl.abort();
-  },[tenant,sessionRef,root,reload]);
+  },[tenant,sessionRef,root,reload,onChecked]);
 
   function discard(){
     if(previewRef.current)URL.revokeObjectURL(previewRef.current.url);
@@ -220,10 +224,10 @@ function PhotoReview({id,onClose,...props}:WorkingProps&{id:string;onClose:()=>v
         decision:confirm,expected_revision:review.revision,...(confirm==="approve"&&previewRef.current?{preview_token:previewRef.current.token}:{}),
       }});
       if(ctrl.signal.aborted)return;
-      discard();setReview(row);setNote(labels[row.review]+". No photo is public.");
+      discard();setReview(row);onChecked(row);setNote(labels[row.review]+". This review does not publish the photo.");
     }catch(e){
       if(ctrl.signal.aborted)return;
-      discard();setReview(null);
+      discard();setReview(null);onChecked(null);
       if(e instanceof ApiFailure&&e.status===401){onExpired();return;}
       setError(failure(e,"Review could not be confirmed. Refresh scan status before trying again."));
     }finally{
@@ -237,7 +241,7 @@ function PhotoReview({id,onClose,...props}:WorkingProps&{id:string;onClose:()=>v
       <h3 id={title}>Private scan and review</h3>
       <button type="button" className="sq-outline" onClick={onClose}>Close review</button>
     </div>
-    <button type="button" className="sq-outline" disabled={busy} onClick={()=>{discard();setError("");setNote("");setReview(null);setReload(n=>n+1);}}>Refresh scan status</button>
+    <button type="button" className="sq-outline" disabled={busy} onClick={()=>{discard();setError("");setNote("");setReview(null);onChecked(null);setReload(n=>n+1);}}>Refresh scan status</button>
     {!review&&!error&&<p role="status">Loading scan status.</p>}
     {review&&<>
       <p>{labels[review.processing]} · {labels[review.review]}</p>

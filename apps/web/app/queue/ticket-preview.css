@@ -1,0 +1,14 @@
+dialog[data-wf-ticket] {
+  width:min(29rem,calc(100% - 2rem));max-height:calc(100dvh - 3rem);overflow:auto;
+  border:1px solid #6b6083;border-radius:1.15rem;padding:1.3rem;
+  background:#181423;color:#f8f4ff;
+}
+dialog[data-wf-ticket]::backdrop {background:rgba(7,5,14,.75)}
+.wf-ticket-paper {
+  margin:1rem auto;padding:1rem;max-width:23rem;text-align:center;
+  color:#1d152a;background:#f9f6ff;border-radius:.6rem;
+}
+.wf-ticket-brand {font-weight:800;letter-spacing:.18em}
+.wf-ticket-paper strong {display:block;font-size:clamp(2rem,8vw,3.7rem);line-height:1.15;margin:.3em 0}
+.wf-ticket-paper p {margin:.3rem 0}
+.wf-ticket-screen h2 {font-size:1.35rem;font-weight:750}

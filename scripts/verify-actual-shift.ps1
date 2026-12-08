@@ -18,7 +18,7 @@ $env:SMARTQUEUE_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToS
 $env:SMARTQUEUE_ENABLE_MOCK_OTP = 'true'
 $env:SMARTQUEUE_MOCK_OTP_CODE = '640625'
 $env:SMARTQUEUE_ACTUAL_SHIFT = '1'
-$env:SMARTQUEUE_PRINTABLE_TICKET = if($Scenario -in @('Ticket','CounterFloor')) {'1'} else {'0'}
+$env:SMARTQUEUE_TICKET_PREVIEW = if($Scenario -in @('Ticket','CounterFloor')) {'1'} else {'0'}
 $env:SMARTQUEUE_SHIFT_BUNDLE = if($Scenario -eq 'CounterFloor') {'1'} else {'0'}
 $env:SMARTQUEUE_BROWSER_CHANNEL = 'chrome'
 

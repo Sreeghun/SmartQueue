@@ -20,15 +20,15 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
   const callAttempt=useRef<{command:string;key:string}|null>(null);
   const lanePath=`/queue/sessions/${encodeURIComponent(laneId)}`;
   const [tokens,setTokens]=useState<Token[]|null>(null);
-  const [printId,setPrintId]=useState("");
+  const [previewId,setPreviewId]=useState("");
   const [ticketRef,setTicketRef]=useState<{id:string;reference?:string;pending:boolean;failed:boolean}|null>(null);
   const previewRevision=useRef(0);
-  const selected=tokens?.find(token=>token.id===printId&&token.status==="waiting");
-  const selectedRef=ticketRef?.id===printId?ticketRef:null;
+  const selected=tokens?.find(token=>token.id===previewId&&token.status==="waiting");
+  const selectedRef=ticketRef?.id===previewId?ticketRef:null;
 
   async function showTicket(id:string){
     const version=++previewRevision.current;
-    setPrintId(id);setTicketRef({id,pending:true,failed:false});
+    setPreviewId(id);setTicketRef({id,pending:true,failed:false});
     try{
       const response=await request<{reference?:string}>(apiBase,`${path}/${encodeURIComponent(id)}/reference`,{
         method:"POST",tenant:tenant.id,sessionRef:session.session_id,
@@ -173,7 +173,7 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
     {selected&&<TicketPreview label={tokenLabel(selected.token_number)} businessDate={businessDate}
       reference={selectedRef?.reference} referencePending={selectedRef?.pending??false}
       referenceFailed={selectedRef?.failed??false}
-      onClose={()=>{previewRevision.current++;setPrintId("");setTicketRef(null);}}/>}
+      onClose={()=>{previewRevision.current++;setPreviewId("");setTicketRef(null);}}/>}
     <div className="sq-actions">
       <button type="button" className="sq-primary" disabled={disabled||busy||tokens===null}
         onClick={()=>void change()}>{busy?"Saving.":"Issue general walk-in token"}</button>

@@ -2,4 +2,3 @@
 .wf-ticket-qr-symbol {display:block;width:min(9rem,100%);aspect-ratio:1;background:white}
 .wf-ticket-qr figcaption {font-size:.95rem}
 .wf-ticket-qr-link {text-decoration:underline;text-underline-offset:.2rem}
-@media print {.wf-ticket-qr-symbol {width:32mm}.wf-ticket-qr-link {display:none!important}}

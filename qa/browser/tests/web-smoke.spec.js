@@ -343,6 +343,9 @@ test('reception issues a waiting token without selecting an appointment', async 
       expect(request.postDataJSON()).toEqual({expected_version:1});
       return route.fulfill({json:{...tokens.pop(),status:'cancelled',version:2}});
     }
+    if(endpoint===path+'/demo-ticket/reference'&&request.method()==='POST'){
+      return route.fulfill({json:{reference:'a'.repeat(43)}});
+    }
     const data={
       '/auth/web/session':session,'/tenants':{items:[tenant]},
       '/queue/sessions':[{id:'demo-lane',service_id:service.id,status:'open',version:1,business_date:'2026-12-07'}],
@@ -358,10 +361,12 @@ test('reception issues a waiting token without selecting an appointment', async 
   await page.getByRole('button',{name:'Preview ticket WF-0051'}).click();
   const ticket=page.getByRole('dialog',{name:'Walk-in ticket preview'});
   await expect(ticket.getByText('WF-0051',{exact:true})).toBeVisible();
-  await page.emulateMedia({media:'print'});
-  await expect(page.locator('main.wf-command-main')).toBeHidden();
-  await expect(ticket.getByText('WF-0051',{exact:true})).toBeVisible();
-  await page.emulateMedia({media:'screen'});
+  await expect(ticket.getByRole('img',{name:'QR code to check this ticket status'})).toBeVisible();
+  await expect(ticket.getByRole('link',{name:'Open ticket status'})).toHaveAttribute('href',new RegExp('/ticket-status#[a-z0-9]{43}$'));
+  await expect(ticket.getByRole('button',{name:/print/i})).toHaveCount(0);
+  if(process.env.WINTERFELL_TICKET_PREVIEW_SCREENSHOT){
+    await ticket.screenshot({path:process.env.WINTERFELL_TICKET_PREVIEW_SCREENSHOT,animations:'disabled'});
+  }
   await ticket.getByRole('button',{name:'Close preview'}).click();
   await expect(ticket).toHaveCount(0);
   page.once('dialog',dialog=>dialog.accept());

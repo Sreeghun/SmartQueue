@@ -7,13 +7,11 @@ const backend = 'http://127.0.0.1:8188/api/v1';
 const web = { Origin:'https://winterfell.test', 'X-Winterfell-Web':'1' };
 const otp = '640625';
 
-const ticketScenario=process.env.SMARTQUEUE_PRINTABLE_TICKET==='1';
-test(ticketScenario?'real printable ticket: prints only an existing walk-in ticket':
+const ticketScenario=process.env.SMARTQUEUE_TICKET_PREVIEW==='1';
+test(ticketScenario?'real ticket preview: shows an existing walk-in ticket without printing':
   'real API shift: browser marks a missed call and rejoins the original token', async ({ page, playwright }) => {
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT !== '1', 'Requires the isolated loopback test API.');
   const visibleDemo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
-  const printable=ticketScenario;
-  if(printable)await page.addInitScript(()=>{ window.print=()=>{ window.__testPrintCount=(window.__testPrintCount||0)+1; }; });
   test.setTimeout(visibleDemo?120000:60000);
   const api = await playwright.request.newContext();
   async function call(path, method='GET', headers={}, data, expected=200) {
@@ -86,7 +84,7 @@ test(ticketScenario?'real printable ticket: prints only an existing walk-in tick
       await expect(page.getByRole('button',{name:'Skip intro'})).toBeHidden({timeout:10000});
       await new Promise(resolve=>setTimeout(resolve,5000));
     }
-    if(printable){
+    if(ticketScenario){
       await page.getByText('Service queue sessions',{exact:true}).click();
       await page.getByText('Waiting tokens for Consultation',{exact:true}).click();
       const label=tokenLabel(next.token_number);
@@ -94,14 +92,9 @@ test(ticketScenario?'real printable ticket: prints only an existing walk-in tick
       const ticket=page.getByRole('dialog',{name:'Walk-in ticket preview'});
       await expect(ticket.getByText(label,{exact:true})).toBeVisible();
       await expect(ticket.getByText('Walk-in ticket',{exact:true})).toBeVisible();
-      expect(await page.evaluate(()=>window.__testPrintCount||0)).toBe(0);
-      await page.emulateMedia({media:'print'});
-      await expect(page.locator('main.wf-command-main')).toBeHidden();
-      await expect(page.getByText(label,{exact:true}).filter({visible:true})).toHaveCount(1);
-      await expect(page.getByRole('button',{name:'Print ticket',exact:true})).toBeHidden();
-      await page.emulateMedia({media:'screen'});
-      await ticket.getByRole('button',{name:'Print ticket',exact:true}).click();
-      expect(await page.evaluate(()=>window.__testPrintCount||0)).toBe(1);
+      await expect(ticket.getByRole('link',{name:'Open ticket status'})).toBeVisible();
+      await expect(ticket.getByRole('button',{name:/print/i})).toHaveCount(0);
+      if(!visibleDemo)await ticket.getByRole('button',{name:'Close preview'}).click();
       expect((await call(lanePath+'/tokens','GET',scope)).map(row=>row.token_number)).toEqual([next.token_number]);
       const bookings=await call('/schedule/bookings','GET',customer.headers);
       expect(bookings.find(row=>row.id===saved.id)?.status).toBe('confirmed');

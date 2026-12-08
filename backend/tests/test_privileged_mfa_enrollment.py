@@ -23,7 +23,7 @@ from app.privileged_mfa_backup_store import backup_codes
 from app.privileged_mfa_challenges import challenges
 from app.privileged_mfa_enrollment_api import install_privileged_mfa_routes
 from app.privileged_mfa_recovery_proofs import recovery_proofs
-from app.privileged_mfa_store import factors
+from app.privileged_mfa_store import factors, grants
 
 BASE = "/api/v1/privileged-mfa"
 FIXTURE_KEY = "58" * 32
@@ -326,3 +326,44 @@ def test_recovery_proof_requires_identity_and_spends_only_one_backup_code(
     assert base64.b32decode(data["setup_key"]) not in stored.pending_payload
     replay = s.client.post(BASE + "/replacement-setup", headers=s.headers, json=setup_request)
     assert replay.status_code == 401 and "setup_key" not in replay.json()
+    denied = s.client.post(BASE + "/replacement-confirm", headers=s.headers, json={
+        "challenge_id": challenge_id, "code": "not a code",
+    })
+    assert denied.status_code == 401
+    with s.engine.connect() as conn:
+        assert conn.scalar(sa.select(factors.c.version).where(factors.c.user_id == s.user)) == before
+        assert conn.scalar(sa.select(recovery_proofs.c.confirm_attempts).where(
+            recovery_proofs.c.challenge_id == challenge_id,
+        )) == 1
+    unrelated = Setup(s.engine, s.client)
+    with s.engine.begin() as conn:
+        conn.execute(sa.insert(grants).values(
+            digest=secrets.token_bytes(32), user_id=s.user, tenant_id=s.tenant, session_id=s.session,
+            action="manage_staff", mutation_digest="a" * 64, factor_version=before,
+            expires_at=datetime.now(UTC) + timedelta(minutes=1),
+        ))
+    # Use synthetic parallel submissions to verify exactly one success.
+    code = pyotp.TOTP(data["setup_key"]).now()
+
+    def confirm(_index: int) -> int:
+        return s.client.post(BASE + "/replacement-confirm", headers=s.headers, json={
+            "challenge_id": challenge_id, "code": code,
+        }).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(confirm, range(2))) == [200, 401]
+    with s.engine.connect() as conn:
+        assert conn.scalar(sa.select(factors.c.version).where(factors.c.user_id == s.user)) == stored.pending_version
+        assert conn.scalar(sa.select(sa.func.count()).select_from(AccessSession).where(
+            AccessSession.user_id == s.user,
+        )) == 0
+        assert conn.scalar(sa.select(sa.func.count()).select_from(backup_codes).where(
+            backup_codes.c.user_id == s.user,
+        )) == 0
+        assert conn.scalar(sa.select(recovery_proofs.c.challenge_id).where(
+            recovery_proofs.c.challenge_id == challenge_id,
+        )) is None
+        assert conn.scalar(sa.select(sa.func.count()).select_from(grants).where(grants.c.user_id == s.user)) == 0
+        assert conn.scalar(sa.select(sa.func.count()).select_from(AccessSession).where(
+            AccessSession.user_id == unrelated.user,
+        )) == 2

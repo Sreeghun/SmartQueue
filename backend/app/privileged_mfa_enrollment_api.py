@@ -19,7 +19,7 @@ from app.environment import runtime_environment
 from app.models import AccessSession, Membership, Tenant, User, WorkspaceAudit
 from app.privileged_mfa_adapter import SealedSeeds, TotpVerifier
 from app.privileged_mfa_backup_codes import BackupCodes
-from app.privileged_mfa_backup_store import consume_code, replace_batch
+from app.privileged_mfa_backup_store import backup_codes, consume_code, replace_batch
 from app.privileged_mfa_challenges import challenges
 from app.privileged_mfa_recovery_proofs import recovery_proofs
 from app.privileged_mfa_store import factors
@@ -89,6 +89,7 @@ def _settings() -> TestSettings:
 
 def _scope(
     db: Session, tenant_id: UUID, user_id: UUID, session_id: UUID,
+    *, lock_account_sessions: bool = False,
 ) -> Scope:
     # Same authorization lock order as the future gate; identity is database-authoritative.
     tenant = db.scalar(sa.select(Tenant.id).where(
@@ -100,6 +101,18 @@ def _scope(
     ).with_for_update(read=True)) if tenant else None
     if not owner:
         raise _error(403, "Permission denied")
+    # Recovery locks before the MFA advisory and factor locks, in the same order
+    # as other authorization paths. The login advisory serializes new sessions.
+    login_identity = None
+    if lock_account_sessions:
+        from app.main import advisory_lock
+
+        login_identity = db.scalar(sa.select(User.identity_digest).where(User.id == user_id))
+        if login_identity is None:
+            raise _invalid_proof()
+        advisory_lock(db, [login_identity])
+        db.execute(sa.select(AccessSession.id).where(AccessSession.user_id == user_id)
+                   .order_by(AccessSession.id).with_for_update()).all()
     expires = db.scalar(sa.select(AccessSession.expires_at).where(
         AccessSession.id == session_id, AccessSession.user_id == user_id,
     ).with_for_update(read=True))
@@ -114,6 +127,8 @@ def _scope(
     now = db.scalar(sa.select(sa.func.clock_timestamp()))
     if expires is None or now is None or expires <= now or identity is None:
         raise _error(401, "Authentication credentials are invalid or expired")
+    if lock_account_sessions and identity != login_identity:
+        raise _invalid_proof()
     return Scope(tenant_id, user_id, session_id, identity, now, expires)
 
 
@@ -160,7 +175,9 @@ def install_privileged_mfa_routes(app: FastAPI) -> None:
     Auth = Annotated[HTTPAuthorizationCredentials | None, Depends(BEARER)]
     root = "/api/v1/privileged-mfa"
 
-    def authenticated(request: Request, db: Session, credentials: Auth, tenant: UUID) -> Scope:
+    def authenticated(
+        request: Request, db: Session, credentials: Auth, tenant: UUID, *, lock_account_sessions: bool = False,
+    ) -> Scope:
         session: AccessSession | None
         if credentials is None:
             session = browser_access(request, db)
@@ -168,7 +185,7 @@ def install_privileged_mfa_routes(app: FastAPI) -> None:
             session = access_session(db, request.app.state.secret, credentials.credentials)
         if session is None:
             raise _error(401, "Authentication credentials are invalid or expired")
-        return _scope(db, tenant, session.user_id, session.id)
+        return _scope(db, tenant, session.user_id, session.id, lock_account_sessions=lock_account_sessions)
 
     @app.post(f"{root}/challenges", include_in_schema=False)
     def begin(
@@ -314,6 +331,54 @@ def install_privileged_mfa_routes(app: FastAPI) -> None:
             "algorithm": "SHA1", "digits": "6", "period": "30",
             "expires_at": expiry.isoformat(),
         }, headers=PRIVATE)
+
+    @app.post(f"{root}/replacement-confirm", include_in_schema=False)
+    def replacement_confirm(
+        request: Request, payload: Proof, db: Database, tenant: TenantSelector, credentials: Auth,
+    ) -> JSONResponse:
+        settings = _settings()
+        if settings.backup_codes is None:
+            raise _error(404, "Not found")
+        scope = authenticated(request, db, credentials, tenant, lock_account_sessions=True)
+        row = _challenge(db, scope, payload.challenge_id)
+        if row.purpose != "reverify" or row.verified_at is None:
+            raise _invalid_proof()
+        proof = db.execute(sa.select(recovery_proofs).where(
+            recovery_proofs.c.challenge_id == row.id,
+        ).with_for_update()).mappings().one_or_none()
+        if (
+            proof is None or proof.pending_version is None or proof.pending_payload is None
+            or proof.pending_expires_at is None or proof.confirm_attempts >= MAX_ATTEMPTS
+        ):
+            raise _invalid_proof()
+        version = db.scalar(sa.select(factors.c.version).where(
+            factors.c.user_id == scope.user_id, factors.c.version == proof.factor_version,
+            factors.c.disabled_at.is_(None),
+        ).with_for_update())
+        now = db.scalar(sa.select(sa.func.clock_timestamp()))
+        if version is None or now is None or now >= min(row.expires_at, scope.session_expires, proof.pending_expires_at):
+            raise _invalid_proof()
+        pending = FactorState(proof.pending_version, proof.pending_payload)
+        counter = TotpVerifier(settings.seeds).match_counter(
+            scope.user_id, pending, payload.code.get_secret_value(), now,
+        )
+        if counter is None:
+            db.execute(sa.update(recovery_proofs).where(
+                recovery_proofs.c.challenge_id == row.id,
+            ).values(confirm_attempts=proof.confirm_attempts + 1))
+            db.commit()
+            raise _invalid_proof()
+        db.execute(sa.update(factors).where(
+            factors.c.user_id == scope.user_id, factors.c.version == version,
+        ).values(version=pending.version, sealed_payload=pending.sealed_payload,
+                 last_counter=counter, failed_attempts=0, attempt_window_end=None))
+        db.execute(sa.delete(backup_codes).where(backup_codes.c.user_id == scope.user_id))
+        # Revokes both browser and bearer sessions. Existing foreign keys also remove
+        # step-up grants and every pending challenge for those sessions.
+        db.execute(sa.delete(AccessSession).where(AccessSession.user_id == scope.user_id))
+        _audit(db, scope, "privileged_authenticator_replaced")
+        db.commit()
+        return JSONResponse({"status": "replaced", "sign_in_required": True}, headers=PRIVATE)
 
     @app.post(f"{root}/confirm", include_in_schema=False)
     def confirm(

@@ -14,6 +14,8 @@ recovery_proofs = sa.Table(
     sa.Column("attempts", sa.SmallInteger(), nullable=False, server_default="0"),
     sa.Column("authorized_at", sa.DateTime(timezone=True)),
     sa.Column("factor_version", sa.Uuid()),
+    sa.Column("confirm_attempts", sa.SmallInteger(), nullable=False, server_default="0"),
+    sa.CheckConstraint("confirm_attempts BETWEEN 0 AND 5", name="ck_priv_mfa_confirm_attempts"),
     sa.Column("pending_version", sa.Uuid()),
     sa.Column("pending_payload", sa.LargeBinary()),
     sa.Column("pending_expires_at", sa.DateTime(timezone=True)),

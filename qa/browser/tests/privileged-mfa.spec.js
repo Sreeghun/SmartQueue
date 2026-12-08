@@ -11,7 +11,9 @@ const session = {
 const tenant = { id: "mfa-fixture-studio", name: "MFA fixture studio", role: "owner", timezone: "UTC", status: "active" };
 const other = { ...tenant, id: "mfa-other-studio", name: "Second fixture studio" };
 
-async function fixtures(page, role = "owner") {
+const backupFixture = Array.from({ length: 8 }, (_, index) => ("BA00-".repeat(7) + "100" + index));
+
+async function fixtures(page, role = "owner", backup = false) {
   const writes = [];
   let selectedPurpose = "enroll", enrolled = false, verified = false;
   await page.route("**/api/v1/**", async route => {
@@ -60,7 +62,7 @@ async function fixtures(page, role = "owner") {
     }
     if (!verified || data.code !== "392165") return reply({}, 401);
     enrolled = true;
-    return reply({ status: "enrolled" });
+    return reply({ status: "enrolled", ...(backup ? { backup_codes: backupFixture } : {}) });
   });
   return writes;
 }
@@ -142,4 +144,27 @@ test("browser visibility loss clears private setup rather than restoring it", as
   });
   await expect(panel.getByText(fixtureKey)).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Start authenticator setup" })).toBeEnabled();
+});
+
+
+test("backup codes only appear after successful enrollment and clear when the tab hides", async ({ page }) => {
+  const writes = await fixtures(page, "owner", true);
+  await page.goto("/operations?tab=staff-access");
+  const panel = await setupKey(page);
+  const codes = panel.getByRole("group", { name: "One-time test backup codes" });
+  await expect(codes).toHaveCount(0);
+  await panel.getByLabel("Authenticator code").fill("392165");
+  await panel.getByRole("button", { name: "Confirm authenticator" }).click();
+  await expect(codes.getByRole("listitem")).toHaveCount(8);
+  await expect(codes.getByText(backupFixture[0], { exact: true })).toBeVisible();
+  await expect(panel.getByText(fixtureKey)).toHaveCount(0);
+  const stored = await page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]));
+  expect(stored).not.toContain(backupFixture[0]);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete document.hidden;
+  });
+  await expect(codes).toHaveCount(0);
+  expect(writes).toEqual(["challenges", "identity", "confirm"]);
 });

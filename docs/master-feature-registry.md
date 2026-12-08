@@ -91,3 +91,5 @@ The two supplied patches based on d29e308 were locally checksum-verified and tes
 
 
 Staff MFA backup-code groundwork: migration 0038 stores only protected digests and verifies atomic single-use consumption on disposable PostgreSQL. The 51 targeted tests, lint, types and schema-drift checks passed. No recovery UI or API, privileged policy activation, production identity delivery, or development database changes are included.
+
+Test-only backup-code issuance now commits with initial authenticator enrollment and displays once in the owner panel. Verified: 53 focused backend migration/HTTP tests and checks on disposable PostgreSQL, web lint, webpack production build with TypeScript, and 5 synthetic Chrome scenarios without recordings. No recovery endpoint, production identity delivery, enforcement or native check is claimed.

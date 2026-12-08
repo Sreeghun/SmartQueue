@@ -18,6 +18,8 @@ from sqlalchemy.engine import Engine
 
 from app.main import app
 from app.models import AccessSession, Membership, Tenant, User
+from app.privileged_mfa_backup_codes import BackupCodes
+from app.privileged_mfa_backup_store import backup_codes
 from app.privileged_mfa_challenges import challenges
 from app.privileged_mfa_enrollment_api import install_privileged_mfa_routes
 from app.privileged_mfa_store import factors
@@ -78,6 +80,7 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> Iterator[Setup]:
     monkeypatch.setenv("SMARTQUEUE_SECRET", FIXTURE_SESSION_KEY)
     monkeypatch.setenv("SMARTQUEUE_ENABLE_PRIVILEGED_MFA_TEST", "true")
     monkeypatch.setenv("SMARTQUEUE_MFA_TEST_KEY", FIXTURE_KEY)
+    monkeypatch.delenv("SMARTQUEUE_MFA_TEST_BACKUP_KEY", raising=False)
     monkeypatch.setenv("SMARTQUEUE_MFA_TEST_IDENTITY_CODE", FIXTURE_IDENTITY_CODE)
     monkeypatch.delenv("SMARTQUEUE_ENABLE_MOCK_OTP", raising=False)
     engine = sa.create_engine(url, hide_parameters=True)
@@ -219,3 +222,39 @@ def test_concurrent_identity_submissions_return_setup_once(setup: Setup) -> None
         ))
     assert sorted(response.status_code for response in responses) == [200, 401, 401, 401]
     assert sum("setup_key" in response.json() for response in responses) == 1
+
+
+def test_confirm_issues_backup_codes_once_after_enrollment(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    s = setup
+    key = "7d" * 32
+    monkeypatch.setenv("SMARTQUEUE_MFA_TEST_BACKUP_KEY", key)
+    challenge_id = s.challenge()
+    verified = s.client.post(BASE + "/identity", headers=s.headers, json={
+        "challenge_id": challenge_id, "code": FIXTURE_IDENTITY_CODE,
+    })
+    assert verified.status_code == 200 and "backup_codes" not in verified.json()
+    proof = {"challenge_id": challenge_id, "code": pyotp.TOTP(verified.json()["setup_key"]).now()}
+    invalid_scope = {**s.headers, "X-Tenant-ID": str(s.other_tenant)}
+    denied = s.client.post(BASE + "/confirm", headers=invalid_scope, json=proof)
+    assert denied.status_code == 401 and "backup_codes" not in denied.json()
+    confirmed = s.client.post(BASE + "/confirm", headers=s.headers, json=proof)
+    assert confirmed.status_code == 200 and "no-store" in confirmed.headers["Cache-Control"]
+    displays = confirmed.json()["backup_codes"]
+    assert len(set(displays)) == 8
+    with s.engine.connect() as conn:
+        version = conn.scalar(sa.select(factors.c.version).where(factors.c.user_id == s.user))
+        persisted = set(conn.scalars(sa.select(backup_codes.c.digest).where(backup_codes.c.user_id == s.user)))
+    assert all(isinstance(value, bytes) and len(value) == 32 for value in persisted)
+    assert persisted == {BackupCodes(bytes.fromhex(key)).digest(s.user, version, code) for code in displays}
+    replay = s.client.post(BASE + "/confirm", headers=s.headers, json=proof)
+    assert replay.status_code == 401 and "backup_codes" not in replay.json()
+
+
+def test_backup_code_configuration_rejects_factor_key_reuse(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SMARTQUEUE_MFA_TEST_BACKUP_KEY", FIXTURE_KEY.upper())
+    response = setup.client.post(BASE + "/challenges", headers=setup.headers, json={"purpose": "enroll"})
+    assert response.status_code == 503 and "no-store" in response.headers["Cache-Control"]

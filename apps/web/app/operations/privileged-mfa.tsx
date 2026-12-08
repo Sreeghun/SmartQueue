@@ -18,6 +18,7 @@ type Flow =
   | { stage: "identity"; purpose: Purpose; challenge: Challenge }
   | { stage: "authenticator"; challenge: Challenge; until: number; setupKey: string }
   | { stage: "enrolled" }
+  | { stage: "backup"; codes: string[]; until: number }
   | { stage: "verified"; until: number };
 
 type Scope = { tenant: string; sessionRef: string };
@@ -57,7 +58,7 @@ function MfaFlow({ tenant, sessionRef }: Scope) {
   const [busy, setBusy] = useState(false);
   const inflight = useRef<AbortController | null>(null);
   const deadline = flow.stage === "identity" ? Date.parse(flow.challenge.expires_at)
-    : flow.stage === "authenticator" || flow.stage === "verified" ? flow.until : null;
+    : flow.stage === "authenticator" || flow.stage === "verified" || flow.stage === "backup" ? flow.until : null;
 
   function reset() {
     inflight.current?.abort();
@@ -81,11 +82,14 @@ function MfaFlow({ tenant, sessionRef }: Scope) {
   useEffect(() => {
     if (deadline === null) return;
     const timer = window.setTimeout(() => {
-      reset();
-      setError("This verification expired. Start again.");
+      if (flow.stage === "backup") setFlow({ stage: "enrolled" });
+      else {
+        reset();
+        setError("This verification expired. Start again.");
+      }
     }, Math.max(0, deadline - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [deadline]);
+  }, [deadline, flow.stage]);
 
   async function post<T>(
     step: "start" | "identity" | "authenticator", path: string, body: unknown,
@@ -153,11 +157,20 @@ function MfaFlow({ tenant, sessionRef }: Scope) {
         }
       });
     } else if (flow.stage === "authenticator") {
-      void post<{ status: string }>("authenticator", "/confirm",
+      void post<{ status: string; backup_codes?: unknown }>("authenticator", "/confirm",
         { challenge_id: flow.challenge.challenge_id, code },
         (result) => {
-          if (result.status === "enrolled") setFlow({ stage: "enrolled" });
-          else {
+          if (result.status === "enrolled") {
+            const codes = result.backup_codes;
+            const until = Math.min(deadline, Date.now() + 90_000);
+            if (until > Date.now() && Array.isArray(codes) && codes.length === 8 &&
+              codes.every((code): code is string => typeof code === "string" && code.length === 39 && /^[0-9A-F]{4}(?:-[0-9A-F]{4}){7}$/.test(code)) &&
+              new Set(codes).size === codes.length) {
+              setFlow({ stage: "backup", codes, until });
+            } else {
+              setFlow({ stage: "enrolled" });
+            }
+          } else {
             reset();
             setError("Enrollment could not be confirmed.");
           }
@@ -192,7 +205,12 @@ function MfaFlow({ tenant, sessionRef }: Scope) {
         </div>
       </form>
     </>}
-    {flow.stage === "enrolled" && <p role="status">Authenticator enrolled for this test account. Login rules are unchanged.</p>}
+    {(flow.stage === "enrolled" || flow.stage === "backup") && <p role="status">Authenticator enrolled for this test account. Login rules are unchanged.</p>}
+    {flow.stage === "backup" && <div className="sq-panel" role="group" aria-label="One-time test backup codes">
+      <p>These codes are shown once for this disposable account. They cannot yet be used to recover an account.</p>
+      <ul>{flow.codes.map(code => <li key={code}><code style={{ overflowWrap: "anywhere" }}>{code}</code></li>)}</ul>
+      <button type="button" className="sq-outline" onClick={() => setFlow({ stage: "enrolled" })}>Hide backup codes</button>
+    </div>}
     {flow.stage === "verified" && <p role="status">Identity verified for this business and session. No authenticator setup or permission change was made.</p>}
     {(flow.stage === "enrolled" || flow.stage === "verified") && <button type="button" className="sq-outline" onClick={reset}>Done</button>}
     {error && <p className="sq-error" role="alert">{error}</p>}

@@ -1,6 +1,6 @@
 # Staff MFA backup codes: internal foundation
 
-The internal generator and database storage are implemented. Existing sign-in, enrollment and authorization are unchanged. There is no public API and no code has been issued to a user.
+The internal generator and database storage are implemented. An opt-in test-environment enrollment confirmation can issue a batch. Live sign-in and authorization are unchanged, and there is no public recovery API.
 
 Each batch contains eight 128-bit random codes. Only the one-time display layer may receive plaintext; the database stores only keyed digests and lifecycle metadata. Each digest is bound to the account and factor version, using a dedicated managed key distinct from other authentication keys. The internal model omits both code and digest from its representation.
 
@@ -9,3 +9,9 @@ Before connecting routes, require recent identity proof plus the current factor 
 Migration 0038 adds the digest table. Trusted callers own the transaction and must validate identity and action before invoking this store. Taking the current factor lock serializes replacement, redemption and revocation per account. Replacement invalidates the previous batch and rejects digest overlap with it. Redemption marks a matching unused digest in the same transaction as the future recovery effect; there is no commit inside the store. Connections without hidden SQL parameters, READ COMMITTED, or a real transaction are rejected. Account and active factor version are checked at redemption, including after scope or version changes. Do not issue persisted material from a previous batch, enable a public recovery route, or change privilege, rate limits or production sign-in based on this increment alone.
 
 Verified with 51 targeted tests, Ruff, mypy and Alembic schema drift checks. Eight concurrent redemptions yielded one success. Additional cases cover transaction rollback, another account, stale/disabled factors, previous-batch reuse and autocommit rejection. Migration applied only to the dedicated disposable MFA database.
+
+The optional SMARTQUEUE_MFA_TEST_BACKUP_KEY is a separate random 32-byte key, supplied as 64 hex digits. Only the existing MFA routes under the explicit test flag and SMARTQUEUE_ENV=test can use it. Leaving it unset preserves the existing enrollment response. The test enrollment commits the active authenticator factor, code digests, challenge consumption and audit together; the no-store confirmation response shows the plaintext codes once. No replay or retrieval route exists. The test browser panel keeps the codes only in memory and clears them on hide, navigation, scope change or expiry (no later than 90 seconds). Do not use real staff or capture the code panel in logs, screenshots or recordings.
+
+The targeted MFA suite passed 53 tests on the dedicated disposable PostgreSQL database. The change does not allow anyone to redeem a backup code or recover a user account.
+
+Test-only backup-code issuance now commits with initial authenticator enrollment and displays once in the owner panel. Verified: 53 focused backend migration/HTTP tests and checks on disposable PostgreSQL, web lint, webpack production build with TypeScript, and 5 synthetic Chrome scenarios without recordings. No recovery endpoint, production identity delivery, enforcement or native check is claimed.

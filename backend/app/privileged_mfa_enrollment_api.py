@@ -18,6 +18,8 @@ from sqlalchemy.orm import Session
 from app.environment import runtime_environment
 from app.models import AccessSession, Membership, Tenant, User, WorkspaceAudit
 from app.privileged_mfa_adapter import SealedSeeds, TotpVerifier
+from app.privileged_mfa_backup_codes import BackupCodes
+from app.privileged_mfa_backup_store import replace_batch
 from app.privileged_mfa_challenges import challenges
 from app.privileged_mfa_store import factors
 from app.privileged_step_up import FactorState
@@ -53,6 +55,7 @@ class Scope(NamedTuple):
 class TestSettings(NamedTuple):
     identity_code: str
     seeds: SealedSeeds
+    backup_codes: BackupCodes | None
 
 
 def _error(status: int, message: str) -> HTTPException:
@@ -69,7 +72,13 @@ def _settings() -> TestSettings:
     key = os.environ.get("SMARTQUEUE_MFA_TEST_KEY", "")
     if not re.fullmatch(r"[0-9]{6}", code) or not re.fullmatch(r"[0-9a-fA-F]{64}", key):
         raise _error(503, "Privileged identity verification unavailable")
-    return TestSettings(code, SealedSeeds("test1", {"test1": bytes.fromhex(key)}))
+    backup_key = os.environ.get("SMARTQUEUE_MFA_TEST_BACKUP_KEY", "") if runtime_environment() == "test" else ""
+    backup_codes = None
+    if backup_key:
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", backup_key) or backup_key.lower() == key.lower():
+            raise _error(503, "Test backup-code configuration unavailable")
+        backup_codes = BackupCodes(bytes.fromhex(backup_key))
+    return TestSettings(code, SealedSeeds("test1", {"test1": bytes.fromhex(key)}), backup_codes)
 
 
 def _scope(
@@ -242,7 +251,14 @@ def install_privileged_mfa_routes(app: FastAPI) -> None:
             user_id=scope.user_id, version=pending.version, sealed_payload=pending.sealed_payload,
             last_counter=counter,
         ))
+        result: dict[str, str | list[str]] = {"status": "enrolled"}
+        if settings.backup_codes is not None:
+            batch = settings.backup_codes.issue(scope.user_id, pending.version)
+            if not replace_batch(db.connection(), scope.user_id, pending.version, [item.digest for item in batch]):
+                raise _error(409, "The authenticator enrollment changed")
+            result["backup_codes"] = [item.display for item in batch]
+            _audit(db, scope, "privileged_backup_codes_issued")
         db.execute(update.values(confirmed_at=scope.now, pending_payload=None))
         _audit(db, scope, "privileged_totp_enrolled")
         db.commit()
-        return JSONResponse({"status": "enrolled"}, headers=PRIVATE)
+        return JSONResponse(result, headers=PRIVATE)

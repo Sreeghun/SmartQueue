@@ -1,0 +1,269 @@
+"use client";
+
+import {useEffect,useEffectEvent,useId,useRef,useState} from "react";
+import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
+import styles from "./private-business-media.module.css";
+
+const endpoint="/business-media";
+const maxUpload=2*1024*1024;
+const maxPreview=4*1024*1024;
+const photoId=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+type Purpose="gallery"|"cover";
+type Decision="approve"|"reject"|"revoke";
+type Media={id:string;purpose:Purpose;content_type:"image/jpeg"|"image/png";byte_count:number;status:"receiving"|"quarantined";created_at:string};
+type Review={id:string;processing:"queued"|"processing"|"ready"|"rejected"|"failed";review:"pending"|"approved"|"rejected"|"revoked";revision:0|1|2;reviewed_at:string|null};
+type Props={tenant:string;sessionRef:string;role:string;onExpired:()=>void};
+type WorkingProps=Omit<Props,"role">;
+const labels={receiving:"Upload receiving",quarantined:"Quarantined",queued:"Waiting for scan",processing:"Scan in progress",ready:"Verified preview ready",rejected:"Rejected",failed:"Processing failed",pending:"Not reviewed",approved:"Approved privately",revoked:"Approval revoked"};
+const actions={approve:"Approve privately",reject:"Reject photo",revoke:"Revoke approval"};
+const confirmations={approve:"Record private approval of this verified preview? This does not publish the photo.",reject:"Reject this photo? Its private preview will no longer be available.",revoke:"Revoke this approval? Its private preview will no longer be available."};
+
+function raw(path:string,{tenant,sessionRef}:WorkingProps,signal:AbortSignal,photo?:File){
+  return fetch(`${apiBase.replace(/\/$/,"")}/api/v1${path}`,{
+    method:photo?"POST":"GET",credentials:"include",cache:"no-store",redirect:"error",signal,body:photo,
+    headers:{Accept:photo?"application/json":"image/png","X-Winterfell-Web":"1","X-Winterfell-Session":sessionRef,"X-Tenant-ID":tenant,...(photo?{"Content-Type":photo.type}:{})},
+  }).then(response=>{
+    if(!response.ok)throw new ApiFailure(response.status,"MEDIA_REQUEST_FAILED","Private business photo request failed.");
+    return response;
+  });
+}
+
+async function boundedPng(response:Response){
+  const length=response.headers.get("Content-Length");
+  const reader=response.body?.getReader();
+  if(!reader)throw new Error("No verified preview was returned.");
+  const parts:ArrayBuffer[]=[];
+  let total=0;
+  try{
+    if(response.headers.get("Content-Type")!=="image/png" || (length!==null && (!/^\d+$/.test(length)||Number(length)>maxPreview)))throw new Error("Invalid verified PNG.");
+    for(;;){
+      const {value,done}=await reader.read();
+      if(done)break;
+      total+=value.byteLength;
+      if(total>maxPreview)throw new Error("Verified PNG exceeded the preview limit.");
+      parts.push(Uint8Array.from(value).buffer);
+    }
+    if(total===0||(length!==null&&Number(length)!==total))throw new Error("Incomplete verified PNG.");
+    return new Blob(parts,{type:"image/png"});
+  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+}
+
+function failure(error:unknown,fallback:string){
+  if(error instanceof ApiFailure){
+    if(error.status===403)return "Only a business owner or manager can use private photos.";
+    if(error.status===409)return "The photo state may have changed or the storage limit has been reached. Refresh before trying again.";
+    if(error.status===413||error.status===415)return "Choose an intact JPEG or PNG up to 2 MiB.";
+    if(error.status===429)return "Private photos are busy or rate limited. Try again later.";
+    if(error.status===503)return "Private photo processing or storage is temporarily unavailable.";
+  }
+  return fallback;
+}
+
+export function PrivateBusinessMedia({tenant,sessionRef,role,onExpired}:Props){
+  if(!tenant||!sessionRef||!["owner","manager"].includes(role))return null;
+  return <PrivatePanel key={tenant+":"+sessionRef} {...{tenant,sessionRef,onExpired}}/>;
+}
+
+function PrivatePanel(props:WorkingProps){
+  const {tenant,sessionRef,onExpired}=props;
+  const [photos,setPhotos]=useState<Media[]|null>(null);
+  const [open,setOpen]=useState(false);
+  const [reload,setReload]=useState(0);
+  const [purpose,setPurpose]=useState<Purpose>("gallery");
+  const [photo,setPhoto]=useState<File|null>(null);
+  const [selected,setSelected]=useState<Media|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const input=useRef<HTMLInputElement|null>(null);
+  const upload=useRef<AbortController|null>(null);
+  const expire=useEffectEvent(()=>onExpired());
+  useEffect(()=>()=>upload.current?.abort(),[]);
+  useEffect(()=>{
+    if(!open)return;
+    const ctrl=new AbortController();
+    void request<Media[]>(apiBase,endpoint,{tenant,sessionRef,signal:ctrl.signal}).then(rows=>{
+      if(!ctrl.signal.aborted)setPhotos(rows.slice(0,20).filter(row=>photoId.test(row.id)));
+    }).catch(e=>{
+      if(ctrl.signal.aborted)return;
+      if(e instanceof ApiFailure&&e.status===401){expire();return;}
+      setPhotos(null);setError(failure(e,"Could not load the private photo list."));
+    });
+    return()=>ctrl.abort();
+  },[open,reload,tenant,sessionRef]);
+
+  function clearInput(){if(input.current)input.current.value="";setPhoto(null);}
+  async function submit(){
+    if(upload.current||!photo||!photos||photos.length>=20)return;
+    const ctrl=new AbortController();
+    upload.current=ctrl;setBusy(true);setError("");setNotice("");setSelected(null);
+    try{
+      const response=await raw(endpoint+"?purpose="+purpose,props,ctrl.signal,photo);
+      const row=await response.json() as Media;
+      if(ctrl.signal.aborted)return;
+      if(!photoId.test(row.id)||row.status!=="quarantined")throw new Error("Unknown intake result");
+      setPhotos(old=>old?[row,...old].slice(0,20):[row]);
+      clearInput();setNotice("Photo quarantined. No photo is public.");
+    }catch(e){
+      if(ctrl.signal.aborted)return;
+      clearInput();setPhotos(null);
+      if(e instanceof ApiFailure&&e.status===401){onExpired();return;}
+      setError(failure(e,"Upload could not be confirmed. Refresh the list before uploading again."));
+    }finally{
+      if(upload.current===ctrl)upload.current=null;
+      if(!ctrl.signal.aborted)setBusy(false);
+    }
+  }
+
+  return <details className="sq-panel wf-config-card" onToggle={e=>{
+    const next=e.currentTarget.open;setOpen(next);
+    if(!next){upload.current?.abort();setPhotos(null);setSelected(null);setBusy(false);clearInput();setError("");setNotice("");}
+  }}>
+    <summary>Private business photos</summary>
+    {open&&<>
+      <p>Upload for security scanning and private staff review. No photo is published from this workspace.</p>
+      <form className="sq-form" onSubmit={e=>{e.preventDefault();void submit();}}>
+        <label>Photo purpose<select value={purpose} onChange={e=>setPurpose(e.target.value as Purpose)} disabled={busy}>
+          <option value="gallery">Gallery photo</option><option value="cover">Cover photo</option>
+        </select></label>
+        <label>Choose JPEG or PNG (up to 2 MiB)<input ref={input} type="file" accept="image/jpeg,image/png" disabled={busy} onChange={e=>{
+          setError("");setNotice("");
+          const file=e.target.files?.[0];
+          if(!file){setPhoto(null);return;}
+          if(!["image/png","image/jpeg"].includes(file.type)||file.size<1||file.size>maxUpload){setError("Choose an intact JPEG or PNG up to 2 MiB.");clearInput();}
+          else setPhoto(file);
+        }}/></label>
+        <button type="submit" className="sq-primary" disabled={!photo||!photos||photos.length>=20||busy}>{busy?"Uploading…":"Upload to private quarantine"}</button>
+      </form>
+      <div className={styles.list}>
+        <button type="button" className="sq-outline" disabled={busy} onClick={()=>{setSelected(null);setError("");setNotice("");setPhotos(null);setReload(n=>n+1);}}>Refresh photo list</button>
+        {!photos&&!error&&<p role="status">Loading private photo list.</p>}
+        {photos?.length===0&&<p>No private photos uploaded.</p>}
+        {photos&&photos.length>0&&<ul aria-label="Private photo records">
+          {photos.map((row,index)=><li key={row.id}>
+            <span><strong>{row.purpose==="cover"?"Cover photo":"Gallery photo"}</strong><br/>
+            {labels[row.status]} · {Math.ceil(row.byte_count/1024)} KiB · <time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString()}</time></span>
+            <button type="button" className="sq-outline" disabled={busy||row.status!=="quarantined"} aria-pressed={selected?.id===row.id}
+              aria-label={`Review ${row.purpose} photo ${index+1}`} onClick={()=>setSelected(selected?.id===row.id?null:row)}>Review status</button>
+          </li>)}
+        </ul>}
+      </div>
+      {selected&&<PhotoReview key={selected.id} id={selected.id} {...props} onClose={()=>setSelected(null)}/>}
+      {error&&<p role="alert" className="sq-error">{error}</p>}
+      {notice&&<p role="status" className="sq-positive">{notice}</p>}
+    </>}
+  </details>;
+}
+
+function PhotoReview({id,onClose,...props}:WorkingProps&{id:string;onClose:()=>void}){
+  const {tenant,sessionRef,onExpired}=props;
+  const title=useId();
+  const root=endpoint+"/"+id;
+  const [review,setReview]=useState<Review|null>(null);
+  const [reload,setReload]=useState(0);
+  const [preview,setPreview]=useState("");
+  const [seen,setSeen]=useState(false);
+  const [confirm,setConfirm]=useState<Decision|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [note,setNote]=useState("");
+  const [error,setError]=useState("");
+  const previewRef=useRef<{url:string;token:string}|null>(null);
+  const actionRef=useRef<AbortController|null>(null);
+  const expire=useEffectEvent(()=>onExpired());
+  useEffect(()=>()=>{actionRef.current?.abort();if(previewRef.current)URL.revokeObjectURL(previewRef.current.url);},[]);
+  useEffect(()=>{
+    const ctrl=new AbortController();
+    void request<Review>(apiBase,root+"/review",{tenant,sessionRef,signal:ctrl.signal}).then(row=>{
+      if(!ctrl.signal.aborted)setReview(row);
+    }).catch(e=>{
+      if(ctrl.signal.aborted)return;
+      if(e instanceof ApiFailure&&e.status===401){expire();return;}
+      setError(e instanceof ApiFailure&&e.status===404?"Private photo review is disabled or this photo is unavailable.":failure(e,"Could not load scan status."));
+    });
+    return()=>ctrl.abort();
+  },[tenant,sessionRef,root,reload]);
+
+  function discard(){
+    if(previewRef.current)URL.revokeObjectURL(previewRef.current.url);
+    previewRef.current=null;setPreview("");setSeen(false);setConfirm(null);
+  }
+  async function inspect(){
+    if(actionRef.current||review?.processing!=="ready"||!["pending","approved"].includes(review.review))return;
+    const ctrl=new AbortController();
+    actionRef.current=ctrl;discard();setBusy(true);setError("");setNote("");
+    try{
+      const response=await raw(root+"/preview",props,ctrl.signal);
+      const token=response.headers.get("X-Media-Preview-Token");
+      const blob=await boundedPng(response);
+      if(ctrl.signal.aborted)return;
+      if(!token||!/^([a-f0-9]{64})$/.test(token))throw new Error("Missing preview authorization");
+      const url=URL.createObjectURL(blob);
+      previewRef.current={url,token};setPreview(url);
+    }catch(e){
+      if(ctrl.signal.aborted)return;
+      if(e instanceof ApiFailure&&e.status===401){onExpired();return;}
+      setError(failure(e,"Could not open the verified private preview."));
+    }finally{
+      if(actionRef.current===ctrl)actionRef.current=null;
+      if(!ctrl.signal.aborted)setBusy(false);
+    }
+  }
+
+  async function decide(){
+    if(actionRef.current||!review||!confirm||
+      (confirm==="revoke"?review.review!=="approved":review.review!=="pending"||review.processing!=="ready")||
+      (confirm==="approve"&&(!seen||!previewRef.current)))return;
+    const ctrl=new AbortController();
+    actionRef.current=ctrl;setBusy(true);setNote("");setError("");
+    try{
+      const row=await request<Review>(apiBase,root+"/review",{tenant,sessionRef,signal:ctrl.signal,method:"POST",body:{
+        decision:confirm,expected_revision:review.revision,...(confirm==="approve"&&previewRef.current?{preview_token:previewRef.current.token}:{}),
+      }});
+      if(ctrl.signal.aborted)return;
+      discard();setReview(row);setNote(labels[row.review]+". No photo is public.");
+    }catch(e){
+      if(ctrl.signal.aborted)return;
+      discard();setReview(null);
+      if(e instanceof ApiFailure&&e.status===401){onExpired();return;}
+      setError(failure(e,"Review could not be confirmed. Refresh scan status before trying again."));
+    }finally{
+      if(actionRef.current===ctrl)actionRef.current=null;
+      if(!ctrl.signal.aborted)setBusy(false);
+    }
+  }
+
+  return <section className={styles.review} aria-labelledby={title}>
+    <div className={styles.actions}>
+      <h3 id={title}>Private scan and review</h3>
+      <button type="button" className="sq-outline" onClick={onClose}>Close review</button>
+    </div>
+    <button type="button" className="sq-outline" disabled={busy} onClick={()=>{discard();setError("");setNote("");setReview(null);setReload(n=>n+1);}}>Refresh scan status</button>
+    {!review&&!error&&<p role="status">Loading scan status.</p>}
+    {review&&<>
+      <p>{labels[review.processing]} · {labels[review.review]}</p>
+      {review.processing==="ready"&&["pending","approved"].includes(review.review)&&
+        <button type="button" className="sq-outline" disabled={busy} onClick={()=>{if(preview)discard();else void inspect();}}>{preview?"Hide verified preview":"Open verified preview"}</button>}
+      {preview&&<figure className={styles.figure}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- a private browser-local Blob URL must never reach the Next image server */}
+        <img src={preview} alt="Verified, sanitized business photo" onLoad={()=>setSeen(true)} onError={()=>{discard();setError("The verified PNG could not be displayed.");}}/>
+        <figcaption>Private sanitized preview</figcaption>
+      </figure>}
+      <div className={styles.actions}>
+        {review.processing==="ready"&&review.review==="pending"&&<>
+          <button type="button" className="sq-outline" disabled={busy||!seen||confirm!==null} onClick={()=>setConfirm("approve")}>{actions.approve}</button>
+          <button type="button" className="sq-outline" disabled={busy||confirm!==null} onClick={()=>setConfirm("reject")}>{actions.reject}</button>
+        </>}
+        {review.review==="approved"&&<button type="button" className="sq-outline" disabled={busy||confirm!==null} onClick={()=>setConfirm("revoke")}>{actions.revoke}</button>}
+      </div>
+      {confirm&&<div className={styles.confirm} role="group" aria-label="Confirm private photo decision">
+        <p>{confirmations[confirm]}</p>
+        <div className={styles.actions}>
+          <button type="button" className="sq-primary" disabled={busy} onClick={()=>void decide()}>Confirm: {actions[confirm]}</button>
+          <button type="button" className="sq-outline" disabled={busy} onClick={()=>setConfirm(null)}>Keep current status</button>
+        </div>
+      </div>}
+    </>}
+    {error&&<p role="alert" className="sq-error">{error}</p>}
+    {note&&<p role="status" className="sq-positive">{note}</p>}
+  </section>;
+}

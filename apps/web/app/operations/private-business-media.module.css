@@ -1,0 +1,10 @@
+.list,.review { margin-block-start: 1rem; }
+.list ul { list-style: none; padding: 0; }
+.list li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .75rem; padding: .75rem 0; border-bottom: 1px solid currentColor; }
+.review { border: 1px solid currentColor; border-radius: .75rem; padding: 1rem; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin-block: .65rem; }
+.actions h3 { margin: 0; margin-inline-end: auto; }
+.figure { margin: .75rem 0; }
+.figure img { display: block; max-width: 100%; max-height: 21rem; object-fit: contain; border-radius: .55rem; }
+.figure figcaption { margin-top: .35rem; }
+.confirm { border-inline-start: .25rem solid currentColor; padding-inline-start: .75rem; }

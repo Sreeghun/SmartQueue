@@ -74,3 +74,26 @@ test("opens isolated public professional and eligible branch detail pages",async
   await page.goto(path+"/branches/4f6c64206c6f636174696f6e");
   await expect(page.getByRole("heading",{name:"Branch not currently listed"})).toBeVisible();
 });
+
+test("global skip reaches the public profile and preview labels business-local times",async ({page})=>{
+  await page.route("**/api/v1/auth/web/session",route=>route.fulfill({status:401,json:{}}));
+  await page.route(`**/api/v1/businesses/${id}/profile`,route=>route.fulfill({json:profile}));
+  await page.route(`**/api/v1/businesses/${id}/branches*`,route=>route.fulfill({json:[]}));
+  await page.route("**/api/v1/schedule/catalog?*",route=>route.fulfill({json:[slot]}));
+  await page.goto(path);
+  await expect(page.getByRole("heading",{name:profile.name})).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link",{name:"Skip to main content"})).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main")).toBeFocused();
+  const preview=page.getByRole("region",{name:"Upcoming published times"});
+  await expect(preview.getByText("Asia/Kolkata",{exact:true})).toBeVisible();
+  await expect(preview.getByText("Published specialist · Listed branch")).toBeVisible();
+  await expect(preview.getByText("Showing 1 of 1 available time in this preview.")).toBeVisible();
+  await expect(page.getByText("No branch appointments are currently listed.")).toBeVisible();
+  if(process.env.WINTERFELL_PROFILE_SCREENSHOT)await page.getByRole("main").screenshot({path:process.env.WINTERFELL_PROFILE_SCREENSHOT,animations:"disabled"});
+  for(const width of [320,390,1280]){
+    await page.setViewportSize({width,height:844});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  }
+});

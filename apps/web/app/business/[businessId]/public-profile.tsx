@@ -37,6 +37,7 @@ function AppointmentTimes({slots,showBranch=false}:{slots:Slot[];showBranch?:boo
       <div><strong>{slot.service}</strong>
         <p>{slot.professional}{showBranch&&slot.branch_name&&` · ${slot.branch_name}`}</p>
         <time dateTime={slot.starts_at}>{formatTime(slot.starts_at,slot.timezone)}</time>
+        <small className={styles.timezone}>{slot.timezone}</small>
       </div>
     </li>)}
   </ul>;
@@ -62,7 +63,8 @@ function Appointments({businessId,path}:{businessId:string;path:string}){
         <Link href={professionalPath(businessId,professional.id)}>{professional.name}</Link>
       </li>)}</ul>
     </nav>}
-    <AppointmentTimes slots={slots}/>
+    {slots.length>0&&<p className={styles.muted}>Showing {Math.min(slots.length,6)} of {slots.length} available {slots.length===1?"time":"times"} in this preview.</p>}
+    <AppointmentTimes slots={slots} showBranch/>
     <Link className="sq-primary" href="/book#discover">Go to appointment booking</Link>
   </section>;
 }
@@ -70,7 +72,6 @@ function Appointments({businessId,path}:{businessId:string;path:string}){
 function ProfileShell({children}:{children:ReactNode}){
   const [theme,setTheme]=useState("dark");
   return <div className="sq-shell wf-customer" data-theme={theme}>
-    <a className="sq-skip" href="#business-content">Skip to business details</a>
     <header className="sq-nav">
       <Link className="sq-brand" href="/book">WINTERFELL<span className="sq-ai">BOOKING</span></Link>
       <button className="sq-icon" type="button" aria-label={theme==="dark"?"Use light mode":"Use dark mode"}
@@ -78,7 +79,7 @@ function ProfileShell({children}:{children:ReactNode}){
         {theme==="dark"?<Sun size={19}/>:<Moon size={19}/>}
       </button>
     </header>
-    <main className={"sq-main "+styles.main} id="business-content">{children}</main>
+    <main className={"sq-main "+styles.main} id="wf-main" tabIndex={-1}>{children}</main>
     <footer className="sq-footer">WINTERFELL · Availability may change.</footer>
   </div>;
 }
@@ -105,14 +106,14 @@ export function BusinessProfile({businessId}:{businessId:string}){
             <p className="sq-kicker">{data.category}</p>
             <h1>{data.name}</h1>
             {data.locality&&<p className={styles.locality}><MapPin size={18} aria-hidden="true"/><span>{data.locality} <small>(business-provided)</small></span></p>}
-            <p>{data.rating_count>0&&typeof data.rating==="number"
+            <p className={styles.rating}>{data.rating_count>0&&typeof data.rating==="number"
               ?`${data.rating.toFixed(1)} out of 5 from ${data.rating_count} verified ${data.rating_count===1?"rating":"ratings"}`
               :"No verified ratings yet."}</p>
           </div>
-          <BusinessArt category={data.category}/>
+          <div className={styles.art}><BusinessArt category={data.category}/></div>
         </section>
-        <section className={"sq-panel "+styles.panel}>
-          <h2>About this business</h2>
+        <section className={"sq-panel "+styles.panel} aria-labelledby="profile-about">
+          <h2 id="profile-about">About this business</h2>
           <p className={styles.description}>{data.description||"No business description has been provided."}</p>
         </section>
         <BranchDirectory businessId={businessId}/>
@@ -168,7 +169,7 @@ function ProfessionalAvailability({business,professionalId,path}:{business:Profi
     <section className={"sq-panel "+styles.panel}>
       <h2>Upcoming published times</h2>
       <p className={styles.muted}>A preview of appointments, not a complete schedule or a claim of verified credentials.</p>
-      <AppointmentTimes slots={slots} showBranch={false}/>
+      <AppointmentTimes slots={slots} showBranch/>
       <Link className="sq-primary" href="/book#discover">Go to appointment booking</Link>
     </section>
   </>;
@@ -179,14 +180,14 @@ type PublicBranch={name:string;timezone:string;next_appointment:string};
 function BranchDirectory({businessId}:{businessId:string}){
   const {result,retry}=usePublicData<PublicBranch[]>(branchesPath(businessId));
   const branches=result.phase==="ready"?result.data:[];
-  return <section className={"sq-panel "+styles.panel}>
-    <h2>Branches with published availability</h2>
+  return <section className={"sq-panel "+styles.panel} aria-labelledby="profile-branches">
+    <h2 id="profile-branches">Branches with published availability</h2>
     {result.phase==="loading"&&<p role="status">Loading branches.</p>}
     {(result.phase==="missing"||result.phase==="failed")&&<>
       <p className="sq-error" role="alert">Could not load public branches right now.</p>
       <button className="sq-outline" type="button" onClick={retry}>Retry branches</button>
     </>}
-    {result.phase==="ready"&&!branches.length&&<p>No branch appointments are currently listed.</p>}
+    {result.phase==="ready"&&!branches.length&&<p role="status">No branch appointments are currently listed.</p>}
     {branches.length>0&&<nav className={styles.directory} aria-label="Public business branches">
       <ul>{branches.map(branch=><li key={branch.name}>
         <Link href={branchPath(businessId,branch.name)}>{branch.name}</Link>

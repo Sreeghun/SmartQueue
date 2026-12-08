@@ -19,3 +19,21 @@
 .directory{display:grid;gap:.45rem}
 .directory ul{display:flex;flex-wrap:wrap;gap:.45rem;list-style:none}
 .directory a{display:inline-flex;align-items:center;min-height:44px;padding:.35rem .7rem;border:1px solid var(--sq-line);border-radius:10px;text-decoration:underline;text-underline-offset:.16em}
+
+/* Profile-local refinements; shared navigation and public API are unchanged. */
+.main{min-width:0;scroll-margin-top:1rem}
+.main:focus-visible{outline:2px solid var(--sq-accent);outline-offset:-3px}
+.hero{padding:clamp(1rem,3vw,2rem);background:linear-gradient(145deg,var(--sq-surface),var(--sq-bg));border:1px solid var(--sq-line)}
+.art{min-width:0;position:relative}
+.rating{padding:.65rem .85rem;border:1px solid var(--sq-line);border-radius:12px;justify-self:start;font-weight:600}
+.panel{padding:clamp(1rem,3vw,1.6rem)}
+.description{line-height:1.7;max-width:70ch}
+.times li{background:var(--sq-bg)}
+.times li>div{min-width:0;overflow-wrap:anywhere}
+.times time,.timezone{display:block}
+.timezone{font-size:.8rem;color:var(--sq-muted);margin-top:.2rem}
+.directory a{max-width:100%;overflow-wrap:anywhere}
+.directory li{min-width:0;max-width:100%}
+.back:hover,.directory a:hover{color:var(--sq-accent);text-decoration:underline}
+@media(max-width:580px){.hero{padding:1rem}.panel>a,.panel>button{justify-self:stretch;text-align:center}.main{padding-inline:1rem}}
+@media(prefers-reduced-motion:reduce){.main *{animation:none!important;transition:none!important;scroll-behavior:auto!important}.main :global(.sq-primary):hover,.main :global(.sq-primary):active{transform:none}}

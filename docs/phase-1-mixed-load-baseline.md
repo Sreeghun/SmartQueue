@@ -41,3 +41,22 @@ The full backend suite at earlier integrated checkpoint `38cb4d5` passed 205
 tests, skipped 20 optional environment-dependent cases, and had no failures.
 The cover-publication migration and focused tests were checked separately at
 `8b29651`.
+
+
+### Route breakdown at `f5b0ef8`
+
+Same local workload, fresh isolated database, no change to admission or
+security settings. Each completed run confirmed 20 unique bookings with zero
+unexpected responses. The benchmark now separates the two read routes.
+
+| Run | Catalog p95 | Staff queue p95 | All reads p95 | Booking p95 |
+|---|---:|---:|---:|---:|
+| 1 | 696.0 ms | 757.2 ms | 752.5 ms | 1090.3 ms |
+| 2 | 552.7 ms | 635.7 ms | 624.7 ms | 938.0 ms |
+
+A third replay on the same API did not reach the timed workload: the normal
+registration limiter returned 429 during fixture setup. Use a fresh isolated
+test instance for further repetitions; do not relax the limiter. Both read
+routes missed the target in both runs. The staff queue had higher p95 in each
+run; the combined test measures end-to-end latency and does not yet isolate
+handler cost from time spent waiting in the shared request queue.

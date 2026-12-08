@@ -64,8 +64,8 @@ const tenants = [await tenantFixture(start),await tenantFixture(start)];
 await request("/schedule/catalog?limit=20&one_per_business=true");
 const jobs = [];
 for (const t of tenants) {
-  for (let i=0;i<30;i++) jobs.push({kind:"reads",expected:200,run:()=>request("/schedule/catalog?tenant_id="+t.tenant+"&limit=20")});
-  for (let i=0;i<10;i++) jobs.push({kind:"reads",expected:200,run:()=>request("/schedule/queue", "GET", t.staff)});
+  for (let i=0;i<30;i++) jobs.push({kind:"reads",route:"catalog",expected:200,run:()=>request("/schedule/catalog?tenant_id="+t.tenant+"&limit=20")});
+  for (let i=0;i<10;i++) jobs.push({kind:"reads",route:"staff_queue",expected:200,run:()=>request("/schedule/queue", "GET", t.staff)});
   for (let i=0;i<10;i++) {
     const headers={...t.customers[i%t.customers.length],"Idempotency-Key":randomUUID()};
     jobs.push({kind:"bookings",expected:201,tenant:t.tenant,run:()=>request("/schedule/bookings","POST",headers,{slot_id:t.slots[i].id})});
@@ -76,12 +76,14 @@ const rows=await Promise.all(jobs.map(async job=>({...job,...await job.run()})))
 const unexpected = rows.filter(row=>row.status!==row.expected);
 const rowsOf = kind => rows.filter(row=>row.kind===kind);
 const bookings = rowsOf("bookings").filter(row=>row.status===201);
+const readStats = data => ({count:data.length,p50_ms:percentile(data,.5),p95_ms:percentile(data,.95)});
 const count = new Set(bookings.map(row=>row.tenant+":"+row.body.token_number)).size;
 console.log(JSON.stringify({
   environment:"loopback HTTP, disposable PostgreSQL, 2 synthetic tenants, 100 simultaneous requests",
   elapsed_ms:Math.round(performance.now()-began),unexpected_errors:unexpected.length,
   unexpected_statuses:unexpected.map(row=>row.status), unexpected_error_pct:unexpected.length/rows.length*100,
-  reads:{count:rowsOf("reads").length,p50_ms:percentile(rowsOf("reads"),.5),p95_ms:percentile(rowsOf("reads"),.95)},
+  reads:{...readStats(rowsOf("reads")),catalog:readStats(rows.filter(row=>row.route==="catalog")),
+    staff_queue:readStats(rows.filter(row=>row.route==="staff_queue"))},
   bookings:{count:rowsOf("bookings").length,confirmed:bookings.length,p50_ms:percentile(rowsOf("bookings"),.5),
     p95_ms:percentile(rowsOf("bookings"),.95),duplicate_tokens:bookings.length-count},
 }));

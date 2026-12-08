@@ -194,3 +194,5 @@ Business review queue: Alembic upgrade initially caught a revision identifier ex
 Missed-call close: focused Ruff, disposable loopback PostgreSQL migration/drift and six queue/ticket tests passed; web lint, production webpack build and one Chrome fixture scenario passed. No new migration, no production database or deployment. The fixture verifies both dismissed and confirmed closure; PostgreSQL verifies a single winner for racing close/rejoin and private ticket status after closure.
 
 Real browser acceptance: isolated per-login synthetic cookie contexts fixed a Playwright harness conflict. Both opt-in actual shift cases (closure with anonymous status and original rejoin) passed against loopback API and disposable PostgreSQL; recording was disabled and test services were stopped.
+
+Test-only media withdrawal verified on the disposable PostgreSQL database: schema/drift, Ruff, mypy and 17 focused tests passed (one real ClamAV test skipped). Web lint, generated route types/TypeScript and three Chrome fixture tests passed using webpack development mode. No real files, production access or storage deletion.

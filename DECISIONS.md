@@ -107,3 +107,5 @@ Keep the confirmation receipt stable for retries. Resolve current member state f
 Keep platform verification reviewer authority separate from tenant roles. This increment exposes a read-only, opt-in test API with out-of-band synthetic grants. A single database statement reads grants and requests together; active affiliates and original requesters are excluded. Attestation alone is not verified evidence, so decision writing/public badges are deliberately deferred.
 
 Missed walk-in close is a separate, explicit versioned staff action, not an automatic transition or a new booking state. Preserve the skipped dispatch in booking history while setting its anonymous queue ticket to the existing terminal cancelled state. Keep the existing daily and role bounds.
+
+Photo withdrawal is distinct from physical deletion. An explicit owner-only local test action makes the row ineligible before a worker can finalize or a cover can be fetched again. Files and quota charges remain until a separately designed and verified retention/purge workflow.

@@ -620,7 +620,7 @@ class BusinessMedia(CreatedAt, Base):
         CheckConstraint("byte_count BETWEEN 1 AND 2097152", name="ck_business_media_size"),
         CheckConstraint(
             "(status = 'receiving' AND received_at IS NULL AND source_sha256 IS NULL) OR "
-            "(status = 'quarantined' AND received_at IS NOT NULL AND source_sha256 IS NOT NULL "
+            "(status IN ('quarantined', 'withdrawn') AND received_at IS NOT NULL AND source_sha256 IS NOT NULL "
             "AND source_sha256 ~ '^[a-f0-9]{64}$')",
             name="ck_business_media_state",
         ),

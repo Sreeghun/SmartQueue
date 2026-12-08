@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useEffectEvent,useId,useRef,useState} from "react";
+import {useEffect,useEffectEvent,useId,useRef,useState,useSyncExternalStore} from "react";
 import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
 import {TestCoverPublication} from "./test-cover-publication";
 import styles from "./private-business-media.module.css";
@@ -11,13 +11,26 @@ const maxPreview=4*1024*1024;
 const photoId=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 type Purpose="gallery"|"cover";
 type Decision="approve"|"reject"|"revoke";
-type Media={id:string;purpose:Purpose;content_type:"image/jpeg"|"image/png";byte_count:number;status:"receiving"|"quarantined";created_at:string};
+type Media={id:string;purpose:Purpose;content_type:"image/jpeg"|"image/png";byte_count:number;status:"receiving"|"quarantined"|"withdrawn";created_at:string};
 type Review={id:string;processing:"queued"|"processing"|"ready"|"rejected"|"failed";review:"pending"|"approved"|"rejected"|"revoked";revision:0|1|2;reviewed_at:string|null};
 type Props={tenant:string;sessionRef:string;role:string;onExpired:()=>void};
 type WorkingProps=Omit<Props,"role">;
-const labels={receiving:"Upload receiving",quarantined:"Quarantined",queued:"Waiting for scan",processing:"Scan in progress",ready:"Verified preview ready",rejected:"Rejected",failed:"Processing failed",pending:"Not reviewed",approved:"Approved privately",revoked:"Approval revoked"};
+const labels={receiving:"Upload receiving",quarantined:"Quarantined",withdrawn:"Withdrawn",queued:"Waiting for scan",processing:"Scan in progress",ready:"Verified preview ready",rejected:"Rejected",failed:"Processing failed",pending:"Not reviewed",approved:"Approved privately",revoked:"Approval revoked"};
 const actions={approve:"Approve privately",reject:"Reject photo",revoke:"Revoke approval"};
 const confirmations={approve:"Record private approval of this verified preview? This does not publish the photo.",reject:"Reject this photo? Its private preview will no longer be available.",revoke:"Revoke this approval? Its private preview will no longer be available."};
+
+
+function canWithdraw(){
+  if(process.env.NODE_ENV!=="development"||process.env.NEXT_PUBLIC_SMARTQUEUE_ENABLE_TEST_MEDIA_WITHDRAWAL!=="true"||
+    typeof window==="undefined")return false;
+  const loopback=new Set(["localhost","127.0.0.1","[::1]"]);
+  try{
+    const origin=new URL(apiBase||window.location.origin,window.location.origin);
+    return loopback.has(window.location.hostname)&&loopback.has(origin.hostname)&&
+      ["http:","https:"].includes(origin.protocol)&&!origin.username&&!origin.password;
+  }catch{return false;}
+}
+const noSubscription=()=>()=>{};
 
 function raw(path:string,{tenant,sessionRef}:WorkingProps,signal:AbortSignal,photo?:File){
   return fetch(`${apiBase.replace(/\/$/,"")}/api/v1${path}`,{
@@ -67,6 +80,8 @@ export function PrivateBusinessMedia({tenant,sessionRef,role,onExpired}:Props){
 
 function PrivatePanel(props:WorkingProps&{role:string}){
   const {tenant,sessionRef,onExpired}=props;
+  const withdrawEnabled=useSyncExternalStore(noSubscription,canWithdraw,()=>false)&&props.role==="owner";
+  const [coverRefresh,setCoverRefresh]=useState(0);
   const [photos,setPhotos]=useState<Media[]|null>(null);
   const [open,setOpen]=useState(false);
   const [reload,setReload]=useState(0);
@@ -118,6 +133,32 @@ function PrivatePanel(props:WorkingProps&{role:string}){
     }
   }
 
+
+  async function withdraw(row:Media){
+    if(!withdrawEnabled||upload.current||row.status!=="quarantined")return;
+    if(!window.confirm("Withdraw this photo from review and any test cover? The files stay in private storage."))return;
+    const ctrl=new AbortController();
+    upload.current=ctrl;setBusy(true);setError("");setNotice("");select(null);
+    try{
+      const item=await request<Media>(apiBase,endpoint+"/"+row.id+"/withdraw",{
+        tenant,sessionRef,signal:ctrl.signal,method:"POST",body:{confirmed:true},
+      });
+      if(ctrl.signal.aborted)return;
+      if(item.id!==row.id||item.status!=="withdrawn")throw new Error("Unknown withdrawal result");
+      setPhotos(old=>old?.map(other=>other.id===item.id?item:other)??null);
+      setCoverRefresh(n=>n+1);
+      setNotice("Photo withdrawn. It can no longer be previewed or served; the files stay private.");
+    }catch(e){
+      if(ctrl.signal.aborted)return;
+      if(e instanceof ApiFailure&&e.status===401){onExpired();return;}
+      setPhotos(null);setCoverRefresh(n=>n+1);
+      setError("Withdrawal couldn’t be confirmed. Refresh the photo list.");
+    }finally{
+      if(upload.current===ctrl)upload.current=null;
+      if(!ctrl.signal.aborted)setBusy(false);
+    }
+  }
+
   return <details className="sq-panel wf-config-card" onToggle={e=>{
     const next=e.currentTarget.open;setOpen(next);
     if(!next){upload.current?.abort();setPhotos(null);select(null);setBusy(false);clearInput();setError("");setNotice("");}
@@ -148,11 +189,14 @@ function PrivatePanel(props:WorkingProps&{role:string}){
             {labels[row.status]} · {Math.ceil(row.byte_count/1024)} KiB · <time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString()}</time></span>
             <button type="button" className="sq-outline" disabled={busy||row.status!=="quarantined"} aria-pressed={selected?.id===row.id}
               aria-label={`Review ${row.purpose} photo ${index+1}`} onClick={()=>select(selected?.id===row.id?null:row)}>Review status</button>
+
+            {withdrawEnabled&&row.status==="quarantined"&&<button type="button" className="sq-outline" disabled={busy}
+              aria-label={`Withdraw ${row.purpose} photo ${index+1}`} onClick={()=>void withdraw(row)}>Withdraw photo</button>}
           </li>)}
         </ul>}
       </div>
       {selected&&<PhotoReview key={selected.id} id={selected.id} {...props} onClose={()=>select(null)} onChecked={setCheckedReview}/>}
-      <TestCoverPublication {...props} candidate={selected?.purpose==="cover"&&checkedReview?.id===selected.id&&checkedReview.processing==="ready"&&checkedReview.review==="approved"&&checkedReview.revision===1?{id:selected.id,revision:1}:null}/>
+      <TestCoverPublication key={coverRefresh} {...props} candidate={selected?.purpose==="cover"&&checkedReview?.id===selected.id&&checkedReview.processing==="ready"&&checkedReview.review==="approved"&&checkedReview.revision===1?{id:selected.id,revision:1}:null}/>
       {error&&<p role="alert" className="sq-error">{error}</p>}
       {notice&&<p role="status" className="sq-positive">{notice}</p>}
     </>}

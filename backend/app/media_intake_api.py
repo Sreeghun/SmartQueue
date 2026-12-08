@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from pydantic import ConfigDict
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
@@ -46,10 +46,14 @@ class MediaIntakeView(ApiSchema):
     purpose: Purpose
     content_type: MediaType
     byte_count: int
-    status: Literal["receiving", "quarantined"]
+    status: Literal["receiving", "quarantined", "withdrawn"]
     created_at: datetime
     received_at: datetime | None
     model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+
+class WithdrawPhoto(ApiSchema):
+    confirmed: Literal[True]
 
 
 @dataclass(frozen=True)
@@ -244,3 +248,30 @@ def install_media_intake_routes(app: FastAPI) -> None:
         if row is None:
             raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
         return MediaIntakeView.model_validate(row)
+
+
+    @app.post("/api/v1/business-media/{media_id}/withdraw", responses=SERVICE_ERRORS)
+    def withdraw(media_id: UUID, payload: WithdrawPhoto, response: Response, user_id: Principal,
+                 db: Database, tenant_id: TenantSelector) -> MediaIntakeView:
+        bind = db.get_bind()
+        if (os.environ.get("SMARTQUEUE_ENV") != "test"
+                or os.environ.get("SMARTQUEUE_ENABLE_TEST_MEDIA_WITHDRAWAL") != "true"
+                or not isinstance(bind, Engine) or bind.url.drivername != "postgresql+psycopg"
+                or bind.url.host != "127.0.0.1" or bind.url.database != "smartqueue_test" or bind.url.query):
+            raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        if service_role(db, tenant_id, user_id, lock=True) != "owner":
+            raise ApiError(403, "PERMISSION_DENIED", "Only the owner may withdraw a business photo.")
+        row = db.scalar(select(BusinessMedia).where(
+            BusinessMedia.tenant_id == tenant_id, BusinessMedia.id == media_id,
+        ).with_for_update())
+        if row is None:
+            raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        if row.status == "receiving":
+            raise ApiError(409, "MEDIA_UPLOAD_IN_PROGRESS", "Wait for the upload to finish before withdrawing.")
+        if row.status == "quarantined":
+            row.status = "withdrawn"
+            audit(db, tenant_id, user_id, "business_media_withdrawn", media_id, {"purpose": row.purpose})
+        result = MediaIntakeView.model_validate(row)
+        db.commit()
+        response.headers["Cache-Control"] = "private, no-store"
+        return result

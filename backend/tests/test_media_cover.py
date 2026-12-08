@@ -163,3 +163,74 @@ def test_gallery_is_not_eligible_and_concurrent_cover_replacements_serialize(
     replacement = other if state["media_id"] == str(mid) else mid
     assert c.post(_OWNER, headers=owner, json=_payload(replacement, 1)).json()["version"] == 2
     assert c.get(_public_path(c, owner)).status_code == 200
+
+
+
+
+def test_owner_withdrawal_blocks_preview_and_published_cover_without_removing_bytes(
+    schedule_client: TestClient, cover_stores: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    other, _ = setup(c)
+    manager = _member(c, owner, "manager")
+    mid = received(c, owner)
+    path = _path(mid)
+    target = f"{path}/withdraw"
+    public = _public_path(c, owner)
+    worker = _worker(c, owner, cover_stores)
+    assert worker.drain()["ready"] == 1
+    _approved(c, owner, mid)
+    assert c.post(_OWNER, headers=owner, json=_payload(mid)).status_code == 200
+    assert c.get(public).status_code == 200
+    prior_files = {p: p.stat().st_size for directory in cover_stores for p in directory.iterdir()}
+    assert len(prior_files) == 2
+    assert c.post(target, headers=owner, json={"confirmed": True}).status_code == 404
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_TEST_MEDIA_WITHDRAWAL", "true")
+    monkeypatch.setenv("SMARTQUEUE_ENV", "development")
+    assert c.post(target, headers=owner, json={"confirmed": True}).status_code == 404
+    monkeypatch.setenv("SMARTQUEUE_ENV", "test")
+    assert c.post(target, json={"confirmed": True}).status_code == 401
+    assert c.post(target, headers=manager, json={"confirmed": True}).status_code == 403
+    assert c.post(target, headers=other, json={"confirmed": True}).status_code == 404
+    assert c.post(target, headers=owner, json={"confirmed": False}).status_code == 422
+
+    def withdraw(_: int) -> dict:
+        reply = c.post(target, headers=owner, json={"confirmed": True})
+        assert reply.status_code == 200 and "no-store" in reply.headers["Cache-Control"]
+        return reply.json()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.map(withdraw, range(2))
+    assert first == second == c.get(path, headers=owner).json()
+    assert first["status"] == "withdrawn"
+    assert c.get(f"{path}/preview", headers=owner).status_code == 404
+    assert c.get(f"{path}/review", headers=owner).status_code == 404
+    assert c.get(public).status_code == 404
+    assert c.get(_OWNER, headers=owner).json()["approval_current"] is False
+    assert c.post(_OWNER, headers=owner, json=_payload(mid, 1)).status_code == 409
+    assert all(p.stat().st_size == n for p, n in prior_files.items())
+    with Session(c.app.state.engine) as db:
+        audits = db.scalars(select(WorkspaceAudit.action).where(WorkspaceAudit.subject_id == mid)).all()
+        assert audits.count("business_media_withdrawn") == 1
+
+
+def test_withdrawn_photos_are_not_claimed_and_inflight_work_cannot_write(
+    schedule_client: TestClient, cover_stores: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_TEST_MEDIA_WITHDRAWAL", "true")
+    owner, _ = setup(c)
+    worker = _worker(c, owner, cover_stores)
+    active_id = received(c, owner)
+    claim = worker._claim()
+    assert claim is not None and claim.media_id == active_id
+    waiting_id = received(c, owner)
+    for mid in (active_id, waiting_id):
+        assert c.post(f"{_path(mid)}/withdraw", headers=owner, json={"confirmed": True}).status_code == 200
+    assert worker._claim() is None
+    assert worker._finish(claim, b"would have been written") == "failed"
+    assert not list(cover_stores[1].iterdir())
+    with Session(c.app.state.engine) as db:
+        receipt = db.get(BusinessMediaProcessing, active_id)
+        assert receipt is not None and receipt.state == "failed" and receipt.charged_bytes == 0

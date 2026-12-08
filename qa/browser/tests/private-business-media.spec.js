@@ -8,7 +8,7 @@ const tenant={id:'fixture-tenant',name:'Sample Photo Studio',role:'owner',timezo
 const photo={id,purpose:'gallery',content_type:'image/png',byte_count:png.length,status:'quarantined',created_at:'2026-12-08T10:00:00Z'};
 async function fixtures(page, {unsafePreview=false}={}){
   const writes=[];
-  let review='pending', revision=0, uploaded=false;
+  let review='pending', revision=0, uploaded=false, withdrawn=false;
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(),path=new URL(req.url()).pathname.replace('/api/v1','');
     if(path==='/auth/web/session')return route.fulfill({json:session});
@@ -29,7 +29,13 @@ async function fixtures(page, {unsafePreview=false}={}){
         writes.push('upload');uploaded=true;
         return route.fulfill({status:201,json:photo});
       }
-      return route.fulfill({json:uploaded?[photo]:[]});
+      return route.fulfill({json:uploaded?[withdrawn?{...photo,status:"withdrawn"}:photo]:[]});
+    }
+    if(path.endsWith('/withdraw')){
+      expect(req.method()).toBe('POST');
+      expect(req.postDataJSON()).toEqual({confirmed:true});
+      writes.push('withdraw');withdrawn=true;
+      return route.fulfill({json:{...photo,status:'withdrawn'}});
     }
     if(path.endsWith('/preview')&&unsafePreview)return route.fulfill({body:png,headers:{'content-type':'text/html','cache-control':'no-store','x-media-preview-token':token}});
     if(path.endsWith('/preview'))return route.fulfill({body:png,headers:{'content-type':'image/png','cache-control':'no-store','access-control-expose-headers':'X-Media-Preview-Token','x-media-preview-token':token}});
@@ -94,4 +100,29 @@ test('private photo review fails closed when preview is not a sanitized PNG',asy
   await expect(panel.getByRole('img')).toHaveCount(0);
   await expect(panel.getByRole('button',{name:'Approve privately',exact:true})).toBeDisabled();
   expect(writes).toEqual(['upload']);
+});
+
+
+test('test-only photo withdrawal requires owner confirmation and clears review access',async({page})=>{
+  test.skip(process.env.SMARTQUEUE_TEST_MEDIA_WITHDRAWAL_UI!=='1','Requires local development withdrawal controls.');
+  const writes=await fixtures(page);
+  await page.goto('/operations?tab=business-profile');
+  await page.getByText('Private business photos',{exact:true}).click();
+  await page.getByLabel('Choose JPEG or PNG (up to 2 MiB)').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
+  await page.getByRole('button',{name:'Upload to private quarantine'}).click();
+  const withdraw=page.getByRole('button',{name:'Withdraw gallery photo 1'});
+  await expect(withdraw).toBeVisible();
+  page.once('dialog',dialog=>dialog.dismiss());
+  await withdraw.click();
+  expect(writes).toEqual(['upload']);
+  page.once('dialog',dialog=>dialog.accept());
+  await withdraw.click();
+  await expect(page.getByText('Photo withdrawn. It can no longer be previewed or served; the files stay private.')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Review gallery photo 1'})).toBeDisabled();
+  await expect(withdraw).toHaveCount(0);
+  expect(writes).toEqual(['upload','withdraw']);
+  if(process.env.SMARTQUEUE_MEDIA_WITHDRAWAL_SCREENSHOT){
+    await page.locator('details').filter({has:page.getByText('Private business photos',{exact:true})}).last()
+      .screenshot({path:process.env.SMARTQUEUE_MEDIA_WITHDRAWAL_SCREENSHOT});
+  }
 });

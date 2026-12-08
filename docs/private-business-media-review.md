@@ -23,3 +23,5 @@ Fetch preview through the same-origin API proxy with auth and tenant headers. Us
 ## Release gaps
 
 Before public or production activation: wire an authenticated staff interface, require privileged step-up for actual publication, implement durable derivatives/operational lifecycle, signature monitoring and scanner isolation, independently test browser access/cache and downstream revocation, approve moderation/content policies, and verify production role/secret/edge limits and least-privilege filesystem/storage permissions. Neither upload nor staff approval publishes an asset. No production readiness is claimed.
+
+Local test withdrawal is now available to the owner only, with explicit confirmation and separate test switches. Use `NEXT_PUBLIC_SMARTQUEUE_ENABLE_TEST_MEDIA_WITHDRAWAL=true` on the loopback development UI and `SMARTQUEUE_ENABLE_TEST_MEDIA_WITHDRAWAL=true` on the loopback test API. It blocks future previews and test covers, does not delete files, and remains disabled in production.

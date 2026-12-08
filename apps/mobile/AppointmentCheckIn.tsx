@@ -1,0 +1,81 @@
+import {useTheme} from "@react-navigation/native";
+import {useEffect,useMemo,useRef,useState} from "react";
+import {AppState,Pressable,StyleSheet,Text,useWindowDimensions,View} from "react-native";
+import {ApiFailure,request} from "../../packages/schedule-client/index";
+import {activeCredential,qrRuns} from "./lib/appointment-check-in";
+import type {Credential} from "./lib/appointment-check-in";
+
+export function AppointmentCheckIn({bookingId,base,token,onExpired}:{
+  bookingId:string;base:string;token:string;onExpired:()=>void;
+}){
+  const {colors}=useTheme();
+  const {width}=useWindowDimensions();
+  const [credential,setCredential]=useState<Credential|null>(null);
+  const [notice,setNotice]=useState("");
+  const [busy,setBusy]=useState(false);
+  const pending=useRef<AbortController|null>(null);
+  const fresh=credential&&Date.parse(credential.expires_at)>Date.now()?credential:null;
+  const qr=useMemo(()=>fresh?qrRuns(fresh.code):null,[fresh]);
+  const cell=qr?Math.max(1,Math.floor(Math.min(246,width-76)/qr.size)):0;
+  useEffect(()=>{
+    const sub=AppState.addEventListener("change",state=>{
+      if(state==="active")return;
+      pending.current?.abort();
+      pending.current=null;
+      setCredential(null);
+      setNotice("");
+      setBusy(false);
+    });
+    return ()=>{sub.remove();pending.current?.abort();};
+  },[]);
+  useEffect(()=>{
+    if(!credential)return;
+    const timer=setTimeout(()=>{
+      setCredential(null);
+      setNotice("This code expired. Generate a new one at reception.");
+    },Math.max(0,Date.parse(credential.expires_at)-Date.now()));
+    return ()=>clearTimeout(timer);
+  },[credential]);
+  async function issue(){
+    if(pending.current)return;
+    const controller=new AbortController();
+    pending.current=controller;
+    setNotice("");
+    setBusy(true);
+    try{
+      const result=await request<Credential>(base,`/schedule/bookings/${encodeURIComponent(bookingId)}/check-in-code`,
+        {method:"POST",token,signal:controller.signal});
+      if(controller.signal.aborted)return;
+      if(!activeCredential(result,Date.now()))throw new Error("The check-in code is unavailable. Try again at reception.");
+      setCredential(result);
+    }catch(error){
+      if(controller.signal.aborted)return;
+      if(error instanceof ApiFailure&&error.status===401)onExpired();
+      setNotice(error instanceof Error?error.message:"Could not generate a check-in code.");
+    }finally{
+      if(pending.current===controller){
+        pending.current=null;
+        if(!controller.signal.aborted)setBusy(false);
+      }
+    }
+  }
+  return <View style={styles.container}>
+    {qr&&<View accessibilityRole="image" accessibilityLabel="Appointment check-in QR code"
+      style={[styles.code,{width:qr.size*cell,height:qr.size*cell}]}>
+      {qr.runs.map(run=><View key={run.row*qr.size+run.column} accessible={false} pointerEvents="none"
+        style={[styles.ink,{left:run.column*cell,top:run.row*cell,width:run.length*cell,height:cell}]}/>)}
+    </View>}
+    {qr&&<Text style={{color:colors.text}}>Show reception this one-time code. It expires in five minutes.</Text>}
+    <Pressable accessibilityRole="button" accessibilityState={{disabled:busy}} disabled={busy}
+      onPress={()=>qr?setCredential(null):void issue()} style={[styles.button,{borderColor:colors.border,opacity:busy?.55:1}]}>
+      <Text style={{color:colors.text,fontWeight:"600"}}>{qr?"Hide check-in QR":busy?"Generating code…":"Show check-in QR"}</Text>
+    </Pressable>
+    {notice!==""&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{notice}</Text>}
+  </View>;
+}
+const styles=StyleSheet.create({
+  container:{gap:10},
+  code:{position:"relative",backgroundColor:"#fff",alignSelf:"center"},
+  ink:{position:"absolute",backgroundColor:"#000"},
+  button:{borderWidth:1,borderRadius:14,paddingHorizontal:14,paddingVertical:12,alignItems:"center",minHeight:44},
+});

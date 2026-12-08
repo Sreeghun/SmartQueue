@@ -44,6 +44,11 @@ class Proof(BaseModel):
     code: SecretStr
 
 
+class SetupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    challenge_id: UUID
+
+
 class Scope(NamedTuple):
     tenant_id: UUID
     user_id: UUID
@@ -272,6 +277,43 @@ def install_privileged_mfa_routes(app: FastAPI) -> None:
         _audit(db, scope, "privileged_replacement_identity_proven")
         db.commit()
         return JSONResponse({"status": "replacement_authorized"}, headers=PRIVATE)
+
+    @app.post(f"{root}/replacement-setup", include_in_schema=False)
+    def replacement_setup(
+        request: Request, payload: SetupRequest, db: Database, tenant: TenantSelector, credentials: Auth,
+    ) -> JSONResponse:
+        settings = _settings()
+        if settings.backup_codes is None:
+            raise _error(404, "Not found")
+        scope = authenticated(request, db, credentials, tenant)
+        row = _challenge(db, scope, payload.challenge_id)
+        if row.purpose != "reverify" or row.verified_at is None:
+            raise _invalid_proof()
+        proof = db.execute(sa.select(recovery_proofs).where(
+            recovery_proofs.c.challenge_id == row.id,
+        ).with_for_update()).mappings().one_or_none()
+        if proof is None or proof.authorized_at is None or proof.pending_version is not None:
+            raise _invalid_proof()
+        version = db.scalar(sa.select(factors.c.version).where(
+            factors.c.user_id == scope.user_id, factors.c.version == proof.factor_version,
+            factors.c.disabled_at.is_(None),
+        ).with_for_update())
+        now = db.scalar(sa.select(sa.func.clock_timestamp()))
+        expiry = min(row.expires_at, scope.session_expires, proof.authorized_at + timedelta(minutes=2))
+        if version is None or now is None or not proof.authorized_at <= now < expiry:
+            raise _invalid_proof()
+        seed, pending_version = secrets.token_bytes(20), uuid4()
+        sealed = settings.seeds.seal(scope.user_id, pending_version, seed)
+        db.execute(sa.update(recovery_proofs).where(
+            recovery_proofs.c.challenge_id == row.id,
+        ).values(pending_version=pending_version, pending_payload=sealed, pending_expires_at=expiry))
+        _audit(db, scope, "privileged_replacement_setup_started")
+        db.commit()
+        return JSONResponse({
+            "setup_key": base64.b32encode(seed).decode("ascii"),
+            "algorithm": "SHA1", "digits": "6", "period": "30",
+            "expires_at": expiry.isoformat(),
+        }, headers=PRIVATE)
 
     @app.post(f"{root}/confirm", include_in_schema=False)
     def confirm(

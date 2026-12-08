@@ -22,6 +22,7 @@ from app.privileged_mfa_backup_codes import BackupCodes
 from app.privileged_mfa_backup_store import backup_codes
 from app.privileged_mfa_challenges import challenges
 from app.privileged_mfa_enrollment_api import install_privileged_mfa_routes
+from app.privileged_mfa_recovery_proofs import recovery_proofs
 from app.privileged_mfa_store import factors
 
 BASE = "/api/v1/privileged-mfa"
@@ -281,6 +282,9 @@ def test_recovery_proof_requires_identity_and_spends_only_one_backup_code(
             created_at=datetime.now(UTC) - timedelta(seconds=31),
         ))
     challenge_id = s.challenge("reverify")
+    assert s.client.post(BASE + "/replacement-setup", headers=s.headers, json={
+        "challenge_id": challenge_id,
+    }).status_code == 401
     attempt = {"challenge_id": challenge_id, "code": saved}
     assert s.client.post(BASE + "/recover-proof", headers=s.headers, json=attempt).status_code == 401
     assert s.client.post(BASE + "/identity", headers=s.headers, json={
@@ -301,3 +305,24 @@ def test_recovery_proof_requires_identity_and_spends_only_one_backup_code(
         assert conn.scalar(sa.select(sa.func.count()).select_from(backup_codes).where(
             backup_codes.c.user_id == s.user, backup_codes.c.used_at.is_not(None),
         )) == 1
+    setup_request = {"challenge_id": challenge_id}
+    assert s.client.post(BASE + "/replacement-setup", headers=other_session, json=setup_request).status_code == 401
+    with s.engine.connect() as conn:
+        before = conn.scalar(sa.select(factors.c.version).where(factors.c.user_id == s.user))
+    pending = s.client.post(BASE + "/replacement-setup", headers=s.headers, json=setup_request)
+    assert pending.status_code == 200 and "no-store" in pending.headers["Cache-Control"]
+    assert "set-cookie" not in pending.headers
+    data = pending.json()
+    assert set(data) == {"setup_key", "algorithm", "digits", "period", "expires_at"}
+    assert data["setup_key"] != identity.json()["setup_key"]
+    expires = datetime.fromisoformat(data["expires_at"])
+    with s.engine.connect() as conn:
+        stored = conn.execute(sa.select(recovery_proofs).where(
+            recovery_proofs.c.challenge_id == challenge_id,
+        )).mappings().one()
+        version = conn.scalar(sa.select(factors.c.version).where(factors.c.user_id == s.user))
+    assert version == before and version != stored.pending_version
+    assert expires == stored.pending_expires_at and expires <= stored.authorized_at + timedelta(minutes=2)
+    assert base64.b32decode(data["setup_key"]) not in stored.pending_payload
+    replay = s.client.post(BASE + "/replacement-setup", headers=s.headers, json=setup_request)
+    assert replay.status_code == 401 and "setup_key" not in replay.json()

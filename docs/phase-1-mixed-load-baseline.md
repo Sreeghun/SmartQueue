@@ -99,3 +99,10 @@ A fresh isolated experiment admitting 12 instead of 8 measured combined read
 p95 of 842.4 / 650.4 ms and booking p95 of 1175.7 / 974.1 ms in two
 100-request trials (zero errors and 20 unique bookings per run). It did not
 beat the earlier comparable eight-admission runs and was not adopted.
+
+
+A second experiment kept eight active admissions and the same 15-connection
+maximum, holding eight rather than five connections in the pool. Read p95
+was 736.4 / 607.9 ms and booking p95 was 1028.9 / 912.6 ms; zero errors
+and 20 unique bookings each. The results were mixed against the comparable
+baseline, so the connection settings also remain unchanged.

@@ -1,12 +1,18 @@
 """Public business descriptions, account-private favorites, and verified numeric feedback."""
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import FastAPI, Request
-from pydantic import Field, StringConstraints
-from sqlalchemy import func, select
+from fastapi import FastAPI, Query, Request
+from pydantic import AwareDatetime, Field, StringConstraints
+from sqlalchemy import func, select, true
 
-from .models import BusinessProfile, FavoriteBusiness, ScheduleBooking, Tenant, VerifiedRating
+from .appointment_closures import closure_for_slot
+from .appointment_offers import live_offer_for_slot
+from .models import (
+    BusinessBranch, BusinessProfile, BusinessResource, FavoriteBusiness, Professional, ScheduleBooking,
+    ScheduleSlot, Service, Tenant, VerifiedRating,
+)
 from .schemas import ApiSchema
 from .staff_api import audit
 
@@ -23,6 +29,12 @@ class PublicProfile(ProfileInput):
     timezone: str
     rating: float | None
     rating_count: int
+
+
+class PublicBranch(ApiSchema):
+    name: str
+    timezone: str
+    next_appointment: AwareDatetime
 
 
 class FavoriteInput(ApiSchema):
@@ -53,6 +65,50 @@ def install_discovery_routes(app: FastAPI) -> None:
         return PublicProfile(id=tenant.id, name=tenant.name, category=tenant.category, timezone=tenant.timezone,
                              description=data.description if data else "", locality=data.locality if data else "",
                              rating=round(float(average), 1) if count else None, rating_count=count)
+
+    @app.get("/api/v1/businesses/{business_id}/branches", responses=SERVICE_ERRORS)
+    def public_branches(
+        business_id: UUID, db: Database, name: Annotated[str | None, Query(min_length=1, max_length=120)] = None,
+    ) -> list[PublicBranch]:
+        # Project only operationally eligible, published appointments; no inventory identifiers leave this endpoint.
+        now = datetime.now(UTC)
+        active_resource = select(BusinessResource.id).where(
+            BusinessResource.id == ScheduleSlot.resource_id, BusinessResource.tenant_id == business_id,
+            BusinessResource.branch_id == BusinessBranch.id, BusinessResource.active,
+        ).correlate(ScheduleSlot, BusinessBranch).exists()
+        booked = select(ScheduleBooking.id).where(
+            ScheduleBooking.slot_id == ScheduleSlot.id,
+            ScheduleBooking.status.not_in(("cancelled", "no_show", "skipped")),
+        ).correlate(ScheduleSlot).exists()
+        eligible_slots = (
+            select(ScheduleSlot.starts_at)
+            .join(Tenant, Tenant.id == ScheduleSlot.tenant_id)
+            .join(Service, Service.id == ScheduleSlot.service_id)
+            .join(Professional, Professional.id == ScheduleSlot.professional_id)
+            .where(
+                ScheduleSlot.tenant_id == business_id, ScheduleSlot.branch_id == BusinessBranch.id,
+                Tenant.status == "active", Service.tenant_id == business_id, Professional.tenant_id == business_id,
+                ScheduleSlot.published, ScheduleSlot.allocation == "appointment", ScheduleSlot.starts_at > now,
+                Service.active, Service.mode != "queue_only", Professional.active,
+                ~booked, ~live_offer_for_slot(now), ~closure_for_slot(),
+                ScheduleSlot.resource_id.is_(None) | active_resource,
+            )
+            .order_by(ScheduleSlot.starts_at)
+            .limit(1)
+            .correlate(BusinessBranch)
+            .lateral()
+        )
+        query = (
+            select(BusinessBranch.name, BusinessBranch.timezone, eligible_slots.c.starts_at)
+            .join(eligible_slots, true())
+            .where(BusinessBranch.tenant_id == business_id, BusinessBranch.active)
+            .order_by(BusinessBranch.name_key)
+            .limit(100)
+        )
+        if name is not None:
+            query = query.where(BusinessBranch.name == name)
+        return [PublicBranch(name=label, timezone=zone, next_appointment=starts_at)
+                for label, zone, starts_at in db.execute(query)]
 
     @app.post("/api/v1/businesses/profile", responses=SERVICE_ERRORS)
     def save_profile(payload: ProfileInput, user_id: Principal, db: Database,

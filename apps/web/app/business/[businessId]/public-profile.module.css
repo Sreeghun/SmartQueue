@@ -14,3 +14,8 @@
 .times time{font-size:.85rem}
 .panel>a,.panel>button{justify-self:start;min-height:44px}
 @media(max-width:580px){.hero{grid-template-columns:1fr}.hero :global(.wf-editorial-art){max-height:200px}}
+
+
+.directory{display:grid;gap:.45rem}
+.directory ul{display:flex;flex-wrap:wrap;gap:.45rem;list-style:none}
+.directory a{display:inline-flex;align-items:center;min-height:44px;padding:.35rem .7rem;border:1px solid var(--sq-line);border-radius:10px;text-decoration:underline;text-underline-offset:.16em}

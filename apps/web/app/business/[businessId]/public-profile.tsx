@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { ArrowLeft, CalendarDays, MapPin, Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { apiBase, ApiFailure, formatTime, request } from "../../../lib/schedule-api";
 import type { Slot } from "../../../lib/schedule-api";
 import { BusinessArt } from "../../book/visuals";
-import { profilePaths, publishedAppointments } from "./profile-data";
+import { branchPath, branchesPath, listedProfessionals, professionalAppointments, professionalPath, profilePaths, publishedAppointments } from "./profile-data";
 import styles from "./public-profile.module.css";
 
 type Profile={id:string;name:string;category:string;description:string;locality:string;timezone:string;rating:number|null;rating_count:number};
@@ -28,10 +29,23 @@ function usePublicData<T>(path:string){
   return {result,retry:()=>{setResult({phase:"loading"});setAttempt(value=>value+1);}};
 }
 
+function AppointmentTimes({slots,showBranch=false}:{slots:Slot[];showBranch?:boolean}){
+  if(!slots.length)return null;
+  return <ul className={styles.times}>
+    {slots.slice(0,6).map(slot=><li key={slot.id}>
+      <CalendarDays size={20} aria-hidden="true"/>
+      <div><strong>{slot.service}</strong>
+        <p>{slot.professional}{showBranch&&slot.branch_name&&` · ${slot.branch_name}`}</p>
+        <time dateTime={slot.starts_at}>{formatTime(slot.starts_at,slot.timezone)}</time>
+      </div>
+    </li>)}
+  </ul>;
+}
+
 function Appointments({businessId,path}:{businessId:string;path:string}){
   const {result,retry}=usePublicData<Slot[]>(path);
   const slots=result.phase==="ready"?publishedAppointments(result.data,businessId,result.receivedAt):[];
-  const branches=Array.from(new Set(slots.flatMap(slot=>slot.branch_name?[slot.branch_name]:[])));
+  const professionals=result.phase==="ready"?listedProfessionals(result.data,businessId,result.receivedAt):[];
   return <section className={"sq-panel "+styles.panel} aria-labelledby="profile-appointments">
     <p className="sq-kicker">Appointments</p>
     <h2 id="profile-appointments">Upcoming published times</h2>
@@ -42,25 +56,19 @@ function Appointments({businessId,path}:{businessId:string;path:string}){
       <button className="sq-outline" type="button" onClick={retry}>Retry availability</button>
     </>}
     {result.phase==="ready"&&slots.length===0&&<p role="status">No available appointments are currently published.</p>}
-    {branches.length>0&&<p><strong>Branches in these results:</strong> {branches.join(", ")}</p>}
-    {slots.length>0&&<ul className={styles.times}>
-      {slots.slice(0,6).map(slot=><li key={slot.id}>
-        <CalendarDays size={20} aria-hidden="true"/>
-        <div><strong>{slot.service}</strong>
-          <p>{slot.professional}{slot.branch_name&&` · ${slot.branch_name}`}</p>
-          <time dateTime={slot.starts_at}>{formatTime(slot.starts_at,slot.timezone)}</time>
-        </div>
-      </li>)}
-    </ul>}
+    {professionals.length>0&&<nav className={styles.directory} aria-label="Professionals in these appointments">
+      <strong>Professionals in these appointments</strong>
+      <ul>{professionals.map(professional=><li key={professional.id}>
+        <Link href={professionalPath(businessId,professional.id)}>{professional.name}</Link>
+      </li>)}</ul>
+    </nav>}
+    <AppointmentTimes slots={slots}/>
     <Link className="sq-primary" href="/book#discover">Go to appointment booking</Link>
   </section>;
 }
 
-export function BusinessProfile({businessId}:{businessId:string}){
+function ProfileShell({children}:{children:ReactNode}){
   const [theme,setTheme]=useState("dark");
-  const paths=profilePaths(businessId);
-  const {result,retry}=usePublicData<Profile>(paths.profile);
-  const data=result.phase==="ready"&&result.data.id===businessId?result.data:null;
   return <div className="sq-shell wf-customer" data-theme={theme}>
     <a className="sq-skip" href="#business-content">Skip to business details</a>
     <header className="sq-nav">
@@ -70,7 +78,16 @@ export function BusinessProfile({businessId}:{businessId:string}){
         {theme==="dark"?<Sun size={19}/>:<Moon size={19}/>}
       </button>
     </header>
-    <main className={"sq-main "+styles.main} id="business-content">
+    <main className={"sq-main "+styles.main} id="business-content">{children}</main>
+    <footer className="sq-footer">WINTERFELL · Availability may change.</footer>
+  </div>;
+}
+
+export function BusinessProfile({businessId}:{businessId:string}){
+  const paths=profilePaths(businessId);
+  const {result,retry}=usePublicData<Profile>(paths.profile);
+  const data=result.phase==="ready"&&result.data.id===businessId?result.data:null;
+  return <ProfileShell>
       <Link className={styles.back} href="/book#discover"><ArrowLeft aria-hidden="true" size={17}/> Back to discovery</Link>
       {result.phase==="loading"&&<section className={"sq-panel "+styles.panel}>
         <h1>Business profile</h1><p role="status">Loading business details…</p>
@@ -98,9 +115,120 @@ export function BusinessProfile({businessId}:{businessId:string}){
           <h2>About this business</h2>
           <p className={styles.description}>{data.description||"No business description has been provided."}</p>
         </section>
+        <BranchDirectory businessId={businessId}/>
         <Appointments businessId={businessId} path={paths.appointments}/>
       </>}
-    </main>
-    <footer className="sq-footer">WINTERFELL · Availability may change.</footer>
-  </div>;
+  </ProfileShell>;
+}
+
+
+export function ProfessionalProfile({businessId,professionalId}:{businessId:string;professionalId:string}){
+  const paths=profilePaths(businessId);
+  const {result,retry}=usePublicData<Profile>(paths.profile);
+  const business=result.phase==="ready"&&result.data.id===businessId?result.data:null;
+  return <ProfileShell>
+    <Link className={styles.back} href={`/business/${businessId}`}><ArrowLeft aria-hidden="true" size={17}/> Back to business profile</Link>
+    {result.phase==="loading"&&<section className={"sq-panel "+styles.panel}>
+      <h1>Professional profile</h1><p role="status">Loading business details.</p>
+    </section>}
+    {result.phase==="missing"&&<section className={"sq-panel "+styles.panel}>
+      <h1>Business not available</h1>
+    </section>}
+    {(result.phase==="failed"||result.phase==="ready"&&!business)&&<section className={"sq-panel "+styles.panel}>
+      <h1>Professional profile</h1><p role="alert" className="sq-error">Could not load this business right now.</p>
+      <button className="sq-outline" type="button" onClick={retry}>Retry profile</button>
+    </section>}
+    {business&&<ProfessionalAvailability business={business} professionalId={professionalId} path={paths.appointments}/>}
+  </ProfileShell>;
+}
+
+function ProfessionalAvailability({business,professionalId,path}:{business:Profile;professionalId:string;path:string}){
+  const {result,retry}=usePublicData<Slot[]>(path);
+  const slots=result.phase==="ready"?professionalAppointments(result.data,business.id,professionalId,result.receivedAt):[];
+  if(result.phase==="loading")return <section className={"sq-panel "+styles.panel}>
+    <h1>Professional profile</h1><p role="status">Checking published appointments.</p>
+  </section>;
+  if(result.phase==="failed"||result.phase==="missing")return <section className={"sq-panel "+styles.panel}>
+    <h1>Professional profile</h1><p role="alert" className="sq-error">Could not load appointments right now.</p>
+    <button className="sq-outline" type="button" onClick={retry}>Retry availability</button>
+  </section>;
+  if(!slots.length)return <section className={"sq-panel "+styles.panel}>
+    <h1>Professional not currently listed</h1>
+    <p>No published appointment for this professional is currently visible in the business’s appointment preview.</p>
+  </section>;
+  const first=slots[0];
+  const services=Array.from(new Set(slots.map(slot=>slot.service)));
+  return <>
+    <section className={"sq-panel "+styles.panel}>
+      <p className="sq-kicker">Professional · {business.name}</p>
+      <h1>{first.professional}</h1>
+      {first.specialty&&<p><strong>Business-listed specialty:</strong> {first.specialty}</p>}
+      <p><strong>Services in these appointments:</strong> {services.join(", ")}</p>
+    </section>
+    <section className={"sq-panel "+styles.panel}>
+      <h2>Upcoming published times</h2>
+      <p className={styles.muted}>A preview of appointments, not a complete schedule or a claim of verified credentials.</p>
+      <AppointmentTimes slots={slots} showBranch={false}/>
+      <Link className="sq-primary" href="/book#discover">Go to appointment booking</Link>
+    </section>
+  </>;
+}
+
+type PublicBranch={name:string;timezone:string;next_appointment:string};
+
+function BranchDirectory({businessId}:{businessId:string}){
+  const {result,retry}=usePublicData<PublicBranch[]>(branchesPath(businessId));
+  const branches=result.phase==="ready"?result.data:[];
+  return <section className={"sq-panel "+styles.panel}>
+    <h2>Branches with published availability</h2>
+    {result.phase==="loading"&&<p role="status">Loading branches.</p>}
+    {(result.phase==="missing"||result.phase==="failed")&&<>
+      <p className="sq-error" role="alert">Could not load public branches right now.</p>
+      <button className="sq-outline" type="button" onClick={retry}>Retry branches</button>
+    </>}
+    {result.phase==="ready"&&!branches.length&&<p>No branch appointments are currently listed.</p>}
+    {branches.length>0&&<nav className={styles.directory} aria-label="Public business branches">
+      <ul>{branches.map(branch=><li key={branch.name}>
+        <Link href={branchPath(businessId,branch.name)}>{branch.name}</Link>
+      </li>)}</ul>
+    </nav>}
+  </section>;
+}
+
+export function BranchProfile({businessId,branchName}:{businessId:string;branchName:string}){
+  const {result,retry}=usePublicData<Profile>(profilePaths(businessId).profile);
+  const business=result.phase==="ready"&&result.data.id===businessId?result.data:null;
+  return <ProfileShell>
+    <Link className={styles.back} href={`/business/${businessId}`}><ArrowLeft aria-hidden="true" size={17}/> Back to business profile</Link>
+    {result.phase==="loading"&&<section className={"sq-panel "+styles.panel}><h1>Branch profile</h1><p role="status">Loading business details.</p></section>}
+    {result.phase==="missing"&&<section className={"sq-panel "+styles.panel}><h1>Business not available</h1></section>}
+    {(result.phase==="failed"||result.phase==="ready"&&!business)&&<section className={"sq-panel "+styles.panel}>
+      <h1>Branch profile</h1><p role="alert" className="sq-error">Could not load this business right now.</p>
+      <button className="sq-outline" type="button" onClick={retry}>Retry profile</button>
+    </section>}
+    {business&&<PublicBranchDetails business={business} branchName={branchName}/>}
+  </ProfileShell>;
+}
+
+function PublicBranchDetails({business,branchName}:{business:Profile;branchName:string}){
+  const {result,retry}=usePublicData<PublicBranch[]>(branchesPath(business.id,branchName));
+  const branch=result.phase==="ready"?result.data.find(item=>item.name===branchName):null;
+  if(result.phase==="loading")return <section className={"sq-panel "+styles.panel}>
+    <h1>Branch profile</h1><p role="status">Checking branch availability.</p>
+  </section>;
+  if(result.phase==="failed"||result.phase==="missing")return <section className={"sq-panel "+styles.panel}>
+    <h1>Branch profile</h1><p role="alert" className="sq-error">Could not load branch availability right now.</p>
+    <button className="sq-outline" type="button" onClick={retry}>Retry branch</button>
+  </section>;
+  if(!branch)return <section className={"sq-panel "+styles.panel}><h1>Branch not currently listed</h1>
+    <p>No eligible published appointments are listed for this branch right now.</p>
+  </section>;
+  return <section className={"sq-panel "+styles.panel}>
+    <p className="sq-kicker">Branch · {business.name}</p>
+    <h1>{branch.name}</h1>
+    <p><strong>Branch timezone:</strong> {branch.timezone}</p>
+    <p><strong>Next published appointment: </strong><time dateTime={branch.next_appointment}>{formatTime(branch.next_appointment,branch.timezone)}</time></p>
+    <p className={styles.muted}>Availability can change. No street address or directions have been verified for this branch.</p>
+    <Link className="sq-primary" href="/book#discover">Go to appointment booking</Link>
+  </section>;
 }

@@ -47,3 +47,30 @@ test("profile and availability retries do not hide errors or expose stale data",
   await page.getByRole("button",{name:"Retry availability"}).click();
   await expect(page.getByRole("status").filter({hasText:"No available appointments are currently published."})).toBeVisible();
 });
+
+test("opens isolated public professional and eligible branch detail pages",async ({page})=>{
+  const professional="5a93f0c5-a1cd-4c32-a248-aced824ff8c0";
+  await page.route("**/api/v1/auth/web/session",route=>route.fulfill({status:401,json:{}}));
+  await page.route(`**/api/v1/businesses/${id}/profile`,route=>route.fulfill({json:profile}));
+  await page.route(`**/api/v1/businesses/${id}/branches*`,route=>{
+    const name=new URL(route.request().url()).searchParams.get("name");
+    return route.fulfill({json:name&&name!=="Listed branch"?[]:[
+      {name:"Listed branch",timezone:"Asia/Kolkata",next_appointment:slot.starts_at},
+    ]});
+  });
+  await page.route("**/api/v1/schedule/catalog?*",route=>route.fulfill({json:[
+    {...slot,professional_id:professional,specialty:"Synthetic specialty",published:true},
+    {...slot,id:"foreign",tenant_id:"other",professional_id:professional,professional:"Other tenant",published:true},
+  ]}));
+  await page.goto(path);
+  await page.getByRole("link",{name:"Published specialist",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Published specialist",exact:true})).toBeVisible();
+  await expect(page.getByText("Synthetic specialty")).toBeVisible();
+  await expect(page.getByText("Other tenant")).toHaveCount(0);
+  await page.getByRole("link",{name:"Back to business profile"}).click();
+  await page.getByRole("link",{name:"Listed branch",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Listed branch",exact:true})).toBeVisible();
+  await expect(page.getByText("Asia/Kolkata",{exact:false})).toBeVisible();
+  await page.goto(path+"/branches/4f6c64206c6f636174696f6e");
+  await expect(page.getByRole("heading",{name:"Branch not currently listed"})).toBeVisible();
+});

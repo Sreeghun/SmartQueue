@@ -1,0 +1,264 @@
+import { useTheme } from "@react-navigation/native";
+import { useEffect, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ApiFailure, bookingGroupsPath, formatTime, request, tokenLabel } from "../../packages/schedule-client/index";
+import type { Dependent, GroupBookingPreview, GroupBookingReceipt, GroupBookingRequest, Slot } from "../../packages/schedule-client/index";
+import { canAddGroupAppointment, groupBookingInput, maxGroupAppointments } from "./lib/group-booking";
+import type { GroupDraftItem } from "./lib/group-booking";
+
+type CheckoutAttempt = { body: GroupBookingRequest; key: string };
+
+function GroupButton({ label, onPress, disabled = false, primary = false, selected }: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  primary?: boolean;
+  selected?: boolean;
+}) {
+  const { colors } = useTheme();
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled, selected }} disabled={disabled}
+    onPress={onPress} style={({ pressed }) => [styles.button, {
+      borderColor: selected ? colors.primary : colors.border,
+      backgroundColor: primary ? "#6846c4" : colors.background,
+      opacity: disabled ? 0.48 : pressed ? 0.75 : 1,
+    }]}>
+    <Text style={{ color: primary ? "white" : colors.text, fontWeight: "600" }}>{label}</Text>
+  </Pressable>;
+}
+
+function AppointmentDetails({ slot, attendee }: { slot: Slot; attendee: string }) {
+  const { colors } = useTheme();
+  return <>
+    <Text style={[styles.emphasis, { color: colors.text }]}>{slot.service} · {attendee}</Text>
+    <Text style={{ color: colors.text }}>{formatTime(slot.starts_at, slot.timezone)} · {slot.professional}</Text>
+    {slot.branch_name && <Text style={{ color: colors.text }}>{slot.branch_name}</Text>}
+  </>;
+}
+
+function FinishEstimate({ preview, timezone }: {
+  preview: Pick<GroupBookingPreview, "estimated_finish" | "upper_finish" | "deadline" | "risk">;
+  timezone: string;
+}) {
+  const { colors } = useTheme();
+  return <>
+    <Text style={{ color: colors.text }}>Estimated group finish {formatTime(preview.estimated_finish, timezone)}</Text>
+    <Text style={{ color: colors.text }}>With buffers {formatTime(preview.upper_finish, timezone)}</Text>
+    {preview.deadline && <Text style={{ color: colors.text }}>
+      Finish by {formatTime(preview.deadline, timezone)} · {preview.risk.replaceAll("_", " ")}
+    </Text>}
+  </>;
+}
+
+export function GroupReceiptDetails({ receipt }: { receipt: GroupBookingReceipt }) {
+  const { colors } = useTheme();
+  const first = receipt.items[0];
+  return <>
+    {first && <FinishEstimate preview={receipt} timezone={first.slot.timezone}/>}
+    {receipt.items.map(booking => <View key={booking.id} style={[styles.item, { borderColor: colors.border }]}>
+      <AppointmentDetails slot={booking.slot} attendee={booking.dependent?.name ?? "Myself"}/>
+      <Text style={{ color: colors.text }}>{tokenLabel(booking.token_number)} · {booking.status.replaceAll("_", " ")}</Text>
+    </View>)}
+    <Text style={{ color: colors.text }}>Use the individual appointment cards in My Token to check in, cancel, or change a time.</Text>
+  </>;
+}
+
+export function GroupBooking({ base, token, candidate, dependents, onWorking, onBooked, onDone, onExpired }: {
+  base: string;
+  token: string;
+  candidate?: GroupDraftItem;
+  dependents: Dependent[] | null;
+  onWorking: (working: boolean) => void;
+  onBooked: () => void;
+  onDone: () => void;
+  onExpired: () => void;
+}) {
+  const { colors } = useTheme();
+  const [items, setItems] = useState<GroupDraftItem[]>([]);
+  const [deadline, setDeadline] = useState("");
+  const [preview, setPreview] = useState<GroupBookingPreview | null>(null);
+  const [acceptRisk, setAcceptRisk] = useState(false);
+  const [error, setError] = useState("");
+  const [working, setWorking] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const [receipt, setReceipt] = useState<GroupBookingReceipt | null>(null);
+  const pending = useRef<AbortController | null>(null);
+  const attempt = useRef<CheckoutAttempt | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  const locked = working || uncertain;
+  const risk = preview?.risk === "tight" || preview?.risk === "at_risk";
+  const attendeeName = (id?: string) => id ? dependents?.find(person => person.id === id)?.name ?? "Dependent" : "Myself";
+
+  function resetReview() {
+    setPreview(null);
+    setAcceptRisk(false);
+    setError("");
+  }
+
+  async function run(job: (signal: AbortSignal) => Promise<void>) {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setWorking(true);
+    onWorking(true);
+    setError("");
+    try {
+      await job(controller.signal);
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      if (cause instanceof ApiFailure && cause.status === 401) {
+        onExpired();
+        return;
+      }
+      setError(cause instanceof Error ? cause.message : "Could not reach the booking service. Try again.");
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) {
+        setWorking(false);
+        onWorking(false);
+      }
+    }
+  }
+
+  function review() {
+    void run(async signal => {
+      resetReview();
+      const body = groupBookingInput(items, deadline, false);
+      const result = await request<GroupBookingPreview>(base, bookingGroupsPath + "/preview", {
+        method: "POST", body, token, signal,
+      });
+      if (!signal.aborted) setPreview(result);
+    });
+  }
+
+  function confirm() {
+    if (!preview || (risk && !acceptRisk)) return;
+    void run(async signal => {
+      const current = attempt.current ?? {
+        body: groupBookingInput(items, deadline, acceptRisk),
+        key: "group-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2),
+      };
+      attempt.current = current;
+      try {
+        const result = await request<GroupBookingReceipt>(base, bookingGroupsPath, {
+          method: "POST", body: current.body, key: current.key, token, signal,
+        });
+        if (signal.aborted) return;
+        attempt.current = null;
+        setUncertain(false);
+        setReceipt(result);
+        onBooked();
+      } catch (cause) {
+        if (signal.aborted) return;
+        if (cause instanceof ApiFailure && cause.status < 500 && ![408, 429].includes(cause.status)) {
+          attempt.current = null;
+          setUncertain(false);
+          resetReview();
+          throw cause;
+        }
+        setUncertain(true);
+        throw new Error("We couldn't confirm the result. Retry to recover the receipt, or check My Token before making another booking.");
+      }
+    });
+  }
+
+  const text = { color: colors.text };
+  return <View style={[styles.panel, { borderColor: colors.border }]}>
+    <Text accessibilityRole="header" style={[styles.heading, text]}>{receipt ? "Group booking confirmed" : "Group booking"}</Text>
+    {receipt ? <>
+      <GroupReceiptDetails receipt={receipt}/>
+      <GroupButton label="Done" onPress={onDone}/>
+    </> : <>
+      <Text style={text}>Choose a time and an attendee for each appointment. Book two to five appointments together at this business.</Text>
+      <GroupButton label={candidate ? "Add " + candidate.slot.service + " to group" : "Add selected appointment"}
+        disabled={locked || !canAddGroupAppointment(items, candidate)} onPress={() => {
+          if (!candidate || !canAddGroupAppointment(items, candidate)) return;
+          setItems(previous => canAddGroupAppointment(previous, candidate) ? [...previous, candidate] : previous);
+          resetReview();
+        }}/>
+      {items.map(item => <View key={item.slot.id} style={[styles.item, { borderColor: colors.border }]}>
+        <AppointmentDetails slot={preview?.slots.find(slot => slot.id === item.slot.id) ?? item.slot}
+          attendee={attendeeName(item.dependentId)}/>
+        <GroupButton label={`Remove ${item.slot.service} for ${attendeeName(item.dependentId)} at ${formatTime(item.slot.starts_at, item.slot.timezone)}`}
+          disabled={locked} onPress={() => {
+            setItems(previous => previous.filter(row => row.slot.id !== item.slot.id));
+            resetReview();
+          }}/>
+      </View>)}
+      <Text style={text}>{items.length} of {maxGroupAppointments} appointments added</Text>
+      <Text style={text}>Optional group deadline (ISO with timezone offset)</Text>
+      <TextInput accessibilityLabel="Group deadline" autoCapitalize="none" autoCorrect={false} maxLength={40}
+        value={deadline} editable={!locked} style={[styles.button, text, { borderColor: colors.border }]}
+        onChangeText={value => { setDeadline(value); resetReview(); }}/>
+      <GroupButton label="Review group availability" disabled={locked || items.length < 2} onPress={review}/>
+      {preview && <>
+        <FinishEstimate preview={preview} timezone={items[0].slot.timezone}/>
+        {risk && <GroupButton label={acceptRisk ? "Deadline risk accepted" : "Accept estimated deadline risk"}
+          disabled={locked} selected={acceptRisk} onPress={() => setAcceptRisk(value => !value)}/>}
+        <GroupButton label={uncertain ? "Retry group confirmation" : "Confirm all appointments"}
+          primary disabled={working || (risk && !acceptRisk)} onPress={confirm}/>
+      </>}
+      {working && <Text accessibilityLiveRegion="polite" style={text}>Checking group booking…</Text>}
+      {error !== "" && <Text accessibilityRole="alert" style={text}>{error}</Text>}
+      <GroupButton label="Close group booking" disabled={working} onPress={onDone}/>
+    </>}
+  </View>;
+}
+
+export function GroupReceipts({ base, token, focused, revision, onExpired }: {
+  base: string;
+  token: string;
+  focused: boolean;
+  revision: unknown;
+  onExpired: () => void;
+}) {
+  const { colors } = useTheme();
+  const [groups, setGroups] = useState<GroupBookingReceipt[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    if (!focused) return;
+    const controller = new AbortController();
+    void request<GroupBookingReceipt[]>(base, bookingGroupsPath, { token, signal: controller.signal })
+      .then(rows => {
+        if (controller.signal.aborted) return;
+        setGroups(rows);
+        setError("");
+      })
+      .catch(cause => {
+        if (controller.signal.aborted) return;
+        if (cause instanceof ApiFailure && cause.status === 401) onExpired();
+        else setError("Could not refresh private group receipts.");
+      });
+    return () => controller.abort();
+  }, [base, focused, onExpired, reload, revision, token]);
+
+  if (groups?.length === 0 && !error) return null;
+  const text = { color: colors.text };
+  return <View style={[styles.panel, { borderColor: colors.border, backgroundColor: colors.card }]}>
+    <Text accessibilityRole="header" style={[styles.heading, text]}>Group receipts</Text>
+    {error ? <>
+      <Text accessibilityRole="alert" style={text}>{error}</Text>
+      <GroupButton label="Retry group receipts" onPress={() => setReload(value => value + 1)}/>
+    </> : groups === null && <Text accessibilityLiveRegion="polite" style={text}>Loading private group receipts…</Text>}
+    {groups?.map(receipt => {
+      const first = receipt.items[0];
+      const expanded = open === receipt.id;
+      const summary = first ? first.slot.business + " · " + tokenLabel(first.token_number) : "Group booking";
+      return <View key={receipt.id} style={[styles.item, { borderColor: colors.border }]}>
+        <GroupButton label={`${expanded ? "Hide" : "View"} receipt for ${summary}`} selected={expanded}
+          onPress={() => setOpen(expanded ? null : receipt.id)}/>
+        {expanded && <GroupReceiptDetails receipt={receipt}/>}
+      </View>;
+    })}
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  panel: { gap: 12, padding: 16, borderWidth: 1, borderRadius: 18 },
+  item: { gap: 7, borderTopWidth: 1, paddingTop: 10 },
+  button: { minHeight: 44, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, justifyContent: "center" },
+  heading: { fontSize: 20, fontWeight: "700" },
+  emphasis: { fontWeight: "600" },
+});

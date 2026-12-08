@@ -1,0 +1,139 @@
+import { expect, test } from '@playwright/test';
+
+function fixtureSlot(id, service, professional, start, finish, upper) {
+  return {
+    id,
+    tenant_id: 'mobile-group-test-business',
+    service_id: id + '-service',
+    professional_id: id + '-professional',
+    business: 'Fixture Studio',
+    category: 'General',
+    timezone: 'UTC',
+    branch_name: 'Fixture Branch',
+    service,
+    professional,
+    specialty: 'Fixture',
+    starts_at: start,
+    ends_at: upper,
+    estimated_start: start,
+    estimated_finish: finish,
+    upper_finish: upper,
+    duration_min: 25,
+    buffer_min: 5,
+    allocation: 'appointment',
+    available: true,
+    published: true,
+  };
+}
+
+test('Expo web reviews two attendees and recovers a private receipt after a mock lost response', async ({ page }) => {
+  const day = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const at = time => day + 'T' + time + ':00Z';
+  const slots = [
+    fixtureSlot('first', 'Intake', 'First professional', at('08:00'), at('08:25'), at('08:30')),
+    fixtureSlot('second', 'Follow-up', 'Second professional', at('08:00'), at('08:25'), at('08:30')),
+  ];
+  const dependent = { id: 'fixture-dependent', name: 'Fixture Dependent' };
+  const preview = { slots, estimated_finish: at('08:25'), upper_finish: at('08:30'), deadline: at('08:27'), risk: 'tight' };
+  const items = slots.map((slot, index) => ({
+    id: 'booking-' + index, token_number: 53 + index, slot, version: 1, source: 'self', status: 'confirmed',
+    dependent: index ? dependent : null, deadline: preview.deadline, risk: preview.risk,
+  }));
+  const receipt = { ...preview, id: 'receipt-1', items };
+  const session = {
+    access_token: 'fixture-group-owner',
+    user_id: 'fixture-user',
+    expires_at: new Date(Date.now() + 3600000).toISOString(),
+  };
+  const submissions = [];
+  let reviewed;
+  let committed = false;
+  let receiptReads = 0;
+  const privateHeader = 'Bearer ' + session.access_token;
+  await page.route('**/api/v1/**', async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const respond = (json, status = 200) => route.fulfill({ json, status });
+    switch (url.pathname) {
+      case '/api/v1/auth/login':
+        return respond({ challenge_id: 'fake-mobile-challenge' });
+      case '/api/v1/auth/verify-otp':
+        return respond(session);
+      case '/api/v1/schedule/catalog':
+        return respond(url.searchParams.get('one_per_business') ? [slots[0]] : slots);
+      case '/api/v1/account/dependents':
+        return respond({ items: [dependent] });
+      case '/api/v1/schedule/bookings':
+        return respond(committed ? items : []);
+      case '/api/v1/schedule/booking-groups/preview':
+        expect(req.headers().authorization).toBe(privateHeader);
+        reviewed = req.postDataJSON();
+        return respond(preview);
+      case '/api/v1/schedule/booking-groups':
+        expect(req.headers().authorization).toBe(privateHeader);
+        if (req.method() === 'GET') {
+          receiptReads++;
+          return respond(committed ? [receipt] : []);
+        }
+        submissions.push({ key: req.headers()['idempotency-key'], body: req.postDataJSON() });
+        if (!committed) {
+          committed = true;
+          return route.abort('failed');
+        }
+        return respond(receipt, 201);
+      case '/api/v1/account/favorites':
+        return respond([]);
+      case '/api/v1/schedule/reschedule-proposals':
+        return respond([]);
+      default:
+        return respond({ items: [] });
+    }
+  });
+
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Profile' }).click();
+  await page.getByLabel('Email', { exact: true }).fill('fixture@example.invalid');
+  await page.getByRole('button', { name: 'Request code' }).click();
+  await page.getByLabel('Six-digit verification code').fill('123456');
+  await page.getByRole('button', { name: 'Verify', exact: true }).click();
+  await expect(page.getByText('Signed in', { exact: true })).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Explore' }).click();
+  await page.getByRole('button', { name: 'Explore availability' }).click();
+  await page.getByRole('button', { name: 'Start group booking' }).click();
+  await page.getByRole('button', { name: /First professional · Intake/ }).click();
+  await page.getByRole('button', { name: 'Add Intake to group' }).click();
+  await expect(page.getByRole('button', { name: 'Review group availability' })).toBeDisabled();
+  await page.getByRole('button', { name: /Second professional · Follow-up/ }).click();
+  await page.getByRole('radio', { name: dependent.name }).click();
+  await page.getByRole('button', { name: 'Add Follow-up to group' }).click();
+  await page.getByLabel('Group deadline', { exact: true }).fill(preview.deadline);
+  await page.getByRole('button', { name: 'Review group availability' }).click();
+  await expect(page.getByText(/Estimated group finish/)).toBeVisible();
+  expect(reviewed).toMatchObject({
+    items: [{ slot_id: 'first', dependent_id: null }, { slot_id: 'second', dependent_id: dependent.id }],
+    deadline: new Date(preview.deadline).toISOString(),
+    accept_risk: false,
+  });
+  await expect(page.getByRole('button', { name: 'Confirm all appointments' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Accept estimated deadline risk' }).click();
+  await page.getByRole('button', { name: 'Confirm all appointments' }).click();
+  const retry = page.getByRole('button', { name: 'Retry group confirmation' });
+  await expect(retry).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Review group availability' })).toBeDisabled();
+  await retry.click();
+  await expect(page.getByRole('heading', { name: 'Group booking confirmed' })).toBeVisible();
+  expect(submissions).toHaveLength(2);
+  expect(submissions[0].key).toBeTruthy();
+  expect(submissions[0].body).toEqual({ ...reviewed, accept_risk: true });
+  expect(submissions[1]).toEqual(submissions[0]);
+
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('tab', { name: 'My Token' }).click();
+  await page.getByRole('button', { name: 'View receipt for Fixture Studio · WF-0053' }).click();
+  await expect(page.getByText('Follow-up · Fixture Dependent', { exact: true })).toBeVisible();
+  await expect(page.getByText('WF-0054 · confirmed', { exact: true })).toBeVisible();
+  expect(receiptReads).toBeGreaterThan(0);
+  await expect(page.getByRole('button', { name: 'Change appointment time' })).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Cancel booking' })).toHaveCount(2);
+});

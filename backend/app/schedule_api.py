@@ -1,5 +1,6 @@
 """Draft scheduling API. All scheduling mutations serialize on the tenant row."""
 import hashlib
+from collections import defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 from secrets import token_urlsafe
 from typing import Annotated, Literal
@@ -14,11 +15,14 @@ from sqlalchemy.orm import Session
 from .appointment_closures import appointment_closed, closure_days, closure_for_slot, hits_closure, window_days
 from .appointment_offers import live_offer_for_slot, lock_offer_customer, offer_booking_snapshot
 from .dependent_profiles import DependentView, customer_booking_lock
+from .group_booking_policy import (
+    MAX_ACTIVE_CUSTOMER_APPOINTMENTS, AttendeeInterval, GroupBookingRequest, has_attendee_overlap,
+)
 from .live_queue_api import require_queue_service
 from .service_capacity import allocation_allowed, effective_walk_in_frequency
 from .models import (
     AppointmentWaitlist, BusinessBranch, CounterAssignment, DependentProfile, LiveQueueSession, LiveQueueToken,
-    Professional, RecurringSchedule, RescheduleProposal, ScheduleBooking,
+    Professional, RecurringSchedule, RescheduleProposal, ScheduleBooking, ScheduleBookingGroup,
     ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, ServiceCounter, Tenant,
 )
 from .recurring import NewRecurring, RecurringPolicy, RecurringView, ReviseRecurring, materialize
@@ -192,6 +196,22 @@ class BookingView(ApiSchema):
     dependent: DependentView | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+class GroupFinish(ApiSchema):
+    estimated_finish: datetime
+    upper_finish: datetime
+    deadline: datetime | None
+    risk: str
+
+
+class GroupBookingPreview(GroupFinish):
+    slots: list[SlotView]
+
+
+class GroupBookingReceipt(GroupFinish):
+    id: UUID
+    items: list[BookingView]
+
+
 class AppointmentCheckInCode(ApiSchema):
     code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=55, max_length=55,
                                            pattern=r"^Appointment [A-Za-z0-9_-]{43}$")]
@@ -334,9 +354,18 @@ def install_schedule_routes(app: FastAPI) -> None:
                 branches.get(slot.branch_id) if slot.branch_id is not None else None))
         return result
 
-    def booking_view(db: Session, b: ScheduleBooking, *, customer_id: UUID | None = None) -> BookingView:
+    def attendee_view(db: Session, customer_id: UUID, dependent_id: UUID | None) -> DependentView | None:
+        if dependent_id is None:
+            return None
+        profile = db.get(DependentProfile, dependent_id)
+        if profile is not None and profile.owner_id == customer_id:
+            return DependentView(id=profile.id, name=profile.name)
+        return None
+
+    def booking_view(db: Session, b: ScheduleBooking, *, customer_id: UUID | None = None,
+                     projection: Forecast | None = None) -> BookingView:
         slot = get_slot(db, b.slot_id, b.tenant_id)
-        projected = estimate(db, slot, b)
+        projected = projection or estimate(db, slot, b)
         ahead = None
         if b.status == "checked_in":
             ahead = db.scalar(select(func.count()).select_from(ScheduleBooking).join(
@@ -345,11 +374,8 @@ def install_schedule_routes(app: FastAPI) -> None:
                 ScheduleSlot.professional_id == slot.professional_id, ScheduleBooking.id != b.id,
                 ScheduleBooking.status.in_(ACTIVE),
                 (ScheduleBooking.status == "serving") | (ScheduleSlot.starts_at < slot.starts_at))) or 0
-        dependent = None
-        if customer_id is not None and b.customer_id == customer_id and b.dependent_id is not None:
-            profile = db.get(DependentProfile, b.dependent_id)
-            if profile is not None and profile.owner_id == customer_id:
-                dependent = DependentView(id=profile.id, name=profile.name)
+        dependent = (attendee_view(db, customer_id, b.dependent_id)
+                     if customer_id is not None and b.customer_id == customer_id else None)
         return BookingView(id=b.id, token_number=b.token_number, ahead=ahead,
                            slot=slot_view(db, slot, projected), source=b.source, status=b.status,
                            deadline=b.deadline, risk=deadline_risk(projected, b.deadline),
@@ -676,6 +702,29 @@ def install_schedule_routes(app: FastAPI) -> None:
         return slot_views(db, list(db.scalars(query.order_by(
             ScheduleSlot.starts_at, ScheduleSlot.id).limit(40))))
 
+    def has_existing_overlap(db: Session, customer_id: UUID, dependent_id: UUID | None,
+                             slot: ScheduleSlot) -> bool:
+        return bool(db.scalar(select(exists().where(
+            ScheduleBooking.slot_id == ScheduleSlot.id, ScheduleBooking.customer_id == customer_id,
+            ScheduleBooking.dependent_id == dependent_id, ScheduleBooking.status.in_(ACTIVE),
+            ScheduleSlot.starts_at < slot.ends_at,
+            (ScheduleSlot.ends_at > slot.starts_at) | (ScheduleBooking.expected_end > slot.starts_at),
+        ))))
+
+    def require_account_capacity(db: Session, customer_id: UUID, requested: int, now: datetime) -> None:
+        count = db.scalar(select(func.count()).select_from(ScheduleBooking).join(
+            ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id).where(
+            ScheduleBooking.customer_id == customer_id, ScheduleBooking.status.in_(ACTIVE),
+            (ScheduleSlot.ends_at > now) | (ScheduleBooking.expected_end > now))) or 0
+        if count + requested > MAX_ACTIVE_CUSTOMER_APPOINTMENTS:
+            raise error(429, "ACTIVE_BOOKING_LIMIT", "Maximum five active upcoming reservations reached.")
+
+    def allocate_tokens(db: Session, tenant_id: UUID, count: int) -> int:
+        last = db.execute(update(Tenant).where(Tenant.id == tenant_id)
+                          .values(last_booking_token=Tenant.last_booking_token + count)
+                          .returning(Tenant.last_booking_token)).scalar_one()
+        return last - count + 1
+
     def book(payload: NewBooking, user_id: UUID, db: Session, key: str,
              tenant_id: UUID | None, *, arrived_walk_in: bool = False,
              offer_id: UUID | None = None, offer_version: int | None = None,
@@ -795,35 +844,31 @@ def install_schedule_routes(app: FastAPI) -> None:
         if not view.available:
             raise error(409, "SLOT_UNAVAILABLE", "This slot is no longer available.")
         if source == "self":
-            existing = select(ScheduleBooking).join(ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id).where(
-                ScheduleBooking.customer_id == user_id, ScheduleBooking.status.in_(ACTIVE),
-                ScheduleSlot.starts_at < slot.ends_at, ScheduleSlot.ends_at > slot.starts_at)
-            if db.scalar(select(existing.exists())):
-                raise error(409, "CUSTOMER_OVERLAP", "You already have an overlapping reservation.")
-            count = db.scalar(select(func.count()).select_from(ScheduleBooking).join(
-                ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id).where(
-                ScheduleBooking.customer_id == user_id, ScheduleBooking.status.in_(ACTIVE),
-                ScheduleSlot.ends_at > datetime.now(UTC))) or 0
-            if count >= 5:
-                raise error(429, "ACTIVE_BOOKING_LIMIT", "Maximum five active upcoming reservations reached.")
+            if has_existing_overlap(db, user_id, dependent_id, slot):
+                raise error(409, "CUSTOMER_OVERLAP", "This attendee already has an overlapping reservation.")
+            require_account_capacity(db, user_id, 1, datetime.now(UTC))
         if deadline is not None and deadline <= slot.starts_at:
             raise error(422, "INVALID_DEADLINE", "Deadline must be after the booked start.")
         if deadline is not None and view.upper_finish > deadline and not payload.accept_risk:
             raise error(409, "DEADLINE_RISK", "Estimated completion may exceed the deadline. Select another slot or accept the risk.")
+        if original is not None and original.group_id is not None:
+            validate_group_replacement(db, original, slot, view)
         if offer is not None and offer.expires_at <= datetime.now(UTC):
             raise error(409, "OFFER_EXPIRED", "This offer has expired.")
         if proposal is not None:
             require_pending_proposal(proposal)
         # Allocation rolls back with the booking and survives gaps in booking history.
-        number = db.execute(
-            update(Tenant).where(Tenant.id == selected_tenant)
-            .values(last_booking_token=Tenant.last_booking_token + 1)
-            .returning(Tenant.last_booking_token)
-        ).scalar_one()
+        number = allocate_tokens(db, selected_tenant, 1)
+        group_id = group_position = None
+        if original is not None and original.group_id is not None:
+            group_id, group_position = original.group_id, original.group_position
+            original.group_id = original.group_position = None
+            db.flush()
         row = ScheduleBooking(id=uuid4(), tenant_id=selected_tenant, slot_id=slot.id, actor_id=user_id,
                               token_number=number,
                               customer_id=user_id if source == "self" else None, source=source,
                               dependent_id=dependent_id,
+                              group_id=group_id, group_position=group_position,
                               idempotency_key=key, request_hash=fingerprint,
                               status="checked_in" if arrived_walk_in else "confirmed",
                               deadline=deadline, version=1)
@@ -984,6 +1029,179 @@ def install_schedule_routes(app: FastAPI) -> None:
     def self_book(payload: CustomerBooking, user_id: Principal, db: Database, key: Key) -> BookingView:
         booking = NewBooking.model_validate(payload.model_dump(exclude={"dependent_id"}, exclude_unset=True))
         return book(booking, user_id, db, key, None, dependent_id=payload.dependent_id)
+
+    def group_finish(views: list[SlotView], deadline: datetime | None) -> GroupFinish:
+        combined = Forecast(min(view.estimated_start for view in views),
+                            max(view.estimated_finish for view in views),
+                            max(view.upper_finish for view in views))
+        return GroupFinish(estimated_finish=combined.finish, upper_finish=combined.upper_finish,
+                           deadline=deadline, risk=deadline_risk(combined, deadline))
+
+    def require_feasible_itinerary(entries: list[tuple[ScheduleSlot, UUID | None, SlotView]]) -> None:
+        previous: dict[UUID | None, tuple[ScheduleSlot, SlotView]] = {}
+        for slot, attendee, view in sorted(entries, key=lambda entry: entry[0].starts_at):
+            earlier = previous.get(attendee)
+            if earlier is not None:
+                earlier_slot, earlier_view = earlier
+                if earlier_slot.branch_id != slot.branch_id:
+                    raise error(409, "GROUP_BRANCH_CHANGE",
+                                "Choose services at the same location for each attendee.")
+                if earlier_view.estimated_finish > view.estimated_start:
+                    raise error(409, "GROUP_ITINERARY_CONFLICT",
+                                "Allow more time between this attendee's services.")
+            previous[attendee] = (slot, view)
+
+    def validate_group_replacement(db: Session, original: ScheduleBooking, slot: ScheduleSlot,
+                                   view: SlotView) -> None:
+        if not assignment_active(db, slot.tenant_id, slot.branch_id, slot.resource_id):
+            raise error(409, "SLOT_UNAVAILABLE", "The appointment location or resource is unavailable.")
+        siblings = db.execute(select(ScheduleBooking, ScheduleSlot).join(
+            ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id,
+        ).where(ScheduleBooking.tenant_id == original.tenant_id,
+                ScheduleBooking.group_id == original.group_id, ScheduleBooking.customer_id == original.customer_id,
+                ScheduleBooking.dependent_id == original.dependent_id, ScheduleBooking.status.in_(ACTIVE))).all()
+        entries = [(slot, original.dependent_id, view)]
+        for booking, sibling in siblings:
+            projection = estimate(db, sibling, booking)
+            if sibling.professional_id == slot.professional_id:
+                candidate = ForecastItem("candidate", slot.starts_at, slot.duration_min, slot.buffer_min)
+                projection = forecast([*provider_items(db, sibling), candidate], datetime.now(UTC))[str(booking.id)]
+            entries.append((sibling, booking.dependent_id, slot_view(db, sibling, projection)))
+        require_feasible_itinerary(entries)
+
+    def validate_group(payload: GroupBookingRequest, user_id: UUID,
+                       db: Session) -> tuple[UUID, list[ScheduleSlot], GroupBookingPreview]:
+        tenant_id = db.scalar(select(ScheduleSlot.tenant_id).where(ScheduleSlot.id == payload.items[0].slot_id))
+        if tenant_id is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Appointment slot unavailable.")
+        tenant_lock(db, tenant_id)
+        now = datetime.now(UTC)
+        slots = [get_slot(db, item.slot_id, tenant_id) for item in payload.items]
+        require_account_capacity(db, user_id, len(slots), now)
+        intervals: list[AttendeeInterval] = []
+        candidates: dict[UUID, list[ForecastItem]] = defaultdict(list)
+        for item, slot in zip(payload.items, slots, strict=True):
+            if not slot.published or slot.allocation != "appointment":
+                raise error(404, "RESOURCE_NOT_FOUND", "Appointment slot unavailable.")
+            if item.dependent_id is not None:
+                profile = db.get(DependentProfile, item.dependent_id)
+                if profile is None or profile.owner_id != user_id or profile.archived_at is not None:
+                    raise error(404, "RESOURCE_NOT_FOUND", "Dependent profile unavailable.")
+            if not assignment_active(db, tenant_id, slot.branch_id, slot.resource_id):
+                raise error(409, "SLOT_UNAVAILABLE", "An appointment location or resource is unavailable.")
+            occupied = occupied_slots(tenant_id, slot.professional_id, slot.resource_id,
+                                      slot.starts_at, slot.ends_at).where(
+                ScheduleSlot.id != slot.id, ScheduleSlot.published | exists().where(
+                    ScheduleBooking.slot_id == ScheduleSlot.id, ScheduleBooking.status.in_(ACTIVE)))
+            if db.scalar(select(occupied.exists())):
+                raise error(409, "SLOT_UNAVAILABLE", "An appointment professional or resource is unavailable.")
+            if has_existing_overlap(db, user_id, item.dependent_id, slot):
+                raise error(409, "CUSTOMER_OVERLAP", "This attendee already has an overlapping reservation.")
+            intervals.append(AttendeeInterval(item.dependent_id, slot.starts_at, slot.ends_at))
+            candidates[slot.professional_id].append(ForecastItem(
+                str(slot.id), slot.starts_at, slot.duration_min, slot.buffer_min))
+        if has_attendee_overlap(intervals):
+            raise error(409, "CUSTOMER_OVERLAP", "Choose nonoverlapping times for each attendee.")
+        projections: dict[UUID, dict[str, Forecast]] = {}
+        views: list[SlotView] = []
+        for slot in slots:
+            professional_id = slot.professional_id
+            if professional_id not in projections:
+                projections[professional_id] = forecast(
+                    provider_items(db, slot) + candidates[professional_id], now)
+            view = slot_view(db, slot, projections[professional_id][str(slot.id)], now=now)
+            if not view.available:
+                raise error(409, "SLOT_UNAVAILABLE", "An appointment slot is no longer available.")
+            views.append(view)
+        require_feasible_itinerary([(slot, item.dependent_id, view)
+                                    for slot, item, view in zip(slots, payload.items, views, strict=True)])
+        if payload.deadline is not None and payload.deadline <= max(slot.starts_at for slot in slots):
+            raise error(422, "INVALID_DEADLINE", "Finish-by time must be after every booked start.")
+        return tenant_id, slots, GroupBookingPreview(
+            slots=views, **group_finish(views, payload.deadline).model_dump())
+
+    groups_path = "/api/v1/schedule/booking-groups"
+
+    @app.post(f"{groups_path}/preview", responses=SERVICE_ERRORS)
+    def preview_booking_group(payload: GroupBookingRequest, user_id: Principal, db: Database) -> GroupBookingPreview:
+        advisory_lock(db, [customer_booking_lock(user_id)])
+        _, _, preview = validate_group(payload, user_id, db)
+        return preview
+
+    @app.post(groups_path, status_code=201, responses=SERVICE_ERRORS)
+    def create_booking_group(payload: GroupBookingRequest, user_id: Principal, db: Database,
+                             key: Key) -> GroupBookingReceipt:
+        advisory_lock(db, [customer_booking_lock(user_id)])
+        fingerprint = payload.fingerprint()
+        previous = db.scalar(select(ScheduleBookingGroup).where(
+            ScheduleBookingGroup.customer_id == user_id, ScheduleBookingGroup.idempotency_key == key))
+        if previous is not None:
+            if previous.request_hash != fingerprint:
+                raise error(409, "IDEMPOTENCY_CONFLICT", "Idempotency key was used for another request.")
+            receipt = GroupBookingReceipt.model_validate(previous.receipt)
+            for booking_item, item in zip(receipt.items, payload.items, strict=True):
+                booking_item.dependent = attendee_view(db, user_id, item.dependent_id)
+            return receipt
+
+        tenant_id, slots, preview = validate_group(payload, user_id, db)
+        if preview.risk in {"tight", "at_risk"} and not payload.accept_risk:
+            raise error(409, "DEADLINE_RISK", "Estimated completion may exceed the group's deadline.")
+        group = ScheduleBookingGroup(id=uuid4(), tenant_id=tenant_id, customer_id=user_id,
+                                     idempotency_key=key, request_hash=fingerprint, receipt={})
+        db.add(group)
+        db.flush()
+        first = allocate_tokens(db, tenant_id, len(slots))
+        bookings = []
+        for position, (slot, item) in enumerate(zip(slots, payload.items, strict=True)):
+            booking = ScheduleBooking(
+                id=uuid4(), tenant_id=tenant_id, slot_id=slot.id, actor_id=user_id, customer_id=user_id,
+                token_number=first + position, source="self", dependent_id=item.dependent_id,
+                group_id=group.id, group_position=position, deadline=payload.deadline, status="confirmed",
+                version=1, idempotency_key=f"group:{group.id}:{position}", request_hash=fingerprint)
+            db.add(booking)
+            bookings.append(booking)
+        db.flush()
+        items = []
+        for booking, view in zip(bookings, preview.slots, strict=True):
+            db.add(ScheduleEvent(tenant_id=tenant_id, actor_id=user_id, booking_id=booking.id,
+                                 action="book", version=1))
+            items.append(booking_view(db, booking, customer_id=user_id,
+                                      projection=Forecast(view.estimated_start, view.estimated_finish,
+                                                          view.upper_finish)))
+        receipt = GroupBookingReceipt(id=group.id, items=items, **preview.model_dump(exclude={"slots"}))
+        group.receipt = receipt.model_copy(update={
+            "items": [item.model_copy(update={"dependent": None}) for item in items],
+        }).model_dump(mode="json")
+        db.commit()
+        return receipt
+
+    def current_group_receipt(db: Session, group: ScheduleBookingGroup) -> GroupBookingReceipt:
+        rows = db.scalars(select(ScheduleBooking).where(
+            ScheduleBooking.group_id == group.id, ScheduleBooking.tenant_id == group.tenant_id,
+            ScheduleBooking.customer_id == group.customer_id,
+        ).order_by(ScheduleBooking.group_position)).all()
+        snapshot = GroupBookingReceipt.model_validate(group.receipt)
+        items = [booking_view(db, booking, customer_id=group.customer_id) for booking in rows]
+        current_slots = [item.slot for item in items if item.status not in RELEASED]
+        finish = (group_finish(current_slots, snapshot.deadline).model_dump() if current_slots
+                  else snapshot.model_dump(exclude={"id", "items"}))
+        return GroupBookingReceipt(id=group.id, items=items, **finish)
+
+    @app.get(groups_path, responses=SERVICE_ERRORS)
+    def my_booking_groups(user_id: Principal, db: Database,
+                          limit: Annotated[int, Query(ge=1, le=25)] = 10) -> list[GroupBookingReceipt]:
+        groups = db.scalars(select(ScheduleBookingGroup).where(
+            ScheduleBookingGroup.customer_id == user_id,
+        ).order_by(ScheduleBookingGroup.created_at.desc(), ScheduleBookingGroup.id.desc()).limit(limit)).all()
+        return [current_group_receipt(db, group) for group in groups]
+
+    @app.get(f"{groups_path}/{{group_id}}", responses=SERVICE_ERRORS)
+    def my_booking_group(group_id: UUID, user_id: Principal, db: Database) -> GroupBookingReceipt:
+        group = db.scalar(select(ScheduleBookingGroup).where(
+            ScheduleBookingGroup.id == group_id, ScheduleBookingGroup.customer_id == user_id))
+        if group is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Booking group unavailable.")
+        return current_group_receipt(db, group)
 
     @app.post("/api/v1/schedule/bookings/{booking_id}/reschedule", status_code=201, responses=SERVICE_ERRORS)
     def reschedule_booking(booking_id: UUID, payload: RescheduleBooking, user_id: Principal,

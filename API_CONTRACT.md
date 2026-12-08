@@ -130,7 +130,24 @@ Slot, booking and appointment offer responses can include a nullable `branch_nam
 
 ## Dependent profiles and single appointments
 
-`GET /api/v1/account/dependents` returns the signed-in account’s active profiles only. `POST` creates a name-only profile with explicit `confirm_authority: true`; `DELETE /api/v1/account/dependents/{id}` archives it without modifying reservations. Only `POST /api/v1/schedule/bookings` accepts optional `dependent_id`. The booking account must own an active profile to make a new booking; its private booking view includes `dependent: {id, name}`. Staff and public responses do not expose that profile. Existing appointments keep the association after archiving or rescheduling. This does not allocate group or simultaneous multi-person capacity.
+`GET /api/v1/account/dependents` returns the signed-in account’s active profiles only. `POST` creates a name-only profile with explicit `confirm_authority: true`. `DELETE /api/v1/account/dependents/{id}` archives it without modifying reservations. `POST /api/v1/schedule/bookings` accepts optional `dependent_id` for a single appointment. The booking account must own an active profile to make a new booking, and its private booking view includes `dependent: {id, name}`. Staff and public responses omit the profile. Existing appointments keep the association after archiving or rescheduling.
+
+## Group and multi-service appointments
+
+The [group booking OpenAPI draft](docs/group-booking.openapi.draft.json) defines the customer routes. The [integration contract](docs/phase-1-group-booking-contract.md) records the release checks.
+
+| Method and path | Result |
+| --- | --- |
+| `POST /api/v1/schedule/booking-groups/preview` | Validates a proposed itinerary and returns its slots, estimated finish, upper finish, deadline, and risk. Preview holds no capacity. |
+| `POST /api/v1/schedule/booking-groups` | Revalidates the itinerary, commits all appointments in one transaction, and returns the private group receipt (201). Requires `Idempotency-Key`. |
+| `GET /api/v1/schedule/booking-groups` | Lists the signed-in account's group receipts, newest first. `limit` defaults to 10 and accepts 1–25. |
+| `GET /api/v1/schedule/booking-groups/{group_id}` | Reads one account-owned receipt. Other accounts get the same 404 as a missing group. |
+
+Preview and confirmation accept `{items: [{slot_id, dependent_id?}], deadline?, accept_risk?}`. Choose two to five distinct published appointment slots for one business. Omitting `dependent_id` or passing null selects the account holder. New reservations require active dependent profiles owned by the account. The five-active-appointment limit applies across the account. Time overlaps apply to each attendee, including that attendee's existing active appointments. Professional and assigned equipment capacity still apply across attendees, and assigned locations and equipment must be active. An attendee's services must be at the same location with enough time between them.
+
+Finish estimates use the loaded schedule and may change. Confirmation requires explicit `accept_risk: true` if the upper finish estimate exceeds the supplied deadline. A reused checkout key replays the original confirmation receipt and appointment references, even after subsequent appointment changes. Reusing it for a different ordered request returns `409 IDEMPOTENCY_CONFLICT`. An unsuccessful checkout allocates no tokens and creates no appointments.
+
+Each receipt contains its group ID, individual booking views, and the combined finish estimate and risk. Reads show the current appointments and estimate from the remaining reservations. When all appointments have been released, the receipt shows the original estimate. Customers can cancel or reschedule one appointment through the existing versioned booking routes. A successful move replaces that appointment in the group with its new reference. Staff can check in each appointment independently through the existing appointment workflows. Staff and public projections omit private attendee profiles.
 
 ## Appointment QR check-in
 

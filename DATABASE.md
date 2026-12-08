@@ -1,5 +1,11 @@
 # Data model
 
+## Group appointment checkout
+
+Revision `0029_booking_groups` adds `schedule_booking_groups` and nullable group membership to `schedule_bookings`. Each group belongs to one tenant and one account. A composite foreign key enforces that scope for every member. A unique group position permits one current reservation at each position; successful individual moves transfer the position to the replacement while retaining the cancelled booking and schedule events.
+
+Checkout takes the existing account advisory lock before the tenant row lock. Group, member, event, and tenant token-counter writes share one PostgreSQL transaction. The receipt snapshot stores the original confirmation without dependent names. The account-scoped key and request hash permit safe replay, and the response resolves dependent names from the account's existing profiles. Existing standalone bookings retain null group fields.
+
 ## Appointment QR credential
 
 Revision `0028_appointment_check_in` adds nullable `check_in_digest`, `check_in_expires_at`, and `check_in_version` columns to `schedule_bookings`. PostgreSQL indexes non-null digests uniquely. Each issuance stores a purpose-specific keyed digest, the expiry and the current booking version. No raw credential is stored. Issuance and redemption use the existing tenant-first locking order. Redemption clears the credential in the same transaction as the booking version, schedule event and staff audit update. Eligibility and version checks invalidate codes for rescheduled or cancelled bookings.

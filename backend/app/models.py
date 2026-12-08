@@ -269,6 +269,21 @@ class ScheduleSlot(CreatedAt, Base):
     published: Mapped[bool] = mapped_column(server_default="false")
 
 
+class ScheduleBookingGroup(CreatedAt, Base):
+    __tablename__ = "schedule_booking_groups"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "customer_id", "id", name="uq_booking_group_owner"),
+        UniqueConstraint("customer_id", "idempotency_key", name="uq_booking_group_request"),
+        Index("ix_booking_group_customer_history", "customer_id", "created_at", "id"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
+    customer_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    request_hash: Mapped[str] = mapped_column(String(64))
+    receipt: Mapped[dict[str, object]] = mapped_column(JSONB)
+
+
 class ScheduleBooking(CreatedAt, Base):
     __tablename__ = "schedule_bookings"
     __table_args__ = (
@@ -278,6 +293,15 @@ class ScheduleBooking(CreatedAt, Base):
                              name="fk_booking_dependent_owner"),
         CheckConstraint("dependent_id IS NULL OR (customer_id IS NOT NULL AND source = 'self')",
                         name="ck_booking_dependent_customer"),
+        ForeignKeyConstraint(["tenant_id", "customer_id", "group_id"],
+                             ["schedule_booking_groups.tenant_id", "schedule_booking_groups.customer_id",
+                              "schedule_booking_groups.id"], name="fk_booking_group_owner"),
+        CheckConstraint(
+            "(group_id IS NULL AND group_position IS NULL) OR "
+            "(group_id IS NOT NULL AND group_position IS NOT NULL AND group_position BETWEEN 0 AND 4 "
+            "AND customer_id IS NOT NULL AND source = 'self')", name="ck_booking_group_position"),
+        Index("uq_booking_group_position", "group_id", "group_position", unique=True,
+              postgresql_where=text("group_id IS NOT NULL")),
         UniqueConstraint("tenant_id", "slot_id", "customer_id", "id", name="uq_schedule_booking_offer_identity"),
         UniqueConstraint("tenant_id", "token_number", name="uq_booking_token"),
         ForeignKeyConstraint(["tenant_id", "live_queue_token_id"], ["live_queue_tokens.tenant_id", "live_queue_tokens.id"],
@@ -305,6 +329,8 @@ class ScheduleBooking(CreatedAt, Base):
     actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     customer_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     dependent_id: Mapped[UUID | None] = mapped_column()
+    group_id: Mapped[UUID | None] = mapped_column()
+    group_position: Mapped[int | None] = mapped_column()
     source: Mapped[str] = mapped_column(String(16))
     idempotency_key: Mapped[str] = mapped_column(String(128))
     request_hash: Mapped[str] = mapped_column(String(64))

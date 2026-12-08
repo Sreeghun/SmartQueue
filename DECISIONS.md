@@ -97,3 +97,9 @@ A customer-confirmed same-service move creates a new booking and releases the ol
 ## Same-day appointment QR check-in
 
 Use a five-minute opaque credential for one confirmed appointment on the business-local appointment date. Store only a purpose-specific digest, expiry and issued booking version on the booking so preview can stay read-only and redemption can reuse the staff transition and audit transaction. Reception accepts a keyboard-mode QR scanner or pasted text and asks staff to confirm the preview. The existing public walk-in ticket uses a distinct purpose and continues to show ticket status.
+
+## Group checkout and individual appointment changes
+
+Group checkout uses customer-first, tenant-second locking and the existing published interval and token policies. Each attendee's appointments use half-open reserved intervals and must stay at one location within the group. Distinct attendees may use different branches. Slot assignments supply staff and equipment capacity, following the existing scheduler's model. Cross-branch travel estimates and explicit branch-wide quotas remain open.
+
+Keep the confirmation receipt stable for retries. Resolve current member state from reservation records and keep dependent names in their source profiles. Individual cancellation stays in the receipt, and a successful individual move replaces its position without reallocating the other appointments. Multi-item cancellation and rescheduling remain open.

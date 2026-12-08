@@ -8,12 +8,16 @@ const web = { Origin:'https://winterfell.test', 'X-Winterfell-Web':'1' };
 const otp = '640625';
 
 const ticketScenario=process.env.SMARTQUEUE_TICKET_PREVIEW==='1';
+const closeScenario=process.env.SMARTQUEUE_CLOSE_MISSED==='1';
+test.use({trace:'off', screenshot:'off', video:'off'});
 test(ticketScenario?'real ticket preview: shows an existing walk-in ticket without printing':
-  'real API shift: browser marks a missed call and rejoins the original token', async ({ page, playwright }) => {
+  closeScenario?'real API shift: receptionist closes a missed ticket and its public QR updates':
+  'real API shift: browser marks a missed call and rejoins the original token', async ({ page, playwright, browser }) => {
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT !== '1', 'Requires the isolated loopback test API.');
   const visibleDemo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
   test.setTimeout(visibleDemo?120000:60000);
   const api = await playwright.request.newContext();
+  let publicContext;
   async function call(path, method='GET', headers={}, data, expected=200) {
     const result = await api.fetch(backend+path,{method,headers,
       ...(data===undefined?{}:{data}),maxRedirects:0});
@@ -21,17 +25,21 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
     return result.json();
   }
   const post = (path, headers, data) => call(path,'POST',{...headers,'Idempotency-Key':randomUUID()},data,201);
-  async function register(prefix, browser=false) {
-    const identity={channel:'email',identifier:prefix+'+'+randomUUID()+'@example.com'};
+  async function register(prefix, browser=false, inviteIdentity) {
+    const identity=inviteIdentity??{channel:'email',identifier:prefix+'+'+randomUUID()+'@example.com'};
     const challenge=await call('/auth/register','POST',{},identity,202);
     const proof={challenge_id:challenge.challenge_id,code:otp};
     if(browser){
-      const verified=await api.post(backend+'/auth/web/verify-otp',{headers:web,data:proof,maxRedirects:0});
-      expect(verified.status()).toBe(200);
-      const session=await verified.json();
-      const cookie=verified.headers()['set-cookie']?.split(';',1)[0];
-      expect(cookie?.startsWith('__Host-wf_session=')).toBe(true);
-      return {id:session.user_id,cookie,headers:{...web,Cookie:cookie,'X-Winterfell-Session':session.session_id}};
+      // A second login must not replace the first actor in the API cookie jar.
+      const login=await playwright.request.newContext();
+      try{
+        const verified=await login.post(backend+'/auth/web/verify-otp',{headers:web,data:proof,maxRedirects:0});
+        expect(verified.status()).toBe(200);
+        const session=await verified.json();
+        const cookie=verified.headers()['set-cookie']?.split(';',1)[0];
+        expect(cookie?.startsWith('__Host-wf_session=')).toBe(true);
+        return {id:session.user_id,cookie,headers:{...web,Cookie:cookie,'X-Winterfell-Session':session.session_id}};
+      }finally{await login.dispose();}
     }
     const session=await call('/auth/verify-otp','POST',{},proof);
     return {id:session.user_id,headers:{Authorization:'Bearer '+session.access_token}};
@@ -43,6 +51,14 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
     const tenant=await post('/tenants',account.headers,{name:'Maple Studio (test shift)',
       slug:'qa-'+randomUUID(),category:'salon',timezone:now.getUTCHours()<20?'UTC':'Pacific/Honolulu'});
     const scope={...account.headers,'X-Tenant-ID':tenant.id};
+    let deskCookie=account.cookie;
+    let reception;
+    if(closeScenario){
+      const identity={channel:'email',identifier:'qa-desk+'+randomUUID()+'@example.com'};
+      const invite=await post('/staff/invitations',scope,{...identity,role:'receptionist'});
+      reception=await register('qa-desk',true,identity);
+      await call('/account/invitations/'+invite.id+'/accept','POST',reception.headers,{});
+    }
     const service=await post('/services',scope,{name:'Consultation',duration_min:30,capacity:1});
     const person=await post('/schedule/professionals',scope,{name:'Demo professional',specialty:'Demo'});
     async function slot(allocation, offset) {
@@ -59,6 +75,8 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
     const lanePath='/queue/sessions/'+lane.id;
     const first=await post(lanePath+'/tokens',scope,{});
     const next=await post(lanePath+'/tokens',scope,{});
+    const originalReference=closeScenario
+      ? (await call(lanePath+'/tokens/'+first.id+'/reference','POST',scope)).reference : undefined;
     await post(lanePath+'/call-next',scope,{counter_id:counter.id,slot_id:reserve.id,
       expected_token_id:first.id,expected_version:first.version});
 
@@ -68,7 +86,7 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
       const req=route.request();
       const observed=await req.allHeaders();
       const path=new URL(req.url());
-      const headers={...web,Cookie:account.cookie};
+      const headers={...web,Cookie:deskCookie};
       for(const field of ['content-type','x-winterfell-session','x-tenant-id','idempotency-key']){
         if(observed[field])headers[field]=observed[field];
       }
@@ -105,6 +123,53 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
     page.once('dialog',dialog=>dialog.accept());
     await page.getByRole('button',{name:'Mark not present'}).click();
     await expect.poll(async()=> (await call(lanePath+'/skipped-tokens','GET',scope)).map(row=>row.id)).toEqual([first.id]);
+    if(closeScenario){
+      publicContext=await browser.newContext();
+      const statusPage=await publicContext.newPage();
+      const publicStatuses=[];
+      await statusPage.route('**/api/v1/**',async route=>{
+        const request=route.request(), url=new URL(request.url());
+        expect(url.pathname).toBe('/api/v1/ticket-status');
+        expect(url.search).toBe('');
+        expect(request.method()).toBe('GET');
+        const headers=await request.allHeaders();
+        expect(headers.cookie).toBeUndefined();
+        expect(headers['x-tenant-id']).toBeUndefined();
+        expect(headers['x-winterfell-session']).toBeUndefined();
+        // The link uses the exact original reference, without a staff session.
+        expect(headers.authorization==='Ticket '+originalReference).toBe(true);
+        const publicTicket=await call('/ticket-status','GET',{Authorization:headers.authorization});
+        expect(Object.keys(publicTicket).sort()).toEqual(['business_date','status','token_number']);
+        expect(publicTicket.token_number).toBe(first.token_number);
+        expect(publicTicket.business_date).toBe(lane.business_date);
+        publicStatuses.push(publicTicket.status);
+        await route.fulfill({status:200,json:publicTicket});
+      });
+      const target=new URL('/ticket-status',page.url());
+      target.hash=originalReference;
+      await statusPage.goto(target.href);
+      await expect(statusPage.getByText('Missed call',{exact:true})).toBeVisible();
+      expect(publicStatuses).toContain('skipped');
+
+      deskCookie=reception.cookie;
+      await page.reload();
+      await page.getByText('Service queue sessions',{exact:true}).click();
+      await page.getByText('Waiting tokens for Consultation',{exact:true}).click();
+      await page.getByRole('button',{name:'Find missed calls'}).click();
+      const label=tokenLabel(first.token_number);
+      page.once('dialog',dialog=>dialog.accept());
+      await page.getByRole('button',{name:'Close missed ticket '+label}).click();
+      await expect(page.getByText('Missed ticket '+label+' closed.')).toBeVisible();
+      expect(await call(lanePath+'/skipped-tokens','GET',scope)).toEqual([]);
+      expect((await call(lanePath+'/tokens','GET',scope)).map(row=>row.id)).toEqual([next.id]);
+      const bookings=await call('/schedule/bookings','GET',customer.headers);
+      expect(bookings.find(row=>row.id===saved.id)).toMatchObject({status:'confirmed',slot:{id:appointment.id}});
+      await statusPage.bringToFront();
+      await expect(statusPage.getByText('Cancelled',{exact:true})).toBeVisible({timeout:12000});
+      await expect(statusPage.getByText(label,{exact:true})).toBeVisible();
+      expect(publicStatuses).toContain('cancelled');
+      return;
+    }
     await page.getByText('Service queue sessions',{exact:true}).click();
     await page.getByText('Waiting tokens for Consultation',{exact:true}).click();
     await page.getByRole('button',{name:'Find missed calls'}).click();
@@ -118,6 +183,7 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
     expect(bookings.find(row=>row.id===saved.id)?.status).toBe('confirmed');
     if(visibleDemo)await new Promise(resolve=>setTimeout(resolve,45000));
   } finally {
+    await publicContext?.close();
     await api.dispose();
   }
 });

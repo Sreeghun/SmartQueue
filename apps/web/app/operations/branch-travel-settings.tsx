@@ -144,7 +144,7 @@ function TravelPanel({tenant,session,onExpired}:Props){
     <summary>Branch travel settings</summary>
     {expanded&&<section aria-labelledby={title}>
       <h3 id={title}>Directed branch travel</h3>
-      <p>Configure one direction at a time. Saving A to B does not change B to A. Saving or disabling a direction does not move any existing bookings. Customer checkout does not use these settings yet.</p>
+      <p>Configure one direction at a time. Saving A to B does not change B to A. Saving or disabling a direction does not move any existing bookings. Group booking checks the confirmed travel time between branches for each attendee.</p>
       <button className="sq-outline" type="button" disabled={saving} onClick={refresh}>Refresh branch travel</button>
       {!branches&&!error&&<p role="status">Checking branch inventory.</p>}
       {branches&&branches.length<2&&<p role="status">Add two branches in Locations before setting travel times.</p>}

@@ -15,9 +15,11 @@ from sqlalchemy.orm import Session
 from .appointment_closures import appointment_closed, closure_days, closure_for_slot, hits_closure, window_days
 from .appointment_queue_policy import QueuePolicyView, appointment_queue_policy
 from .appointment_offers import live_offer_for_slot, lock_offer_customer, offer_booking_snapshot
+from .branch_travel_policy import active_travel_routes
 from .dependent_profiles import DependentView, customer_booking_lock
 from .group_booking_policy import (
-    MAX_ACTIVE_CUSTOMER_APPOINTMENTS, AttendeeInterval, GroupBookingRequest, GroupItem, has_attendee_overlap,
+    MAX_ACTIVE_CUSTOMER_APPOINTMENTS, AttendeeInterval, AttendeeVisit, GroupBookingRequest, GroupItem,
+    first_itinerary_conflict, has_attendee_overlap,
 )
 from .live_queue_api import require_queue_service
 from .service_capacity import allocation_allowed, effective_walk_in_frequency
@@ -1061,19 +1063,27 @@ def install_schedule_routes(app: FastAPI) -> None:
         return GroupFinish(estimated_finish=combined.finish, upper_finish=combined.upper_finish,
                            deadline=deadline, risk=deadline_risk(combined, deadline))
 
-    def require_feasible_itinerary(entries: list[tuple[ScheduleSlot, UUID | None, SlotView]]) -> None:
-        previous: dict[UUID | None, tuple[ScheduleSlot, SlotView]] = {}
-        for slot, attendee, view in sorted(entries, key=lambda entry: entry[0].starts_at):
-            earlier = previous.get(attendee)
-            if earlier is not None:
-                earlier_slot, earlier_view = earlier
-                if earlier_slot.branch_id != slot.branch_id:
-                    raise error(409, "GROUP_BRANCH_CHANGE",
-                                "Choose services at the same location for each attendee.")
-                if earlier_view.estimated_finish > view.estimated_start:
-                    raise error(409, "GROUP_ITINERARY_CONFLICT",
-                                "Allow more time between this attendee's services.")
-            previous[attendee] = (slot, view)
+    def require_feasible_itinerary(db: Session, tenant_id: UUID,
+                                   entries: list[tuple[ScheduleSlot, UUID | None, SlotView]]) -> None:
+        # Callers hold the same tenant lock used by branch edits and travel settings. A preview
+        # is not a hold: confirmation reads the route again rather than trusting the preview/client.
+        branches_by_attendee: dict[UUID | None, set[UUID]] = defaultdict(set)
+        for slot, attendee, _ in entries:
+            if slot.branch_id is not None:
+                branches_by_attendee[attendee].add(slot.branch_id)
+        needed = {branch for branches in branches_by_attendee.values() if len(branches) > 1 for branch in branches}
+        routes = active_travel_routes(db, tenant_id, needed)
+        conflict = first_itinerary_conflict([
+            AttendeeVisit(attendee, slot.branch_id, slot.starts_at, view.estimated_start,
+                          view.estimated_finish, view.upper_finish)
+            for slot, attendee, view in entries
+        ], routes)
+        if conflict == "GROUP_BRANCH_CHANGE":
+            raise error(409, conflict, "Choose the same location or a configured travel direction for each attendee.")
+        if conflict == "GROUP_ITINERARY_CONFLICT":
+            raise error(409, conflict, "Allow more time between this attendee's services.")
+        if conflict == "GROUP_TRAVEL_TIME_CONFLICT":
+            raise error(409, conflict, "Allow more time for this attendee to travel between locations.")
 
     def validate_group_replacement(db: Session, original: ScheduleBooking, slot: ScheduleSlot,
                                    view: SlotView) -> None:
@@ -1091,7 +1101,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                 candidate = ForecastItem("candidate", slot.starts_at, slot.duration_min, slot.buffer_min)
                 projection = forecast([*provider_items(db, sibling), candidate], datetime.now(UTC))[str(booking.id)]
             entries.append((sibling, booking.dependent_id, slot_view(db, sibling, projection)))
-        require_feasible_itinerary(entries)
+        require_feasible_itinerary(db, original.tenant_id, entries)
 
     def validate_group(payload: GroupBookingRequest, user_id: UUID,
                        db: Session) -> tuple[UUID, list[ScheduleSlot], GroupBookingPreview]:
@@ -1137,8 +1147,10 @@ def install_schedule_routes(app: FastAPI) -> None:
             if not view.available:
                 raise error(409, "SLOT_UNAVAILABLE", "An appointment slot is no longer available.")
             views.append(view)
-        require_feasible_itinerary([(slot, item.dependent_id, view)
-                                    for slot, item, view in zip(slots, payload.items, views, strict=True)])
+        require_feasible_itinerary(
+            db, tenant_id, [(slot, item.dependent_id, view)
+                            for slot, item, view in zip(slots, payload.items, views, strict=True)],
+        )
         if payload.deadline is not None and payload.deadline <= max(slot.starts_at for slot in slots):
             raise error(422, "INVALID_DEADLINE", "Finish-by time must be after every booked start.")
         return tenant_id, slots, GroupBookingPreview(

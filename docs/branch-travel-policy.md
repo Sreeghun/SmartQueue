@@ -1,7 +1,7 @@
-# Directed branch travel policy (storage foundation)
+# Directed branch travel policy
 
-Existing checkout remains unchanged: cross-branch appointments cannot be booked for the same attendee.
-Migration 0037 adds an empty, opt-in table. It does not modify existing branches, appointments,
+Migration 0037 adds an empty, opt-in table. With no configured routes, checkout still blocks
+cross-branch appointments for the same attendee. It does not modify existing branches, appointments,
 or groups, and no travel time is inferred. A recorded zero is explicit. Policy is directional;
 saving A to B never enables B to A.
 
@@ -31,9 +31,12 @@ A new route must be enabled. Successful writes return the current view; an exact
 current version does not create another audit entry. A stale route or branch version returns a
 conflict. Disabled, archived and stale routes are visible in the staff listing but have no effect.
 
-For the next scheduling slice, derive branch IDs from tenant-scoped slots, never client-supplied
-policy or travel minutes. Batch-read only relevant routes while holding the established tenant lock.
-Use the same policy for group checkout preview/commit, individual changes to a group, and whole-group
-reschedule preview/commit. A known route requires the earlier appointment's upper finish plus travel
-time by the next estimated start. Fail closed on missing travel and reject too-tight transitions.
-An earlier preview is not a reservation: final commit must read current policy again.
+Scheduling derives locations from tenant-scoped slots, never from client-supplied travel policy or
+minutes. It reads current policy under the tenant lock in checkout preview/commit, individual moves
+within a group, and whole-group reschedule preview/commit. Consecutive services for the same attendee
+at different branches require an explicit active direction, and the previous appointment's upper
+finish plus configured travel must fit before the next estimated start. An absent or stale direction
+returns GROUP_BRANCH_CHANGE; insufficient travel time returns GROUP_TRAVEL_TIME_CONFLICT. Neither
+can be overridden by accepting deadline risk. A preview is not a reservation; commit reads policy
+again. Parallel services for different attendees retain their current behavior. This policy does not
+add travel restrictions across independent bookings or different businesses.

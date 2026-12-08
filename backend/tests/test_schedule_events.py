@@ -101,3 +101,30 @@ def test_socket_origin_reconnect_and_session_revocation(
         with pytest.raises(WebSocketDisconnect) as revoked:
             socket.receive_json()
         assert revoked.value.code == 1008
+
+
+def test_queue_board_batches_multi_booking_page(schedule_client: TestClient) -> None:
+    from sqlalchemy import event
+
+    client = schedule_client
+    owner, ids = setup(client)
+    zone = ZoneInfo("Asia/Kolkata")
+    first = (datetime.now(zone) + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+    expected = [create_booking(client, owner, ids, first + timedelta(hours=i)) for i in range(8)]
+    engine = client.app.state.engine
+    statements: list[str] = []
+
+    def capture(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        response = client.get("/api/v1/schedule/queue", headers=owner, params={"day": "tomorrow"})
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    assert [row["id"] for row in rows] == expected
+    assert all(row["ahead"] is None and "dependent" not in row for row in rows)
+    assert all(not row["slot"]["available"] for row in rows)
+    assert sum(statement.lstrip().upper().startswith("SELECT") for statement in statements) <= 13

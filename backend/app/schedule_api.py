@@ -343,7 +343,9 @@ def install_schedule_routes(app: FastAPI) -> None:
         return make_slot_view(slot, tenant, professional, service, bool(taken or held or closed),
                               projection or estimate(db, slot), now, branch.name if branch else None)
 
-    def slot_views(db: Session, rows: list[ScheduleSlot]) -> list[SlotView]:
+    def slot_views(db: Session, rows: list[ScheduleSlot], *,
+                   bookings: list[ScheduleBooking] | None = None,
+                   ahead: dict[UUID, int] | None = None) -> list[SlotView]:
         # A bounded page uses batched lookups rather than per-slot database queries.
         # The authoritative booking mutation still revalidates availability under lock.
         if not rows:
@@ -363,7 +365,10 @@ def install_schedule_routes(app: FastAPI) -> None:
             tuple_(ScheduleSlot.tenant_id, ScheduleSlot.professional_id).in_(
                 {(s.tenant_id, s.professional_id) for s in rows}), ScheduleBooking.status.in_(ACTIVE))).all()
         active: dict[tuple[UUID, UUID], list[ForecastItem]] = {}
+        serving: set[str] = set()
         for b, s in provider_rows:
+            if ahead is not None and b.status == "serving":
+                serving.add(str(b.id))
             active.setdefault((s.tenant_id, s.professional_id), []).append(ForecastItem(
                 str(b.id), s.starts_at, s.duration_min, s.buffer_min, b.actual_start, b.expected_end))
         now = datetime.now(UTC)
@@ -371,10 +376,21 @@ def install_schedule_routes(app: FastAPI) -> None:
             ScheduleSlot.id.in_({s.id for s in rows if s.allocation == "appointment"}),
             live_offer_for_slot(now) | closure_for_slot())))
         result = []
-        for slot in rows:
-            items = active.get((slot.tenant_id, slot.professional_id), [])
-            candidate = ForecastItem("candidate", slot.starts_at, slot.duration_min, slot.buffer_min)
-            projected = forecast([*items, candidate], now)["candidate"]
+        for index, slot in enumerate(rows):
+            provider = (slot.tenant_id, slot.professional_id)
+            items = active.get(provider, [])
+            booking = bookings[index] if bookings is not None else None
+            if booking is not None and ahead is not None and booking.status == "checked_in":
+                ahead[booking.id] = sum(
+                    item.id != str(booking.id) and (item.id in serving or item.start < slot.starts_at)
+                    for item in items
+                )
+            if booking is not None and booking.actual_start is not None and booking.actual_finish is not None:
+                projected = Forecast(booking.actual_start, booking.actual_finish, booking.actual_finish)
+            else:
+                key = str(booking.id) if booking is not None else "candidate"
+                candidate = ForecastItem(key, slot.starts_at, slot.duration_min, slot.buffer_min)
+                projected = forecast(items if any(item.id == key for item in items) else [*items, candidate], now)[key]
             result.append(make_slot_view(slot, tenants[slot.tenant_id], professionals[slot.professional_id],
                 services[slot.service_id], slot.id in taken, projected, now,
                 branches.get(slot.branch_id) if slot.branch_id is not None else None))
@@ -402,8 +418,12 @@ def install_schedule_routes(app: FastAPI) -> None:
                 (ScheduleBooking.status == "serving") | (ScheduleSlot.starts_at < slot.starts_at))) or 0
         dependent = (attendee_view(db, customer_id, b.dependent_id)
                      if customer_id is not None and b.customer_id == customer_id else None)
+        return make_booking_view(b, slot_view(db, slot, projected), projected, ahead, dependent)
+
+    def make_booking_view(b: ScheduleBooking, slot: SlotView, projected: Forecast,
+                          ahead: int | None, dependent: DependentView | None) -> BookingView:
         return BookingView(id=b.id, token_number=b.token_number, ahead=ahead,
-                           slot=slot_view(db, slot, projected), source=b.source, status=b.status,
+                           slot=slot, source=b.source, status=b.status,
                            deadline=b.deadline, risk=deadline_risk(projected, b.deadline),
                            actual_start=b.actual_start, actual_finish=b.actual_finish, version=b.version,
                            counter_id=b.counter_id, dependent=dependent)
@@ -1758,10 +1778,15 @@ def install_schedule_routes(app: FastAPI) -> None:
             if day == "today":
                 interval = interval | ScheduleBooking.status.in_(ACTIVE)
             interval = interval & (ScheduleSlot.starts_at < end)
-        rows = db.scalars(select(ScheduleBooking).join(ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id)
+        rows = db.execute(select(ScheduleBooking, ScheduleSlot).join(ScheduleSlot,
+            (ScheduleSlot.id == ScheduleBooking.slot_id) & (ScheduleSlot.tenant_id == tenant_id))
             .where(ScheduleBooking.tenant_id == tenant_id, interval)
-            .order_by(ScheduleSlot.starts_at, ScheduleBooking.token_number).limit(100))
-        return [booking_view(db, b) for b in rows]
+            .order_by(ScheduleSlot.starts_at, ScheduleBooking.token_number).limit(100)).all()
+        bookings = [booking for booking, _ in rows]
+        ahead: dict[UUID, int] = {}
+        views = slot_views(db, [slot for _, slot in rows], bookings=bookings, ahead=ahead)
+        return [make_booking_view(booking, view, Forecast(view.estimated_start, view.estimated_finish,
+            view.upper_finish), ahead.get(booking.id), None) for booking, view in zip(bookings, views, strict=True)]
 
     @app.post("/api/v1/schedule/queue/call-next", responses=SERVICE_ERRORS)
     def call_next(payload: CallNext, user_id: Principal, db: Database,

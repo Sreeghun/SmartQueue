@@ -29,3 +29,20 @@ authorization, queue, approval, serving, or publishing path is enabled.
   or rejection, metadata-only audit, authorized deletion, and derivative-only
   publication are separate gates. A successful private preview is not authorization
   to serve the original or to publish.
+
+## Local engine smoke: December 8, 2026
+
+A temporary container from official ClamAV image digest
+sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+ran ClamAV 1.5.5 with signature set 28196 (November 29, 2026). It accepted
+connections only through localhost and mounted no project directories. The
+adapter recognized the standard harmless antivirus test pattern and returned
+CLEAN for a synthetic clean control. A generated PNG then passed source scan,
+actual Pillow decoding, metadata-free PNG re-encoding and the separate output
+scan. Only synthetic bytes were streamed to the local container. It was
+stopped after the run.
+
+This proves local engine interoperability, not current-signature coverage or
+a production worker deployment. Updating definitions, worker isolation,
+authorized intake, moderation and publication remain separate gates. Do not
+expose the unauthenticated ClamAV listener publicly.

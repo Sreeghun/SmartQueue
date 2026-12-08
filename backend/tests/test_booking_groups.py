@@ -252,7 +252,12 @@ def test_competing_groups_commit_once_and_retry_once(schedule_client: TestClient
         )]
     assert outcomes[0].status_code == outcomes[2].status_code
     assert sorted({response.status_code for response in outcomes}) == [201, 409]
-    assert outcomes[0].json() == outcomes[2].json()
+    if outcomes[0].status_code == 201:
+        assert outcomes[0].json() == outcomes[2].json()
+    else:
+        first_error, retry_error = outcomes[0].json(), outcomes[2].json()
+        assert first_error["message"] == retry_error["message"]
+        assert UUID(first_error["request_id"]) != UUID(retry_error["request_id"])
     for response in outcomes:
         if response.status_code == 409:
             assert response.json()["code"] == "SLOT_UNAVAILABLE"

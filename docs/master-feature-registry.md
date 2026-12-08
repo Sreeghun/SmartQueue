@@ -18,7 +18,7 @@ This registry preserves the complete approved product vision and phase grouping.
 
 ## Final three delivery phases
 
-The numbered rows above remain detailed engineering tracks, not separate user deliveries. Delivery Phase 1 covers tracks 01–05 plus core business operations from 07 (security, performance, reliability and premium design are continuous). Delivery Phase 2 covers tracks 06, 08–10 and remaining analytics/platform administration from 07. Delivery Phase 3 covers track 11 and final cross-platform integration and release verification. No approved feature is removed.
+The numbered rows above remain detailed engineering tracks, not separate user deliveries. Delivery Phase 1 covers tracks 01–05 plus core business operations from 07 (security, performance, reliability and premium design are continuous). Delivery Phase 2 covers tracks 06, 08–10 and remaining analytics/platform administration from 07. Delivery Phase 3 covers track 11 and final cross-platform integration and release verification. The explicitly removed in-app Print action is out of scope; digital tickets and QR remain.
 
 ### Reconciled with the owner's master handover, December 7, 2026
 
@@ -53,6 +53,7 @@ This snapshot reflects local checkpoint a4a7255. Older handover notes above are 
 
 Integrated backend regression at code commit a4a7255: 234 passed, 7 skipped, zero failures. Skips were one Windows symlink test, one real ClamAV fixture, and five Pillow-dependent cases. Dedicated MFA database tests ran in this pass. Earlier isolated scanner/image tests cover only the scenarios recorded above.
 
+Current handoff: [unfinished requirements and module ownership](phase-1-module-ownership.md). The metadata-read patch was **not merged**: 27 focused tests passed, but 20 paired benchmark runs did not establish repeatable latency improvement. The original and populated-board median read p95 worsened; [all results](phase-1-metadata-read-results.md) are preserved. Non-critical query/admission/pool tuning is deferred, not removed from acceptance. The [timezone-sensitive API equality investigation](phase-1-timezone-correctness.md) is separate. Private photo review gained Chrome coverage for rejecting non-PNG previews without approval at 1d204cd.
 Phase 1 is not complete. No production deployment, live external provider, or production database migration was used. Planned physical device checks were deferred.
 
 

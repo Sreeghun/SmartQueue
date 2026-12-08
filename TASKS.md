@@ -168,3 +168,6 @@ Customers can expressly move their own future confirmed appointment to another t
 - Migration `0029_booking_groups`, schema drift, backend Ruff and mypy, and 11 focused PostgreSQL and contract tests passed. Web lint, types, production build and 21 unit tests passed. Mobile lint, types, 27 unit tests, and Expo exports for Android, iOS and web passed.
 - The integrated backend regression passed 156 tests with six environment-dependent media skips. The standard Chrome suite passed 34 tests with 13 opt-in real HTTP scenarios skipped.
 - Real HTTP and PostgreSQL browser checks passed for Next.js and Expo web, including private receipts and individual cancellation and rescheduling. Separate mock tests verified finish-by consent and lost-response retry. Whole-group changes, travel-aware cross-branch itineraries for the same attendee, physical-device checks and Phase 1 acceptance remain open.
+
+
+Staff MFA backup-code groundwork: migration 0038 stores only protected digests and verifies atomic single-use consumption on disposable PostgreSQL. The 51 targeted tests, lint, types and schema-drift checks passed. No recovery UI or API, privileged policy activation, production identity delivery, or development database changes are included.

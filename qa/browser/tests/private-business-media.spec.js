@@ -6,7 +6,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 const session={session_id:'staff-fixture',user_id:'staff-user',expires_at:'2099-01-01T00:00:00Z',can_use_operations:true,can_use_queue:true};
 const tenant={id:'fixture-tenant',name:'Sample Photo Studio',role:'owner',timezone:'UTC',status:'active'};
 const photo={id,purpose:'gallery',content_type:'image/png',byte_count:png.length,status:'quarantined',created_at:'2026-12-08T10:00:00Z'};
-async function fixtures(page){
+async function fixtures(page, {unsafePreview=false}={}){
   const writes=[];
   let review='pending', revision=0, uploaded=false;
   await page.route('**/api/v1/**',async route=>{
@@ -31,6 +31,7 @@ async function fixtures(page){
       }
       return route.fulfill({json:uploaded?[photo]:[]});
     }
+    if(path.endsWith('/preview')&&unsafePreview)return route.fulfill({body:png,headers:{'content-type':'text/html','cache-control':'no-store','x-media-preview-token':token}});
     if(path.endsWith('/preview'))return route.fulfill({body:png,headers:{'content-type':'image/png','cache-control':'no-store','access-control-expose-headers':'X-Media-Preview-Token','x-media-preview-token':token}});
     if(path.endsWith('/review')&&path.startsWith('/business-media')){
       if(req.method()==='POST'){
@@ -77,4 +78,20 @@ test('private business photos require raw bounded intake, sanitized preview and 
   await expect(panel.getByRole('status')).toHaveText('Approval revoked. This review does not publish the photo.');
   await expect(panel.getByRole('button',{name:'Open verified preview'})).toHaveCount(0);
   expect(writes).toEqual(['upload','approve','revoke']);
+});
+
+
+test('private photo review fails closed when preview is not a sanitized PNG',async({page})=>{
+  const writes=await fixtures(page,{unsafePreview:true});
+  await page.goto('/operations?tab=business-profile');
+  await page.getByText('Private business photos',{exact:true}).click();
+  await page.getByLabel('Choose JPEG or PNG (up to 2 MiB)').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
+  await page.getByRole('button',{name:'Upload to private quarantine'}).click();
+  await page.getByRole('button',{name:'Review gallery photo 1'}).click();
+  const panel=page.getByRole('region',{name:'Private scan and review'});
+  await panel.getByRole('button',{name:'Open verified preview'}).click();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(panel.getByRole('img')).toHaveCount(0);
+  await expect(panel.getByRole('button',{name:'Approve privately',exact:true})).toBeDisabled();
+  expect(writes).toEqual(['upload']);
 });

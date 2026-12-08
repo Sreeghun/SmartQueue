@@ -1,0 +1,200 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
+
+type Purpose = "enroll" | "reverify";
+type Challenge = { challenge_id: string; expires_at: string };
+type Proof = {
+  verified_until: string;
+  setup_key?: string;
+  algorithm?: string;
+  digits?: string;
+  period?: string;
+};
+type Flow =
+  | { stage: "idle" }
+  | { stage: "identity"; purpose: Purpose; challenge: Challenge }
+  | { stage: "authenticator"; challenge: Challenge; until: number; setupKey: string }
+  | { stage: "enrolled" }
+  | { stage: "verified"; until: number };
+
+type Scope = { tenant: string; sessionRef: string };
+const prefix = "/privileged-mfa";
+const enabled = process.env.NEXT_PUBLIC_SMARTQUEUE_ENABLE_PRIVILEGED_MFA_TEST === "true";
+
+function failure(error: unknown, step: "start" | "identity" | "authenticator"): string {
+  if (error instanceof ApiFailure) {
+    if ([404, 503].includes(error.status)) return "Test verification is not available in this environment.";
+    if (error.status === 403) return "Only an active owner of this business can use this panel.";
+    if (error.status === 429) return "Too many requests. Wait before starting a new verification.";
+    if (error.status === 409) return "An authenticator already exists. Recovery and replacement are not available here.";
+    if (error.status === 401) return step === "start"
+      ? "Your session may have ended. Sign in again before continuing."
+      : "That code or challenge was not accepted. Check the code or start again.";
+  }
+  return step === "identity"
+    ? "Verification response unavailable. If a setup key was already issued, it cannot be retrieved. Close and start again."
+    : "Verification could not be completed. No change to your sign-in requirements was made.";
+}
+
+export function PrivilegedMfaPanel({ tenant, sessionRef }: Scope) {
+  return <section className="sq-panel" aria-label="Owner account protection">
+    <div className="sq-section-head"><div>
+      <p className="sq-kicker">People / security</p>
+      <h3>Owner account protection</h3>
+    </div><span className="sq-kicker">{enabled ? "Test only" : "Unavailable"}</span></div>
+    <p>Try authenticator setup or confirm your account identity again. Existing sign-in and staff permissions stay unchanged.</p>
+    {!enabled ? <p>Test verification is disabled in this environment. Production enrollment and recovery are not available.</p>
+      : <MfaFlow key={tenant + ":" + sessionRef} tenant={tenant} sessionRef={sessionRef}/>}
+  </section>;
+}
+
+function MfaFlow({ tenant, sessionRef }: Scope) {
+  const [flow, setFlow] = useState<Flow>({ stage: "idle" });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inflight = useRef<AbortController | null>(null);
+  const deadline = flow.stage === "identity" ? Date.parse(flow.challenge.expires_at)
+    : flow.stage === "authenticator" || flow.stage === "verified" ? flow.until : null;
+
+  function reset() {
+    inflight.current?.abort();
+    inflight.current = null;
+    setFlow({ stage: "idle" });
+    setError("");
+    setBusy(false);
+  }
+
+  useEffect(() => {
+    function onVisibility() { if (document.hidden) reset(); }
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", reset);
+    return () => {
+      inflight.current?.abort();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", reset);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (deadline === null) return;
+    const timer = window.setTimeout(() => {
+      reset();
+      setError("This verification expired. Start again.");
+    }, Math.max(0, deadline - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [deadline]);
+
+  async function post<T>(
+    step: "start" | "identity" | "authenticator", path: string, body: unknown,
+    success: (data: T) => void,
+  ) {
+    if (inflight.current || document.hidden) return;
+    const current = new AbortController();
+    inflight.current = current;
+    setBusy(true);
+    setError("");
+    try {
+      const data = await request<T>(apiBase, prefix + path, {
+        body, method: "POST", sessionRef, tenant, signal: current.signal,
+      });
+      if (!current.signal.aborted && !document.hidden) success(data);
+    } catch (err) {
+      if (!current.signal.aborted) setError(failure(err, step));
+    } finally {
+      if (inflight.current === current) {
+        inflight.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
+  function start(purpose: Purpose) {
+    void post<Challenge>("start", "/challenges", { purpose }, (challenge) => {
+      if (!challenge.challenge_id || !(Date.parse(challenge.expires_at) > Date.now())) {
+        setError("A valid verification challenge was not received.");
+        return;
+      }
+      setFlow({ stage: "identity", purpose, challenge });
+    });
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const code = new FormData(form).get("code");
+    form.reset();
+    if (typeof code !== "string" || !/^[0-9]{6}$/.test(code)) {
+      setError("Enter a six-digit code.");
+      return;
+    }
+    if (deadline === null || deadline <= Date.now()) {
+      reset();
+      setError("This verification expired. Start again.");
+      return;
+    }
+    if (flow.stage === "identity") {
+      const { challenge, purpose } = flow;
+      void post<Proof>("identity", "/identity", { challenge_id: challenge.challenge_id, code }, (proof) => {
+        const until = Math.min(Date.parse(challenge.expires_at), Date.parse(proof.verified_until));
+        if (!(until > Date.now())) {
+          reset();
+          setError("Verification expired. Start again.");
+        } else if (purpose === "reverify") {
+          setFlow({ stage: "verified", until });
+        } else if (typeof proof.setup_key === "string" && /^[A-Z2-7]{32}$/.test(proof.setup_key)
+          && proof.algorithm === "SHA1" && proof.period === "30" && proof.digits === "6") {
+          setFlow({ stage: "authenticator", challenge, until, setupKey: proof.setup_key });
+        } else {
+          reset();
+          setError("No compatible setup key was returned. Start again.");
+        }
+      });
+    } else if (flow.stage === "authenticator") {
+      void post<{ status: string }>("authenticator", "/confirm",
+        { challenge_id: flow.challenge.challenge_id, code },
+        (result) => {
+          if (result.status === "enrolled") setFlow({ stage: "enrolled" });
+          else {
+            reset();
+            setError("Enrollment could not be confirmed.");
+          }
+        });
+    }
+  }
+
+  return <>
+    {flow.stage === "idle" && <div>
+      <p>Use only a disposable owner account. No real verification code is sent.</p>
+      <div className="sq-actions">
+        <button type="button" className="sq-primary" disabled={busy} onClick={() => start("enroll")}>Start authenticator setup</button>
+        <button type="button" className="sq-outline" disabled={busy} onClick={() => start("reverify")}>Verify identity again</button>
+      </div>
+    </div>}
+    {(flow.stage === "identity" || flow.stage === "authenticator") && <>
+      {flow.stage === "identity" && <p>Enter the synthetic identity code configured for this test server.</p>}
+      {flow.stage === "authenticator" && <>
+        <p>In an authenticator app, add a time-based account with this setup key. Keep it private. It will disappear when you close this panel or leave this tab.</p>
+        {flow.setupKey && <div className="sq-panel" role="group" aria-label="One-time setup key">
+          <p><code>{flow.setupKey}</code></p>
+          <button type="button" className="sq-outline" onClick={() => setFlow({ ...flow, setupKey: "" })}>Hide setup key</button>
+        </div>}
+      </>}
+      <form key={flow.stage} className="sq-form" onSubmit={submit} autoComplete="off">
+        <label>{flow.stage === "identity" ? "Synthetic identity code" : "Authenticator code"}
+          <input name="code" type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="off" required/>
+        </label>
+        <div className="sq-actions">
+          <button type="submit" className="sq-primary" disabled={busy}>{flow.stage === "identity" ? "Confirm identity" : "Confirm authenticator"}</button>
+          <button type="button" className="sq-outline" onClick={reset}>Close private setup</button>
+        </div>
+      </form>
+    </>}
+    {flow.stage === "enrolled" && <p role="status">Authenticator enrolled for this test account. Login rules are unchanged.</p>}
+    {flow.stage === "verified" && <p role="status">Identity verified for this business and session. No authenticator setup or permission change was made.</p>}
+    {(flow.stage === "enrolled" || flow.stage === "verified") && <button type="button" className="sq-outline" onClick={reset}>Done</button>}
+    {error && <p className="sq-error" role="alert">{error}</p>}
+  </>;
+}

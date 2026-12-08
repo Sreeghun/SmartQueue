@@ -60,3 +60,22 @@ test instance for further repetitions; do not relax the limiter. Both read
 routes missed the target in both runs. The staff queue had higher p95 in each
 run; the combined test measures end-to-end latency and does not yet isolate
 handler cost from time spent waiting in the shared request queue.
+
+
+### Batched reservation board at `f23a73a`
+
+A PostgreSQL acceptance test verifies an eight-booking staff page uses no more
+than 13 SELECT statements and keeps ordering and private-field redaction.
+All 16 focused PostgreSQL tests passed, as did Ruff and mypy.
+
+| Run | Catalog p95 | Staff queue p95 | All reads p95 | Booking p95 |
+|---|---:|---:|---:|---:|
+| 1 | 743.5 ms | 802.4 ms | 795.1 ms | 1140.2 ms |
+| 2 | 546.4 ms | 599.6 ms | 585.2 ms | 872.9 ms |
+
+Each run had zero unexpected responses and 20 unique bookings. End-to-end
+latency varied in both directions compared with the previous runs; a speedup
+or target acceptance is not established. The database-query test uses a
+populated board; the mixed benchmark starts without checked-in appointments.
+Separate request admission wait from handler time and include populated
+boards when measuring the next increment.

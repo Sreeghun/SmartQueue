@@ -1,0 +1,173 @@
+"""Scanner and decoder doubles exercise the gate, not malware detection."""
+
+import struct
+import zlib
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
+from io import BytesIO
+from pathlib import Path
+
+import pytest
+
+import app.media_processing as processing
+from app.media_processing import ProcessingError, Raster, ScanVerdict, private_preview
+from app.media_quarantine import MediaQuarantine, QuarantinedMedia, QuotaReservation
+
+SOURCE = b"\xff\xd8\xffsynthetic JPEG bytes with private metadata"
+PIXEL = b"\x19\x2c\x3a\xff"
+RASTER = Raster("jpeg", 1, 1, PIXEL)
+
+
+class Charge:
+    def commit(self, actual_bytes: int) -> None:
+        assert actual_bytes == len(SOURCE)
+
+
+class FixtureQuota:
+    @contextmanager
+    def reserve(self, upper_bound: int) -> Iterator[QuotaReservation]:
+        assert upper_bound >= len(SOURCE)
+        yield Charge()
+
+
+class FakeScanner:
+    def __init__(self, *verdicts: ScanVerdict) -> None:
+        self.inputs: list[bytes] = []
+        self.verdicts = iter(verdicts)
+
+    def scan(self, data: bytes) -> ScanVerdict:
+        self.inputs.append(data)
+        return next(self.verdicts)
+
+
+class FakeDecoder:
+    def __init__(self, raster: Raster = RASTER) -> None:
+        self.inputs: list[bytes] = []
+        self.raster = raster
+
+    def decode(self, data: bytes, *, max_axis: int, max_pixels: int) -> Raster:
+        assert (max_axis, max_pixels) == (processing.MAX_AXIS, processing.MAX_PIXELS)
+        self.inputs.append(data)
+        return self.raster
+
+
+@pytest.fixture
+def staged(tmp_path: Path) -> tuple[Path, MediaQuarantine, QuarantinedMedia]:
+    root = tmp_path / "private-media"
+    root.mkdir(mode=0o700)
+    store = MediaQuarantine(root, FixtureQuota())
+    return root, store, store.put(BytesIO(SOURCE))
+
+
+def test_preview_scans_exact_source_and_fresh_output(staged: tuple[Path, MediaQuarantine, QuarantinedMedia]) -> None:
+    root, store, item = staged
+    scanner = FakeScanner(ScanVerdict.CLEAN, ScanVerdict.CLEAN)
+    decoder = FakeDecoder()
+    output = private_preview(store, item, scanner=scanner, decoder=decoder)
+
+    assert decoder.inputs == [SOURCE]
+    assert scanner.inputs == [SOURCE, output]
+    assert (root / item.object_id).read_bytes() == SOURCE
+    assert output.startswith(processing.PNG_SIGNATURE)
+    offset = len(processing.PNG_SIGNATURE)
+    chunks: list[tuple[bytes, bytes]] = []
+    while offset < len(output):
+        length, kind = struct.unpack_from(">I4s", output, offset)
+        data = output[offset + 8:offset + 8 + length]
+        crc = struct.unpack_from(">I", output, offset + 8 + length)[0]
+        assert crc == zlib.crc32(kind + data)
+        chunks.append((kind, data))
+        offset += 12 + length
+    assert [kind for kind, _ in chunks] == [b"IHDR", b"IDAT", b"IEND"]
+    assert struct.unpack(">IIBBBBB", chunks[0][1]) == (1, 1, 8, 6, 0, 0, 0)
+    assert zlib.decompress(chunks[1][1]) == b"\x00" + PIXEL
+    assert b"private metadata" not in output
+
+
+@pytest.mark.parametrize("bad_verdict", [ScanVerdict.INFECTED, ScanVerdict.UNKNOWN])
+def test_rejected_source_never_reaches_decoder(
+    staged: tuple[Path, MediaQuarantine, QuarantinedMedia], bad_verdict: ScanVerdict,
+) -> None:
+    _, store, item = staged
+    scanner = FakeScanner(bad_verdict)
+    decoder = FakeDecoder()
+    with pytest.raises(ProcessingError, match="did not pass"):
+        private_preview(store, item, scanner=scanner, decoder=decoder)
+    assert scanner.inputs == [SOURCE]
+    assert decoder.inputs == []
+
+
+def test_sanitized_output_must_also_pass_scanning(staged: tuple[Path, MediaQuarantine, QuarantinedMedia]) -> None:
+    _, store, item = staged
+    scanner = FakeScanner(ScanVerdict.CLEAN, ScanVerdict.UNKNOWN)
+    with pytest.raises(ProcessingError, match="did not pass"):
+        private_preview(store, item, scanner=scanner, decoder=FakeDecoder())
+    assert len(scanner.inputs) == 2
+
+
+@pytest.mark.parametrize("raster", [
+    replace(RASTER, width=0),
+    replace(RASTER, width=processing.MAX_AXIS + 1),
+    replace(RASTER, width=processing.MAX_AXIS, height=processing.MAX_AXIS),
+    replace(RASTER, rgba=b""),
+    replace(RASTER, format="png"),
+])
+def test_invalid_decoder_result_stops_before_output_scan(
+    staged: tuple[Path, MediaQuarantine, QuarantinedMedia], raster: Raster,
+) -> None:
+    _, store, item = staged
+    scanner = FakeScanner(ScanVerdict.CLEAN)
+    with pytest.raises(ProcessingError, match="eligible raster"):
+        private_preview(store, item, scanner=scanner, decoder=FakeDecoder(raster))
+    assert scanner.inputs == [SOURCE]
+
+
+def test_bad_handle_wrong_signature_and_changed_size_are_never_scanned(
+    staged: tuple[Path, MediaQuarantine, QuarantinedMedia],
+) -> None:
+    root, store, item = staged
+    scanner = FakeScanner()
+    decoder = FakeDecoder()
+    for handle in (replace(item, object_id="../outside"), replace(item, alleged_format="png")):
+        with pytest.raises(ProcessingError):
+            private_preview(store, handle, scanner=scanner, decoder=decoder)
+    (root / item.object_id).write_bytes(SOURCE + b"x")
+    with pytest.raises(ProcessingError):
+        private_preview(store, item, scanner=scanner, decoder=decoder)
+    assert scanner.inputs == decoder.inputs == []
+
+
+def test_hard_link_is_rejected_before_scan(staged: tuple[Path, MediaQuarantine, QuarantinedMedia]) -> None:
+    root, store, item = staged
+    (root / "extra-link").hardlink_to(root / item.object_id)
+    scanner = FakeScanner()
+    with pytest.raises(ProcessingError, match="unavailable"):
+        private_preview(store, item, scanner=scanner, decoder=FakeDecoder())
+    assert scanner.inputs == []
+
+
+def test_output_bound_is_enforced_and_scan_is_not_attempted(
+    staged: tuple[Path, MediaQuarantine, QuarantinedMedia], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, store, item = staged
+    monkeypatch.setattr(processing, "MAX_PREVIEW_BYTES", 57)
+    scanner = FakeScanner(ScanVerdict.CLEAN)
+    with pytest.raises(ProcessingError, match="preview limit"):
+        private_preview(store, item, scanner=scanner, decoder=FakeDecoder())
+    assert scanner.inputs == [SOURCE]
+
+
+def test_dependency_exception_does_not_leak_diagnostics(
+    staged: tuple[Path, MediaQuarantine, QuarantinedMedia],
+) -> None:
+    _, store, item = staged
+
+    class UnavailableScanner:
+        def scan(self, data: bytes) -> ScanVerdict:
+            raise RuntimeError("private adapter diagnostics")
+
+    with pytest.raises(ProcessingError, match="dependency did not complete") as failure:
+        private_preview(store, item, scanner=UnavailableScanner(), decoder=FakeDecoder())
+    assert "private adapter" not in str(failure.value)
+    assert failure.value.__suppress_context__

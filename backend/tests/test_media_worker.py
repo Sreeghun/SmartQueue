@@ -1,0 +1,182 @@
+"""Private worker integration checks against disposable PostgreSQL only."""
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from io import BytesIO
+import os
+from pathlib import Path
+from threading import Lock
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+import app.media_worker as media_worker
+from app.media_clamd import ClamdScanner
+from app.media_pillow import PillowRasterDecoder
+from app.media_processing import PNG_SIGNATURE, Raster, ScanVerdict
+from app.models import BusinessMedia, BusinessMediaProcessing
+
+from test_media_intake_api import upload
+from test_schedule_api import schedule_client as booking_fixture, setup
+
+schedule_client = booking_fixture
+_SOURCE = b"\xff\xd8\xffsynthetic-only raster for unit adapters"
+
+
+class FixtureScanner:
+    def __init__(self, verdict: ScanVerdict = ScanVerdict.CLEAN) -> None:
+        self.verdict = verdict
+        self.input: list[bytes] = []
+        self.lock = Lock()
+
+    def scan(self, data: bytes) -> ScanVerdict:
+        with self.lock:
+            self.input.append(data)
+        return self.verdict
+
+
+class FixtureDecoder:
+    def decode(self, data: bytes, *, max_axis: int, max_pixels: int) -> Raster:
+        assert data == _SOURCE
+        return Raster("jpeg", 1, 1, b"\x80\x40\x10\xff")
+
+
+@pytest.fixture
+def stores(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    source, dest = tmp_path / "private-incoming", tmp_path / "private-derivatives"
+    source.mkdir(mode=0o700)
+    dest.mkdir(mode=0o700)
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_PRIVATE_MEDIA_INTAKE", "true")
+    monkeypatch.setenv("SMARTQUEUE_MEDIA_QUARANTINE_DIR", str(source))
+    return source, dest
+
+
+def received(client: TestClient, owner: dict[str, str], data: bytes = _SOURCE) -> UUID:
+    res = upload(client, owner, data, kind="image/jpeg")
+    assert res.status_code == 201, res.text
+    assert res.json()["status"] == "quarantined"
+    return UUID(res.json()["id"])
+
+
+def test_concurrent_workers_claim_once_and_do_not_publish(
+    schedule_client: TestClient, stores: tuple[Path, Path],
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    outsider, _ = setup(c)
+    media_id = received(c, owner)
+    unrelated = received(c, outsider)
+    scanner = FixtureScanner()
+    worker = media_worker.MediaWorker(c.app.state.engine, *stores, tenant_id=UUID(owner["X-Tenant-ID"]),
+                                      scanner=scanner, decoder=FixtureDecoder())
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(lambda _: worker.drain(), range(2)))
+    assert sum(counts["ready"] for counts in results) == 1
+    assert scanner.input[0] == _SOURCE and scanner.input[1].startswith(PNG_SIGNATURE) and len(scanner.input) == 2
+    with Session(c.app.state.engine) as db:
+        row = db.get(BusinessMediaProcessing, media_id)
+        assert row is not None and row.state == "ready" and row.failure_reason is None
+        assert db.get(BusinessMediaProcessing, unrelated) is None
+        derivative = stores[1] / row.artifact_object_id
+        assert row.charged_bytes == len(derivative.read_bytes())
+        assert row.artifact_sha256 == sha256(derivative.read_bytes()).hexdigest()
+    assert c.get(f"/api/v1/business-media/{media_id}", headers=owner).json()["status"] == "quarantined"
+    assert c.get(f"/api/v1/business-media/{media_id}/bytes", headers=owner).status_code == 404
+
+
+@pytest.mark.parametrize(("verdict", "expected_state", "reason"), [
+    (ScanVerdict.INFECTED, "rejected", "malware_detected"),
+    (ScanVerdict.UNKNOWN, "failed", "scanner_unavailable"),
+])
+def test_infection_or_unavailable_scanner_never_writes_derivative(
+    schedule_client: TestClient, stores: tuple[Path, Path], verdict: ScanVerdict, expected_state: str, reason: str,
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    media_id = received(c, owner)
+    scanner = FixtureScanner(verdict)
+    worker = media_worker.MediaWorker(c.app.state.engine, *stores, tenant_id=UUID(owner["X-Tenant-ID"]),
+                                      scanner=scanner, decoder=FixtureDecoder())
+    assert worker.drain()[expected_state] == 1
+    assert not worker.drain()
+    assert scanner.input == [_SOURCE] and list(stores[1].iterdir()) == []
+    with Session(c.app.state.engine) as db:
+        row = db.get(BusinessMediaProcessing, media_id)
+        assert row is not None and row.state == expected_state and row.failure_reason == reason
+        assert row.charged_bytes == 0 and row.artifact_sha256 is None
+
+
+def test_changed_source_bytes_fail_digest_before_scanning(
+    schedule_client: TestClient, stores: tuple[Path, Path],
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    media_id = received(c, owner)
+    with Session(c.app.state.engine) as db:
+        record = db.get(BusinessMedia, media_id)
+        assert record is not None
+        file = stores[0] / record.object_id
+    file.write_bytes(_SOURCE[:-1] + b"X")
+    scanner = FixtureScanner()
+    worker = media_worker.MediaWorker(c.app.state.engine, *stores, tenant_id=UUID(owner["X-Tenant-ID"]),
+                                      scanner=scanner, decoder=FixtureDecoder())
+    assert worker.drain()["failed"] == 1
+    assert scanner.input == []
+    assert list(stores[1].iterdir()) == []
+    with Session(c.app.state.engine) as db:
+        row = db.get(BusinessMediaProcessing, media_id)
+        assert row is not None and row.failure_reason == "source_integrity"
+
+
+def test_real_scanner_and_pillow_make_private_png(
+    schedule_client: TestClient, stores: tuple[Path, Path],
+) -> None:
+    port = os.environ.get("SMARTQUEUE_TEST_REAL_MEDIA_SCANNER_PORT")
+    if port is None:
+        pytest.skip("Requires the isolated real local ClamAV test service.")
+    image = pytest.importorskip("PIL.Image")
+    buffer = BytesIO()
+    with image.new("RGB", (4, 3), (18, 128, 28)) as synthetic:
+        synthetic.save(buffer, format="JPEG")
+    c = schedule_client
+    owner, _ = setup(c)
+    media_id = received(c, owner, buffer.getvalue())
+    worker = media_worker.MediaWorker(c.app.state.engine, *stores, tenant_id=UUID(owner["X-Tenant-ID"]),
+                                      scanner=ClamdScanner(port=int(port)), decoder=PillowRasterDecoder())
+    assert worker.drain() == {"ready": 1}
+    with Session(c.app.state.engine) as db:
+        result = db.get(BusinessMediaProcessing, media_id)
+        assert result is not None and result.state == "ready"
+        artifact = stores[1] / result.artifact_object_id
+    with image.open(artifact) as preview:
+        assert preview.size == (4, 3) and preview.format == "PNG" and preview.info == {}
+        preview.load()
+
+
+def test_worker_quota_and_uncertain_write_fail_closed(
+    schedule_client: TestClient, stores: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    media_id = received(c, owner)
+    scanner = FixtureScanner()
+    worker = media_worker.MediaWorker(c.app.state.engine, *stores, tenant_id=UUID(owner["X-Tenant-ID"]),
+                                      scanner=scanner, decoder=FixtureDecoder())
+    with monkeypatch.context() as policy:
+        policy.setattr(media_worker, "_MAX_ARTIFACT_TOTAL", media_worker.MAX_PREVIEW_BYTES - 1)
+        assert not worker.drain()
+        assert scanner.input == []
+        with Session(c.app.state.engine) as db:
+            assert db.get(BusinessMediaProcessing, media_id) is None
+
+    def uncertain(*_args, **_kwargs):
+        raise OSError("Private details never surface")
+
+    monkeypatch.setattr(media_worker.PrivatePngStore, "put", uncertain)
+    assert worker.drain()["failed"] == 1
+    assert not worker.drain() and list(stores[1].iterdir()) == []
+    with Session(c.app.state.engine) as db:
+        row = db.get(BusinessMediaProcessing, media_id)
+        assert row is not None and row.state == "failed" and row.failure_reason == "storage_uncertain"
+        assert row.charged_bytes == media_worker.MAX_PREVIEW_BYTES and row.artifact_sha256 is None

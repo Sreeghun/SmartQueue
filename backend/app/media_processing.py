@@ -7,6 +7,7 @@ job, or publishing/storage operation is enabled by this module.
 
 from __future__ import annotations
 
+import hmac
 import os
 import re
 import stat
@@ -14,6 +15,7 @@ import struct
 import zlib
 from dataclasses import dataclass
 from enum import Enum, auto
+from hashlib import sha256
 from typing import Literal, Protocol
 
 from .media_quarantine import MAX_BYTES, MediaQuarantine, QuarantineError, QuarantinedMedia
@@ -28,6 +30,18 @@ _REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 
 class ProcessingError(ValueError):
     """No preview is available; leave the source quarantined."""
+
+
+class SourceIntegrityError(ProcessingError):
+    """A stored source no longer matches its reserved metadata."""
+
+
+class MalwareDetected(ProcessingError):
+    """A scanner explicitly reported an infection."""
+
+
+class ScannerUnavailable(ProcessingError):
+    """The scanner could not deliver a conclusive verdict."""
 
 
 class ScanVerdict(Enum):
@@ -105,8 +119,14 @@ def _read_private(store: MediaQuarantine, item: QuarantinedMedia) -> bytes:
 
 
 def _require_clean(scanner: MalwareScanner, data: bytes) -> None:
-    if scanner.scan(data) is not ScanVerdict.CLEAN:
-        raise ProcessingError("The image did not pass malware scanning.")
+    try:
+        verdict = scanner.scan(data)
+    except Exception:
+        raise ScannerUnavailable("A media processing dependency did not complete.") from None
+    if verdict is ScanVerdict.INFECTED:
+        raise MalwareDetected("The image did not pass malware scanning.")
+    if verdict is not ScanVerdict.CLEAN:
+        raise ScannerUnavailable("The image did not pass malware scanning.")
 
 
 def _chunk(kind: bytes, data: bytes) -> bytes:
@@ -138,6 +158,7 @@ def _encode_png(raster: Raster, expected: ImageFormat) -> bytes:
 
 def private_preview(
     store: MediaQuarantine, item: QuarantinedMedia, *, scanner: MalwareScanner, decoder: RasterDecoder,
+    expected_sha256: str | None = None,
 ) -> bytes:
     """Return fresh, scanned PNG bytes to a trusted private worker, or nothing.
 
@@ -146,7 +167,17 @@ def private_preview(
     permission to serve the original or publish a gallery image.
     """
     try:
-        source = _read_private(store, item)
+        try:
+            source = _read_private(store, item)
+        except (ProcessingError, OSError, QuarantineError) as error:
+            if isinstance(error, ProcessingError):
+                raise SourceIntegrityError(str(error)) from None
+            raise SourceIntegrityError("The quarantined image could not be processed.") from None
+        if expected_sha256 is not None and (
+            not re.fullmatch(r"[a-f0-9]{64}", expected_sha256)
+            or not hmac.compare_digest(sha256(source).hexdigest(), expected_sha256)
+        ):
+            raise SourceIntegrityError("The quarantined image no longer matches its recorded digest.")
         if not ((item.alleged_format == "png" and source.startswith(PNG_SIGNATURE))
                 or (item.alleged_format == "jpeg" and source.startswith(b"\xff\xd8\xff"))):
             raise ProcessingError("The file does not match its quarantine signature.")

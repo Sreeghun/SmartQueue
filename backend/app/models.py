@@ -612,6 +612,7 @@ class BusinessMedia(CreatedAt, Base):
             ["tenant_id", "uploaded_by"], ["tenant_memberships.tenant_id", "tenant_memberships.user_id"],
         ),
         UniqueConstraint("object_id", name="uq_business_media_object_id"),
+        UniqueConstraint("tenant_id", "id", name="uq_business_media_tenant_id"),
         Index("ix_business_media_tenant_created", "tenant_id", "created_at", "id"),
         CheckConstraint("object_id ~ '^[a-f0-9]{48}$'", name="ck_business_media_object"),
         CheckConstraint("content_type IN ('image/jpeg', 'image/png')", name="ck_business_media_type"),
@@ -644,3 +645,39 @@ class BusinessMediaRate(Base):
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
     window_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     attempts: Mapped[int] = mapped_column()
+
+
+class BusinessMediaProcessing(Base):
+    __tablename__ = "business_media_processing"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "media_id"], ["business_media.tenant_id", "business_media.id"],
+            name="fk_media_processing_tenant_original",
+        ),
+        UniqueConstraint("artifact_object_id", name="uq_media_processing_artifact"),
+        CheckConstraint("artifact_object_id ~ '^[a-f0-9]{48}$'", name="ck_media_processing_object"),
+        CheckConstraint("charged_bytes BETWEEN 0 AND 4194304", name="ck_media_processing_size"),
+        CheckConstraint(
+            "(state = 'processing' AND charged_bytes = 4194304 AND completed_at IS NULL "
+            "AND failure_reason IS NULL AND artifact_sha256 IS NULL) OR "
+            "(state = 'ready' AND charged_bytes > 0 AND completed_at IS NOT NULL "
+            "AND failure_reason IS NULL AND artifact_sha256 IS NOT NULL "
+            "AND artifact_sha256 ~ '^[a-f0-9]{64}$') OR "
+            "(state IN ('failed', 'rejected') AND completed_at IS NOT NULL AND artifact_sha256 IS NULL "
+            "AND failure_reason IS NOT NULL AND ((state = 'rejected' AND failure_reason = 'malware_detected' "
+            "AND charged_bytes = 0) OR (state = 'failed' AND ((failure_reason = 'storage_uncertain' "
+            "AND charged_bytes = 4194304) OR (failure_reason IN ('scanner_unavailable', 'source_integrity', "
+            "'image_rejected') AND charged_bytes = 0)))))",
+            name="ck_media_processing_state",
+        ),
+    )
+    media_id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column()
+    claim_id: Mapped[UUID] = mapped_column()
+    state: Mapped[str] = mapped_column(String(16))
+    charged_bytes: Mapped[int] = mapped_column()
+    artifact_object_id: Mapped[str] = mapped_column(String(48))
+    artifact_sha256: Mapped[str | None] = mapped_column(String(64))
+    failure_reason: Mapped[str | None] = mapped_column(String(24))
+    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -77,13 +77,15 @@ class MediaQuarantine:
     that must be reconciled by an operator, not automatically served.
     """
 
+    _byte_ceiling = MAX_BYTES
+
     def __init__(self, root: Path, quota: QuarantineQuota, *, max_bytes: int = MAX_BYTES) -> None:
         if (
             not root.is_absolute() or not root.name or ".." in root.parts
             or (os.name == "nt" and (root.drive.startswith("\\\\") or any(":" in part for part in root.parts[1:])))
         ):
             raise QuarantineError("Use an absolute, dedicated local quarantine directory.")
-        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or not 1 <= max_bytes <= MAX_BYTES:
+        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or not 1 <= max_bytes <= self._byte_ceiling:
             raise QuarantineError("Invalid quarantine size limit.")
         self._root = root
         self._identity = _directory_identity(root)

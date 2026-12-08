@@ -15,3 +15,5 @@ The optional SMARTQUEUE_MFA_TEST_BACKUP_KEY is a separate random 32-byte key, su
 The targeted MFA suite passed 53 tests on the dedicated disposable PostgreSQL database. The change does not allow anyone to redeem a backup code or recover a user account.
 
 Test-only backup-code issuance now commits with initial authenticator enrollment and displays once in the owner panel. Verified: 53 focused backend migration/HTTP tests and checks on disposable PostgreSQL, web lint, webpack production build with TypeScript, and 5 synthetic Chrome scenarios without recordings. No recovery endpoint, production identity delivery, enforcement or native check is claimed.
+
+Test-only lost-device recovery proof (migration 0039): a fresh, account/session/business-bound identity proof and unused backup code can record replacement authorization. No session or permission is granted, no authenticator is replaced, and no setup key is returned. Migration, drift check, Ruff, mypy and 54 focused tests passed; database changes were applied only to the disposable MFA PostgreSQL cluster. Replacement completion, revocation, real identity delivery and production enforcement remain open.

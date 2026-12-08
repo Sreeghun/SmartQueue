@@ -19,8 +19,9 @@ from app.environment import runtime_environment
 from app.models import AccessSession, Membership, Tenant, User, WorkspaceAudit
 from app.privileged_mfa_adapter import SealedSeeds, TotpVerifier
 from app.privileged_mfa_backup_codes import BackupCodes
-from app.privileged_mfa_backup_store import replace_batch
+from app.privileged_mfa_backup_store import consume_code, replace_batch
 from app.privileged_mfa_challenges import challenges
+from app.privileged_mfa_recovery_proofs import recovery_proofs
 from app.privileged_mfa_store import factors
 from app.privileged_step_up import FactorState
 
@@ -223,6 +224,54 @@ def install_privileged_mfa_routes(app: FastAPI) -> None:
         _audit(db, scope, "privileged_identity_reverified")
         db.commit()
         return JSONResponse(result, headers=PRIVATE)
+
+    @app.post(f"{root}/recover-proof", include_in_schema=False)
+    def recover_proof(
+        request: Request, payload: Proof, db: Database, tenant: TenantSelector, credentials: Auth,
+    ) -> JSONResponse:
+        settings = _settings()
+        if settings.backup_codes is None:
+            raise _error(404, "Not found")
+        scope = authenticated(request, db, credentials, tenant)
+        row = _challenge(db, scope, payload.challenge_id)
+        if row.purpose != "reverify" or row.verified_at is None:
+            raise _invalid_proof()
+        # _scope holds the account-wide challenge lock. An independent verification
+        # can authorize at most one replacement and cannot change the live session.
+        state = db.execute(sa.select(recovery_proofs).where(
+            recovery_proofs.c.challenge_id == row.id,
+        )).mappings().one_or_none()
+        if state is not None and (state.authorized_at is not None or state.attempts >= MAX_ATTEMPTS):
+            raise _invalid_proof()
+        version = db.scalar(sa.select(factors.c.version).where(
+            factors.c.user_id == scope.user_id, factors.c.disabled_at.is_(None),
+        ).with_for_update())
+        now = db.scalar(sa.select(sa.func.clock_timestamp()))
+        if now is None or now >= min(row.expires_at, scope.session_expires):
+            raise _invalid_proof()
+        digest = (
+            settings.backup_codes.digest(scope.user_id, version, payload.code.get_secret_value())
+            if version is not None else None
+        )
+        if version is None or digest is None or not consume_code(db.connection(), scope.user_id, version, digest):
+            if state is None:
+                db.execute(sa.insert(recovery_proofs).values(challenge_id=row.id, attempts=1))
+            else:
+                db.execute(sa.update(recovery_proofs).where(
+                    recovery_proofs.c.challenge_id == row.id,
+                ).values(attempts=state.attempts + 1))
+            db.commit()
+            raise _invalid_proof()
+        values = {"authorized_at": now, "factor_version": version}
+        if state is None:
+            db.execute(sa.insert(recovery_proofs).values(challenge_id=row.id, **values))
+        else:
+            db.execute(sa.update(recovery_proofs).where(
+                recovery_proofs.c.challenge_id == row.id,
+            ).values(**values))
+        _audit(db, scope, "privileged_replacement_identity_proven")
+        db.commit()
+        return JSONResponse({"status": "replacement_authorized"}, headers=PRIVATE)
 
     @app.post(f"{root}/confirm", include_in_schema=False)
     def confirm(

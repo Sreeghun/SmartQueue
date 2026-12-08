@@ -258,3 +258,46 @@ def test_backup_code_configuration_rejects_factor_key_reuse(
     monkeypatch.setenv("SMARTQUEUE_MFA_TEST_BACKUP_KEY", FIXTURE_KEY.upper())
     response = setup.client.post(BASE + "/challenges", headers=setup.headers, json={"purpose": "enroll"})
     assert response.status_code == 503 and "no-store" in response.headers["Cache-Control"]
+
+
+def test_recovery_proof_requires_identity_and_spends_only_one_backup_code(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    s = setup
+    monkeypatch.setenv("SMARTQUEUE_MFA_TEST_BACKUP_KEY", "7d" * 32)
+    enrollment = s.challenge()
+    identity = s.client.post(BASE + "/identity", headers=s.headers, json={
+        "challenge_id": enrollment, "code": FIXTURE_IDENTITY_CODE,
+    })
+    assert identity.status_code == 200
+    enrolled = s.client.post(BASE + "/confirm", headers=s.headers, json={
+        "challenge_id": enrollment, "code": pyotp.TOTP(identity.json()["setup_key"]).now(),
+    })
+    assert enrolled.status_code == 200
+    saved, unused = enrolled.json()["backup_codes"][:2]
+    with s.engine.begin() as conn:
+        # Advance synthetic timestamps past the enrollment cooldown, without changing application limits.
+        conn.execute(sa.update(challenges).where(challenges.c.id == enrollment).values(
+            created_at=datetime.now(UTC) - timedelta(seconds=31),
+        ))
+    challenge_id = s.challenge("reverify")
+    attempt = {"challenge_id": challenge_id, "code": saved}
+    assert s.client.post(BASE + "/recover-proof", headers=s.headers, json=attempt).status_code == 401
+    assert s.client.post(BASE + "/identity", headers=s.headers, json={
+        "challenge_id": challenge_id, "code": FIXTURE_IDENTITY_CODE,
+    }).status_code == 200
+    other_session = {**s.headers, "Authorization": "Bearer " + s.other_token}
+    assert s.client.post(BASE + "/recover-proof", headers=other_session, json=attempt).status_code == 401
+    assert s.client.post(BASE + "/recover-proof", headers=s.headers, json={
+        **attempt, "code": "malformed",
+    }).status_code == 401
+    proof = s.client.post(BASE + "/recover-proof", headers=s.headers, json=attempt)
+    assert proof.status_code == 200 and proof.json() == {"status": "replacement_authorized"}
+    assert "no-store" in proof.headers["Cache-Control"] and "set-cookie" not in proof.headers
+    assert s.client.post(BASE + "/recover-proof", headers=s.headers, json={
+        **attempt, "code": unused,
+    }).status_code == 401
+    with s.engine.connect() as conn:
+        assert conn.scalar(sa.select(sa.func.count()).select_from(backup_codes).where(
+            backup_codes.c.user_id == s.user, backup_codes.c.used_at.is_not(None),
+        )) == 1

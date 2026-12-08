@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import stat
 from contextlib import AbstractContextManager
@@ -129,10 +130,13 @@ class MediaQuarantine:
             self._assert_root()
             (self._root / name).unlink()
 
-    def put(self, stream: BinaryIO) -> QuarantinedMedia:
-        """Store a new opaque object, only after bounded synchronous staging."""
+    def put(self, stream: BinaryIO, *, object_id: str | None = None) -> QuarantinedMedia:
+        """Store bounded private bytes under a generated or pre-reserved worker identifier."""
+        if object_id is None:
+            object_id = secrets.token_hex(24)
+        elif not re.fullmatch(r"[a-f0-9]{48}", object_id):
+            raise QuarantineError("Invalid quarantine object identifier.")
         directory = self._open_directory()
-        object_id = secrets.token_hex(24)
         temporary = "." + secrets.token_hex(24) + ".stage"
         staged = published = False
         try:

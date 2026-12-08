@@ -589,6 +589,7 @@ def configure_schedule() -> None:
     from .kiosk_api import install_kiosk_routes
     from .live_queue_api import install_live_queue_routes
     from .locations_api import install_location_routes
+    from .media_intake_api import install_media_intake_routes
     from .service_mode_api import install_service_mode_routes
     from .staff_api import install_staff_routes
     from .ticket_reference_api import install_ticket_reference_routes
@@ -603,6 +604,7 @@ def configure_schedule() -> None:
     install_counter_routes(app)
     install_live_queue_routes(app)
     install_location_routes(app)
+    install_media_intake_routes(app)
     install_service_mode_routes(app)
     install_waiting_room_routes(app)
     install_kiosk_routes(app)

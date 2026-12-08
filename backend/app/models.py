@@ -603,3 +603,44 @@ class LiveQueueToken(CreatedAt, Base):
     status: Mapped[str] = mapped_column(String(16), server_default="waiting")
     version: Mapped[int] = mapped_column(server_default="1")
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BusinessMedia(CreatedAt, Base):
+    __tablename__ = "business_media"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "uploaded_by"], ["tenant_memberships.tenant_id", "tenant_memberships.user_id"],
+        ),
+        UniqueConstraint("object_id", name="uq_business_media_object_id"),
+        Index("ix_business_media_tenant_created", "tenant_id", "created_at", "id"),
+        CheckConstraint("object_id ~ '^[a-f0-9]{48}$'", name="ck_business_media_object"),
+        CheckConstraint("content_type IN ('image/jpeg', 'image/png')", name="ck_business_media_type"),
+        CheckConstraint("purpose IN ('cover', 'gallery')", name="ck_business_media_purpose"),
+        CheckConstraint("byte_count BETWEEN 1 AND 2097152", name="ck_business_media_size"),
+        CheckConstraint(
+            "(status = 'receiving' AND received_at IS NULL AND source_sha256 IS NULL) OR "
+            "(status = 'quarantined' AND received_at IS NOT NULL AND source_sha256 IS NOT NULL "
+            "AND source_sha256 ~ '^[a-f0-9]{64}$')",
+            name="ck_business_media_state",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column()
+    uploaded_by: Mapped[UUID] = mapped_column()
+    object_id: Mapped[str] = mapped_column(String(48))
+    content_type: Mapped[str] = mapped_column(String(16))
+    purpose: Mapped[str] = mapped_column(String(12))
+    byte_count: Mapped[int] = mapped_column()
+    status: Mapped[str] = mapped_column(String(16))
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    source_sha256: Mapped[str | None] = mapped_column(String(64))
+
+
+class BusinessMediaRate(Base):
+    __tablename__ = "business_media_rate"
+    __table_args__ = (
+        CheckConstraint("attempts BETWEEN 1 AND 12", name="ck_business_media_rate_attempts"),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
+    window_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column()

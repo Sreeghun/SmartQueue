@@ -21,6 +21,7 @@ import { ServiceModeControls } from "./service-mode-controls";
 import { AppointmentWaitlistStaff } from "./appointment-waitlist-staff";
 import { AppointmentOffersStaff } from "./appointment-offers-staff";
 import { LocationsStudio } from "./locations";
+import { BranchTravelSettings } from "./branch-travel-settings";
 import { BusinessProfileStudio } from "../book/profile";
 import { PrivateBusinessMedia } from "./private-business-media";
 import { PrivilegedMfaPanel } from "./privileged-mfa";
@@ -126,8 +127,7 @@ function OperationsWorkspace(){
     {tab==="business-profile"&&manager&&activeTenant&&session&&<><BusinessProfileStudio key={"profile:"+session.session_id+":"+activeTenant.id} tenant={activeTenant} session={session}/><PrivateBusinessMedia tenant={activeTenant.id} sessionRef={session.session_id} role={activeTenant.role} onExpired={onCounterSessionExpired}/></>}
     {tab==="service-counters"&&manager&&activeTenant&&session&&<CounterStudio key={session.session_id+":"+activeTenant.id}
       session={session} tenant={activeTenant} services={services} onExpired={onCounterSessionExpired}/>}
-    {tab==="locations"&&manager&&activeTenant&&session&&<LocationsStudio key={session.session_id+":"+activeTenant.id}
-      tenant={activeTenant} session={session} onExpired={onCounterSessionExpired}/>}
+    {tab==="locations"&&manager&&activeTenant&&session&&<><LocationsStudio key={session.session_id+":"+activeTenant.id} tenant={activeTenant} session={session} onExpired={onCounterSessionExpired}/><BranchTravelSettings tenant={activeTenant} session={session} onExpired={onCounterSessionExpired}/></>}
     {tab==="waitlist"&&activeTenant&&session&&<div className={styles.waitlist} key={session.session_id+":"+activeTenant.id}>
       <AppointmentWaitlistStaff tenant={activeTenant} session={session} services={services} onExpired={onCounterSessionExpired}/>
       <AppointmentOffersStaff tenant={activeTenant} session={session} onExpired={onCounterSessionExpired}/>

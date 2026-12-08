@@ -12,3 +12,4 @@
 }
 .wf-kiosk-card button {min-height:3.4rem;margin-top:1.4rem;padding:.8rem 1.4rem;font-size:1.02em}
 .wf-kiosk-number {display:block;color:#eedbff;font-size:clamp(2rem,8vw,5.7rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.wf-kiosk-languages {display:flex;flex-wrap:wrap;justify-content:center;gap:.55rem;margin-top:1rem}.wf-kiosk-languages button {min-height:44px}.wf-kiosk-languages button[aria-pressed="true"] {border-color:#e5ceff;background:#46345f;color:white}

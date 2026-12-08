@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { apiBase, tokenLabel } from "../../lib/schedule-api";
 import "./kiosk.css";
+import { kioskCopy, kioskLanguages } from "./copy";
 import { TicketQr } from "../queue/ticket-qr";
 
 type Ticket = { token_number: number; business_date: string; reference?: string };
@@ -11,6 +12,8 @@ const base = apiBase.replace(/\/$/, "") + "/api/v1/kiosk";
 
 export function KioskScreen() {
   const [state, setState] = useState<State>({ phase: "loading" });
+  const [language, setLanguage] = useState<keyof typeof kioskLanguages>("en");
+  const copy = kioskCopy[language];
   const key = useRef("");
   const attempt = useRef("");
   const generation = useRef(0);
@@ -108,33 +111,31 @@ export function KioskScreen() {
     }
   }
 
-  return <main id="wf-main" tabIndex={-1} className="wf-kiosk">
-    <p className="sq-kicker">WINTERFELL / SERVICE FLOOR</p>
-    <h1>Walk-in check-in</h1>
+  return <main id="wf-main" tabIndex={-1} className="wf-kiosk" lang={language}>
+    <p className="sq-kicker" lang="en">WINTERFELL / SERVICE FLOOR</p>
+    <div className="wf-kiosk-languages" role="group" aria-label="Language" lang="en">
+      {(Object.keys(kioskLanguages) as Array<keyof typeof kioskLanguages>).map(option=>
+        <button key={option} type="button" className="sq-outline" lang={option}
+          aria-pressed={language===option} onClick={()=>setLanguage(option)}>{kioskLanguages[option]}</button>)}
+    </div>
+    <h1>{copy.heading}</h1>
     <div className="wf-kiosk-card">
       <div aria-live="polite" aria-atomic="true">
         {state.phase === "done" && state.ticket ? <>
-          <p>Checked in. Your ticket is</p>
+          <p>{copy.issued}</p>
           <strong className="wf-kiosk-number">{tokenLabel(state.ticket.token_number)}</strong>
-          <p>Wait for your ticket to be called. This is not an appointment.</p>
-          {state.ticket.reference&&<TicketQr reference={state.ticket.reference}/>}
-        </> : <p>{{
-          loading: "Connecting to reception…", ready: "Tap once to get a walk-in ticket.",
-          paused: "This queue is not accepting walk-ins right now. Ask reception for help.",
-          closed: "This kiosk link is unavailable. Ask reception for a new link.",
-          sending: "Checking you in…",
-          retry: "We couldn’t confirm your ticket. Try again to recover the same check-in, or ask reception for help.",
-          offline: "Connection interrupted. Check the connection or ask reception for help.",
-          done: "",
-        }[state.phase]}</p>}
+          <p>{copy.wait}</p>
+          {state.ticket.reference&&<TicketQr reference={state.ticket.reference}
+            labels={{qr:copy.qr, scan:copy.scan, link:copy.statusLink}}/>}
+        </> : <p>{state.phase === "done" ? "" : copy[state.phase]}</p>}
       </div>
       {(state.phase === "ready" || state.phase === "sending" || state.phase === "retry") &&
         <button type="button" className="sq-primary" disabled={state.phase === "sending"} onClick={() => void checkIn()}>
-          {state.phase === "retry" ? "Try again" : "Get a walk-in ticket"}
+          {state.phase === "retry" ? copy.again : copy.get}
         </button>}
-      {state.phase === "done" && <button type="button" className="sq-primary" onClick={() => refresh.current()}>Done · next visitor</button>}
+      {state.phase === "done" && <button type="button" className="sq-primary" onClick={() => refresh.current()}>{copy.done}</button>}
       {(state.phase === "paused" || state.phase === "offline") && <button type="button" className="sq-outline"
-        onClick={() => refresh.current()}>Check again</button>}
+        onClick={() => refresh.current()}>{copy.refresh}</button>}
     </div>
   </main>;
 }

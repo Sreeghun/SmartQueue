@@ -118,3 +118,5 @@ Revision `0026_reschedule_proposals` stores consent proposals with the original 
 ## Private dependent profiles
 
 Revision `0027_dependent_profiles` links account-owned, name-only profiles to customer bookings through an ownership-constrained foreign key. Archiving removes a profile from new-booking selection without changing existing appointments. Existing per-account overlap and active-booking limits apply.
+
+Revision `0043_business_review` adds `business_verification_test_reviewers` keyed by user (FK to `users`) and indexes request order by `(submitted_at, tenant_id)`. The test grant is separate from tenant memberships with no application grant writer. No approval, evidence or tenant state is stored in this increment.

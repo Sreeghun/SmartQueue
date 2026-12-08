@@ -13,3 +13,13 @@ verification_requests = sa.Table(
     sa.Column("business_slug", sa.String(100), nullable=False),
     sa.Column("business_category", sa.String(80), nullable=False),
 )
+
+# No public grant API; this table is provisioned only in isolated test fixtures.
+verification_reviewers = sa.Table(
+    "business_verification_test_reviewers", Base.metadata,
+    sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id"), primary_key=True),
+)
+sa.Index(
+    "ix_business_verification_submitted",
+    verification_requests.c.submitted_at, verification_requests.c.tenant_id,
+)

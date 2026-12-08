@@ -158,3 +158,7 @@ Each receipt contains its group ID, individual booking views, and the combined f
 ### Advisory waitlist offer availability
 
 `GET /api/v1/appointment-waitlist/staff/offers/preview?slot_id=<uuid>` requires an active owner, manager, or receptionist in the selected business. The no-store response contains only `status` (`eligible`, `empty`, or `unavailable`), `expired_offers`, `other_closed_offers`, and `history_capped`. History counts cover at most the latest 100 expired or closed offers for that slot. Foreign or missing slots are not disclosed; no customer identity or order is returned. This does not issue an offer, hold a slot, send a notice, or book. The existing issuance endpoint independently rechecks status and FIFO eligibility under lock. The customer still must explicitly accept.
+
+## Test-only platform verification review queue
+
+`GET /api/v1/platform/business-verification/pending` requires a valid existing session and an independent reviewer grant from an isolated fixture. Outside explicitly enabled test mode it returns 404. It returns at most 50 oldest active-business requests, excludes the reviewer’s own submissions and active tenant affiliations, omits requester identity, and does not change verification or booking state. No grant, decision, evidence, or publishing API is provided.

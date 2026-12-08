@@ -2,13 +2,14 @@
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from app.business_verification import verification_requests
+from app.business_verification import verification_requests, verification_reviewers
 from app.main import app
 from app.models import Membership, Tenant, WorkspaceAudit
 
@@ -46,7 +47,7 @@ def test_verification_is_owner_scoped_and_does_not_approve(
                 info = login.json()
                 return {"Authorization": "Bearer " + info["access_token"]}, info["user_id"]
 
-            owner, _ = auth()
+            owner, owner_id = auth()
             outsider, outsider_id = auth()
             created = client.post("/api/v1/tenants", headers={
                 **owner, "Idempotency-Key": str(uuid4()),
@@ -85,5 +86,69 @@ def test_verification_is_owner_scoped_and_does_not_approve(
                 assert conn.scalar(sa.select(sa.func.count()).select_from(WorkspaceAudit).where(
                     WorkspaceAudit.tenant_id == tenant, WorkspaceAudit.action == "business_verification_requested",
                 )) == 1
+            review_path = "/api/v1/platform/business-verification/pending"
+            reviewer, reviewer_id = auth()
+            assert client.get(review_path, headers=reviewer).status_code == 404
+            monkeypatch.setenv("SMARTQUEUE_ENABLE_BUSINESS_REVIEW_TEST", "true")
+            assert client.get(review_path).status_code == 401
+            for unauthorized in (headers, other, reviewer):
+                assert client.get(review_path, headers=unauthorized).status_code == 403
+            with engine.begin() as conn:
+                conn.execute(sa.insert(verification_reviewers), [
+                    {"user_id": reviewer_id}, {"user_id": owner_id}, {"user_id": outsider_id},
+                ])
+                # Put this run ahead of existing synthetic requests.
+                earliest = conn.scalar(sa.select(sa.func.min(verification_requests.c.submitted_at)))
+                assert earliest is not None
+                conn.execute(sa.update(verification_requests).where(
+                    verification_requests.c.tenant_id == tenant,
+                ).values(submitted_at=earliest - timedelta(days=1)))
+            available = client.get(review_path, headers={**reviewer, "X-Tenant-ID": str(uuid4())})
+            assert available.status_code == 200 and "no-store" in available.headers["Cache-Control"]
+            first_row = available.json()[0]
+            assert first_row["tenant_id"] == tenant
+            assert set(first_row) == {"tenant_id", "submitted_at", "business_name", "business_slug", "business_category"}
+            for affiliated in (headers, other):
+                blocked = client.get(review_path, headers=affiliated)
+                assert blocked.status_code == 200
+                assert tenant not in {row["tenant_id"] for row in blocked.json()}
+            # A requester stays excluded even after leaving the tenant.
+            with engine.begin() as conn:
+                conn.execute(sa.update(Membership).where(
+                    Membership.tenant_id == tenant, Membership.user_id == owner_id,
+                ).values(status="inactive"))
+            assert tenant not in {row["tenant_id"] for row in client.get(review_path, headers=owner).json()}
+            with engine.begin() as conn:
+                # Seed more than a page, including one older suspended tenant.
+                batch = [uuid4() for _ in range(52)]
+                conn.execute(sa.insert(Tenant), [
+                    {"id": synthetic, "slug": f"qa-{synthetic}", "name": "Synthetic candidate",
+                     "category": "salon", "timezone": "UTC", "status": "suspended" if index == 0 else "active"}
+                    for index, synthetic in enumerate(batch)
+                ])
+                conn.execute(sa.insert(verification_requests), [
+                    {"tenant_id": synthetic, "requested_by": owner_id, "business_name": "Synthetic candidate",
+                     "business_slug": f"qa-{synthetic}", "business_category": "salon",
+                     "submitted_at": earliest - timedelta(days=2) + timedelta(seconds=index)}
+                    for index, synthetic in enumerate(batch)
+                ])
+            try:
+                page = client.get(review_path, headers=reviewer)
+                assert page.status_code == 200
+                assert [row["tenant_id"] for row in page.json()] == [str(synthetic) for synthetic in batch[1:51]]
+            finally:
+                with engine.begin() as conn:
+                    conn.execute(sa.delete(verification_requests).where(verification_requests.c.tenant_id.in_(batch)))
+                    conn.execute(sa.delete(Tenant).where(Tenant.id.in_(batch)))
+
+            with engine.begin() as conn:
+                conn.execute(sa.delete(verification_reviewers).where(
+                    verification_reviewers.c.user_id == reviewer_id,
+                ))
+            assert client.get(review_path, headers=reviewer).status_code == 403
+            # An accidentally retained flag cannot enable the route outside test.
+            monkeypatch.setenv("SMARTQUEUE_ENV", "production")
+            assert client.get(review_path, headers=reviewer).status_code == 404
+
     finally:
         engine.dispose()

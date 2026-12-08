@@ -90,6 +90,8 @@ test('real temporary appointment offer holds a published slot until the customer
     const slotPicker=staff.getByRole('combobox',{name:'Appointment slot',exact:true});
     await expect(slotPicker.locator('option[value="'+slot.id+'"]'),'seeded appointment option').toHaveCount(1,{timeout:actionTimeout});
     await slotPicker.selectOption({value:slot.id},{timeout:actionTimeout});
+    await staff.getByRole('button',{name:'Preview next eligible offer'}).click();
+    await expect(staff.getByText('An eligible applicant is currently available.',{exact:true})).toBeVisible();
     const [issued]=await Promise.all([
       page.waitForResponse(response=>response.request().method()==='POST'&&
         new URL(response.url()).pathname==='/api/v1'+waitlist+'/staff/offers',{timeout:actionTimeout}),

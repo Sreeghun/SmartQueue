@@ -60,6 +60,8 @@ test('staff can review ranked recovery suggestions without mutating a reservatio
   await modal.getByRole('button',{name:'Check alternatives'}).click();
   const ranked=modal.getByRole('list',{name:'Suggested appointments'});
   await expect(ranked.getByRole('listitem').first()).toContainText('Backup Stylist');
+  await expect(modal.getByText(/Only other active professionals/)).toBeVisible();
+  await expect(ranked.getByText(/Estimated within the deadline/)).toBeVisible();
   await expect(ranked.getByRole('listitem').last()).toContainText('The deadline is tight.');
   await modal.getByLabel('Reason for recovery').selectOption('equipment_failure');
   await expect(ranked).toHaveCount(0);
@@ -68,6 +70,7 @@ test('staff can review ranked recovery suggestions without mutating a reservatio
   await modal.getByLabel('Reason for recovery').selectOption('closure');
   await modal.getByRole('button',{name:'Check alternatives'}).click();
   await expect(modal.getByRole('status')).toContainText('No eligible options found');
+  await expect(modal.getByText(/Avoids the original business-local date/)).toBeVisible();
   await modal.getByRole('button',{name:'Close recovery options'}).click();
   await expect(modal).toHaveCount(0);
   expect(reads).toEqual(['delay','staff_absence','equipment_failure','closure']);

@@ -37,3 +37,9 @@
 .back:hover,.directory a:hover{color:var(--sq-accent);text-decoration:underline}
 @media(max-width:580px){.hero{padding:1rem}.panel>a,.panel>button{justify-self:stretch;text-align:center}.main{padding-inline:1rem}}
 @media(prefers-reduced-motion:reduce){.main *{animation:none!important;transition:none!important;scroll-behavior:auto!important}.main :global(.sq-primary):hover,.main :global(.sq-primary):active{transform:none}}
+.comparison ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:.7rem}
+.comparison li{display:grid;gap:.35rem;padding:.8rem;border:1px solid var(--sq-line);border-radius:12px;min-width:0;overflow-wrap:anywhere;background:var(--sq-bg)}
+.comparison a{border:0;padding:0;min-height:44px;font-weight:600;justify-self:start}
+.comparison p,.comparison time{font-size:.85rem;color:var(--sq-muted)}
+.branchPreview{display:grid;gap:.65rem;border-top:1px solid var(--sq-line);padding-top:1rem;min-width:0}
+.branchPreview button{justify-self:start}

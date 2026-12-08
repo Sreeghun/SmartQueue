@@ -10,12 +10,12 @@ export function profilePaths(businessId:string){
   };
 }
 
-type VisibleSlot={id:string;tenant_id:string;allocation:string;available:boolean;starts_at:string};
+type VisibleSlot={id:string;tenant_id:string;allocation:string;available:boolean;published?:boolean;starts_at:string};
 
 export function publishedAppointments<T extends VisibleSlot>(slots:T[],businessId:string,now:number):T[]{
   const seen=new Set<string>();
   return slots.filter(slot=>{
-    const safe=slot.tenant_id===businessId&&slot.allocation==="appointment"&&slot.available===true
+    const safe=slot.tenant_id===businessId&&slot.allocation==="appointment"&&slot.available===true&&slot.published!==false
       &&Date.parse(slot.starts_at)>now&&!seen.has(slot.id);
     if(safe)seen.add(slot.id);
     return safe;
@@ -72,4 +72,38 @@ export function branchPath(businessId:string,name:string):string{
   const ref=branchRef(name);
   if(!isBusinessId(businessId)||branchNameForRef(ref)!==name)throw new Error("Invalid branch reference");
   return `/business/${businessId.toLowerCase()}/branches/${ref}`;
+}
+
+
+/** These are public catalog comparisons, not verified practitioner directories. */
+export function professionalComparison<T extends ProfessionalSlot & {service:string;timezone:string;branch_name?:string|null}>(
+  slots:T[],businessId:string,now:number,
+){
+  const eligible=publishedAppointments(slots,businessId,now).filter(s=>s.published===true);
+  return listedProfessionals(eligible,businessId,now).map(person=>{
+    const appointments=eligible.filter(s=>s.professional_id===person.id);
+    return {...person,next:appointments[0],services:[...new Set(appointments.map(s=>s.service))],
+      branches:[...new Set(appointments.flatMap(s=>s.branch_name?[s.branch_name]:[]))]};
+  });
+}
+export type BranchAvailability={name:string;timezone:string;next_appointment:string};
+export function visibleBranches(branches:BranchAvailability[],now:number):BranchAvailability[]{
+  return branches.filter(b=>typeof b.name==="string"&&branchNameForRef(branchRef(b.name))===b.name&&Date.parse(b.next_appointment)>now&&validZone(b.timezone))
+    .filter((b,i,all)=>all.findIndex(other=>other.name===b.name)===i)
+    .sort((a,b)=>Date.parse(a.next_appointment)-Date.parse(b.next_appointment)||a.name.localeCompare(b.name));
+}
+function validZone(zone:string):boolean{
+  try{if(!zone)return false;new Intl.DateTimeFormat("en-IN",{timeZone:zone});return true;}catch{return false;}
+}
+// The public catalog and branch endpoints expose only snapshots. Do not keep
+// presenting a passed start time, or a snapshot older than one minute.
+export function availabilityLifetime(rows:unknown,now:number):number{
+  if(!Array.isArray(rows))return 0;
+  let limit=60_000;
+  for(const row of rows){
+    if(!row||typeof row!=="object")continue;
+    const timestamp=Date.parse(row.starts_at??row.next_appointment??"");
+    if(Number.isFinite(timestamp)&&timestamp>now)limit=Math.min(limit,timestamp-now);
+  }
+  return limit;
 }

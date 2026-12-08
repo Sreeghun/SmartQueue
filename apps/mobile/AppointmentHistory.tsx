@@ -1,0 +1,35 @@
+import {useTheme} from "@react-navigation/native";
+import {useState} from "react";
+import type {ReactNode} from "react";
+import {Pressable, StyleSheet, Text, View} from "react-native";
+import type {Booking} from "../../packages/schedule-client/index";
+import {appointmentSections} from "./lib/appointment-history";
+
+export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,renderBooking}:{
+  bookings:Booking[];now:number;loading:boolean;ready:boolean;failed:boolean;onRefresh:()=>void;renderBooking:(booking:Booking)=>ReactNode;
+}){
+  const {colors}=useTheme();
+  const [showPast,setShowPast]=useState(false);
+  const sections=appointmentSections(bookings,now);
+  return <View style={styles.stack}>
+    <Pressable accessibilityRole="button" accessibilityState={{disabled:loading}} disabled={loading} onPress={onRefresh}
+      style={[styles.control,{borderColor:colors.border,backgroundColor:colors.card}]}>
+      <Text style={{color:colors.text,fontWeight:"600"}}>{loading?"Refreshing appointments…":"Refresh appointments"}</Text>
+    </Pressable>
+    {failed?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Could not refresh appointments. {bookings.length?"Last fetched appointments may be stale; refresh before acting.":"Appointment history is unavailable. Retry when connected."}</Text>
+      :!ready?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Loading your appointments…</Text>
+      :!bookings.length?<Text style={{color:colors.text}}>No appointments booked yet.</Text>:null}
+    {sections.filter(section=>section.key!=="past"&&section.items.length>0).map(section=><View key={section.key} style={styles.stack}>
+      <Text accessibilityRole="header" style={[styles.heading,{color:colors.text}]}>{section.title} ({section.items.length})</Text>
+      {section.items.map(renderBooking)}
+    </View>)}
+    {ready&&!failed&&bookings.length>0&&sections[0].items.length+sections[1].items.length===0&&<Text style={{color:colors.text}}>No active or upcoming appointments.</Text>}
+    {sections[2].items.length>0&&<View style={styles.stack}>
+      <Pressable accessibilityRole="button" accessibilityState={{expanded:showPast}} onPress={()=>setShowPast(value=>!value)} style={[styles.control,{borderColor:colors.border,backgroundColor:colors.card}]}>
+        <Text style={[styles.heading,{color:colors.text}]}>{showPast?"Hide":"Show"} past appointments ({sections[2].items.length})</Text>
+      </Pressable>
+      {showPast&&sections[2].items.map(renderBooking)}
+    </View>}
+  </View>;
+}
+const styles=StyleSheet.create({stack:{gap:12},heading:{fontSize:18,fontWeight:"700"},control:{borderWidth:1,borderRadius:14,minHeight:48,padding:12,justifyContent:"center"}});

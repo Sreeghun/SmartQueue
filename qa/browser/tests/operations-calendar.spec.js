@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('staff calendar filters capacity and opens reception booking on a narrow screen', async ({ page }) => {
+test('staff calendar filters capacity and opens reception booking on a narrow screen', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const starts = new Date().toISOString();
   const interval = {
@@ -33,13 +33,25 @@ test('staff calendar filters capacity and opens reception booking on a narrow sc
   const calendar = page.getByRole('region', { name: 'Appointment calendar' });
   await expect(calendar.getByText('Test professional · Test service')).toBeVisible();
   await expect(calendar.getByText('Calendar East',{exact:false})).toBeVisible();
+  await expect(calendar.getByText('Walk-in reserve · Open · Internal')).toBeVisible();
+  await calendar.getByRole('button',{name:'Day grid'}).click();
+  await expect(calendar.getByRole('list',{name:'Loaded intervals'})).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath('calendar-grid.png'),animations:'disabled'});
+  await calendar.getByRole('button',{name:'Week overview'}).click();
+  await expect(calendar.getByText('Not loaded',{exact:true})).toHaveCount(6);
   expect(fetchedDays[0]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   await calendar.getByLabel('Capacity').selectOption('appointment');
   await expect(calendar.getByText('No loaded intervals', { exact: false })).toBeVisible();
   await calendar.getByLabel('Capacity').selectOption('walk_in');
   await calendar.getByRole('button', { name: 'Next week' }).click();
   await expect(calendar.getByText('No loaded intervals', { exact: false })).toBeVisible();
-  expect(fetchedDays.at(-1)).not.toBe(fetchedDays[0]);
+  const retainedDay=fetchedDays.at(-1);
+  expect(retainedDay).not.toBe(fetchedDays[0]);
+  await page.getByRole('link',{name:'Overview',exact:true}).click();
+  await page.getByRole('link',{name:'Calendar',exact:true}).click();
+  const selectedName=new Intl.DateTimeFormat('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'})
+    .format(new Date(retainedDay+'T12:00:00Z'));
+  await expect(calendar.getByRole('button',{name:selectedName})).toHaveAttribute('aria-pressed','true');
   await calendar.getByRole('button', { name: 'Today' }).click();
   expect(await calendar.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await calendar.getByRole('button', { name: 'Reserve at reception' }).click();

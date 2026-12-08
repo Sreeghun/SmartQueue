@@ -14,6 +14,8 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ApiFailure, formatTime, request, riskFor, groupBusinesses, availableLocations, slotsAtLocation, choices, professionalKey, serviceKey, localDate, deadlineValid, tokenLabel, calendarDays, catalogDayPath } from "../../packages/schedule-client/index";
 import type { Booking, Session, Slot } from "../../packages/schedule-client/index";
 import { BrandIntro } from "./BrandIntro";
+import { AppointmentHistory } from "./AppointmentHistory";
+import { appointmentStatus, deadlineLabel, finishLabel, safeAppointmentTime } from "./lib/appointment-history";
 import { GroupBooking, GroupReceipts } from "./GroupBooking";
 import { AppointmentWaitlist } from "./AppointmentWaitlist";
 import { RescheduleBooking } from "./RescheduleBooking";
@@ -38,13 +40,15 @@ const nativeVault=sessionVault(nativeSessionStorage,base);
 const paletteDark=dark; const paletteLight=light;
 const errorText=(e:unknown)=>e instanceof Error?e.message:"Service is unavailable.";
 const uniqueKey=()=>`${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
-type State={session:Session|null;setSession:(s:Session)=>void;signOut:()=>void;restoreState:"checking"|"retry"|"idle";restoreSession:()=>void;sessionNotice:string;slots:Slot[];bookings:Booking[];refresh:()=>Promise<void>;loading:boolean;error:string;setError:(s:string)=>void;reduced:boolean;book:(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId?:string)=>Promise<Booking>;cancel:(b:Booking)=>Promise<void>;moved:(id:string,next:Booking,token:string)=>void;expire:(token:string)=>void};
+type State={session:Session|null;setSession:(s:Session)=>void;signOut:()=>void;restoreState:"checking"|"retry"|"idle";restoreSession:()=>void;sessionNotice:string;slots:Slot[];bookings:Booking[];historyReady:boolean;historyFailed:boolean;refresh:()=>Promise<void>;loading:boolean;error:string;setError:(s:string)=>void;reduced:boolean;book:(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId?:string)=>Promise<Booking>;cancel:(b:Booking)=>Promise<void>;moved:(id:string,next:Booking,token:string)=>void;expire:(token:string)=>void};
 const Context=createContext<State|null>(null);
 function useApp(){const v=useContext(Context);if(!v)throw new Error("Missing app state");return v;}
 function Store({children}:{children:ReactNode}){
   const [session,setSessionState]=useState<Session|null>(null);
   const [slots,setSlots]=useState<Slot[]>([]);
   const [bookings,setBookings]=useState<Booking[]>([]);
+  const [history,setHistory]=useState<{session:Session;ready:boolean;failed:boolean}|null>(null);
+  const refreshSequence=useRef(0);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
   const [reduced,setReduced]=useState(true);
@@ -57,6 +61,7 @@ function Store({children}:{children:ReactNode}){
     current.current=s;
     setSessionState(s);
     setBookings([]);
+    setHistory(null);
   },[]);
   const expire=useCallback((token:string)=>{
     if(current.current?.access_token!==token)return;
@@ -137,27 +142,43 @@ function Store({children}:{children:ReactNode}){
   useEffect(()=>{let mounted=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(mounted)setReduced(v);}).catch(()=>{});const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReduced);return()=>{mounted=false;sub.remove();};},[]);
   const refresh=useCallback(async()=>{
     if(!base){setError("Set EXPO_PUBLIC_SMARTQUEUE_API_URL to your approved API endpoint for native testing.");return;}
-    setLoading(true);const active=current.current;
+    const revision=++refreshSequence.current;
+    const active=current.current;
+    const fresh=()=>revision===refreshSequence.current&&current.current===active;
+    setLoading(true);
+    if(active&&Date.parse(active.expires_at)<=Date.now())expire(active.access_token);
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),12000);
+    const {signal}=controller;
     try{
-      if(active&&Date.parse(active.expires_at)<=Date.now())expire(active.access_token);
-      const data=await request<Slot[]>(base,"/schedule/catalog?limit=100&one_per_business=true");
-      setSlots(data);
-      if(active&&current.current===active){
-        const b=await request<Booking[]>(base,"/schedule/bookings",{token:active.access_token});
-        if(current.current===active)setBookings(b);
-      }
-      setError("");
-    }catch(e){setError(errorText(e));if(active&&e instanceof ApiFailure&&e.status===401)expire(active.access_token);}
-    finally{setLoading(false);}
+      const catalog=request<Slot[]>(base,"/schedule/catalog?limit=100&one_per_business=true",{signal})
+        .then(rows=>{if(fresh())setSlots(rows);return "";},e=>errorText(e));
+      const history=active&&fresh()?request<Booking[]>(base,"/schedule/bookings",{token:active.access_token,signal})
+        .then(rows=>{
+          if(fresh()){setBookings(rows);setHistory({session:active,ready:true,failed:false});}
+          return "";
+        },e=>{
+          if(fresh()){
+            if(e instanceof ApiFailure&&e.status===401)expire(active.access_token);
+            else setHistory(previous=>({session:active,ready:!!previous&&previous.session===active&&previous.ready,failed:true}));
+          }
+          return errorText(e);
+        }):Promise.resolve("");
+      const [catalogError,historyError]=await Promise.all([catalog,history]);
+      if(fresh())setError(historyError||catalogError);
+    }finally{
+      clearTimeout(timer);
+      if(revision===refreshSequence.current)setLoading(false);
+    }
   },[expire]);
   useEffect(()=>{void refresh();const t=setInterval(()=>void refresh(),20000);return()=>clearInterval(t);},[session,refresh]);
   const book=async(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId?:string)=>{const active=current.current;if(!active)throw new Error("Sign in before booking.");const b=await request<Booking>(base,"/schedule/bookings",{method:"POST",token:active.access_token,key,body:appointmentInput(slot.id,deadline,acceptRisk,dependentId)});if(active===current.current){setBookings(old=>[b,...old.filter(x=>x.id!==b.id)]);void refresh();}return b;};
   const cancel=async(b:Booking)=>{const active=current.current;if(!active)return;await request(base,`/schedule/bookings/${b.id}`,{method:"PATCH",token:active.access_token,body:{action:"cancel",expected_version:b.version}});await refresh();};
   const moved=(id:string,next:Booking,token:string)=>{if(current.current?.access_token!==token)return;setBookings(old=>[next,...old.filter(item=>item.id!==id&&item.id!==next.id)]);void refresh();};
-  return <Context.Provider value={{session,setSession,signOut,restoreState,restoreSession,sessionNotice,slots,bookings,refresh,loading,error,setError,reduced,book,cancel,moved,expire}}>{children}</Context.Provider>;
+  return <Context.Provider value={{session,setSession,signOut,restoreState,restoreSession,sessionNotice,slots,bookings,historyReady:!!history&&history.session===session&&history.ready,historyFailed:!!history&&history.session===session&&history.failed,refresh,loading,error,setError,reduced,book,cancel,moved,expire}}>{children}</Context.Provider>;
 }
 function Copy({children,muted=false,size=15,weight="400"}:{children:ReactNode;muted?:boolean;size?:number;weight?:"400"|"600"|"700"}){const {colors}=useTheme();return <Text style={{color:muted?colors.border===paletteDark.border?paletteDark.muted:paletteLight.muted:colors.text,fontSize:size,fontWeight:weight,lineHeight:size*1.38}}>{children}</Text>}
-function Button({children,onPress,disabled=false,secondary=false}:{children:ReactNode;onPress:()=>void;disabled?:boolean;secondary?:boolean}){const {colors}=useTheme();return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({pressed})=>[styles.button,{backgroundColor:secondary?colors.card:"#6846c4",borderColor:secondary?colors.border:"#6846c4",opacity:disabled?.45:pressed?.75:1,transform:[{scale:pressed?.98:1}]}]}><Text style={{color:secondary?colors.text:"white",fontWeight:"600",textAlign:"center"}}>{children}</Text></Pressable>}
+function Button({children,onPress,disabled=false,secondary=false}:{children:ReactNode;onPress:()=>void;disabled?:boolean;secondary?:boolean}){const {colors}=useTheme();const {reduced}=useApp();return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={({pressed})=>[styles.button,{backgroundColor:secondary?colors.card:"#6846c4",borderColor:secondary?colors.border:"#6846c4",opacity:disabled?.45:pressed?.75:1,transform:[{scale:pressed && !reduced ? .98 : 1}]}]}><Text style={{color:secondary?colors.text:"white",fontWeight:"600",textAlign:"center"}}>{children}</Text></Pressable>}
 function Field({label,value,onChange,placeholder,keyboardType="default",maxLength,onSubmit}:{label:string;value:string;onChange:(s:string)=>void;placeholder?:string;keyboardType?:"default"|"email-address"|"number-pad";maxLength?:number;onSubmit?:()=>void}){const {colors}=useTheme();return <View style={styles.stack}><Copy muted size={13}>{label}</Copy><TextInput accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} keyboardType={keyboardType} maxLength={maxLength} onSubmitEditing={onSubmit} returnKeyType={onSubmit?"search":undefined} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor="#88839a" style={[styles.input,{color:colors.text,backgroundColor:colors.background,borderColor:colors.border}]}/></View>}
 function Panel({children}:{children:ReactNode}){const {colors}=useTheme();return <View style={[styles.panel,{backgroundColor:colors.card,borderColor:colors.border}]}>{children}</View>}
 function Screen({heading,kicker,children,refreshExtra}:{heading:string;kicker:string;children:ReactNode;refreshExtra?:()=>void}){const {colors}=useTheme();const a=useApp();return <SafeAreaView edges={["top"]} style={{flex:1,backgroundColor:colors.background}}><ScrollView refreshControl={<RefreshControl refreshing={a.loading} onRefresh={()=>{void a.refresh();refreshExtra?.();}}/>} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.screen}><Copy size={12} weight="700" muted>{kicker.toUpperCase()}</Copy><Copy size={32} weight="700">{heading}</Copy>{a.error!==""&&<Copy muted>Connection: {a.error}. Last fetched data may be stale.</Copy>}{children}</ScrollView></SafeAreaView>}
@@ -271,22 +292,28 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
     onBooked={()=>{setRefreshSequence(value=>value+1);void a.refresh();}} onDone={closeBusiness}/>}
   {message&&<Copy muted>{message}</Copy>}</ScrollView></SafeAreaView></View></Modal></Screen>;
 }
-function MyToken(){const a=useApp();const focused=useIsFocused(); const token=a.session?.access_token;const [confirm,setConfirm]=useState<string|null>(null);
+function MyToken(){const {session}=useApp();return <MyTokenContent key={session?.access_token??"signed-out"}/>;}
+function MyTokenContent(){const a=useApp();const focused=useIsFocused(); const token=a.session?.access_token;const [confirm,setConfirm]=useState<string|null>(null);
+  const [cancelling,setCancelling]=useState(false);
   const {expire}=a;
   const expireGroupSession=useCallback(()=>{if(token)expire(token);},[expire,token]);
   const [change,setChange]=useState<{booking:Booking;token:string}|null>(null);
   const [notice,setNotice]=useState<{token:string;text:string}|null>(null);
   const [asOf,setAsOf]=useState(Date.now);
   useEffect(()=>{const timer=setInterval(()=>setAsOf(Date.now()),20000);return()=>clearInterval(timer);},[]);
+  const actionsReady=a.historyReady&&!a.historyFailed;
+  const reviewedBooking=change&&actionsReady?a.bookings.find(b=>b.id===change.booking.id&&b.version===change.booking.version&&canReschedule(b,asOf)):undefined;
+  const activeChange=change&&reviewedBooking&&change.token===token?change:null;
+  useEffect(()=>{if(change&&!activeChange)setChange(null);},[change,activeChange]);
   return <Screen heading="Your appointments" kicker="My bookings">
   {notice&&notice.token===a.session?.access_token&&<Text accessibilityLiveRegion="polite"><Copy>{notice.text}</Copy></Text>}
   {base&&token&&<GroupReceipts key={"group-receipts:"+token} base={base} token={token} focused={focused}
     revision={a.bookings} onExpired={expireGroupSession} onChanged={()=>void a.refresh()}/>}
   {base&&a.session&&<RescheduleProposals key={"reschedule-proposals:"+a.session.access_token} base={base} token={a.session.access_token} bookings={a.bookings} onExpired={()=>a.expire(a.session?.access_token??"")} onChanged={(id,next)=>a.moved(id,next,a.session?.access_token??"")}/>}
-  {change&&change.token===a.session?.access_token&&<RescheduleBooking key={change.booking.id} booking={change.booking} base={base}
-    token={change.token} reduced={a.reduced} onClose={()=>setChange(null)} onExpired={()=>a.expire(change.token)}
-    onChanged={next=>{a.moved(change.booking.id,next,change.token);setNotice({token:change.token,text:"Appointment changed. Your new reference is "+tokenLabel(next.token_number)+"."});setChange(null);}}/>}{!a.session?<SignIn/>:!a.bookings.length?<Panel><Copy>No appointments booked yet.</Copy></Panel>:a.bookings.map(b=><Panel key={b.id}><View style={styles.tokenHeader}><Copy muted size={12}>{b.status.replaceAll("_"," ").toUpperCase()}</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(b.token_number)}</Text></View></View><Copy size={23} weight="700">{b.slot.service}</Copy>{b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}<Copy>{b.slot.business} · {b.slot.professional}</Copy>{b.slot.branch_name&&<Copy>{b.slot.branch_name}</Copy>}<Copy>Confirmed {formatTime(b.slot.starts_at,b.slot.timezone)}</Copy>{b.ahead!=null&&<Copy weight="600">{b.ahead} earlier active reservations</Copy>}<Copy>Estimated finish {formatTime(b.slot.estimated_finish,b.slot.timezone)}</Copy>{["confirmed","checked_in","serving"].includes(b.status)&&b.deadline&&<Copy muted>Deadline {formatTime(b.deadline,b.slot.timezone)} · {b.risk.replaceAll("_"," ")}</Copy>}{base&&focused&&token&&eligibleForCheckIn(b,asOf)&&<AppointmentCheckIn key={token+":"+b.id+":"+b.version} bookingId={b.id} token={token} base={base} onExpired={()=>a.expire(token)}/>}{base&&a.session&&canReschedule(b,asOf)&&<Button secondary onPress={()=>{const token=a.session?.access_token;if(token&&canReschedule(b,Date.now()))setChange({booking:b,token});}}>Change appointment time</Button>}
-  {["confirmed","checked_in"].includes(b.status)&&<Button secondary onPress={()=>{if(confirm!==b.id){setConfirm(b.id);return;}void a.cancel(b).then(()=>setConfirm(null)).catch(e=>a.setError(errorText(e)));}}>{confirm===b.id?"Confirm cancellation":"Cancel booking"}</Button>}</Panel>)}</Screen>}
+  {activeChange&&<RescheduleBooking key={activeChange.booking.id} booking={activeChange.booking} base={base}
+    token={activeChange.token} reduced={a.reduced} onClose={()=>setChange(null)} onExpired={()=>a.expire(activeChange.token)}
+    onChanged={next=>{a.moved(activeChange.booking.id,next,activeChange.token);setNotice({token:activeChange.token,text:"Appointment changed. Your new reference is "+tokenLabel(next.token_number)+"."});setChange(null);}}/>}{!a.session?<SignIn/>:<AppointmentHistory bookings={a.bookings} now={asOf} ready={a.historyReady} failed={a.historyFailed} loading={a.loading} onRefresh={()=>void a.refresh()} renderBooking={b=><Panel key={b.id}><View style={styles.tokenHeader}><Copy muted size={12}>{appointmentStatus(b.status).toUpperCase()}</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(b.token_number)}</Text></View></View><Copy size={23} weight="700">{b.slot.service}</Copy>{b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}<Copy>{b.slot.business} · {b.slot.professional}</Copy>{b.slot.branch_name&&<Copy>{b.slot.branch_name}</Copy>}<Copy>Original appointment {safeAppointmentTime(b.slot.starts_at,b.slot.timezone)??"Time unavailable"} · {b.slot.timezone}</Copy>{b.ahead!=null&&<Copy weight="600">{b.ahead} earlier active reservations</Copy>}{finishLabel(b)!==""&&<Copy>{finishLabel(b)}</Copy>}{deadlineLabel(b)&&<Copy muted>Finish by {safeAppointmentTime(b.deadline,b.slot.timezone)??"Time unavailable"} · {deadlineLabel(b)}</Copy>}{base&&focused&&token&&actionsReady&&eligibleForCheckIn(b,asOf)&&<AppointmentCheckIn key={token+":"+b.id+":"+b.version} bookingId={b.id} token={token} base={base} onExpired={()=>a.expire(token)}/>}{base&&a.session&&actionsReady&&canReschedule(b,asOf)&&<Button secondary onPress={()=>{const token=a.session?.access_token;if(token&&canReschedule(b,Date.now()))setChange({booking:b,token});}}>Change appointment time</Button>}
+  {actionsReady&&["confirmed","checked_in"].includes(b.status)&&<><Button secondary disabled={cancelling} onPress={()=>{const revision=b.id+":"+b.version;if(confirm!==revision){setConfirm(revision);return;}setCancelling(true);void a.cancel(b).then(()=>setConfirm(null)).catch(e=>a.setError(errorText(e))).finally(()=>setCancelling(false));}}>{confirm===b.id+":"+b.version?"Confirm cancellation":"Cancel booking"}</Button>{confirm===b.id+":"+b.version&&<Button secondary disabled={cancelling} onPress={()=>setConfirm(null)}>Keep appointment</Button>}</>}</Panel>}/>}</Screen>}
 function Notifications(){const a=useApp();const risky=a.bookings.filter(b=>["confirmed","checked_in","serving"].includes(b.status)&&["tight","at_risk"].includes(b.risk));return <Screen heading="Updates" kicker="Appointment monitoring">{risky.length?risky.map(b=><Panel key={b.id}><Copy weight="700">Deadline may be at risk</Copy><Copy>{b.slot.service} · {b.slot.business}</Copy><Copy muted>Estimated finish {formatTime(b.slot.estimated_finish,b.slot.timezone)}</Copy></Panel>):<Panel><Copy>No active deadline warnings.</Copy></Panel>}<Copy muted>In-app estimates refresh while the app is open. Push and WhatsApp notifications are not connected yet.</Copy></Screen>}
 function ProfileDependents({token}:{token:string}){
   const {colors}=useTheme();

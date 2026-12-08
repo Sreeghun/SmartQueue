@@ -12,6 +12,12 @@ const causes={
   closure:"Appointment closure",
 } as const;
 type Cause=keyof typeof causes;
+const explanation:Record<Cause,string>={
+  delay:"Compare estimated completion ranges. An earlier finish is not guaranteed.",
+  staff_absence:"Only other active professionals are considered for the same service.",
+  equipment_failure:"Only other active equipment of the assigned kind is considered.",
+  closure:"Avoids the original business-local date and recorded closures. Confirm actual operating conditions with staff.",
+};
 type Option={
   slot_id:string;professional:string;branch:string|null;starts_at:string;
   estimated_finish:string;upper_finish:string;deadline_risk:string;
@@ -89,7 +95,13 @@ function RecoveryDialog({booking,tenant,session,onExpired,onClose}:Props&{onClos
     }catch(e){
       if(controller.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401){onClose();onExpired();return;}
-      setError(e instanceof Error?e.message:"Could not load recovery options. Try again.");
+      if(e instanceof ApiFailure){
+        if(e.status===403||e.status===404)setError("Recovery options are unavailable to this staff session. Refresh access or the reservation.");
+        else if(e.status===409)setError("This reservation changed or cannot receive a proposal. Refresh the workspace.");
+        else if(e.code==="RESOURCE_NOT_ASSIGNED")setError("No equipment is assigned to the original appointment. Check the assignment manually; no action was taken.");
+        else if(e.code==="RECOVERY_FORECAST_LIMIT")setError("Too many active reservations to estimate safely. Use manual scheduling or retry later.");
+        else setError("Could not load recovery options. Try again.");
+      }else setError("Could not load recovery options. Try again.");
     }finally{
       if(pending.current===controller){
         pending.current=null;
@@ -110,14 +122,17 @@ function RecoveryDialog({booking,tenant,session,onExpired,onClose}:Props&{onClos
         <button type="submit" className="sq-primary" disabled={loading}>{loading?"Looking for options…":"Check alternatives"}</button>
         <button type="button" className="sq-outline" onClick={onClose}>Close recovery options</button>
       </form>
+      <p>{explanation[cause]}</p>
       {loading&&<p role="status">Checking eligible appointments.</p>}
       {error&&<p role="alert" className="sq-error">{error}</p>}
-      {options?.length===0&&<p role="status">No eligible options found. Try a manual availability check.</p>}
+      {options?.length===0&&<p role="status">No eligible options found. No appointment has changed. Try a manual availability check.</p>}
       {!!options?.length&&<ol aria-label="Suggested appointments">
         {options.map(option=><li key={option.slot_id}>
           <p><strong>{formatTime(option.starts_at,current.timezone)}</strong> · {option.professional}
             {option.branch?" · "+option.branch:""}</p>
           <p>Estimated finish: {formatTime(option.estimated_finish,current.timezone)} to {formatTime(option.upper_finish,current.timezone)}.</p>
+          {option.deadline_risk==="on_track"&&<p>Estimated within the deadline; not guaranteed.</p>}
+          {option.deadline_risk==="none"&&<p>No finish-by deadline specified.</p>}
           {option.deadline_risk==="at_risk"&&<p className="sq-error">Estimated finish exceeds the deadline.</p>}
           {option.deadline_risk==="tight"&&<p className="sq-error">The deadline is tight.</p>}
         </li>)}

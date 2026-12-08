@@ -12,6 +12,7 @@ type Offer = {
   starts_at: string; timezone: string; expires_at: string; status: string; version: number;
 };
 type Slots = {day: string; options: Slot[]; capped: boolean};
+type Preview = {status: "eligible"|"empty"|"unavailable"; expired_offers: number; other_closed_offers: number; history_capped: boolean};
 type Attempt = {slot: Slot; key: string};
 const staffRoles = new Set(["owner", "manager", "receptionist"]);
 
@@ -47,7 +48,8 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
   const validDay=Boolean(day&&day>=today&&day<=lastDay);
   const [slots, setSlots]=useState<Slots|null>(null);
   const [slotId, setSlotId]=useState("");
-  const [task, setTask]=useState<"load"|"offer"|null>(null);
+  const [task, setTask]=useState<"load"|"preview"|"offer"|null>(null);
+  const [preview,setPreview]=useState<Preview|null>(null);
   const [offer, setOffer]=useState<Offer|null>(null);
   const [uncertain, setUncertain]=useState(false);
   const [error, setError]=useState("");
@@ -59,6 +61,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
   function updateDay(value: string) {
     setSlots(null);
     setSlotId("");
+    setPreview(null);
     setError("");
     setRefreshError(false);
     setOffer(null);
@@ -76,6 +79,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     setRefreshError(false);
     setSlots(null);
     setSlotId("");
+    setPreview(null);
     try {
       const result=await catalog(tenant, day, signal);
       if (!signal.aborted) setSlots(result);
@@ -87,11 +91,33 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     }
   }
 
+  async function checkPreview() {
+    if (!slotId || pending.current || attempt.current) return;
+    const controller=new AbortController();
+    pending.current=controller;
+    setTask("preview");
+    setPreview(null);
+    setError("");
+    try {
+      const result=await request<Preview>(apiBase, "/appointment-waitlist/staff/offers/preview?"+new URLSearchParams({slot_id:slotId}), {
+        tenant:tenant.id, sessionRef:session.session_id, signal:controller.signal,
+      });
+      if (!controller.signal.aborted) setPreview(result);
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      if (cause instanceof ApiFailure && cause.status===401) {onExpired(); return;}
+      setError(cause instanceof ApiFailure && cause.status===403 ? "Your role cannot preview offers." : "Preview unavailable. Refresh slots or retry the preview.");
+    } finally {
+      if (pending.current===controller) pending.current=null;
+      if (!controller.signal.aborted) setTask(null);
+    }
+  }
+
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending.current) return;
     const slot=attempt.current?.slot ?? slots?.options.find(item=>item.id===slotId);
-    if (!slot) return;
+    if (!slot || (!attempt.current && preview && preview.status!=="eligible")) return;
     const controller=new AbortController();
     const {signal}=controller;
     const current=attempt.current ?? {slot, key:crypto.randomUUID()};
@@ -116,6 +142,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
           setUncertain(false);
           setSlots(null);
           setSlotId("");
+          setPreview(null);
           setError(offerError(cause));
         } else {
           setUncertain(true);
@@ -128,6 +155,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
       setUncertain(false);
       setOffer(result);
       setSlotId("");
+      setPreview(null);
       setSlots(null);
       try {
         const updated=await catalog(tenant, day, signal);
@@ -159,14 +187,22 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     {((slots?.day===day&&slots.options.length>0)||uncertain)&&<form className="sq-form" onSubmit={create}>
       <label>Appointment slot
         <select value={slotId} required disabled={task!==null||uncertain}
-          onChange={event=>{setSlotId(event.target.value);setError("");}}>
+          onChange={event=>{setSlotId(event.target.value);setPreview(null);setError("");}}>
           <option value="">Choose a slot</option>
           {slots?.options.map(slot=><option key={slot.id} value={slot.id}>
             {formatTime(slot.starts_at, tenant.timezone)} · {slot.service} · {slot.professional}{slot.branch_name && ` · ${slot.branch_name}`}
           </option>)}
         </select>
       </label>
-      <button type="submit" className="sq-primary" disabled={task!==null||(!currentSlot&&!uncertain)}>
+      {!uncertain&&<button type="button" className="sq-outline" disabled={task!==null||!currentSlot} onClick={()=>void checkPreview()}>
+        {task==="preview"?"Checking eligibility":"Preview next eligible offer"}
+      </button>}
+      {preview&&<div role="status">
+        <p>{preview.status==="eligible"?"An eligible applicant is currently available.":preview.status==="empty"?"No eligible applicant remains for this slot.":"This slot is no longer available. Refresh the slots."}</p>
+        <p>{preview.expired_offers} expired · {preview.other_closed_offers} other closed offers{preview.history_capped?" (latest 100 closed offers)":" for this slot"}.</p>
+        <p>Preview only. Eligibility and availability are checked again when issuing; no hold or booking has been created.</p>
+      </div>}
+      <button type="submit" className="sq-primary" disabled={task!==null||(!uncertain&&(!currentSlot||(preview!==null&&preview.status!=="eligible")))}>
         {task==="offer"?"Checking offer":uncertain?"Retry same offer":"Create temporary offer"}
       </button>
     </form>}

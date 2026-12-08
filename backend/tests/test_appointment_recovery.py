@@ -174,3 +174,27 @@ def test_equipment_recovery_requires_active_distinct_assigned_equipment(schedule
         assert [option.slot_id for option in recovery.options] == [active]
         assert all(option.slot_id != next_day for option in recovery.options)
         assert recovery.options[0].branch == branch["name"]
+
+
+def test_reported_closure_avoids_original_business_day_without_writing(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, fields = setup(c, timezone="Asia/Kolkata")
+    tenant = UUID(owner["X-Tenant-ID"])
+    now = datetime.now(UTC)
+    day = (now + timedelta(days=2)).replace(hour=16, minute=0, second=0, microsecond=0)
+    original = _slot(c, owner, fields, day)
+    booking = _booking(c, login(c), original)
+    same_day = _slot(c, owner, fields, day + timedelta(hours=1))
+    next_day = _slot(c, owner, fields, day + timedelta(hours=3))
+    with Session(c.app.state.engine) as db:
+        actor = _actor(db, tenant)
+        delay = find_recovery_options(db, tenant, actor, booking, "delay", now=now)
+        assert [option.slot_id for option in delay.options] == [same_day, next_day]
+        closure = find_recovery_options(db, tenant, actor, booking, "closure", now=now)
+        assert [option.slot_id for option in closure.options] == [next_day]
+        with pytest.raises(ApiError) as missing:
+            find_recovery_options(db, tenant, actor, booking, "equipment_failure", now=now)
+        assert missing.value.status == 422
+        assert db.scalar(select(RescheduleProposal.id).where(RescheduleProposal.booking_id == booking)) is None
+        row = db.get(ScheduleBooking, booking)
+        assert row is not None and row.slot_id == original and row.version == 1

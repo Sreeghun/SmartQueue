@@ -1,6 +1,6 @@
 # Phase 1 correctness investigation: PostgreSQL session timezone
 
-**Slot responses fixed and verified. Waitlist offer serialization remains open. Separate from the unmerged performance candidate.**
+**Known slot and offer response cases fixed and verified. Separate from the unmerged performance candidate.**
 
 During the isolated candidate run with the PostgreSQL session using the laptop's default timezone, 24 tests passed and three failed:
 - `test_catalog_batches_metadata_without_crossing_tenants`
@@ -16,3 +16,7 @@ Equality comparisons saw timestamp strings with different UTC offsets across pat
 On the authoritative source after the UI handoff, the new regression failed using an Asia/Kolkata PostgreSQL session: creation returned `2026-12-12T20:00:00Z` and catalog returned `2026-12-13T01:30:00+05:30` for the same instant. The contract calls for UTC ISO timestamps. SlotView now serializes its five timestamp fields in UTC at the JSON boundary, including when nested in a booking; input validation, queries and business-local date calculations remain unchanged. The regression explicitly checks that a next-day India appointment stays on the correct business date. The targeted scheduling and branch suite passed 11 tests in UTC and 11 in Asia/Kolkata against disposable PostgreSQL.
 
 Waitlist offer files belong to the independent handoff. Inspect offer replay/list behavior after that patch returns; do not edit those files in parallel or mark offer parity fixed. No change to admission, booking locks, or performance settings.
+
+## Waitlist offer timestamp follow-up
+
+The returned waitlist patch allowed the integration owner to normalize OfferView starts_at and expires_at at the JSON boundary without touching ranking or mutations. The 11 focused PostgreSQL tests passed with each session timezone, including create/list equality and expiry/reissue. This closes the known slot and offer cases only, not an audit of every timestamp in the API.

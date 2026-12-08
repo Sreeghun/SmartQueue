@@ -63,6 +63,8 @@ test("opens isolated public professional and eligible branch detail pages",async
     {...slot,id:"foreign",tenant_id:"other",professional_id:professional,professional:"Other tenant",published:true},
   ]}));
   await page.goto(path);
+  await expect(page.getByText("Services: Published service")).toBeVisible();
+  await expect(page.getByRole("navigation",{name:"Public business branches"}).getByText("Next published appointment")).toBeVisible();
   await page.getByRole("link",{name:"Published specialist",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Published specialist",exact:true})).toBeVisible();
   await expect(page.getByText("Synthetic specialty")).toBeVisible();
@@ -70,7 +72,9 @@ test("opens isolated public professional and eligible branch detail pages",async
   await page.getByRole("link",{name:"Back to business profile"}).click();
   await page.getByRole("link",{name:"Listed branch",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Listed branch",exact:true})).toBeVisible();
-  await expect(page.getByText("Asia/Kolkata",{exact:false})).toBeVisible();
+  await expect(page.getByText("Branch timezone: Asia/Kolkata",{exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Professionals and services at this branch"})).toBeVisible();
+  await expect(page.getByRole("link",{name:"Go to appointment booking"})).toHaveAttribute("href","/book#discover");
   await page.goto(path+"/branches/4f6c64206c6f636174696f6e");
   await expect(page.getByRole("heading",{name:"Branch not currently listed"})).toBeVisible();
 });
@@ -96,4 +100,20 @@ test("global skip reaches the public profile and preview labels business-local t
     await page.setViewportSize({width,height:844});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   }
+});
+
+
+test("expired availability is removed and can be refreshed",async({page})=>{
+  await page.clock.install();
+  await page.route("**/api/v1/auth/web/session",route=>route.fulfill({status:401,json:{}}));
+  await page.route(`**/api/v1/businesses/${id}/profile`,route=>route.fulfill({json:profile}));
+  await page.route(`**/api/v1/businesses/${id}/branches*`,route=>route.fulfill({json:[]}));
+  await page.route("**/api/v1/schedule/catalog?*",route=>route.fulfill({json:[{...slot,published:true}]}));
+  await page.goto(path);const preview=page.getByRole("region",{name:"Upcoming published times"});
+  await expect(preview.getByText("Published service",{exact:true})).toBeVisible();
+  await page.clock.fastForward(61000);
+  await expect(preview.getByText(/Availability preview expired/)).toBeVisible();
+  await expect(preview.getByText("Published service",{exact:true})).toHaveCount(0);
+  await preview.getByRole("button",{name:"Refresh availability"}).click();
+  await expect(preview.getByText("Published service",{exact:true})).toBeVisible();
 });

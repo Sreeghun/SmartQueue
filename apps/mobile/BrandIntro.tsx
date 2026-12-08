@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { AccessibilityInfo, Animated, AppState, Easing, Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { intro } from "../../packages/brand-intro/index";
 
 export function BrandIntro(){
@@ -13,6 +13,7 @@ export function BrandIntro(){
     let alive=true;
     let skip=false;
     const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",reduced=>{if(reduced){skip=true;running.current?.stop();setVisible(false);}});
+    const background=AppState.addEventListener("change",state=>{if(state!=="active"){skip=true;running.current?.stop();setVisible(false);}});
     void AccessibilityInfo.isReduceMotionEnabled().then(reduced=>{
       if(!alive||skip||reduced)return;
       if(Platform.OS==="web"){
@@ -32,11 +33,11 @@ export function BrandIntro(){
       running.current=animation;
       animation.start(({finished})=>{if(alive&&finished)setVisible(false);});
     }).catch(()=>{});
-    return()=>{alive=false;running.current?.stop();sub.remove();};
+    return()=>{alive=false;running.current?.stop();sub.remove();background.remove();};
   },[reveal,exit,particles]);
   if(!visible)return null;
   const skipIntro=()=>{running.current?.stop();setVisible(false);};
-  return <Animated.View style={[styles.cover,{opacity:exit.interpolate({inputRange:[0,1],outputRange:[1,0]}),transform:[{scale:exit.interpolate({inputRange:[0,1],outputRange:[1,1.04]})}]}]}>
+  return <Animated.View accessibilityViewIsModal style={[styles.cover,{opacity:exit.interpolate({inputRange:[0,1],outputRange:[1,0]}),transform:[{scale:exit.interpolate({inputRange:[0,1],outputRange:[1,1.04]})}]}]}>
     <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.art}>
       <Image source={require("./assets/winterfell-intro-backdrop.png")} style={styles.backdrop} resizeMode="cover"/>
       <View style={[styles.orbit,{width:Math.min(width*.9,intro.orbitWidth)}]}/><View style={[styles.orbit,{width:Math.min(width*.9,intro.orbitWidth),transform:[{rotate:"22deg"}]}]}/>
@@ -52,4 +53,4 @@ export function BrandIntro(){
     <Pressable accessibilityRole="button" onPress={skipIntro} style={styles.skip}><Text style={styles.skipText}>Skip intro</Text></Pressable>
   </Animated.View>;
 }
-const styles=StyleSheet.create({cover:{...StyleSheet.absoluteFillObject,zIndex:100,backgroundColor:"#09090f",alignItems:"center",justifyContent:"center"},art:{...StyleSheet.absoluteFillObject,alignItems:"center",justifyContent:"center",overflow:"hidden"},backdrop:{...StyleSheet.absoluteFillObject,width:"100%",height:"100%"},orbit:{position:"absolute",height:intro.orbitHeight,borderWidth:1,borderColor:"#382653",borderRadius:310,transform:[{rotate:"-22deg"}]},frost:{position:"absolute",width:3,height:3,borderRadius:2,backgroundColor:"#D8CCFF"},lockup:{alignItems:"center",gap:12},name:{fontSize:27,fontWeight:"700",letterSpacing:5,color:"#F5F3FF",textAlign:"center"},sub:{fontSize:10,letterSpacing:2,color:"#C4B5FD"},tag:{fontSize:14,color:"#DDD6FE"},skip:{position:"absolute",bottom:32,right:24,borderWidth:1,borderColor:"#5B4377",borderRadius:20,paddingHorizontal:14,paddingVertical:12,backgroundColor:"#252032"},skipText:{color:"#E9D5FF",fontSize:12}});
+const styles=StyleSheet.create({cover:{...StyleSheet.absoluteFillObject,zIndex:100,backgroundColor:"#09090f",alignItems:"center",justifyContent:"center"},art:{...StyleSheet.absoluteFillObject,alignItems:"center",justifyContent:"center",overflow:"hidden"},backdrop:{...StyleSheet.absoluteFillObject,width:"100%",height:"100%"},orbit:{position:"absolute",height:intro.orbitHeight,borderWidth:1,borderColor:"#382653",borderRadius:310,transform:[{rotate:"-22deg"}]},frost:{position:"absolute",width:3,height:3,borderRadius:2,backgroundColor:"#D8CCFF"},lockup:{alignItems:"center",gap:12},name:{fontSize:27,fontWeight:"700",letterSpacing:5,color:"#F5F3FF",textAlign:"center"},sub:{fontSize:10,letterSpacing:2,color:"#C4B5FD"},tag:{fontSize:14,color:"#DDD6FE"},skip:{position:"absolute",bottom:32,right:24,borderWidth:1,borderColor:"#5B4377",borderRadius:20,paddingHorizontal:14,paddingVertical:12,minHeight:48,minWidth:88,justifyContent:"center",alignItems:"center",backgroundColor:"#252032"},skipText:{color:"#E9D5FF",fontSize:12}});

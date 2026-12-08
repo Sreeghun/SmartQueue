@@ -26,3 +26,5 @@ This handoff was used for the three UI patches. Public profile and waiting-room 
 - Keep performance acceptance open: ordinary reads p95 below 500 ms and bookings p95 below 1000 ms under agreed representative load, no duplicate bookings and the documented error-rate target. Do not sign off merely because localized tests pass.
 
 Current assignments: [five independently owned ChatGPT modules](phase-1-parallel-handoff.md). The precise ownership table there supersedes the historical handoff above; ZUKO owns integration and does not edit those paths during parallel implementation.
+
+All five December 8 ChatGPT patch candidates were returned and the scoped integration is complete. The historical assignments stay in phase-1-parallel-handoff.md for review; ZUKO resumes maintenance after integration until any new handoff explicitly claims a path.

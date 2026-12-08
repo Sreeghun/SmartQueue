@@ -5,20 +5,16 @@ import { useState } from "react";
 import { formatTime, localDate } from "../../lib/schedule-api";
 import type { Slot } from "../../lib/schedule-api";
 import styles from "./calendar.module.css";
-
-function shift(date: string, days: number): string {
-  const value = new Date(`${date}T12:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString().slice(0, 10);
-}
+import {calendarIntervals, intervalState, shiftCalendarDay, timeBand} from "./calendar-grid-model";
 
 function label(date: string, options: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat("en-IN", { ...options, timeZone: "UTC" })
     .format(new Date(`${date}T12:00:00Z`));
 }
 
-export function OperationsCalendar({ slots, timezone, busy, loaded, offset, onDayChange, onPageChange, onReserve }: {
+export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded, offset, onDayChange, onPageChange, onReserve }: {
   slots: Slot[];
+  selectedDate: string;
   timezone: string;
   busy: boolean;
   loaded: boolean;
@@ -28,24 +24,15 @@ export function OperationsCalendar({ slots, timezone, busy, loaded, offset, onDa
   onReserve: (slot: Slot) => void;
 }) {
   const [today] = useState(() => localDate(new Date().toISOString(), timezone));
-  const [firstDate, setFirstDate] = useState(today);
-  const [selectedDate, setSelectedDate] = useState(today);
+  const [firstDate, setFirstDate] = useState(selectedDate || today);
   const [capacity, setCapacity] = useState("all");
-  const dates = Array.from({ length: 7 }, (_, index) => shift(firstDate, index));
-  const byDate = new Map<string, Slot[]>();
-  for (const slot of slots) {
-    if (capacity !== "all" && slot.allocation !== capacity) continue;
-    const date = localDate(slot.starts_at, timezone);
-    const group = byDate.get(date) ?? [];
-    group.push(slot);
-    byDate.set(date, group);
-  }
-  const daySlots = byDate.get(selectedDate) ?? [];
+  const [view,setView]=useState<"week"|"day">("week");
+  const dates = Array.from({ length: 7 }, (_, index) => shiftCalendarDay(firstDate, index));
+  const daySlots = loaded?calendarIntervals(slots,selectedDate,timezone,capacity):[];
 
   function moveWeek(days: number) {
-    const next = shift(firstDate, days);
+    const next = shiftCalendarDay(firstDate, days);
     setFirstDate(next);
-    setSelectedDate(next);
     onDayChange(next);
   }
 
@@ -59,7 +46,7 @@ export function OperationsCalendar({ slots, timezone, busy, loaded, offset, onDa
         <button type="button" className="sq-icon" aria-label="Previous week" onClick={() => moveWeek(-7)}>
           <ChevronLeft size={18}/>
         </button>
-        <button type="button" className="sq-outline" onClick={() => { setFirstDate(today); if(selectedDate!==today){setSelectedDate(today);onDayChange(today);}else if(offset!==0){onPageChange(0);} }}>
+        <button type="button" className="sq-outline" onClick={() => { setFirstDate(today); if(selectedDate!==today){onDayChange(today);}else if(offset!==0){onPageChange(0);} }}>
           Today
         </button>
         <button type="button" className="sq-icon" aria-label="Next week" onClick={() => moveWeek(7)}>
@@ -67,19 +54,27 @@ export function OperationsCalendar({ slots, timezone, busy, loaded, offset, onDa
         </button>
       </div>
     </div>
-    <div className={styles.days} aria-label="Choose business date">
+    <div className={styles.navigation} role="group" aria-label="Calendar view">
+      <button type="button" className="sq-outline" aria-pressed={view==="week"} onClick={()=>setView("week")}>Week overview</button>
+      <button type="button" className="sq-outline" aria-pressed={view==="day"} onClick={()=>setView("day")}>Day grid</button>
+    </div>
+    <p className={styles.note}>Only the selected date and loaded page are known. Other dates have not been checked.</p>
+    {view==="week"?<div className={styles.days} aria-label="Choose business date">
       {dates.map(date => <button
         type="button"
         key={date}
         aria-label={label(date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
         aria-pressed={selectedDate === date}
-        onClick={() => { if(date!==selectedDate){setSelectedDate(date);onDayChange(date);} }}
+        onClick={() => { if(date!==selectedDate){onDayChange(date);} }}
       >
         <span>{label(date, { weekday: "short" })}</span>
         <strong>{label(date, { day: "numeric" })}</strong>
-        <small>{date===selectedDate&&loaded?`${byDate.get(date)?.length ?? 0} loaded`:"—"}</small>
+        <small>{date===selectedDate&&loaded?`${daySlots.length} loaded`:"Not loaded"}</small>
       </button>)}
-    </div>
+    </div>:<div className={styles.navigation} aria-label="Choose adjacent business date">
+      <button type="button" className="sq-outline" onClick={()=>{const day=shiftCalendarDay(selectedDate,-1);setFirstDate(day);onDayChange(day);}}>Previous day</button>
+      <button type="button" className="sq-outline" onClick={()=>{const day=shiftCalendarDay(selectedDate,1);setFirstDate(day);onDayChange(day);}}>Next day</button>
+    </div>}
     <div className={styles.header}>
       <p aria-live="polite">{label(selectedDate, { day: "numeric", month: "long", year: "numeric" })} · {timezone}</p>
       <label className={styles.filter}>Capacity
@@ -93,12 +88,13 @@ export function OperationsCalendar({ slots, timezone, busy, loaded, offset, onDa
     </div>
     {!loaded ? <p role="status" className={styles.empty}>Loading selected date or availability unavailable. Use Refresh if needed.</p> : !daySlots.length
       ? <p className={styles.empty}>No loaded intervals for this date and capacity filter.</p>
-      : <div className="sq-list">{daySlots.map(slot => <article key={slot.id}>
+      : <div className={styles.grid} role="list" aria-label="Loaded intervals">{daySlots.map(slot => <article key={slot.id} role="listitem" className={styles.interval}>
+        <div className={styles.time}>{timeBand(slot.starts_at,timezone)}</div>
         <div>
           <strong>{slot.professional} · {slot.service}</strong>
           {slot.branch_name && <p>{slot.branch_name}</p>}
           <p>{formatTime(slot.starts_at, timezone)} · {slot.duration_min} min + {slot.buffer_min} min buffer</p>
-          <p>{slot.allocation.replaceAll("_", " ")} · {slot.published ? "Published" : "Internal"}</p>
+          <p className={styles.state} data-open={slot.available}>{intervalState(slot)}</p>
         </div>
         <button type="button" className="sq-outline" disabled={!slot.available || busy} onClick={() => onReserve(slot)}>
           {slot.available ? "Reserve at reception" : "Unavailable"}

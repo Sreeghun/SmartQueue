@@ -4,15 +4,16 @@ Authority, capacity, and consent are enforced again by the separate existing
 proposal and acceptance mutations. Nothing here holds, moves, or cancels slots.
 """
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Query
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, aliased
 
-from .appointment_closures import closure_for_slot
+from .appointment_closures import closure_for_slot, window_days
 from .appointment_offers import live_offer_for_slot
 from .models import BusinessBranch, BusinessResource, Professional, ScheduleBooking, ScheduleSlot, Service, Tenant
 from .schemas import ApiSchema
@@ -78,7 +79,8 @@ def find_recovery_options(
         reserved.tenant_id == tenant_id, reserved.slot_id == ScheduleSlot.id,
         reserved.status.not_in(RELEASED),
     ).correlate(ScheduleSlot).exists()
-    customer_conflict = select(reserved.id).join(customer_slot, customer_slot.id == reserved.slot_id).where(
+    customer_conflict = select(reserved.id).join(customer_slot, (customer_slot.id == reserved.slot_id)
+        & (customer_slot.tenant_id == reserved.tenant_id)).where(
         reserved.customer_id == original.customer_id, reserved.id != original.id, reserved.status.in_(ACTIVE),
         customer_slot.starts_at < ScheduleSlot.ends_at, customer_slot.ends_at > ScheduleSlot.starts_at,
     ).correlate(ScheduleSlot).exists()
@@ -103,6 +105,18 @@ def find_recovery_options(
                     ~occupied, ~customer_conflict, ~live_offer_for_slot(now), ~closure_for_slot()))
     if original.deadline is not None:
         query = query.where(ScheduleSlot.starts_at < original.deadline)
+    if cause == "closure":
+        # The reported closure might not yet have been recorded. Conservatively avoid
+        # every business-local date touched by the original interval, without changing
+        # the actual closure ledger or assuming other branches are safe on that date.
+        tenant = db.get(Tenant, tenant_id)
+        if tenant is None:
+            raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        zone = ZoneInfo(tenant.timezone)
+        first, last = window_days(current.starts_at, current.ends_at, zone)
+        start = datetime.combine(first, time.min, zone).astimezone(UTC)
+        end = datetime.combine(last + timedelta(days=1), time.min, zone).astimezone(UTC)
+        query = query.where(or_(ScheduleSlot.ends_at <= start, ScheduleSlot.starts_at >= end))
     if cause == "staff_absence":
         query = query.where(ScheduleSlot.professional_id != current.professional_id)
     if current.resource_id is not None:

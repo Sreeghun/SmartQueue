@@ -40,20 +40,18 @@ The guarded staff walk-in flow is implemented for explicitly reserved capacity: 
 
 ## December 8 integrated evidence
 
-The older handover notes above are historical, not the current checkout status.
-These checkpoints add evidence without removing any approved requirement.
+This snapshot reflects local checkpoint 38cb4d5. Older handover notes above are historical. Coverage below does not remove any approved requirement.
 
 | Track | Integrated evidence | Remaining acceptance |
 |---|---|---|
-| 01 Authentication | Native SecureStore implementation with HTTPS-origin binding and server validation on restore: d71b256. Unit tests, strict lint and type checks passed. Web session storage remains in memory for the Expo export. | Installed-device cold start and revocation/backup checks, recovery, privileged MFA/step-up and verification. |
-| 02 Media | 0ca09a4 and 2f5a0e4 add fail-closed private processing, local ClamAV protocol adapter and hardened JPEG/PNG handling. The combined suite passed with real Pillow decoding and a synthetic scanner peer. | A real malware engine, isolation/deployment acceptance, upload ownership and authorization, moderation, gallery and controlled publication. No public upload is on. |
-| 03 Scheduling | `4626d2a`, `33e53df`, `25dd753` and `342c74a` add transactional group checkout, attendee scope and concurrency coverage, private receipts, and individual cancellation and rescheduling on web and mobile. Migration 0029 and real HTTP-to-PostgreSQL browser flows passed for Next.js and Expo web. | Whole-group changes, cross-branch travel for the same attendee and physical-device acceptance remain open. |
-| 04 Queue | b4146f3 and e2f8cdc add private appointment QR generation and transactional staff check-in. Real Chrome/API/PostgreSQL tests verified web and Expo web display, decoding and check-in; the web test rejects reuse. | Physical camera/printer and native acceptance; configurable fairness/grace, broader deterministic recovery and capacity policies. |
-| 05 Discovery | 524e31b adds a dedicated public business profile with ratings and available appointments. Two unit and two Chrome fixture tests passed. | Discovery links and proof/credential, professional/branch details, maps/routing, price/currency and review moderation; real-data profile browser acceptance. |
-| Continuous performance | eacd391 applies bounded admission. On 100 simultaneous synthetic localhost requests, a before/after trial went from 99 timeouts to zero unexpected errors and 20 unique confirmed bookings. Read p95: 657.2 ms; booking p95: 1130.7 ms. | Both latency targets remain unmet; repeat on the final integrated revision and measure from representative environments. See [mixed-load baseline](phase-1-mixed-load-baseline.md). |
+| 01 Authentication | d71b256: native SecureStore with HTTPS-origin binding and server validation on restore; lint, types, tests and native bundles passed. 2756496 and 9886b7e: encrypted MFA factors, single-use grants and guarded authenticator enrollment; targeted PostgreSQL and HTTP checks passed. | Real phone cold start, revocation and backup checks; production recovery, policy enforcement and verification. Guarded enrollment is not production MFA enforcement. |
+| 02 Media | f122fed, 6f6bf60, 816ecbc, e8b3008, 38cb4d5: private JPEG/PNG intake, ClamAV/Pillow scan and re-encode, sanitized staff-only preview, explicit revision review and revoke. Real local scanner detected the harmless EICAR fixture and the worker processed a clean synthetic image. Staff panel exercised in Chrome against fixture API. | Controlled publication/gallery, authorized deletion, and production storage/scanner/ACL acceptance. Nothing public at this checkpoint. |
+| 03 Scheduling | 4626d2a, 25dd753 and 342c74a: atomic group/multiple-service checkout and private receipts on web and mobile. 27955b5 and b571344: whole-group cancellation and rescheduling, rollback and race tests in PostgreSQL; browser fixtures checked explicit acceptance and retry; Android/iOS bundles built. | Same-attendee cross-branch travel, fuller end-to-end acceptance and phone/device runtime. |
+| 04 Queue | b4146f3 and e2f8cdc: appointment QR and staff redemption verified in real Chrome/API/PostgreSQL, including rejection on reuse. b263cdb and d167510: ranked staff-only recovery options; 9886b7e: versioned grace/no-show policy, tested in PostgreSQL. | Broader dispatch fairness and recovery, no automatic transitions implied, physical camera/printer and native acceptance. |
+| 05 Discovery | 524e31b and a77ba6b: public business, branch and professional details and scoped availability; dedicated profiles verified using public API coverage and Chrome fixtures. | Credentials verification, routing, pricing and moderation coverage. |
+| Continuous performance | eacd391: bounded admission. A local before/after 100-request synthetic trial went from 99 timeouts to zero unexpected errors and 20 unique confirmed bookings. Read p95 657.2 ms, booking p95 1130.7 ms. | Both targets remain unmet; repeat after integration and on representative infrastructure. See [mixed-load baseline](phase-1-mixed-load-baseline.md). |
 
-Phase 1 is not complete. No production deployment, real providers, or production
-database migrations were used for the verification above.
+Phase 1 is not complete. No production deployment, live external provider, or production database migration was used. Planned physical device checks were deferred.
 
 
 ## Mandatory cross-phase gates

@@ -5,9 +5,11 @@ import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import { DarkTheme, DefaultTheme, NavigationContainer, useIsFocused, useTheme } from "@react-navigation/native";
 import { dark, light } from "@smartqueue/design-tokens";
 import { StatusBar } from "expo-status-bar";
+import { sessionVault } from "./lib/native-session";
+import { nativeSessionStorage } from "./lib/native-session-storage";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { AccessibilityInfo, Animated, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from "react-native";
+import { AccessibilityInfo, Animated, AppState, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ApiFailure, formatTime, request, riskFor, groupBusinesses, availableLocations, slotsAtLocation, choices, professionalKey, serviceKey, localDate, deadlineValid, tokenLabel, calendarDays, catalogDayPath } from "../../packages/schedule-client/index";
 import type { Booking, Session, Slot } from "../../packages/schedule-client/index";
@@ -31,23 +33,127 @@ function CategoryArtwork({category}:{category:string}){return <View style={style
 type AppTabs = { Home:undefined; Explore:{businessQuery?:string; discoveryRequest?:number}|undefined; "My Token":undefined; Notifications:undefined; Profile:undefined };
 const Tab=createBottomTabNavigator<AppTabs>();
 const base=process.env.EXPO_PUBLIC_SMARTQUEUE_API_URL ?? (Platform.OS==="web" ? "http://127.0.0.1:8000" : "");
+const nativeVault=sessionVault(nativeSessionStorage,base);
 const paletteDark=dark; const paletteLight=light;
 const errorText=(e:unknown)=>e instanceof Error?e.message:"Service is unavailable.";
 const uniqueKey=()=>`${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
-type State={session:Session|null;setSession:(s:Session|null)=>void;slots:Slot[];bookings:Booking[];refresh:()=>Promise<void>;loading:boolean;error:string;setError:(s:string)=>void;reduced:boolean;book:(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId?:string)=>Promise<Booking>;cancel:(b:Booking)=>Promise<void>;moved:(id:string,next:Booking,token:string)=>void;expire:(token:string)=>void};
+type State={session:Session|null;setSession:(s:Session)=>void;signOut:()=>void;restoreState:"checking"|"retry"|"idle";restoreSession:()=>void;sessionNotice:string;slots:Slot[];bookings:Booking[];refresh:()=>Promise<void>;loading:boolean;error:string;setError:(s:string)=>void;reduced:boolean;book:(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId?:string)=>Promise<Booking>;cancel:(b:Booking)=>Promise<void>;moved:(id:string,next:Booking,token:string)=>void;expire:(token:string)=>void};
 const Context=createContext<State|null>(null);
 function useApp(){const v=useContext(Context);if(!v)throw new Error("Missing app state");return v;}
 function Store({children}:{children:ReactNode}){
-  const [session,setSessionState]=useState<Session|null>(null);const [slots,setSlots]=useState<Slot[]>([]);const [bookings,setBookings]=useState<Booking[]>([]);const [loading,setLoading]=useState(false);const [error,setError]=useState("");const [reduced,setReduced]=useState(true);const current=useRef<Session|null>(null);
-  const setSession=(s:Session|null)=>{current.current=s;setSessionState(s);setBookings([]);};
+  const [session,setSessionState]=useState<Session|null>(null);
+  const [slots,setSlots]=useState<Slot[]>([]);
+  const [bookings,setBookings]=useState<Booking[]>([]);
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState("");
+  const [reduced,setReduced]=useState(true);
+  const [restoreState,setRestoreState]=useState<"checking"|"retry"|"idle">(nativeVault.enabled?"checking":"idle");
+  const [sessionNotice,setSessionNotice]=useState("");
+  const current=useRef<Session|null>(null);
+  const sessionRevision=useRef(0);
+  const restoreAbort=useRef<AbortController|null>(null);
+  const applySession=useCallback((s:Session|null)=>{
+    current.current=s;
+    setSessionState(s);
+    setBookings([]);
+  },[]);
+  const expire=useCallback((token:string)=>{
+    if(current.current?.access_token!==token)return;
+    const revision=++sessionRevision.current;
+    applySession(null);
+    void nativeVault.forget().then(cleared=>{
+      if(!cleared&&revision===sessionRevision.current)setSessionNotice("Secure session storage could not be cleared.");
+    });
+  },[applySession]);
+  const setSession=useCallback((s:Session)=>{
+    const revision=++sessionRevision.current;
+    restoreAbort.current?.abort();
+    setRestoreState("idle");
+    setSessionNotice("");
+    applySession(s);
+    if(!nativeVault.enabled)return;
+    void nativeVault.save(s).then(saved=>{
+      if(!saved&&revision===sessionRevision.current)setSessionNotice("Secure storage is unavailable. This sign-in is held in memory only.");
+    });
+  },[applySession]);
+  const signOut=useCallback(()=>{
+    const token=current.current?.access_token;
+    if(!token)return;
+    const revision=++sessionRevision.current;
+    restoreAbort.current?.abort();
+    applySession(null);
+    setSessionNotice("");
+    const ctrl=new AbortController();
+    const timer=setTimeout(()=>ctrl.abort(),10000);
+    const revoke=request(base,"/auth/logout",{method:"POST",token,signal:ctrl.signal})
+      .then(()=>true,e=>e instanceof ApiFailure&&e.status===401).finally(()=>clearTimeout(timer));
+    void Promise.all([nativeVault.forget(),revoke]).then(([cleared,revoked])=>{
+      if(revision!==sessionRevision.current)return;
+      if(!cleared&&!revoked)setSessionNotice("Signed out on this screen, but secure storage and server revocation could not be confirmed. Reconnect and revoke this session from your account.");
+      else if(!revoked)setSessionNotice("Signed out locally; server session revocation could not be confirmed.");
+      else if(!cleared)setSessionNotice("Signed out on the server, but secure session storage could not be cleared.");
+    });
+  },[applySession]);
+  const restoreSession=useCallback(()=>{
+    if(!nativeVault.enabled||current.current||restoreAbort.current)return;
+    setRestoreState("checking");
+    const revision=sessionRevision.current;
+    const ctrl=new AbortController();
+    restoreAbort.current=ctrl;
+    const timer=setTimeout(()=>ctrl.abort(),10000);
+    void nativeVault.restore(async(token)=>{
+      try{
+        await request<Booking[]>(base,"/schedule/bookings",{token,signal:ctrl.signal});
+        return "valid";
+      }catch(e){
+        if(e instanceof ApiFailure&&e.status===401)return "revoked";
+        throw e;
+      }
+    }).then(result=>{
+      if(revision!==sessionRevision.current||restoreAbort.current!==ctrl)return;
+      if(result.status==="restored"){applySession(result.session);setRestoreState("idle");}
+      else if(result.status==="retry"){setRestoreState("retry");}
+      else{
+        setRestoreState("idle");
+        if(result.status==="unavailable")setSessionNotice("Secure session storage is unavailable. Sign in again.");
+      }
+    }).finally(()=>{
+      clearTimeout(timer);
+      if(restoreAbort.current===ctrl)restoreAbort.current=null;
+    });
+  },[applySession]);
+  useEffect(()=>{
+    restoreSession();
+    return ()=>{const pending=restoreAbort.current;restoreAbort.current=null;pending?.abort();};
+  },[restoreSession]);
+  useEffect(()=>{
+    if(!session)return;
+    const check=()=>{if(Date.parse(session.expires_at)<=Date.now())expire(session.access_token);};
+    const timer=setTimeout(check,Math.max(0,Date.parse(session.expires_at)-Date.now()));
+    const sub=AppState.addEventListener("change",state=>{if(state==="active")check();});
+    return ()=>{clearTimeout(timer);sub.remove();};
+  },[session,expire]);
   useEffect(()=>{let mounted=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(mounted)setReduced(v);}).catch(()=>{});const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReduced);return()=>{mounted=false;sub.remove();};},[]);
-  const refresh=useCallback(async()=>{if(!base){setError("Set EXPO_PUBLIC_SMARTQUEUE_API_URL to your approved API endpoint for native testing.");return;}setLoading(true);const active=current.current;try{const data=await request<Slot[]>(base,"/schedule/catalog?limit=100&one_per_business=true");setSlots(data);if(active){const b=await request<Booking[]>(base,"/schedule/bookings",{token:active.access_token});if(current.current===active)setBookings(b);}setError("");}catch(e){setError(errorText(e));if(e instanceof ApiFailure&&e.status===401&&current.current===active){setSession(null);}}finally{setLoading(false);}},[]);
+  const refresh=useCallback(async()=>{
+    if(!base){setError("Set EXPO_PUBLIC_SMARTQUEUE_API_URL to your approved API endpoint for native testing.");return;}
+    setLoading(true);const active=current.current;
+    try{
+      if(active&&Date.parse(active.expires_at)<=Date.now())expire(active.access_token);
+      const data=await request<Slot[]>(base,"/schedule/catalog?limit=100&one_per_business=true");
+      setSlots(data);
+      if(active&&current.current===active){
+        const b=await request<Booking[]>(base,"/schedule/bookings",{token:active.access_token});
+        if(current.current===active)setBookings(b);
+      }
+      setError("");
+    }catch(e){setError(errorText(e));if(active&&e instanceof ApiFailure&&e.status===401)expire(active.access_token);}
+    finally{setLoading(false);}
+  },[expire]);
   useEffect(()=>{void refresh();const t=setInterval(()=>void refresh(),20000);return()=>clearInterval(t);},[session,refresh]);
   const book=async(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId?:string)=>{const active=current.current;if(!active)throw new Error("Sign in before booking.");const b=await request<Booking>(base,"/schedule/bookings",{method:"POST",token:active.access_token,key,body:appointmentInput(slot.id,deadline,acceptRisk,dependentId)});if(active===current.current){setBookings(old=>[b,...old.filter(x=>x.id!==b.id)]);void refresh();}return b;};
   const cancel=async(b:Booking)=>{const active=current.current;if(!active)return;await request(base,`/schedule/bookings/${b.id}`,{method:"PATCH",token:active.access_token,body:{action:"cancel",expected_version:b.version}});await refresh();};
   const moved=(id:string,next:Booking,token:string)=>{if(current.current?.access_token!==token)return;setBookings(old=>[next,...old.filter(item=>item.id!==id&&item.id!==next.id)]);void refresh();};
-  const expire=(token:string)=>{if(current.current?.access_token===token)setSession(null);};
-  return <Context.Provider value={{session,setSession,slots,bookings,refresh,loading,error,setError,reduced,book,cancel,moved,expire}}>{children}</Context.Provider>;
+  return <Context.Provider value={{session,setSession,signOut,restoreState,restoreSession,sessionNotice,slots,bookings,refresh,loading,error,setError,reduced,book,cancel,moved,expire}}>{children}</Context.Provider>;
 }
 function Copy({children,muted=false,size=15,weight="400"}:{children:ReactNode;muted?:boolean;size?:number;weight?:"400"|"600"|"700"}){const {colors}=useTheme();return <Text style={{color:muted?colors.border===paletteDark.border?paletteDark.muted:paletteLight.muted:colors.text,fontSize:size,fontWeight:weight,lineHeight:size*1.38}}>{children}</Text>}
 function Button({children,onPress,disabled=false,secondary=false}:{children:ReactNode;onPress:()=>void;disabled?:boolean;secondary?:boolean}){const {colors}=useTheme();return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({pressed})=>[styles.button,{backgroundColor:secondary?colors.card:"#6846c4",borderColor:secondary?colors.border:"#6846c4",opacity:disabled?.45:pressed?.75:1,transform:[{scale:pressed?.98:1}]}]}><Text style={{color:secondary?colors.text:"white",fontWeight:"600",textAlign:"center"}}>{children}</Text></Pressable>}
@@ -60,7 +166,7 @@ function Home({navigation}:BottomTabScreenProps<AppTabs,"Home">){
   const groups=groupBusinesses(a.slots.filter(s=>s.available)).slice(0,6);
   return <Screen heading="Life moves. Make time yours." kicker="WINTERFELL / YOUR TIME. YOUR KINGDOM."><FloatingHero/><Button onPress={()=>navigation.navigate("Explore",{businessQuery:"",discoveryRequest:Date.now()})}>Explore appointments</Button>{active&&<Panel><View style={styles.tokenHeader}><Copy muted size={12}>YOUR ACTIVE RESERVATION</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(active.token_number)}</Text></View></View><Copy weight="700" size={22}>{active.slot.service}</Copy><Copy>{active.slot.business} · {active.slot.professional}</Copy>{active.slot.branch_name&&<Copy>{active.slot.branch_name}</Copy>}<Copy>Booked {formatTime(active.slot.starts_at,active.slot.timezone)}</Copy><Copy muted>Estimated finish {formatTime(active.slot.estimated_finish,active.slot.timezone)}</Copy><Button secondary onPress={()=>navigation.navigate("My Token")}>View booking</Button></Panel>}{groups.length>0&&<><View style={styles.tokenHeader}><Copy size={22} weight="700">Discover your next visit</Copy><Copy muted size={12}>Swipe</Copy></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:12,paddingBottom:6}}>{groups.map(g=>{const s=g[0];return <Pressable key={s.tenant_id} accessibilityRole="button" accessibilityLabel={`Explore appointments for ${s.business}`} onPress={()=>navigation.navigate("Explore",{businessQuery:s.business,discoveryRequest:Date.now()})} style={({pressed})=>[styles.discoverCard,{backgroundColor:colors.card,borderColor:colors.border,opacity:pressed?.82:1}]}><CategoryArtwork category={s.category}/><Copy weight="700" size={17}>{s.business}</Copy><Copy muted size={12}>Next {formatTime(s.starts_at,s.timezone)}</Copy></Pressable>;})}</ScrollView></>}<Copy muted>Appointments are updated from the scheduling API. Estimated times are not guarantees.</Copy></Screen>;
 }
-function SignIn(){const a=useApp();const [email,setEmail]=useState("");const [code,setCode]=useState("");const [challenge,setChallenge]=useState("");const [register,setRegister]=useState(false);const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");if(a.session)return <Panel><Copy weight="700">Signed in</Copy><Button secondary onPress={()=>{const token=a.session?.access_token;a.setSession(null);if(token)void request(base,"/auth/logout",{method:"POST",token}).catch(()=>a.setError("Signed out locally; server session revocation could not be confirmed."));}}>Sign out</Button></Panel>;return <Panel><Copy weight="700" size={20}>{challenge?"Verify code":register?"Create an account":"Sign in"}</Copy>{challenge?<Field label="Six-digit verification code" value={code} onChange={setCode} keyboardType="number-pad"/>:<Field label="Email" value={email} onChange={setEmail} keyboardType="email-address"/>}<Button disabled={busy||(!challenge?!email:code.length!==6)} onPress={()=>{void(async()=>{setBusy(true);setMessage("");try{if(!base)throw new Error("Configure an approved API endpoint.");if(challenge){a.setSession(await request<Session>(base,"/auth/verify-otp",{method:"POST",body:{challenge_id:challenge,code}}));setChallenge("");setCode("");}else{const r=await request<{challenge_id:string}>(base,`/auth/${register?"register":"login"}`,{method:"POST",body:{channel:"email",identifier:email}});setChallenge(r.challenge_id);}}catch(e){setMessage(errorText(e));}finally{setBusy(false);}})();}}>{busy?"Working…":challenge?"Verify":"Request code"}</Button><Button secondary onPress={()=>{if(challenge){setChallenge("");setCode("");}else setRegister(v=>!v);}}>{challenge?"Use another email":register?"Use existing account":"Create account"}</Button>{message&&<Copy muted>{message}</Copy>}<Copy muted size={12}>Configured synthetic OTP in local development only. Real delivery is pending.</Copy></Panel>}
+function SignIn(){const a=useApp();const [email,setEmail]=useState("");const [code,setCode]=useState("");const [challenge,setChallenge]=useState("");const [register,setRegister]=useState(false);const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");if(a.restoreState==="checking")return <Panel><Copy>Checking your saved session…</Copy></Panel>;if(a.session)return <Panel><Copy weight="700">Signed in</Copy><Button secondary onPress={a.signOut}>Sign out</Button>{a.sessionNotice&&<Copy muted>{a.sessionNotice}</Copy>}</Panel>;return <Panel><Copy weight="700" size={20}>{challenge?"Verify code":register?"Create an account":"Sign in"}</Copy>{challenge?<Field label="Six-digit verification code" value={code} onChange={setCode} keyboardType="number-pad"/>:<Field label="Email" value={email} onChange={setEmail} keyboardType="email-address"/>}<Button disabled={busy||(!challenge?!email:code.length!==6)} onPress={()=>{void(async()=>{setBusy(true);setMessage("");try{if(!base)throw new Error("Configure an approved API endpoint.");if(challenge){a.setSession(await request<Session>(base,"/auth/verify-otp",{method:"POST",body:{challenge_id:challenge,code}}));setChallenge("");setCode("");}else{const r=await request<{challenge_id:string}>(base,`/auth/${register?"register":"login"}`,{method:"POST",body:{channel:"email",identifier:email}});setChallenge(r.challenge_id);}}catch(e){setMessage(errorText(e));}finally{setBusy(false);}})();}}>{busy?"Working…":challenge?"Verify":"Request code"}</Button><Button secondary onPress={()=>{if(challenge){setChallenge("");setCode("");}else setRegister(v=>!v);}}>{challenge?"Use another email":register?"Use existing account":"Create account"}</Button>{a.restoreState==="retry"&&<><Copy muted>Connect to verify your saved sign-in, or sign in again.</Copy><Button secondary disabled={busy} onPress={a.restoreSession}>Retry saved sign-in</Button></>}{a.sessionNotice&&<Copy muted>{a.sessionNotice}</Copy>}{message&&<Copy muted>{message}</Copy>}<Copy muted size={12}>Configured synthetic OTP in local development only. Real delivery is pending.</Copy></Panel>}
 function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   const a=useApp();const {colors}=useTheme();
   const [waitlistOpen,setWaitlistOpen]=useState(false);
@@ -223,7 +329,7 @@ function ProfileDependents({token}:{token:string}){
     </>}
   </Panel>;
 }
-function Profile(){const a=useApp();const token=a.session?.access_token;return <Screen heading="Your account" kicker="Profile"><SignIn/>{base&&token&&<ProfileDependents key={token} token={token}/>}<Copy muted>Sessions are held in memory during this development increment.</Copy></Screen>}
+function Profile(){const a=useApp();const token=a.session?.access_token;return <Screen heading="Your account" kicker="Profile"><SignIn/>{base&&token&&<ProfileDependents key={token} token={token}/>}<Copy muted>{Platform.OS==="web"?"Browser sessions are held in memory.":nativeVault.enabled?"Native devices use secure storage when available.":"This sign-in is held in memory. An approved HTTPS API is required for secure persistence."}</Copy></Screen>}
 function NavIcon({name,color}:{name:keyof AppTabs;color:string}){const circle={width:16,height:16,borderColor:color,borderWidth:2,borderRadius:8};if(name==="Explore")return <View style={{width:25,height:24,alignItems:"center",justifyContent:"center"}}><View style={circle}/><View style={{position:"absolute",bottom:1,right:2,width:8,height:2,backgroundColor:color,transform:[{rotate:"45deg"}]}}/></View>;if(name==="Home")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center"}}><View style={{width:14,height:14,borderLeftWidth:2,borderTopWidth:2,borderColor:color,transform:[{rotate:"45deg"}],position:"absolute",top:3}}/><View style={{width:16,height:11,borderWidth:2,borderTopWidth:0,borderColor:color,position:"absolute",bottom:2}}/></View>;if(name==="Profile")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center",gap:2}}><View style={{...circle,width:9,height:9}}/><View style={{width:17,height:9,borderWidth:2,borderColor:color,borderTopLeftRadius:10,borderTopRightRadius:10}}/></View>;if(name==="Notifications")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center",gap:2}}><View style={{width:15,height:14,borderWidth:2,borderColor:color,borderTopLeftRadius:9,borderTopRightRadius:9}}/><View style={{width:5,height:3,borderRadius:2,backgroundColor:color}}/></View>;return <View style={{width:20,height:14,borderWidth:2,borderColor:color,borderRadius:3,justifyContent:"center",alignItems:"center"}}><View style={{width:2,height:8,backgroundColor:color}}/></View>}
 export default function App(){const isDark=useColorScheme()!=="light";const palette=isDark?dark:light;const baseTheme=isDark?DarkTheme:DefaultTheme;const theme={...baseTheme,colors:{...baseTheme.colors,background:palette.background,border:palette.border,card:palette.surface,primary:palette.primary,text:palette.text}};return <SafeAreaProvider><StatusBar style={isDark?"light":"dark"}/><Store><NavigationContainer theme={theme}><Tab.Navigator screenOptions={({route})=>({headerShown:false,animation:"none",tabBarStyle:{backgroundColor:palette.surface,borderTopWidth:1,borderTopColor:palette.border,borderTopLeftRadius:22,borderTopRightRadius:22,elevation:8,paddingTop:5},tabBarActiveBackgroundColor:isDark?"#221a38":"#efe9fb",tabBarItemStyle:{borderRadius:15,marginHorizontal:2},tabBarInactiveTintColor:palette.muted,tabBarLabelStyle:{fontSize:11},tabBarIcon:({color})=><NavIcon name={route.name} color={color}/>})}><Tab.Screen name="Home" component={Home}/><Tab.Screen name="Explore" component={Explore}/><Tab.Screen name="My Token" component={MyToken}/><Tab.Screen name="Notifications" component={Notifications}/><Tab.Screen name="Profile" component={Profile}/></Tab.Navigator></NavigationContainer><BrandIntro/></Store></SafeAreaProvider>}
 const styles=StyleSheet.create({screen:{padding:20,paddingBottom:32,gap:20,width:"100%",maxWidth:860,alignSelf:"center"},stack:{gap:6},panel:{padding:16,borderWidth:1,borderRadius:24,gap:14},button:{minHeight:48,borderWidth:1,borderRadius:16,padding:12,alignItems:"center",justifyContent:"center"},input:{minHeight:46,padding:12,borderWidth:1,borderRadius:10},pill:{paddingVertical:10,paddingHorizontal:16,borderWidth:1,borderRadius:20},hero:{height:232,backgroundColor:"#211733",borderRadius:24,overflow:"hidden",justifyContent:"center",alignItems:"center"},orbit:{width:200,height:200,borderRadius:100,borderWidth:1,borderColor:"#8c65cb55",position:"absolute",left:-50,top:-45},heroTicket:{backgroundColor:"#33234e",borderWidth:1,borderColor:"#a78bfa88",padding:20,borderRadius:19,width:"78%",gap:12},heroLabel:{fontSize:11,letterSpacing:1.2,color:"#cfbdf6"},heroHeadline:{fontSize:28,fontWeight:"700",color:"#fff"},track:{height:4,backgroundColor:"#52436b",borderRadius:3},trackFill:{height:4,width:"70%",backgroundColor:"#b795ff",borderRadius:3},art:{height:184,borderRadius:16,overflow:"hidden",justifyContent:"flex-end",backgroundColor:"#211733"},artLabel:{alignSelf:"flex-start",margin:10,paddingHorizontal:10,paddingVertical:6,borderRadius:12,backgroundColor:"#151321dd"},tokenHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:8},tokenBadge:{paddingVertical:7,paddingHorizontal:12,borderRadius:12,backgroundColor:"#6846c4"},tokenBadgeText:{color:"#fff",fontWeight:"700",letterSpacing:1},discoverCard:{width:246,padding:12,borderWidth:1,borderRadius:20,gap:8},professional:{width:148,padding:12,borderWidth:1,borderRadius:16,gap:7},avatar:{width:40,height:40,borderRadius:20,alignItems:"center",justifyContent:"center",backgroundColor:"#6846c4"},backdrop:{flex:1,backgroundColor:"#0008",justifyContent:"flex-end"},sheet:{maxHeight:"92%",borderTopLeftRadius:24,borderTopRightRadius:24},handle:{height:4,width:38,borderRadius:3,alignSelf:"center",backgroundColor:"#88839a"}});

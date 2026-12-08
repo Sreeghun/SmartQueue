@@ -38,6 +38,24 @@ Source: the owner's WINTERFELL Master Project Instructions and Implementation Ha
 
 The guarded staff walk-in flow is implemented for explicitly reserved capacity: assigned counters can call the oldest waiter and the existing booking lifecycle handles service. The counter-role workspace is scoped to assigned stations. A bounded missed-call flow now supports a same-day, same-number rejoin. Per-service appointment-only, walk-ins-only and hybrid policies are implemented; walk-ins-only still requires explicit staffed reserved capacity. Configurable rejoin rules and automatic allocation without preconfigured reserves remain open. A live Chrome test decoded the attendee QR, followed the private status link and observed cancellation. The kiosk intake runs against the same queue and requires a separate explicit, revocable grant. A read-only waiting-room display is available through time-limited, revocable links. This list supplements the existing product specs; it does not replace any of the owner's detailed requirements.
 
+## December 8 integrated evidence
+
+The older handover notes above are historical, not the current checkout status.
+These checkpoints add evidence without removing any approved requirement.
+
+| Track | Integrated evidence | Remaining acceptance |
+|---|---|---|
+| 01 Authentication | Native SecureStore implementation with HTTPS-origin binding and server validation on restore: d71b256. Unit tests, strict lint and type checks passed. Web session storage remains in memory for the Expo export. | Installed-device cold start and revocation/backup checks, recovery, privileged MFA/step-up and verification. |
+| 02 Media | 0ca09a4 and 2f5a0e4 add fail-closed private processing, local ClamAV protocol adapter and hardened JPEG/PNG handling. The combined suite passed with real Pillow decoding and a synthetic scanner peer. | A real malware engine, isolation/deployment acceptance, upload ownership and authorization, moderation, gallery and controlled publication. No public upload is on. |
+| 03 Scheduling | d5b2d38 implements bounded group request validation and attendee-overlap policy; its three focused tests pass. Existing single-dependent and resource-aware scheduling are verified. | Group booking is not complete until the transaction, private receipt, cancellation/rescheduling, concurrency and both clients are verified. |
+| 04 Queue | b4146f3 and e2f8cdc add private appointment QR generation and transactional staff check-in. Real Chrome/API/PostgreSQL tests verified web and Expo web display, decoding and check-in; the web test rejects reuse. | Physical camera/printer and native acceptance; configurable fairness/grace, broader deterministic recovery and capacity policies. |
+| 05 Discovery | 524e31b adds a dedicated public business profile with ratings and available appointments. Two unit and two Chrome fixture tests passed. | Discovery links and proof/credential, professional/branch details, maps/routing, price/currency and review moderation; real-data profile browser acceptance. |
+| Continuous performance | eacd391 applies bounded admission. On 100 simultaneous synthetic localhost requests, a before/after trial went from 99 timeouts to zero unexpected errors and 20 unique confirmed bookings. Read p95: 657.2 ms; booking p95: 1130.7 ms. | Both latency targets remain unmet; repeat on the final integrated revision and measure from representative environments. See [mixed-load baseline](phase-1-mixed-load-baseline.md). |
+
+Phase 1 is not complete. No production deployment, real providers, or production
+database migrations were used for the verification above.
+
+
 ## Mandatory cross-phase gates
 
 - **Security:** server-side role, ownership and tenant enforcement, least privilege, MFA privileged roles, session controls, encryption and secrets outside repo, SQL/XSS/CSRF/command/path/prompt injection protection, malicious upload quarantine, dependency/secret scanning, abuse/rate limits, replay protection, concurrency, payment integrity and redacted logs. Review each increment; no weakened tests or insecure shortcuts. Independent penetration testing before production.

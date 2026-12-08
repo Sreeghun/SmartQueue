@@ -579,7 +579,7 @@ def configure_schedule() -> None:
                            allow_methods=["GET", "POST", "PATCH"],
                            allow_headers=["Authorization", "Content-Type", "X-Tenant-ID", "Idempotency-Key",
                                           WEB_HEADER, SESSION_HEADER],
-                           allow_credentials=True, expose_headers=["Retry-After"])
+                           allow_credentials=True, expose_headers=["Retry-After", "X-Media-Preview-Token"])
     from .appointment_closures import install_appointment_closure_routes
     from .appointment_offers import install_appointment_offer_routes
     from .appointment_recovery import install_appointment_recovery_routes
@@ -591,6 +591,7 @@ def configure_schedule() -> None:
     from .live_queue_api import install_live_queue_routes
     from .locations_api import install_location_routes
     from .media_intake_api import install_media_intake_routes
+    from .media_review_api import install_private_media_review_routes
     from .service_mode_api import install_service_mode_routes
     from .staff_api import install_staff_routes
     from .ticket_reference_api import install_ticket_reference_routes
@@ -607,6 +608,7 @@ def configure_schedule() -> None:
     install_live_queue_routes(app)
     install_location_routes(app)
     install_media_intake_routes(app)
+    install_private_media_review_routes(app)
     install_service_mode_routes(app)
     install_waiting_room_routes(app)
     install_kiosk_routes(app)

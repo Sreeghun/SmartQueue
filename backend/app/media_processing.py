@@ -81,10 +81,10 @@ def _plain_file(info: os.stat_result) -> bool:
     )
 
 
-def _read_private(store: MediaQuarantine, item: QuarantinedMedia) -> bytes:
+def _read_private(store: MediaQuarantine, item: QuarantinedMedia, *, ceiling: int = MAX_BYTES) -> bytes:
     """Read one bounded snapshot; never give scanners or decoders a file path."""
     # The object handle must come from a trusted job/record, not a tenant request.
-    if not re.fullmatch(r"[a-f0-9]{48}", item.object_id) or not 0 < item.byte_count <= MAX_BYTES:
+    if not re.fullmatch(r"[a-f0-9]{48}", item.object_id) or not 0 < item.byte_count <= ceiling:
         raise ProcessingError("Invalid quarantine object handle.")
     directory = store._open_directory()
     try:

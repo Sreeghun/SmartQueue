@@ -655,6 +655,7 @@ class BusinessMediaProcessing(Base):
             name="fk_media_processing_tenant_original",
         ),
         UniqueConstraint("artifact_object_id", name="uq_media_processing_artifact"),
+        UniqueConstraint("tenant_id", "media_id", "claim_id", name="uq_media_processing_receipt"),
         CheckConstraint("artifact_object_id ~ '^[a-f0-9]{48}$'", name="ck_media_processing_object"),
         CheckConstraint("charged_bytes BETWEEN 0 AND 4194304", name="ck_media_processing_size"),
         CheckConstraint(
@@ -681,3 +682,29 @@ class BusinessMediaProcessing(Base):
     failure_reason: Mapped[str | None] = mapped_column(String(24))
     claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BusinessMediaReview(Base):
+    __tablename__ = "business_media_reviews"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "media_id", "claim_id"],
+            ["business_media_processing.tenant_id", "business_media_processing.media_id",
+             "business_media_processing.claim_id"],
+            name="fk_media_review_receipt",
+        ),
+        ForeignKeyConstraint(["tenant_id", "reviewed_by"], ["tenant_memberships.tenant_id", "tenant_memberships.user_id"]),
+        CheckConstraint(
+            "(revision = 1 AND decision IN ('approve', 'reject')) OR (revision = 2 AND decision = 'revoke')",
+            name="ck_media_review_decision",
+        ),
+        CheckConstraint("artifact_sha256 ~ '^[a-f0-9]{64}$'", name="ck_media_review_digest"),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    media_id: Mapped[UUID] = mapped_column(primary_key=True)
+    revision: Mapped[int] = mapped_column(primary_key=True)
+    claim_id: Mapped[UUID] = mapped_column()
+    reviewed_by: Mapped[UUID] = mapped_column()
+    decision: Mapped[str] = mapped_column(String(8))
+    artifact_sha256: Mapped[str] = mapped_column(String(64))
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

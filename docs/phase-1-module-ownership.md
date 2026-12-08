@@ -28,3 +28,5 @@ This handoff was used for the three UI patches. Public profile and waiting-room 
 Current assignments: [five independently owned ChatGPT modules](phase-1-parallel-handoff.md). The precise ownership table there supersedes the historical handoff above; ZUKO owns integration and does not edit those paths during parallel implementation.
 
 All five December 8 ChatGPT patch candidates were returned and the scoped integration is complete. The historical assignments stay in phase-1-parallel-handoff.md for review; ZUKO resumes maintenance after integration until any new handoff explicitly claims a path.
+
+Next independent assignments (pending delivery): [contextual booking links and recovery-to-proposal](phase-1-followup-ownership.md). ZUKO retains all other paths.

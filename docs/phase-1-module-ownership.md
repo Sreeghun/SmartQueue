@@ -24,3 +24,5 @@ This handoff was used for the three UI patches. Public profile and waiting-room 
 - Finish the public discovery and profiles workflow (verification, approved pricing, routing and moderation) and premium accessible UX, with no invented data.
 - Close timezone correctness, cross-surface integration, physical phone/device verification when resumed (printer is out of scope), and consolidated security and regression tests.
 - Keep performance acceptance open: ordinary reads p95 below 500 ms and bookings p95 below 1000 ms under agreed representative load, no duplicate bookings and the documented error-rate target. Do not sign off merely because localized tests pass.
+
+Current assignments: [five independently owned ChatGPT modules](phase-1-parallel-handoff.md). The precise ownership table there supersedes the historical handoff above; ZUKO owns integration and does not edit those paths during parallel implementation.

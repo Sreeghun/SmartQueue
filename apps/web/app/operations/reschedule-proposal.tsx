@@ -6,34 +6,40 @@ import type {Booking,Session,Slot} from "../../lib/schedule-api";
 import {CalendarSelectionPreview} from "./calendar-selection";
 import {currentCalendarCandidate} from "./calendar-selection-model";
 import type {CalendarSelection} from "./calendar-selection-model";
+import {replacementMatchesRecovery,recoveryDay} from "./recovery-proposal-selection";
+import type {RecoveryProposalSelection} from "./recovery-proposal-selection";
 
 type Proposal={id:string;booking_id:string;current:Slot;replacement:Slot;expires_at:string;status:string};
 
-export function RescheduleProposalAction({booking,tenant,session,disabled,onExpired}:{
+export function RescheduleProposalAction({booking,tenant,session,disabled,onExpired,recovery,onRecoveryClose}:{
   booking:Booking;tenant:string;session:Session;disabled:boolean;onExpired:()=>void;
+  recovery?:RecoveryProposalSelection|null;onRecoveryClose?:()=>void;
 }){
   const [open,setOpen]=useState(false);
   const [sent,setSent]=useState("");
+  const close=()=>{setOpen(false);onRecoveryClose?.();};
   return <>
-    <button type="button" className="sq-outline" disabled={disabled} onClick={()=>{setSent("");setOpen(true);}}>
+    <button type="button" className="sq-outline" disabled={disabled||Boolean(recovery)} onClick={()=>{setSent("");setOpen(true);}}>
       Propose a new time
     </button>
     {sent&&<p role="status" className="sq-positive">{sent}</p>}
-    {open&&<ProposalDialog key={JSON.stringify([tenant,session.session_id,booking.id,booking.version])} booking={booking} tenant={tenant} session={session}
-      onClose={()=>setOpen(false)} onExpired={onExpired} onSent={result=>{
-        setOpen(false);
+    {(open||recovery)&&<ProposalDialog key={JSON.stringify([tenant,session.session_id,booking.id,booking.version,recovery?.slotId,recovery?.receivedAt])} booking={booking} tenant={tenant} session={session}
+      recovery={recovery} disabled={disabled} onClose={close} onExpired={onExpired} onSent={result=>{
+        close();
         setSent("Proposal sent for "+formatTime(result.replacement.starts_at,result.replacement.timezone)+
           ". The original booking stays confirmed until the customer accepts.");
       }}/>}
   </>;
 }
 
-function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent}:{
+function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,recovery,disabled}:{
   booking:Booking;tenant:string;session:Session;onClose:()=>void;onExpired:()=>void;onSent:(proposal:Proposal)=>void;
+  recovery?:RecoveryProposalSelection|null;disabled:boolean;
 }){
   const current=booking.slot;
   const [today]=useState(()=>localDate(new Date().toISOString(),current.timezone));
-  const [day,setDay]=useState(()=>localDate(current.starts_at,current.timezone));
+  const [day,setDay]=useState(()=>recovery?.day??localDate(current.starts_at,current.timezone));
+  const [expired,setExpired]=useState(()=>Boolean(recovery&&recovery.expiresAt<=Date.now()));
   const [selection,setSelection]=useState<CalendarSelection|null>(null);
   const [snapshot,setSnapshot]=useState<{day:string;revision:number;slots:Slot[];error:string}|null>(null);
   const [revision,setRevision]=useState(0);
@@ -51,48 +57,84 @@ function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent}:{
     return()=>{dialog?.close();write.current?.abort();};
   },[]);
   useEffect(()=>{
-    if(!day||day<today)return;
+    if(!recovery)return;
+    const timer=setTimeout(()=>{setExpired(true);setSelection(null);},Math.max(0,recovery.expiresAt-Date.now()));
+    return()=>clearTimeout(timer);
+  },[recovery]);
+  useEffect(()=>{
+    if(!day||day<today||expired)return;
     const controller=new AbortController();
     const path=catalogDayPath(tenant,day)+"&"+new URLSearchParams({service:serviceText});
     void request<Slot[]>(apiBase,path,{signal:controller.signal}).then(rows=>{
       if(controller.signal.aborted)return;
       setSnapshot({day,revision,error:"",slots:rows.filter(slot=>slot.tenant_id===tenant&&slot.id!==originalId&&
-        slot.allocation==="appointment"&&slot.published&&slot.available&&serviceKey(slot)===service)});
+        slot.allocation==="appointment"&&slot.published===true&&slot.available===true&&serviceKey(slot)===service&&
+        slot.timezone===current.timezone&&recoveryDay(slot.starts_at,current.timezone)===day&&Date.parse(slot.starts_at)>Date.now()&&
+        (!recovery||replacementMatchesRecovery(slot,recovery,booking,Date.now())))});
     }).catch(e=>{
       if(!controller.signal.aborted)setSnapshot({day,revision,slots:[],error:e instanceof Error?e.message:"Could not load replacement times."});
     });
     return()=>controller.abort();
-  },[day,today,revision,tenant,originalId,service,serviceText]);
+  },[day,today,revision,tenant,originalId,service,serviceText,current.timezone,recovery,booking,expired]);
 
-  const loaded=snapshot?.day===day&&snapshot.revision===revision?snapshot:null;
+  const loaded=!expired&&snapshot?.day===day&&snapshot.revision===revision?snapshot:null;
   const source={id:booking.id,version:booking.version,label:formatTime(current.starts_at,current.timezone)};
   // The catalog has opaque slot IDs but no version field. This revision scopes
   // the review to the loaded UI snapshot; the server still validates the slot.
-  const candidates=loaded?.slots.map(slot=>({id:slot.id,revision:JSON.stringify([day,revision]),
+  const candidates=loaded?.slots.map(slot=>({id:slot.id,revision:JSON.stringify(recovery?
+    [day,revision,slot.id,slot.starts_at,slot.professional_id,slot.professional,slot.branch_name,slot.service_id,slot.service]:[day,revision]),
     label:formatTime(slot.starts_at,slot.timezone)+" · "+slot.professional+(slot.branch_name?" · "+slot.branch_name:""),
     selectable:true}))??[];
   const reviewed=currentCalendarCandidate(source,candidates,selection);
   const selected=loaded?.slots.find(slot=>slot.id===reviewed?.id);
-  const validDay=Boolean(day&&day>=today);
+  const validDay=Boolean(day&&day>=today&&!expired);
 
   async function submit(){
-    if(!selected||write.current)return;
+    if(!selected||write.current||disabled||expired||!session.can_use_operations||!(Date.parse(session.expires_at)>Date.now()))return;
+    if(recovery&&(recovery.tenant!==tenant||recovery.sessionRef!==session.session_id||
+      !replacementMatchesRecovery(selected,recovery,booking,Date.now()))){
+      setExpired(true);setSelection(null);setError("This recovery suggestion expired or changed. Close and check alternatives again.");return;
+    }
     if(Date.parse(current.starts_at)<=Date.now()||Date.parse(selected.starts_at)<=Date.now()){
       setError("An appointment time has passed. Reload available times.");return;
     }
     const body={slot_id:selected.id,expected_version:booking.version};
     const signature=JSON.stringify(body);
-    if(idempotency.current?.signature!==signature)idempotency.current={signature,key:crypto.randomUUID()};
+    const retrying=idempotency.current?.signature===signature;
+    if(!retrying)idempotency.current={signature,key:crypto.randomUUID()};
+    const attempt=idempotency.current;
+    if(!attempt)return;
     const controller=new AbortController();write.current=controller;setBusy(true);setError("");
+    let postStarted=false;
     try{
+      if(recovery&&!retrying){
+        const rows=await request<Slot[]>(apiBase,catalogDayPath(tenant,day)+"&"+new URLSearchParams({service:serviceText}),{signal:controller.signal});
+        if(controller.signal.aborted)return;
+        const matches=rows.filter(row=>row.id===selected.id);
+        if(matches.length!==1||!replacementMatchesRecovery(matches[0],recovery,booking,Date.now())||
+          matches[0].professional!==selected.professional||matches[0].branch_name!==selected.branch_name||
+          matches[0].professional_id!==selected.professional_id||matches[0].service!==selected.service){
+          idempotency.current=null;setSelection(null);setRevision(n=>n+1);
+          setError("The reviewed replacement is no longer available or changed. Review fresh availability before sending.");return;
+        }
+      }
+      if(controller.signal.aborted)return;
+      postStarted=true;
       const proposal=await request<Proposal>(apiBase,"/schedule/reception-bookings/"+encodeURIComponent(booking.id)+"/proposals",{
-        method:"POST",tenant,sessionRef:session.session_id,key:idempotency.current.key,body,signal:controller.signal,
+        method:"POST",tenant,sessionRef:session.session_id,key:attempt.key,body,signal:controller.signal,
       });
       if(!controller.signal.aborted)onSent(proposal);
     }catch(e){
       if(controller.signal.aborted)return;
+      if(!postStarted&&!retrying)idempotency.current=null;
       if(e instanceof ApiFailure&&e.status===401){onExpired();onClose();return;}
+      if(recovery&&e instanceof ApiFailure&&([403,404].includes(e.status)||(e.status===409&&e.code!=="SLOT_UNAVAILABLE"))){
+        setExpired(true);setSelection(null);
+      }
       if(e instanceof ApiFailure&&e.code==="SLOT_UNAVAILABLE"){
+        // A definitive slot conflict is not an ambiguous transport failure.
+        // Recovery must be freshly reviewed before another attempt.
+        if(recovery)idempotency.current=null;
         setSelection(null);
         setRevision(n=>n+1);
       }
@@ -110,19 +152,21 @@ function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent}:{
       <h2 id="wf-propose-heading">Propose a new time</h2>
       <p>{tokenLabel(booking.token_number)} · {current.service} · {formatTime(current.starts_at,current.timezone)}</p>
       <p>Only the customer can accept this proposal. Their current booking stays confirmed. The new time is not held and will be checked again when they accept.</p>
+      {recovery&&<p>Recovery suggestion · Review the freshly checked replacement before sending. No appointment has moved.</p>}
+      {expired&&<p role="alert" className="sq-error">Recovery suggestion expired or changed. Close this proposal and check alternatives again.</p>}
       <form className="sq-form" onSubmit={event=>{event.preventDefault();void submit();}}>
-        <label>New appointment date ({current.timezone})<input type="date" min={today} required value={day} disabled={busy}
+        <label>New appointment date ({current.timezone})<input type="date" min={today} required value={day} disabled={busy||Boolean(recovery)||disabled}
           onChange={event=>{setDay(event.target.value);setSelection(null);setRevision(n=>n+1);setError("");}}/></label>
         {validDay&&!loaded&&<p role="status">Loading replacement times.</p>}
         {loaded?.error&&<>
           <p role="alert" className="sq-error">{loaded.error}</p>
           <button type="button" className="sq-outline" onClick={()=>{setSelection(null);setRevision(n=>n+1);}}>Retry availability</button>
         </>}
-        {loaded&&!loaded.error&&loaded.slots.length===0&&<p>No available times for this service on that date. Choose another date.</p>}
+        {loaded&&!loaded.error&&loaded.slots.length===0&&<p>{recovery?"The suggested replacement is no longer available. Close and check alternatives again.":"No available times for this service on that date. Choose another date."}</p>}
         {loaded&&loaded.slots.length>0&&<CalendarSelectionPreview key={JSON.stringify([day,revision])}
-          source={source} candidates={candidates} disabled={busy} onReview={next=>{setSelection(next);setError("");}}/>}
+          source={source} candidates={candidates} disabled={busy||disabled||expired} onReview={next=>{setSelection(next);setError("");}}/>}
         {error&&<p role="alert" className="sq-error">{error}</p>}
-        <button type="submit" className="sq-primary" disabled={busy||!selected}>{busy?"Sending...":"Send proposal to customer"}</button>
+        <button type="submit" className="sq-primary" disabled={busy||disabled||expired||!selected}>{busy?"Sending...":"Send proposal to customer"}</button>
         <button type="button" className="sq-outline" disabled={busy} onClick={onClose}>Cancel proposal</button>
       </form>
     </section>

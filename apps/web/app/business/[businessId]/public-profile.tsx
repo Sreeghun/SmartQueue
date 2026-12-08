@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { apiBase, ApiFailure, formatTime, request } from "../../../lib/schedule-api";
 import type { Slot } from "../../../lib/schedule-api";
 import { BusinessArt } from "../../book/visuals";
+import { profileBookingHref } from "../../book/profile-booking-context";
 import { availabilityLifetime, branchPath, branchesPath, professionalComparison, professionalAppointments, professionalPath, profilePaths, publishedAppointments, visibleBranches } from "./profile-data";
 import styles from "./public-profile.module.css";
 
@@ -50,7 +51,7 @@ function AppointmentTimes({slots,showBranch=false}:{slots:Slot[];showBranch?:boo
   </ul>;
 }
 
-function Appointments({businessId,path}:{businessId:string;path:string}){
+function Appointments({businessId,path,timezone}:{businessId:string;path:string;timezone:string}){
   const {result,retry}=usePublicData<Slot[]>(path,true);
   const slots=result.phase==="ready"?publishedAppointments(result.data,businessId,result.receivedAt):[];
   const professionals=result.phase==="ready"?professionalComparison(result.data,businessId,result.receivedAt):[];
@@ -76,7 +77,7 @@ function Appointments({businessId,path}:{businessId:string;path:string}){
     </nav>}
     {slots.length>0&&<p className={styles.muted}>Showing {Math.min(slots.length,6)} of {slots.length} available {slots.length===1?"time":"times"} in this preview.</p>}
     <AppointmentTimes slots={slots} showBranch/>
-    <Link className="sq-primary" href="/book#discover">Go to appointment booking</Link>
+    <Link className="sq-primary" href={result.phase==="ready"?profileBookingHref(result.data,businessId,timezone,result.receivedAt,{},result.receivedAt):"/book#discover"}>Go to appointment booking</Link>
   </section>;
 }
 
@@ -128,7 +129,7 @@ export function BusinessProfile({businessId}:{businessId:string}){
           <p className={styles.description}>{data.description||"No business description has been provided."}</p>
         </section>
         <BranchDirectory businessId={businessId}/>
-        <Appointments businessId={businessId} path={paths.appointments}/>
+        <Appointments businessId={businessId} path={paths.appointments} timezone={data.timezone}/>
       </>}
   </ProfileShell>;
 }
@@ -183,7 +184,7 @@ function ProfessionalAvailability({business,professionalId,path}:{business:Profi
       <h2>Upcoming published times</h2>
       <p className={styles.muted}>A preview of appointments, not a complete schedule or a claim of verified credentials.</p>
       <AppointmentTimes slots={slots} showBranch/>
-      <Link className="sq-primary" href="/book#discover">Go to appointment booking</Link>
+      <Link className="sq-primary" href={result.phase==="ready"?profileBookingHref(result.data,business.id,business.timezone,result.receivedAt,{professional:professionalId},result.receivedAt):"/book#discover"}>Go to appointment booking</Link>
     </section>
   </>;
 }
@@ -248,7 +249,6 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
     <p><strong>Next published appointment: </strong><time dateTime={branch.next_appointment}>{formatTime(branch.next_appointment,branch.timezone)}</time></p>
     <p className={styles.muted}>Availability can change. No street address or directions have been verified for this branch.</p>
     <BranchAppointments business={business} branch={branch}/>
-    <Link className="sq-primary" href="/book#discover">Go to appointment booking</Link>
   </section>;
 }
 
@@ -256,7 +256,7 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
 function BranchAppointments({business,branch}:{business:Profile;branch:PublicBranch}){
   const {result,retry}=usePublicData<Slot[]>(profilePaths(business.id).appointments,true);
   const slots=result.phase==="ready"?publishedAppointments(result.data,business.id,result.receivedAt)
-    .filter(slot=>slot.branch_name===branch.name).map(slot=>({...slot,timezone:branch.timezone})):[];
+    .filter(slot=>slot.branch_name===branch.name):[];
   return <div className={styles.branchPreview}>
     <h2>Professionals and services at this branch</h2>
     <p className={styles.muted}>Only appointments in the first 20 available business times are included here, shown in the branch timezone. This is not a complete branch schedule.</p>
@@ -265,6 +265,7 @@ function BranchAppointments({business,branch}:{business:Profile;branch:PublicBra
       <p role="status">Branch appointment preview unavailable or expired.</p><button type="button" className="sq-outline" onClick={retry}>Refresh branch appointments</button>
     </>:null}
     {result.phase==="ready"&&!slots.length&&<p role="status">No matching branch times in this limited preview. Check booking for more availability.</p>}
-    <AppointmentTimes slots={slots}/>
+    <AppointmentTimes slots={slots.map(slot=>({...slot,timezone:branch.timezone}))}/>
+    <Link className="sq-primary" href={result.phase==="ready"?profileBookingHref(result.data,business.id,business.timezone,result.receivedAt,{branch:branch.name},result.receivedAt):"/book#discover"}>Go to appointment booking</Link>
   </div>;
 }

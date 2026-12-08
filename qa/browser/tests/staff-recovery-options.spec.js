@@ -56,6 +56,7 @@ test('staff can review ranked recovery suggestions without mutating a reservatio
   await modal.getByRole('button',{name:'Check alternatives'}).click();
   await expect(modal.getByRole('alert')).toContainText('This reservation changed');
   await expect(modal.getByRole('list',{name:'Suggested appointments'})).toHaveCount(0);
+  await expect(modal.getByRole('button',{name:'Review as proposal'})).toHaveCount(0);
   await modal.getByLabel('Reason for recovery').selectOption('staff_absence');
   await modal.getByRole('button',{name:'Check alternatives'}).click();
   const ranked=modal.getByRole('list',{name:'Suggested appointments'});
@@ -63,6 +64,8 @@ test('staff can review ranked recovery suggestions without mutating a reservatio
   await expect(modal.getByText(/Only other active professionals/)).toBeVisible();
   await expect(ranked.getByText(/Estimated within the deadline/)).toBeVisible();
   await expect(ranked.getByRole('listitem').last()).toContainText('The deadline is tight.');
+  await expect(ranked.getByRole('button',{name:'Review as proposal'})).toHaveCount(2);
+  expect(writes).toEqual([]);
   await modal.getByLabel('Reason for recovery').selectOption('equipment_failure');
   await expect(ranked).toHaveCount(0);
   await modal.getByRole('button',{name:'Check alternatives'}).click();

@@ -4,6 +4,8 @@ import {useEffect,useId,useRef,useState} from "react";
 import type {FormEvent} from "react";
 import {ApiFailure,apiBase,formatTime,request,tokenLabel} from "../../lib/schedule-api";
 import type {Booking,Session} from "../../lib/schedule-api";
+import {makeRecoverySelection} from "./recovery-proposal-selection";
+import type {RecoveryProposalSelection} from "./recovery-proposal-selection";
 
 const causes={
   delay:"Service delay",
@@ -24,7 +26,8 @@ type Option={
 };
 type Suggestions={booking_id:string;expected_version:number;options:Option[]};
 type Props={
-  booking:Booking;tenant:string;session:Session;disabled?:boolean;onExpired:()=>void;
+  booking:Booking;tenant:string;timezone:string;session:Session;disabled?:boolean;onExpired:()=>void;
+  onReview:(selection:RecoveryProposalSelection)=>boolean;
 };
 
 export function RecoveryOptionsAction(props:Props){
@@ -47,7 +50,7 @@ function RecoveryTrigger({disabled,...props}:Props){
   </>;
 }
 
-function RecoveryDialog({booking,tenant,session,onExpired,onClose}:Props&{onClose:()=>void}){
+function RecoveryDialog({booking,tenant,timezone,session,onExpired,onClose,onReview}:Props&{onClose:()=>void}){
   const heading=useId();
   const dialog=useRef<HTMLDialogElement>(null);
   const pending=useRef<AbortController|null>(null);
@@ -55,6 +58,7 @@ function RecoveryDialog({booking,tenant,session,onExpired,onClose}:Props&{onClos
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
   const [options,setOptions]=useState<Option[]|null>(null);
+  const [receivedAt,setReceivedAt]=useState(0);
   const current=booking.slot;
   useEffect(()=>{
     const element=dialog.current;
@@ -62,13 +66,20 @@ function RecoveryDialog({booking,tenant,session,onExpired,onClose}:Props&{onClos
     return()=>{pending.current?.abort();element?.close();};
   },[]);
 
+  useEffect(()=>{
+    if(!receivedAt)return;
+    const timer=setTimeout(()=>{
+      setOptions(null);setError("Recovery suggestions expired. Check alternatives again.");
+    },Math.max(0,receivedAt+60_000-Date.now()));
+    return()=>clearTimeout(timer);
+  },[receivedAt]);
   function changeCause(value:Cause){
     pending.current?.abort();
     pending.current=null;
     setCause(value);
     setLoading(false);
     setError("");
-    setOptions(null);
+    setOptions(null);setReceivedAt(0);
   }
 
   async function lookup(event:FormEvent<HTMLFormElement>){
@@ -77,7 +88,7 @@ function RecoveryDialog({booking,tenant,session,onExpired,onClose}:Props&{onClos
     const controller=new AbortController();
     pending.current=controller;
     setLoading(true);
-    setOptions(null);
+    setOptions(null);setReceivedAt(0);
     setError("");
     try{
       const query=new URLSearchParams({cause,limit:"5"});
@@ -91,6 +102,7 @@ function RecoveryDialog({booking,tenant,session,onExpired,onClose}:Props&{onClos
         return;
       }
       const now=Date.now();
+      setReceivedAt(now);
       setOptions(reply.options.slice(0,5).filter(item=>Date.parse(item.starts_at)>now));
     }catch(e){
       if(controller.signal.aborted)return;
@@ -114,7 +126,7 @@ function RecoveryDialog({booking,tenant,session,onExpired,onClose}:Props&{onClos
     <section className="sq-section">
       <h2 id={heading}>Recovery options</h2>
       <p>{tokenLabel(booking.token_number)} · {current.service} · {formatTime(current.starts_at,current.timezone)}</p>
-      <p>These suggestions do not hold a slot or change the current booking. To offer a new time, use the separate proposal action. The customer must accept it.</p>
+      <p>These suggestions do not hold a slot or change the current booking. Review a suggestion as a proposal to check availability again. The customer must accept it.</p>
       <form className="sq-form" onSubmit={event=>void lookup(event)}>
         <label>Reason for recovery<select value={cause} onChange={event=>changeCause(event.target.value as Cause)}>
           {Object.entries(causes).map(([value,label])=><option key={value} value={value}>{label}</option>)}
@@ -135,6 +147,13 @@ function RecoveryDialog({booking,tenant,session,onExpired,onClose}:Props&{onClos
           {option.deadline_risk==="none"&&<p>No finish-by deadline specified.</p>}
           {option.deadline_risk==="at_risk"&&<p className="sq-error">Estimated finish exceeds the deadline.</p>}
           {option.deadline_risk==="tight"&&<p className="sq-error">The deadline is tight.</p>}
+          <button type="button" className="sq-outline" onClick={()=>{
+            const selection=makeRecoverySelection(booking,tenant,session.session_id,timezone,option,receivedAt,Date.now());
+            if(!selection||!onReview(selection)){
+              setOptions(null);setError("This suggestion expired or the reservation or staff access changed. Check alternatives again.");return;
+            }
+            onClose();
+          }}>Review as proposal</button>
         </li>)}
       </ol>}
     </section>

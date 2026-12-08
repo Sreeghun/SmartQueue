@@ -62,3 +62,7 @@ When the selected day has more than one location choice, the customer availabili
 ## Appointment QR check-in
 
 My bookings offers a five-minute QR and selectable text code for the current business day. In Business Workspace → Reception, staff scan into the code field or paste the text, review the appointment reference, service and time, and confirm. Reservations still offers manual check-in.
+
+## Group appointments
+
+Web booking and mobile Explore let a signed-in customer collect two to five appointments from one business and choose the attendee for each time. The review shows each service and location, estimated group finish with buffers, and any finish-by risk. Confirmation applies to the entire selection. Private receipts are available under My bookings on web and My Token on mobile. Existing appointment controls change one appointment at a time.

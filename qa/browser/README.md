@@ -13,3 +13,24 @@ production web build is in a separate worktree.
 The suite exercises the synthetic queue shell, including keyboard focus,
 search, unauthorized mock feedback, reduced motion and theme switching on a
 narrow viewport.
+
+## Group booking
+
+The web mock scenario runs with the regular browser suite, or with
+`npm test -- group-booking.spec.js --workers=1` from `qa/browser`.
+For the mobile layout, first export Expo web from `apps/mobile` with
+`npx expo export --platform web --output-dir ../../.m1-local/phase1-group-mobile-export`.
+Then run `npm test -- --config=playwright.mobile.config.js --workers=1` from
+`qa/browser`. These scenarios label synthetic API responses as mocks.
+
+The real HTTP scenarios require an isolated loopback PostgreSQL database named
+`smartqueue_test` with `python -m alembic upgrade head` applied from `backend`.
+Run the test API in `SMARTQUEUE_ENV=test` with a temporary test-only signing
+secret, `SMARTQUEUE_ENABLE_MOCK_OTP=true`, and
+`SMARTQUEUE_MOCK_OTP_CODE=640625`. The web run uses API port `8198` and
+web test origin `https://winterfell.test`. Set `SMARTQUEUE_GROUP_API_PORT` for
+a different web test API port. The Expo web run uses API port
+`8199`. Set `SMARTQUEUE_ACTUAL_GROUP_BOOKING=1`, then select
+`actual-group-booking.spec.js` with the corresponding Playwright config.
+Use fresh fixture databases or run the clients in sequence. The browser harness
+forwards the test requests to that API and seeds synthetic accounts and slots.

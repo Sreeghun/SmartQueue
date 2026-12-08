@@ -35,3 +35,5 @@ Three major deliveries: (1) core platform and premium experience, (2) intelligen
 Phase 1 now includes optional branch and resource assignment for individual, batch and rolling appointment availability. Phase-wide acceptance and native-device verification remain open. See [the task board](TASKS.md).
 
 The Phase 1 appointment arrival workflow includes a web QR for the booking owner and a reception confirmation for the current business day. Native issuance and physical scanner acceptance remain open.
+
+The Phase 1 group increment covers atomic checkout for two to five appointments at one business, a private itinerary, and individual appointment changes. Multi-item changes, travel-aware scheduling across branches for the same attendee, and physical-device acceptance remain open.

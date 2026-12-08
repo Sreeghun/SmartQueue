@@ -160,3 +160,11 @@ Customers can expressly move their own future confirmed appointment to another t
 - Migration and schema drift checks passed on a disposable PostgreSQL `smartqueue_test` database. Sixteen targeted tests passed, including authorization, expiry, code replacement, concurrent redemption, replay, cancellation, rescheduling and the walk-in QR regression. Backend lint and types, web lint, types, build and 21 web unit tests passed.
 - The Chrome scenario independently decoded the displayed QR, submitted it as a keyboard scanner would, verified the preview left the booking confirmed, redeemed it over the real HTTP API and rejected replay.
 - Native display, physical scanner acceptance and Phase 1 acceptance remain open.
+
+## Phase 1 group and multi-service booking
+
+- Customers can confirm two to five published appointments at one business for themselves or owned active dependents. The API rechecks professional and equipment availability, active location assignments, closures, attendee overlap, account limits and finish-by risk. Bookings and tokens commit together. A matching retry returns the original receipt.
+- Web My bookings and mobile My Token show private receipts. Individual changes update the current receipt. Staff can check each appointment in independently without seeing the dependent profile.
+- Migration `0029_booking_groups`, schema drift, backend Ruff and mypy, and 11 focused PostgreSQL and contract tests passed. Web lint, types, production build and 21 unit tests passed. Mobile lint, types, 27 unit tests, and Expo exports for Android, iOS and web passed.
+- The integrated backend regression passed 156 tests with six environment-dependent media skips. The standard Chrome suite passed 34 tests with 13 opt-in real HTTP scenarios skipped.
+- Real HTTP and PostgreSQL browser checks passed for Next.js and Expo web, including private receipts and individual cancellation and rescheduling. Separate mock tests verified finish-by consent and lost-response retry. Whole-group changes, travel-aware cross-branch itineraries for the same attendee, physical-device checks and Phase 1 acceptance remain open.

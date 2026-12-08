@@ -8,13 +8,13 @@ This is the committed source for parallel implementation, not a Phase 1 sign-off
 2. **Staff calendar interactive UI prototype.** Own new leaf components under `apps/web/app/operations/calendar-*` and standalone fixture tests. Build accessible drag and keyboard selection with a confirmation preview. No booking writes, no new endpoint, no reusing an appointment timestamp as a commitment. The integration owner owns the existing calendar entry point and will wire validation only after the contract is agreed.
 3. **Anonymous waiting-room presentation.** Own `apps/web/app/waiting-room/**` and its presentation tests only. Improve accessible high-contrast/large-screen empty, stale, revoked and reconnect states. Keep the token-only data view and fail closed; no changes to grants, authentication, payloads, polling contracts, or kiosk.
 
-These modules are offered for independent work, not claimed as in-progress by ChatGPT. Use separate patches for each; include owned paths, tests, and any integration needs. No deployment or provider activation.
+This handoff was used for the three UI patches. Public profile and waiting-room presentation are integrated after local verification. The calendar prototype remains on review/phase1-calendar-preview without booking integration. Any further patch requires its own scoped paths, tests and documented integration needs. No deployment or provider activation.
 
 ## ZUKO ownership
 
 - Authoritative integration and Git checkpoints; timezone correctness; web kiosk and QR behavior; security-sensitive gate implementation (staff MFA/recovery, tenant authorization and secure media); migrations and shared API/query models; scheduling and queue correctness; consolidated browser/PostgreSQL/native acceptance.
 - Keep the public catalog and staff board unchanged for non-critical performance work. The metadata candidate stays unmerged. Evidence is preserved in the benchmark documentation. No speculative query, admission or pool tuning.
-- Current independent work: multilingual kiosk accessibility and test coverage. No native Codex task is started by this handoff.
+- Independent kiosk work: English, Telugu and Hindi are integrated at c022d84; physical-device acceptance remains open. No native Codex task is started by this handoff.
 
 ## Remaining Phase 1 acceptance
 

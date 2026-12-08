@@ -54,6 +54,14 @@ This snapshot reflects local checkpoint a4a7255. Older handover notes above are 
 Integrated backend regression at code commit a4a7255: 234 passed, 7 skipped, zero failures. Skips were one Windows symlink test, one real ClamAV fixture, and five Pillow-dependent cases. Dedicated MFA database tests ran in this pass. Earlier isolated scanner/image tests cover only the scenarios recorded above.
 
 Current handoff: [unfinished requirements and module ownership](phase-1-module-ownership.md). The metadata-read patch was **not merged**: 27 focused tests passed, but 20 paired benchmark runs did not establish repeatable latency improvement. The original and populated-board median read p95 worsened; [all results](phase-1-metadata-read-results.md) are preserved. Non-critical query/admission/pool tuning is deferred, not removed from acceptance. The [timezone-sensitive API equality investigation](phase-1-timezone-correctness.md) is separate. Private photo review gained Chrome coverage for rejecting non-PNG previews without approval at 1d204cd.
+### December 8 UI handoff verification
+
+- Public profiles at `9c9b744`: working global keyboard skip, improved profile/branch previews and business-local timezone labels, checked in Chrome at 320, 390 and 1280 pixels. No change to data, authorization or booking.
+- Waiting room at `740e75f`: accessible status and called/serving presentation, runtime validation of token-only snapshots including numbered counters. Invalid, offline and revoked snapshots clear tokens. Verified in Chrome fixtures and a real loopback Chrome/API/PostgreSQL grant-and-revocation flow; no staff names or internal counter labels displayed.
+- Kiosk at `c022d84`: English/Telugu/Hindi, verified in Chrome with a synthetic digital ticket. Changing language does not issue another ticket; no physical-device result is claimed.
+- Calendar selection prototype preserved at `67e2eb7` on local review branch `review/phase1-calendar-preview`, not merged or wired. Pure selection tests cover stale/ambiguous/unavailable choices. Rendered calendar and authorized, versioned server conflict checking and consent remain open.
+- Isolated Node 24 verification: 29 web unit tests including the standalone prototype, application lint/typecheck, production webpack build, 7 focused Chrome tests, and 1 actual waiting-room Chrome/API/PostgreSQL test passed. No full backend rerun for these UI changes. No performance candidate, deployment or new provider was enabled.
+
 Phase 1 is not complete. No production deployment, live external provider, or production database migration was used. Planned physical device checks were deferred.
 
 

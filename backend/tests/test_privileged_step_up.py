@@ -73,7 +73,7 @@ class StubVerifier:
     calls = 0
     unavailable = False
 
-    def match_counter(self, _factor: FactorState, code: str, _now: datetime) -> int | None:
+    def match_counter(self, _user_id: UUID, _factor: FactorState, code: str, _now: datetime) -> int | None:
         self.calls += 1
         if self.unavailable:
             raise RuntimeError("synthetic verifier outage")

@@ -63,7 +63,7 @@ class IssuedGrant:
 
 
 class Verifier(Protocol):
-    def match_counter(self, factor: FactorState, code: str, now: datetime) -> int | None:
+    def match_counter(self, user_id: UUID, factor: FactorState, code: str, now: datetime) -> int | None:
         """Authenticate/decrypt sealed payload, verify OTP within a bounded window.
 
         The production adapter must use vetted crypto/OTP implementations and return
@@ -139,7 +139,7 @@ class StepUp:
             counter = None
             if re.fullmatch(r"[0-9]{6}", code):
                 try:
-                    counter = self._verifier.match_counter(factor, code, now)
+                    counter = self._verifier.match_counter(binding.user_id, factor, code, now)
                 except Exception:
                     # Adapters must monitor failures without recording code/seed data.
                     counter = None

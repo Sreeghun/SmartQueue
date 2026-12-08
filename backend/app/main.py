@@ -600,6 +600,7 @@ def configure_schedule() -> None:
     from .media_intake_api import install_media_intake_routes
     from .media_review_api import install_private_media_review_routes
     from .privileged_mfa_enrollment_api import install_privileged_mfa_routes
+    from .business_verification_api import install_business_verification_routes
     from .service_mode_api import install_service_mode_routes
     from .staff_api import install_staff_routes
     from .ticket_reference_api import install_ticket_reference_routes
@@ -621,6 +622,7 @@ def configure_schedule() -> None:
     install_privileged_mfa_routes(app)
     install_appointment_queue_policy_routes(app)
     install_branch_travel_routes(app)
+    install_business_verification_routes(app)
     install_service_mode_routes(app)
     install_waiting_room_routes(app)
     install_kiosk_routes(app)

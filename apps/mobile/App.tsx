@@ -281,7 +281,7 @@ function MyToken(){const a=useApp();const focused=useIsFocused(); const token=a.
   return <Screen heading="Your appointments" kicker="My bookings">
   {notice&&notice.token===a.session?.access_token&&<Text accessibilityLiveRegion="polite"><Copy>{notice.text}</Copy></Text>}
   {base&&token&&<GroupReceipts key={token} base={base} token={token} focused={focused}
-    revision={a.bookings} onExpired={expireGroupSession}/>}
+    revision={a.bookings} onExpired={expireGroupSession} onChanged={()=>void a.refresh()}/>}
   {base&&a.session&&<RescheduleProposals key={a.session.access_token} base={base} token={a.session.access_token} bookings={a.bookings} onExpired={()=>a.expire(a.session?.access_token??"")} onChanged={(id,next)=>a.moved(id,next,a.session?.access_token??"")}/>}
   {change&&change.token===a.session?.access_token&&<RescheduleBooking key={change.booking.id} booking={change.booking} base={base}
     token={change.token} reduced={a.reduced} onClose={()=>setChange(null)} onExpired={()=>a.expire(change.token)}

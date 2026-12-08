@@ -4,6 +4,8 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiBase, ApiFailure, bookingGroupsPath, formatTime, request, tokenLabel } from "../../lib/schedule-api";
 import type { GroupBookingPreview, GroupBookingReceipt, GroupBookingRequest, Session, Slot } from "../../lib/schedule-api";
 
+import { GroupCancellation } from "./group-cancellation";
+
 const maxItems = 5;
 
 type GroupEstimate = Pick<GroupBookingPreview, "estimated_finish" | "upper_finish" | "deadline" | "risk">;
@@ -140,11 +142,12 @@ export function GroupCheckout({ session, candidate, busy, setBusy, onExpired, on
   </section>;
 }
 
-export function PrivateGroupReceipts({ session, recent, revision, onExpired }: {
+export function PrivateGroupReceipts({ session, recent, revision, onExpired, onChanged }: {
   session: Session;
   recent: GroupBookingReceipt | null;
   revision: number;
   onExpired: () => void;
+  onChanged: () => void;
 }) {
   const [opened, setOpened] = useState(false);
   const [groups, setGroups] = useState<GroupBookingReceipt[] | null>(null);
@@ -189,7 +192,7 @@ export function PrivateGroupReceipts({ session, recent, revision, onExpired }: {
             <p>{formatTime(item.slot.starts_at, item.slot.timezone)}{item.slot.branch_name && ` · ${item.slot.branch_name}`}</p>
             <p>{tokenLabel(item.token_number)} · {item.status.replaceAll("_", " ")}</p>
           </li>)}</ul>
-          <p>To cancel or change a time, use the controls on that individual appointment in My bookings.</p>
+          <GroupCancellation key={group.items.map(item=>item.id+":"+item.version).join("|")} group={group} sessionRef={sessionRef} onExpired={onExpired} onCancelled={()=>{setReload(n=>n+1);onChanged();}}/><p>To change or cancel just one time, use that appointment in My bookings.</p>
         </details>;
       })}
     </>}

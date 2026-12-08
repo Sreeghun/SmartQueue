@@ -23,6 +23,7 @@ test('mock API group checkout reviews deadline risk and reuses the confirmation 
   }));
   const expectedItems = [{ slot_id: slots[0].id, dependent_id: null }, { slot_id: slots[1].id, dependent_id: dependent.id }];
   const writes = [];
+  const cancellations = [];
   let receipt;
   await page.route('**/api/v1/**', route => {
     const req = route.request();
@@ -54,6 +55,14 @@ test('mock API group checkout reviews deadline risk and reuses the confirmation 
         return route.abort('connectionreset');
       }
       return route.fulfill({ status: 201, json: receipt });
+    }
+    if (path === '/schedule/booking-groups/private-group/cancel') {
+      expect(req.headers()['x-winterfell-session']).toBe(session.session_id);
+      expect(req.method()).toBe('POST');
+      cancellations.push(req.postDataJSON());
+      const cancelled = receipt.items.map(item => ({ ...item, status: 'cancelled', version: item.version + 1 }));
+      receipt = { ...receipt, items: cancelled };
+      return route.fulfill({ json: { id: receipt.id, items: cancelled.map(({id,version,status})=>({id,version,status})) } });
     }
     if (path === '/schedule/reschedule-proposals') return route.fulfill({ json: [] });
     if (path.startsWith('/appointment-waitlist')) return route.fulfill({ json: { items: [] } });
@@ -91,4 +100,14 @@ test('mock API group checkout reviews deadline risk and reuses the confirmation 
   await expect(groups.getByText('Haircut · Myself', { exact: true })).toBeVisible();
   await expect(groups.getByText('Nail care · Casey Example', { exact: true })).toBeVisible();
   await expect(groups.getByText('WF-0002 · confirmed', { exact: true })).toBeVisible();
+  await groups.getByRole('button', { name: 'Cancel entire group' }).click();
+  await expect(groups.getByText('Cancel all 2 appointments?', { exact: true })).toBeVisible();
+  expect(cancellations).toHaveLength(0);
+  await groups.getByRole('button', { name: 'Keep appointments' }).click();
+  expect(cancellations).toHaveLength(0);
+  await groups.getByRole('button', { name: 'Cancel entire group' }).click();
+  await groups.getByRole('button', { name: 'Confirm group cancellation' }).click();
+  await expect(groups.getByText('WF-0002 · cancelled', { exact: true })).toBeVisible();
+  expect(cancellations).toEqual([{members:[{booking_id:'booking-0',expected_version:1},{booking_id:'booking-1',expected_version:1}]}]);
+  await expect(groups.getByRole('button', { name: 'Cancel entire group' })).toHaveCount(0);
 });

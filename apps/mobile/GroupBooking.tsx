@@ -6,6 +6,8 @@ import type { Dependent, GroupBookingPreview, GroupBookingReceipt, GroupBookingR
 import { canAddGroupAppointment, groupBookingInput, maxGroupAppointments } from "./lib/group-booking";
 import type { GroupDraftItem } from "./lib/group-booking";
 
+import { GroupCancellation } from "./GroupCancellation";
+
 type CheckoutAttempt = { body: GroupBookingRequest; key: string };
 
 function GroupButton({ label, onPress, disabled = false, primary = false, selected }: {
@@ -205,12 +207,13 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
   </View>;
 }
 
-export function GroupReceipts({ base, token, focused, revision, onExpired }: {
+export function GroupReceipts({ base, token, focused, revision, onExpired, onChanged }: {
   base: string;
   token: string;
   focused: boolean;
   revision: unknown;
   onExpired: () => void;
+  onChanged: () => void;
 }) {
   const { colors } = useTheme();
   const [groups, setGroups] = useState<GroupBookingReceipt[] | null>(null);
@@ -249,7 +252,7 @@ export function GroupReceipts({ base, token, focused, revision, onExpired }: {
       return <View key={receipt.id} style={[styles.item, { borderColor: colors.border }]}>
         <GroupButton label={`${expanded ? "Hide" : "View"} receipt for ${summary}`} selected={expanded}
           onPress={() => setOpen(expanded ? null : receipt.id)}/>
-        {expanded && <GroupReceiptDetails receipt={receipt}/>}
+        {expanded && <><GroupReceiptDetails receipt={receipt}/><GroupCancellation key={receipt.items.map(item=>item.id+":"+item.version).join("|")} group={receipt} base={base} token={token} onExpired={onExpired} onCancelled={()=>{setReload(n=>n+1);onChanged();}}/></>}
       </View>;
     })}
   </View>;

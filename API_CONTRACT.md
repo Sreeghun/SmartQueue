@@ -162,3 +162,5 @@ Each receipt contains its group ID, individual booking views, and the combined f
 ## Test-only platform verification review queue
 
 `GET /api/v1/platform/business-verification/pending` requires a valid existing session and an independent reviewer grant from an isolated fixture. Outside explicitly enabled test mode it returns 404. It returns at most 50 oldest active-business requests, excludes the reviewer’s own submissions and active tenant affiliations, omits requester identity, and does not change verification or booking state. No grant, decision, evidence, or publishing API is provided.
+
+`PATCH /api/v1/queue/sessions/{session_id}/tokens/{token_id}/close-missed` accepts `expected_version` from an owner, manager or receptionist. It closes an already-skipped anonymous ticket in an open or paused queue for the current business-local date. A racing rejoin or stale version returns 409 rather than changing the ticket again. The existing ticket reference reports `cancelled`; cancelled tickets cannot rejoin. No appointment, counter or queue order is modified.

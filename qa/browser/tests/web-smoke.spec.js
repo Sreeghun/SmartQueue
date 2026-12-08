@@ -470,10 +470,18 @@ test('reception puts a missed caller at the back without issuing a new number', 
   const lane={id:'recovery-lane',service_id:service.id,status:'open',version:1,business_date:'2026-12-07'};
   const path='/queue/sessions/'+lane.id;
   const waiting=[{id:'next-ticket',token_number:82,status:'waiting',version:1}];
-  const parked=[{id:'missed',token_number:81,status:'skipped',version:3}];
+  const parked=[{id:'missed',token_number:81,status:'skipped',version:3},{id:'second-missed',token_number:83,status:'skipped',version:4}];
+  let closeWrites=0;
   await page.route('**/api/v1/**',route=>{
     const req=route.request();
     const endpoint=new URL(req.url()).pathname.replace('/api/v1','');
+    if(endpoint===path+'/tokens/second-missed/close-missed'){
+      expect(req.method()).toBe('PATCH');
+      expect(req.headers()['x-tenant-id']).toBe(tenant.id);
+      expect(req.postDataJSON()).toEqual({expected_version:4});
+      closeWrites++;
+      return route.fulfill({json:{...parked.pop(),status:'cancelled',version:5}});
+    }
     if(endpoint===path+'/tokens/missed/rejoin'){
       expect(req.method()).toBe('PATCH');
       expect(req.headers()['x-tenant-id']).toBe(tenant.id);
@@ -501,5 +509,21 @@ test('reception puts a missed caller at the back without issuing a new number', 
   await expect(page.getByText('WF-0081 rejoined at the back of the queue.')).toBeVisible();
   await expect(page.getByRole('button',{name:'Cancel WF-0082'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Cancel WF-0081'})).toBeVisible();
+
+  const close=page.getByRole('button',{name:'Close missed ticket WF-0083'});
+  await expect(close).toBeVisible();
+  if(process.env.SMARTQUEUE_MISSED_CLOSE_SCREENSHOT){
+    await expect(page.getByRole('button',{name:'Skip intro'})).toBeHidden({timeout:10000});
+    await page.locator("details").filter({has:close}).last()
+      .screenshot({path:process.env.SMARTQUEUE_MISSED_CLOSE_SCREENSHOT});
+  }
+  page.once('dialog',dialog=>dialog.dismiss());
+  await close.click();
+  expect(closeWrites).toBe(0);
+  page.once('dialog',dialog=>dialog.accept());
+  await close.click();
+  await expect(page.getByText('Missed ticket WF-0083 closed.')).toBeVisible();
+  expect(closeWrites).toBe(1);
+  await expect(page.getByRole('button',{name:'Cancel WF-0083'})).toHaveCount(0);
   await expect(page.getByText('No missed calls eligible to rejoin.')).toBeVisible();
 });

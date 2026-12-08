@@ -105,3 +105,5 @@ Group checkout uses customer-first, tenant-second locking and the existing publi
 Keep the confirmation receipt stable for retries. Resolve current member state from reservation records and keep dependent names in their source profiles. Individual cancellation stays in the receipt, and a successful individual move replaces its position without reallocating the other appointments. Multi-item cancellation and rescheduling remain open.
 
 Keep platform verification reviewer authority separate from tenant roles. This increment exposes a read-only, opt-in test API with out-of-band synthetic grants. A single database statement reads grants and requests together; active affiliates and original requesters are excluded. Attestation alone is not verified evidence, so decision writing/public badges are deliberately deferred.
+
+Missed walk-in close is a separate, explicit versioned staff action, not an automatic transition or a new booking state. Preserve the skipped dispatch in booking history while setting its anonymous queue ticket to the existing terminal cancelled state. Keep the existing daily and role bounds.

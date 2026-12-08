@@ -95,16 +95,17 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
       setError(detail);
     }finally{working.current=false;setBusy(false);}
   }
-  async function recover(token?:Token){
+  async function recover(token?:Token,close=false){
     if(disabled||working.current)return;
+    if(token&&close&&!window.confirm(`Close missed ticket ${tokenLabel(token.token_number)}? It cannot rejoin afterward.`))return;
     working.current=true;invalidate();setBusy(true);setError("");setNotice("");
     const scope={sessionRef:session.session_id,tenant:tenant.id};
     try{
       if(token){
-        await request(apiBase,`${path}/${encodeURIComponent(token.id)}/rejoin`,{
+        await request(apiBase,`${path}/${encodeURIComponent(token.id)}/${close?"close-missed":"rejoin"}`,{
           ...scope,method:"PATCH",body:{expected_version:token.version},
         });
-        setNotice(`${tokenLabel(token.token_number)} rejoined at the back of the queue.`);
+        setNotice(close?`Missed ticket ${tokenLabel(token.token_number)} closed.`:`${tokenLabel(token.token_number)} rejoined at the back of the queue.`);
         await refresh();
       }
       setParked(await request<Token[]>(apiBase,`${lanePath}/skipped-tokens`,scope));
@@ -184,7 +185,9 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
     {parked&&(!parked.length?<p>No missed calls eligible to rejoin.</p>:<ul>{parked.map(token=><li key={token.id}>
       <strong>{tokenLabel(token.token_number)}</strong>{" "}
       <button type="button" className="sq-outline" disabled={disabled||busy}
-        onClick={()=>void recover(token)}>Rejoin {tokenLabel(token.token_number)} at back</button>
+        onClick={()=>void recover(token)}>Rejoin {tokenLabel(token.token_number)} at back</button>{" "}
+      <button type="button" className="sq-outline" disabled={disabled||busy}
+        onClick={()=>void recover(token,true)}>Close missed ticket {tokenLabel(token.token_number)}</button>
     </li>)}</ul>)}
     {dispatchAllowed&&!!tokens?.length&&<>
       <button type="button" className="sq-outline" disabled={disabled||busy} onClick={()=>void loadDispatch()}>

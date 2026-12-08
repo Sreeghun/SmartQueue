@@ -1,12 +1,14 @@
 """A realistic service shift against the API and disposable PostgreSQL."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 
 from app import schedule_api
+from app.models import LiveQueueToken
 
 from test_schedule_api import login, schedule_client as booking_fixture, setup
 
@@ -116,9 +118,60 @@ def test_shift_competing_counters_customer_booking_and_missed_call(schedule_clie
                        json={"action": "complete", "expected_version": 2}).status_code == 200
     assert c.patch(change, headers=staff[loser], json=skip | {"expected_version": 3}).status_code == 200
     assert c.patch(rejoin_path, headers=owner, json={"expected_version": 6}).status_code == 409
+    close = path+f"/tokens/{first['id']}/close-missed"
+    assert c.patch(close, headers=staff[loser], json={"expected_version": 6}).status_code == 403
+    reference = c.post(path+f"/tokens/{first['id']}/reference", headers=owner)
+    assert reference.status_code == 200
+    ticket = {"Authorization": "Ticket " + reference.json()["reference"]}
+    assert c.get("/api/v1/ticket-status", headers=ticket).json()["status"] == "skipped"
+    missed = c.patch(close, headers=owner, json={"expected_version": 6})
+    assert missed.status_code == 200 and missed.json()["status"] == "cancelled"
+    assert missed.json()["token_number"] == first["token_number"]
+    assert c.get("/api/v1/ticket-status", headers=ticket).json() == {
+        "status": "cancelled", "token_number": first["token_number"], "business_date": lane["business_date"],
+    }
+    assert c.patch(close, headers=owner, json={"expected_version": 6}).status_code == 409
+    assert c.patch(change, headers=staff[loser], json={"action": "start", "expected_version": 4}).status_code == 409
     assert c.get(path+"/skipped-tokens", headers=owner).json() == []
     assert c.patch(path, headers=owner, json={"action": "close", "expected_version": 1}).status_code == 200
     history = c.get("/api/v1/staff/audit", headers=owner).json()
+    assert sum(row["action"] == "waiting_token_missed_closed" for row in history) == 1
     assert any(row["action"] == "waiting_token_called" and row["detail"].get("previous_slot_id") == reserves[0]
                and row["detail"].get("slot_id") == reserves[2] for row in history)
     assert c.get("/api/v1/schedule/bookings", headers=customer).json()[0]["status"] == "confirmed"
+
+
+def test_close_missed_call_and_rejoin_are_mutually_exclusive(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    outsider, _ = setup(c)
+    root = "/api/v1/queue/sessions"
+    lane = c.post(root, headers=owner, json={"service_id": ids["service_id"]})
+    assert lane.status_code == 201
+    path = f"{root}/{lane.json()['id']}"
+    def issue() -> dict:
+        response = c.post(f"{path}/tokens", headers=owner | {"Idempotency-Key": uuid4().hex})
+        assert response.status_code == 201
+        return response.json()
+    target, next_in_line = issue(), issue()
+    prefix = f"{path}/tokens/{target['id']}"
+    close = f"{prefix}/close-missed"
+    assert c.patch(close, headers=owner, json={"expected_version": 1}).status_code == 409
+    assert c.patch(close, headers=outsider, json={"expected_version": 1}).status_code == 404
+    engine = c.app.state.engine
+    with engine.begin() as conn:
+        conn.execute(update(LiveQueueToken).where(
+            LiveQueueToken.id == UUID(target["id"]), LiveQueueToken.tenant_id == UUID(owner["X-Tenant-ID"]),
+        ).values(status="skipped", version=2))
+    assert c.patch(close, headers=owner, json={"expected_version": 1}).status_code == 409
+
+    def resolve(endpoint: str):
+        return c.patch(endpoint, headers=owner, json={"expected_version": 2})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        closed, rejoined = pool.map(resolve, (close, f"{prefix}/rejoin"))
+    assert sorted([closed.status_code, rejoined.status_code]) == [200, 409]
+    remaining = c.get(f"{path}/tokens", headers=owner).json()
+    assert remaining[0]["id"] == next_in_line["id"]
+    assert len(remaining) == (1 if closed.is_success else 2)
+    assert c.get(f"{path}/skipped-tokens", headers=owner).json() == []

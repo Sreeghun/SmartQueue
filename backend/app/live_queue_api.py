@@ -291,3 +291,27 @@ def install_live_queue_routes(app: FastAPI) -> None:
         result = token_view(row)
         db.commit()
         return result
+
+    @app.patch("/api/v1/queue/sessions/{session_id}/tokens/{token_id}/close-missed", responses=SERVICE_ERRORS)
+    def close_missed_call(session_id: UUID, token_id: UUID, payload: ChangeWaitingToken,
+                          user_id: Principal, db: Database, tenant_id: TenantSelector) -> WaitingTokenView:
+        authorize(db, tenant_id, user_id, write=False)
+        lane = session_for_token(db, tenant_id, session_id)
+        row = db.scalar(select(LiveQueueToken).where(LiveQueueToken.tenant_id == tenant_id,
+            LiveQueueToken.session_id == session_id, LiveQueueToken.id == token_id).with_for_update())
+        tenant = db.get(Tenant, tenant_id)
+        if row is None or tenant is None:
+            raise unavailable()
+        now = datetime.now(UTC)
+        if lane.status not in ACTIVE_STATES or lane.business_date != now.astimezone(ZoneInfo(tenant.timezone)).date():
+            raise ApiError(409, "QUEUE_NOT_ACTIVE", "Close a missed call in today's active queue.")
+        if row.version != payload.expected_version or row.status != "skipped":
+            raise ApiError(409, "TOKEN_CHANGED", "This missed ticket has changed. Refresh before retrying.")
+        row.status = "cancelled"
+        row.version += 1
+        row.cancelled_at = now
+        audit(db, tenant_id, user_id, "waiting_token_missed_closed", row.id,
+              {"session_id": str(session_id), "version": row.version})
+        result = token_view(row)
+        db.commit()
+        return result

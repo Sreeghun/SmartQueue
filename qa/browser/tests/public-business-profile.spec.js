@@ -1,0 +1,49 @@
+import { expect, test } from "@playwright/test";
+
+const id="31883db4-e390-4d0c-9b74-20bee9a960ff";
+const path=`/business/${id}`;
+const profile={id,name:"Synthetic profile studio",category:"salon",description:"Appointments only.",locality:"Business-listed locality",timezone:"Asia/Kolkata",rating:4.5,rating_count:2};
+const slot={id:"published-visit",tenant_id:id,allocation:"appointment",available:true,starts_at:"2099-01-03T04:30:00Z",service:"Published service",professional:"Published specialist",branch_name:"Listed branch",timezone:"Asia/Kolkata"};
+
+test.use({reducedMotion:"reduce",viewport:{width:390,height:844}});
+
+test("shows a public business and only its own bookable times",async ({page})=>{
+  await page.route("**/api/v1/auth/web/session",route=>route.fulfill({status:401,json:{}}));
+  await page.route(`**/api/v1/businesses/${id}/profile`,route=>route.fulfill({json:profile}));
+  await page.route("**/api/v1/schedule/catalog?*",async route=>{
+    const params=new URL(route.request().url()).searchParams;
+    expect(params.get("tenant_id")).toBe(id);
+    expect(route.request().headers()["x-winterfell-session"]).toBeUndefined();
+    await route.fulfill({json:[slot,{...slot,id:"other",tenant_id:"other",service:"Wrong business"},{...slot,id:"walk",allocation:"walk_in",service:"Walk in"}]});
+  });
+  await page.goto(path);
+  await expect(page.getByRole("heading",{name:profile.name})).toBeVisible();
+  await expect(page.getByText("4.5 out of 5 from 2 verified ratings")).toBeVisible();
+  await expect(page.getByText("Business-listed locality")).toBeVisible();
+  await expect(page.getByText("Published service")).toBeVisible();
+  await expect(page.getByText("Wrong business")).toHaveCount(0);
+  await expect(page.getByText("Walk in",{exact:true})).toHaveCount(0);
+  await expect(page.getByRole("link",{name:"Go to appointment booking"})).toHaveAttribute("href","/book#discover");
+  await page.getByRole("button",{name:"Use light mode"}).click();
+  await expect(page.locator("[data-theme=light]")).toHaveCount(1);
+});
+
+test("profile and availability retries do not hide errors or expose stale data",async ({page})=>{
+  let profileAvailable=false,appointmentsAvailable=false;
+  await page.route("**/api/v1/auth/web/session",route=>route.fulfill({status:401,json:{}}));
+  await page.route(`**/api/v1/businesses/${id}/profile`,route=>!profileAvailable
+    ?route.fulfill({status:503,json:{}})
+    :route.fulfill({json:{...profile,description:"",rating:null,rating_count:0}}));
+  await page.route("**/api/v1/schedule/catalog?*",route=>!appointmentsAvailable
+    ?route.fulfill({status:503,json:{}})
+    :route.fulfill({json:[]}));
+  await page.goto(path);
+  await expect(page.getByRole("alert").filter({hasText:"Could not load this business right now."})).toBeVisible();
+  profileAvailable=true;
+  await page.getByRole("button",{name:"Retry profile"}).click();
+  await expect(page.getByText("No verified ratings yet.")).toBeVisible();
+  await expect(page.getByRole("alert").filter({hasText:"Appointment availability is temporarily unavailable."})).toBeVisible();
+  appointmentsAvailable=true;
+  await page.getByRole("button",{name:"Retry availability"}).click();
+  await expect(page.getByRole("status").filter({hasText:"No available appointments are currently published."})).toBeVisible();
+});

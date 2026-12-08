@@ -3,7 +3,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 
 from app.main import app
 from app.models import RecurringSchedule
@@ -50,10 +50,13 @@ def test_rolling_rules_scope_refresh_and_catalog(schedule_client: TestClient) ->
     assert c.get(catalog, params=params | {"day": (tomorrow + timedelta(days=1)).isoformat()}).json() == []
     assert len(c.get(catalog, params={"tenant_id": tenant, "one_per_business": True}).json()) == 1
     before = {s["id"] for s in slots}
-    # Make only this rule due, without changing any booking or system time.
+    # Put this fixture first in the bounded sweep even on a reused test database.
+    # Only its refresh time changes; other tenants' test data is left intact.
     with app.state.engine.begin() as conn:
+        oldest = conn.scalar(select(func.min(RecurringSchedule.next_refresh_at)).where(RecurringSchedule.active))
+        due_before = min(oldest or datetime.now(UTC), datetime.now(UTC)) - timedelta(seconds=1)
         conn.execute(update(RecurringSchedule).where(RecurringSchedule.id == UUID(rule["id"])).values(
-            next_refresh_at=datetime.now(UTC) - timedelta(minutes=1)))
+            next_refresh_at=due_before))
     refresh_due(app.state.engine)
     refreshed = c.get(path, headers=owner).json()[0]
     assert refreshed["created"] == 0 and refreshed["existing"] == 19 and refreshed["conflicts"] == 1

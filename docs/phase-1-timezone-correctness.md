@@ -1,6 +1,6 @@
 # Phase 1 correctness investigation: PostgreSQL session timezone
 
-**Open. Separate from the unmerged performance candidate.**
+**Slot responses fixed and verified. Waitlist offer serialization remains open. Separate from the unmerged performance candidate.**
 
 During the isolated candidate run with the PostgreSQL session using the laptop's default timezone, 24 tests passed and three failed:
 - `test_catalog_batches_metadata_without_crossing_tenants`
@@ -10,3 +10,9 @@ During the isolated candidate run with the PostgreSQL session using the laptop's
 Equality comparisons saw timestamp strings with different UTC offsets across paths. A fresh run with PostgreSQL sessions explicitly set to UTC passed all 27 checks, with code and assertions unchanged. That isolates an environment-sensitive result, not proof that the production contract is correct or that the candidate caused it.
 
 **Next:** On the current authoritative revision, compare API payloads from UTC and Asia/Kolkata PostgreSQL sessions for catalog/slot writes and waitlist offer create/replay/list. Compare normalized instants and rendered timestamps separately. Preserve business-local date logic, DST behavior, authorization, idempotency, and existing bookings. Fix the serializer or the test contract only after confirming what differs. Do not use UTC-only test setup to close this issue.
+
+## Scheduling response correction
+
+On the authoritative source after the UI handoff, the new regression failed using an Asia/Kolkata PostgreSQL session: creation returned `2026-12-12T20:00:00Z` and catalog returned `2026-12-13T01:30:00+05:30` for the same instant. The contract calls for UTC ISO timestamps. SlotView now serializes its five timestamp fields in UTC at the JSON boundary, including when nested in a booking; input validation, queries and business-local date calculations remain unchanged. The regression explicitly checks that a next-day India appointment stays on the correct business date. The targeted scheduling and branch suite passed 11 tests in UTC and 11 in Asia/Kolkata against disposable PostgreSQL.
+
+Waitlist offer files belong to the independent handoff. Inspect offer replay/list behavior after that patch returns; do not edit those files in parallel or mark offer parity fixed. No change to admission, booking locks, or performance settings.

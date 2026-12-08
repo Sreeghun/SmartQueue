@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Header, Query, Request, Response
-from pydantic import AwareDatetime, Field, StringConstraints
+from pydantic import AwareDatetime, Field, StringConstraints, field_serializer
 from sqlalchemy import exists, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
@@ -128,6 +128,12 @@ class SlotView(ApiSchema):
     estimated_start: datetime
     estimated_finish: datetime
     upper_finish: datetime
+
+    @field_serializer("starts_at", "ends_at", "estimated_start", "estimated_finish", "upper_finish", when_used="json")
+    def utc_timestamp(self, value: datetime) -> datetime:
+        # PostgreSQL can return a different offset for an equal timestamp.
+        # Normalize the wire representation, not business-local date logic.
+        return value.astimezone(UTC)
 
 
 class IssueRescheduleProposal(ApiSchema):

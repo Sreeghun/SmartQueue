@@ -587,6 +587,7 @@ def configure_schedule() -> None:
     from .appointment_closures import install_appointment_closure_routes
     from .appointment_offers import install_appointment_offer_routes
     from .appointment_queue_policy import install_appointment_queue_policy_routes
+    from .branch_travel_api import install_branch_travel_routes
     from .appointment_recovery import install_appointment_recovery_routes
     from .appointment_waitlist_api import install_appointment_waitlist_routes
     from .counter_api import install_counter_routes
@@ -619,6 +620,7 @@ def configure_schedule() -> None:
     install_media_cover_routes(app)
     install_privileged_mfa_routes(app)
     install_appointment_queue_policy_routes(app)
+    install_branch_travel_routes(app)
     install_service_mode_routes(app)
     install_waiting_room_routes(app)
     install_kiosk_routes(app)

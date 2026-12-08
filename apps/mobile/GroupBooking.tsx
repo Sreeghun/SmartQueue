@@ -7,6 +7,8 @@ import { canAddGroupAppointment, groupBookingInput, maxGroupAppointments } from 
 import type { GroupDraftItem } from "./lib/group-booking";
 
 import { GroupCancellation } from "./GroupCancellation";
+import { GroupReschedule } from "./GroupReschedule";
+import { groupCanMove } from "./lib/group-reschedule";
 
 type CheckoutAttempt = { body: GroupBookingRequest; key: string };
 
@@ -218,6 +220,8 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
   const { colors } = useTheme();
   const [groups, setGroups] = useState<GroupBookingReceipt[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [move, setMove] = useState<{id:string;versions:string}|null>(null);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   useEffect(() => {
@@ -241,6 +245,7 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
   const text = { color: colors.text };
   return <View style={[styles.panel, { borderColor: colors.border, backgroundColor: colors.card }]}>
     <Text accessibilityRole="header" style={[styles.heading, text]}>Group receipts</Text>
+    {notice!==""&&<Text accessibilityLiveRegion="polite" style={text}>{notice}</Text>}
     {error ? <>
       <Text accessibilityRole="alert" style={text}>{error}</Text>
       <GroupButton label="Retry group receipts" onPress={() => setReload(value => value + 1)}/>
@@ -248,11 +253,27 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
     {groups?.map(receipt => {
       const first = receipt.items[0];
       const expanded = open === receipt.id;
+      const versions=receipt.items.map(item=>item.id+":"+item.version).join("|");
       const summary = first ? first.slot.business + " · " + tokenLabel(first.token_number) : "Group booking";
       return <View key={receipt.id} style={[styles.item, { borderColor: colors.border }]}>
         <GroupButton label={`${expanded ? "Hide" : "View"} receipt for ${summary}`} selected={expanded}
           onPress={() => setOpen(expanded ? null : receipt.id)}/>
-        {expanded && <><GroupReceiptDetails receipt={receipt}/><GroupCancellation key={receipt.items.map(item=>item.id+":"+item.version).join("|")} group={receipt} base={base} token={token} onExpired={onExpired} onCancelled={()=>{setReload(n=>n+1);onChanged();}}/></>}
+        {expanded&&<>
+          <GroupReceiptDetails receipt={receipt}/>
+          <GroupCancellation key={versions} group={receipt} base={base} token={token} onExpired={onExpired}
+            onCancelled={()=>{setReload(n=>n+1);onChanged();}}/>
+          {groupCanMove(receipt)&&<GroupButton label="Reschedule entire group" onPress={()=>{
+            setNotice("");setMove({id:receipt.id,versions});
+          }}/>}
+          {focused&&move?.id===receipt.id&&move.versions===versions&&<GroupReschedule key={versions}
+            group={receipt} base={base} token={token} onExpired={onExpired}
+            onClose={()=>{setMove(null);setReload(value=>value+1);}}
+            onChanged={updated=>{
+              setGroups(rows=>rows?.map(row=>row.id===receipt.id?updated:row)??[updated]);
+              setNotice("All appointments in the group were rescheduled. Your receipt has the new references.");
+              setMove(null);setReload(value=>value+1);onChanged();
+            }}/>}
+        </>}
       </View>;
     })}
   </View>;

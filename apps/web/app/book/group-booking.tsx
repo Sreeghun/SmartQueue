@@ -5,6 +5,7 @@ import { apiBase, ApiFailure, bookingGroupsPath, formatTime, request, tokenLabel
 import type { GroupBookingPreview, GroupBookingReceipt, GroupBookingRequest, Session, Slot } from "../../lib/schedule-api";
 
 import { GroupCancellation } from "./group-cancellation";
+import { GroupRescheduleAction } from "./group-reschedule";
 
 const maxItems = 5;
 
@@ -192,7 +193,7 @@ export function PrivateGroupReceipts({ session, recent, revision, onExpired, onC
             <p>{formatTime(item.slot.starts_at, item.slot.timezone)}{item.slot.branch_name && ` · ${item.slot.branch_name}`}</p>
             <p>{tokenLabel(item.token_number)} · {item.status.replaceAll("_", " ")}</p>
           </li>)}</ul>
-          <GroupCancellation key={group.items.map(item=>item.id+":"+item.version).join("|")} group={group} sessionRef={sessionRef} onExpired={onExpired} onCancelled={()=>{setReload(n=>n+1);onChanged();}}/><p>To change or cancel just one time, use that appointment in My bookings.</p>
+          <GroupCancellation key={group.items.map(item=>item.id+":"+item.version).join("|")} group={group} sessionRef={sessionRef} onExpired={onExpired} onCancelled={()=>{setReload(n=>n+1);onChanged();}}/><GroupRescheduleAction key={"move:"+group.items.map(item=>item.id+":"+item.version).join("|")} group={group} sessionRef={sessionRef} onExpired={onExpired} onMoved={receipt=>{setGroups(rows=>rows?.map(row=>row.id===receipt.id?receipt:row)??[receipt]);setReload(n=>n+1);onChanged();}}/><p>To change or cancel just one time, use that appointment in My bookings.</p>
         </details>;
       })}
     </>}

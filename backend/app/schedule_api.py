@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Header, Query, Request
+from fastapi import FastAPI, Header, Query, Request, Response
 from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import exists, func, select, tuple_, update
 from sqlalchemy.orm import Session
@@ -16,7 +16,7 @@ from .appointment_closures import appointment_closed, closure_days, closure_for_
 from .appointment_offers import live_offer_for_slot, lock_offer_customer, offer_booking_snapshot
 from .dependent_profiles import DependentView, customer_booking_lock
 from .group_booking_policy import (
-    MAX_ACTIVE_CUSTOMER_APPOINTMENTS, AttendeeInterval, GroupBookingRequest, has_attendee_overlap,
+    MAX_ACTIVE_CUSTOMER_APPOINTMENTS, AttendeeInterval, GroupBookingRequest, GroupItem, has_attendee_overlap,
 )
 from .live_queue_api import require_queue_service
 from .service_capacity import allocation_allowed, effective_walk_in_frequency
@@ -210,6 +210,29 @@ class GroupBookingPreview(GroupFinish):
 class GroupBookingReceipt(GroupFinish):
     id: UUID
     items: list[BookingView]
+
+
+class MoveGroupMember(ApiSchema):
+    booking_id: UUID
+    expected_version: int = Field(ge=1, le=2147483647, strict=True)
+    slot_id: UUID
+
+
+class RescheduleGroup(ApiSchema):
+    items: list[MoveGroupMember] = Field(min_length=2, max_length=MAX_ACTIVE_CUSTOMER_APPOINTMENTS)
+    accept_risk: bool = Field(default=False, strict=True)
+
+
+class GroupRescheduleMemberPreview(ApiSchema):
+    booking_id: UUID
+    slot_id: UUID
+    deadline: datetime | None
+    risk: str
+
+
+class GroupReschedulePreview(GroupBookingPreview):
+    requires_risk_acceptance: bool
+    members: list[GroupRescheduleMemberPreview]
 
 
 class AppointmentCheckInCode(ApiSchema):
@@ -1202,6 +1225,152 @@ def install_schedule_routes(app: FastAPI) -> None:
         if group is None:
             raise error(404, "RESOURCE_NOT_FOUND", "Booking group unavailable.")
         return current_group_receipt(db, group)
+
+    def lock_group_for_reschedule(db: Session, group_id: UUID, user_id: UUID) -> ScheduleBookingGroup:
+        advisory_lock(db, [customer_booking_lock(user_id)])
+        group = db.scalar(select(ScheduleBookingGroup).where(
+            ScheduleBookingGroup.id == group_id, ScheduleBookingGroup.customer_id == user_id))
+        if group is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Booking group unavailable.")
+        tenant_lock(db, group.tenant_id)
+        return group
+
+    def validate_group_reschedule(db: Session, group: ScheduleBookingGroup, payload: RescheduleGroup,
+                                  user_id: UUID) -> tuple[list[ScheduleBooking], list[int], list[ScheduleSlot],
+                                                           GroupReschedulePreview]:
+        tenant_id = group.tenant_id
+        originals = db.scalars(select(ScheduleBooking).where(
+            ScheduleBooking.group_id == group.id, ScheduleBooking.tenant_id == tenant_id,
+            ScheduleBooking.customer_id == user_id,
+        ).order_by(ScheduleBooking.group_position).with_for_update()).all()
+        supplied = {item.booking_id: item for item in payload.items}
+        if len(supplied) != len(payload.items) or len({item.slot_id for item in payload.items}) != len(payload.items):
+            raise error(422, "INVALID_REPLACEMENT", "Provide one distinct replacement per group appointment.")
+        if set(supplied) != {booking.id for booking in originals}:
+            raise error(409, "STALE_GROUP_MEMBERSHIP", "Refresh the full group before retrying.")
+
+        snapshot = GroupBookingReceipt.model_validate(group.receipt)
+        now = datetime.now(UTC)
+        replacements: list[GroupItem] = []
+        positions: list[int] = []
+        for original in originals:
+            move = supplied[original.id]
+            if original.version != move.expected_version:
+                raise error(409, "STALE_VERSION", "Refresh the group before retrying.")
+            original_slot = get_slot(db, original.slot_id, tenant_id)
+            if (original.status != "confirmed" or original.source != "self" or original.live_queue_token_id
+                    or original.actual_start is not None or original.counter_id is not None
+                    or original_slot.allocation != "appointment" or original_slot.starts_at <= now):
+                raise error(409, "RESCHEDULE_NOT_ALLOWED", "Every group appointment must be upcoming and confirmed.")
+            slot = get_slot(db, move.slot_id, tenant_id)
+            if slot.id == original_slot.id or slot.service_id != original_slot.service_id:
+                raise error(422, "INVALID_REPLACEMENT", "Select a different slot for each appointment's same service.")
+            assert original.group_position is not None
+            positions.append(original.group_position)
+            replacements.append(GroupItem(slot_id=slot.id, dependent_id=original.dependent_id))
+        # Simulate release inside the locked transaction to reuse the checkout's exact capacity,
+        # overlap and forecast checks. Preview calls this only inside an always-rolled-back savepoint.
+        for original in originals:
+            original.status = "cancelled"
+        db.flush()
+        _, slots, booking_preview = validate_group(GroupBookingRequest(
+            items=replacements, deadline=snapshot.deadline,
+        ), user_id, db)
+        members = []
+        for original, slot, view in zip(originals, slots, booking_preview.slots, strict=True):
+            if original.deadline is not None and original.deadline <= slot.starts_at:
+                raise error(422, "INVALID_DEADLINE", "Finish-by time must be after the replacement start.")
+            member_risk = deadline_risk(
+                Forecast(view.estimated_start, view.estimated_finish, view.upper_finish), original.deadline,
+            )
+            members.append(GroupRescheduleMemberPreview(
+                booking_id=original.id, slot_id=slot.id, deadline=original.deadline, risk=member_risk))
+        requiring_consent = {"tight", "at_risk"}
+        preview = GroupReschedulePreview(
+            **booking_preview.model_dump(), members=members,
+            requires_risk_acceptance=booking_preview.risk in requiring_consent
+            or any(member.risk in requiring_consent for member in members),
+        )
+        return list(originals), positions, slots, preview
+
+    @app.post(f"{groups_path}/{{group_id}}/reschedule/preview", responses=SERVICE_ERRORS)
+    def preview_group_reschedule(group_id: UUID, payload: RescheduleGroup, user_id: Principal,
+                                 db: Database, response: Response) -> GroupReschedulePreview:
+        response.headers["Cache-Control"] = "no-store"
+        group = lock_group_for_reschedule(db, group_id, user_id)
+        # The savepoint is explicitly rolled back, even on success, before returning any quote.
+        with db.begin_nested() as savepoint:
+            _, _, _, preview = validate_group_reschedule(db, group, payload, user_id)
+            savepoint.rollback()
+        return preview
+
+    @app.post(f"{groups_path}/{{group_id}}/reschedule", status_code=201, responses=SERVICE_ERRORS)
+    def reschedule_group(group_id: UUID, payload: RescheduleGroup, user_id: Principal,
+                         db: Database, key: Key, response: Response) -> GroupBookingReceipt:
+        response.headers["Cache-Control"] = "no-store"
+        group = lock_group_for_reschedule(db, group_id, user_id)
+        tenant_id = group.tenant_id
+        # This internal prefix contains U+0100, which cannot occur in a Starlette request header
+        # (ASGI header bytes are decoded as Latin-1). It cannot shadow other schedule receipt keys.
+        receipt_key = "group-reschedule:\u0100:" + hashlib.sha256(key.encode()).hexdigest()
+        ordered = sorted(payload.items, key=lambda member: member.booking_id)
+        fingerprint = hashlib.sha256(
+            f"group-reschedule:v1:{group_id}:{payload.model_copy(update={'items': ordered}).model_dump_json()}".encode()
+        ).hexdigest()
+        recorded = db.get(ScheduleCallReceipt, (tenant_id, user_id, receipt_key))
+        if recorded is not None:
+            if recorded.request_hash != fingerprint:
+                raise error(409, "IDEMPOTENCY_CONFLICT", "Idempotency key was used for another group reschedule.")
+            receipt = GroupBookingReceipt.model_validate(recorded.response)
+            dependent_ids = dict(db.execute(select(ScheduleBooking.id, ScheduleBooking.dependent_id).where(
+                ScheduleBooking.id.in_([item.id for item in receipt.items]),
+                ScheduleBooking.tenant_id == tenant_id, ScheduleBooking.customer_id == user_id,
+            )).tuples().all())
+            for item in receipt.items:
+                item.dependent = attendee_view(db, user_id, dependent_ids.get(item.id))
+            return receipt
+
+        originals, positions, slots, preview = validate_group_reschedule(db, group, payload, user_id)
+        if preview.requires_risk_acceptance and not payload.accept_risk:
+            raise error(409, "DEADLINE_RISK", "Estimated completion may exceed an existing deadline.")
+
+        for original in originals:
+            original.version += 1
+            original.group_id = original.group_position = None
+            original.check_in_digest = original.check_in_expires_at = original.check_in_version = None
+        db.flush()
+
+        first = allocate_tokens(db, tenant_id, len(slots))
+        bookings = []
+        for index, (slot, original, position) in enumerate(zip(slots, originals, positions, strict=True)):
+            booking = ScheduleBooking(
+                id=uuid4(), tenant_id=tenant_id, slot_id=slot.id, actor_id=user_id, customer_id=user_id,
+                token_number=first + index, source="self", dependent_id=original.dependent_id,
+                group_id=group.id, group_position=position, deadline=original.deadline, status="confirmed",
+                version=1, idempotency_key=f"group-move:{uuid4()}", request_hash=fingerprint,
+            )
+            bookings.append(booking)
+            db.add(booking)
+            db.add(ScheduleEvent(tenant_id=tenant_id, actor_id=user_id, booking_id=original.id,
+                                 action="rescheduled_from", version=original.version))
+        db.flush()
+        items = []
+        for booking, view in zip(bookings, preview.slots, strict=True):
+            db.add(ScheduleEvent(tenant_id=tenant_id, actor_id=user_id, booking_id=booking.id,
+                                 action="rescheduled_to", version=1))
+            items.append(booking_view(db, booking, customer_id=user_id,
+                                      projection=Forecast(view.estimated_start, view.estimated_finish,
+                                                          view.upper_finish)))
+        result = GroupBookingReceipt(id=group.id, items=items, **preview.model_dump(
+            exclude={"slots", "members", "requires_risk_acceptance"}))
+        audit(db, tenant_id, user_id, "group_rescheduled", group.id, {"member_count": len(items)})
+        # Persist the successful outcome, without names or QR/check-in data, before commit.
+        db.add(ScheduleCallReceipt(tenant_id=tenant_id, actor_id=user_id, key=receipt_key,
+                                   request_hash=fingerprint, response=result.model_copy(update={
+                                       "items": [item.model_copy(update={"dependent": None}) for item in items],
+                                   }).model_dump(mode="json")))
+        db.commit()
+        return result
 
     @app.post("/api/v1/schedule/bookings/{booking_id}/reschedule", status_code=201, responses=SERVICE_ERRORS)
     def reschedule_booking(booking_id: UUID, payload: RescheduleBooking, user_id: Principal,

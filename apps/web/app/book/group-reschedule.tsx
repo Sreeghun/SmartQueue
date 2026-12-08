@@ -1,0 +1,130 @@
+"use client";
+
+import {useEffect,useRef,useState} from "react";
+import {apiBase,ApiFailure,bookingGroupsPath,catalogDayPath,formatTime,localDate,request} from "../../lib/schedule-api";
+import type {GroupBookingPreview,GroupBookingReceipt,Slot} from "../../lib/schedule-api";
+
+type MemberMove={booking_id:string;expected_version:number;slot_id:string};
+type MoveRequest={items:MemberMove[];accept_risk:boolean};
+type Quote=GroupBookingPreview&{requires_risk_acceptance:boolean;members:{booking_id:string;slot_id:string;deadline:string|null;risk:string}[]};
+
+export function GroupRescheduleAction({group,sessionRef,onMoved,onExpired}:{
+  group:GroupBookingReceipt;sessionRef:string;onMoved:(receipt:GroupBookingReceipt)=>void;onExpired:()=>void;
+}){
+  const [asOf]=useState(Date.now);
+  const [open,setOpen]=useState(false);
+  if(group.items.length<2||group.items.some(row=>row.status!=="confirmed"||Date.parse(row.slot.starts_at)<=asOf||!row.slot.service_id))return null;
+  return open?<MoveGroup key={group.items.map(item=>item.id+":"+item.version).join("|")} group={group} sessionRef={sessionRef}
+    onMoved={receipt=>{setOpen(false);onMoved(receipt);}} onExpired={onExpired} onClose={()=>setOpen(false)}/>
+    :<button type="button" className="sq-outline" onClick={()=>setOpen(true)}>Change all appointment times</button>;
+}
+
+function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
+  group:GroupBookingReceipt;sessionRef:string;onMoved:(receipt:GroupBookingReceipt)=>void;onExpired:()=>void;onClose:()=>void;
+}){
+  const tenant=group.items[0].slot.tenant_id;
+  const [days,setDays]=useState<Record<string,string>>(()=>Object.fromEntries(group.items.map(item=>
+    [item.id,localDate(item.slot.starts_at,item.slot.timezone)])));
+  const [choices,setChoices]=useState<Record<string,string>>({});
+  const [available,setAvailable]=useState<Record<string,Slot[]>>({});
+  const [loading,setLoading]=useState(true);
+  const [availabilityError,setAvailabilityError]=useState("");
+  const [refresh,setRefresh]=useState(0);
+  const [quote,setQuote]=useState<Quote|null>(null);
+  const [acceptRisk,setAcceptRisk]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const inFlight=useRef<AbortController|null>(null);
+  const attempt=useRef<{signature:string;key:string}|null>(null);
+  const selections=group.items.map(item=>choices[item.id]??"");
+  const valid=selections.every(Boolean)&&new Set(selections).size===selections.length;
+
+  useEffect(()=>{
+    const controller=new AbortController();
+    const dates=[...new Set(Object.values(days).filter(Boolean))];
+    Promise.all(dates.map(async(day)=>[day,await request<Slot[]>(apiBase,catalogDayPath(tenant,day),{signal:controller.signal})] as const))
+      .then(entries=>{if(!controller.signal.aborted){setAvailable(Object.fromEntries(entries));setAvailabilityError("");}})
+      .catch(()=>{if(!controller.signal.aborted)setAvailabilityError("Availability could not load. Retry before reviewing your changes.");})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return ()=>controller.abort();
+  },[days,tenant,refresh]);
+  useEffect(()=>()=>inFlight.current?.abort(),[]);
+
+  function clearQuote(){
+    setQuote(null);setAcceptRisk(false);setError("");
+    attempt.current=null;
+  }
+  async function submit(mode:"preview"|"commit"){
+    if(!valid||loading||availabilityError||inFlight.current||mode==="commit"&&(!quote||quote.requires_risk_acceptance&&!acceptRisk))return;
+    const controller=new AbortController();
+    inFlight.current=controller;setError("");setBusy(true);
+    const path=bookingGroupsPath+"/"+encodeURIComponent(group.id)+"/reschedule";
+    const body:MoveRequest={items:group.items.map(item=>({
+      booking_id:item.id,expected_version:item.version,slot_id:choices[item.id],
+    })),accept_risk:mode==="commit"&&acceptRisk};
+    try{
+      if(mode==="preview"){
+        const result=await request<Quote>(apiBase,path+"/preview",{method:"POST",sessionRef,body,signal:controller.signal});
+        if(!controller.signal.aborted){setQuote(result);setAcceptRisk(false);}
+      }else{
+        const signature=JSON.stringify(body);
+        if(attempt.current?.signature!==signature)attempt.current={signature,key:crypto.randomUUID()};
+        const result=await request<GroupBookingReceipt>(apiBase,path,{method:"POST",sessionRef,body,
+          key:attempt.current.key,signal:controller.signal});
+        if(!controller.signal.aborted)onMoved(result);
+      }
+    }catch(cause){
+      if(controller.signal.aborted)return;
+      if(cause instanceof ApiFailure&&cause.status===401){onExpired();return;}
+      if(cause instanceof ApiFailure&&["DEADLINE_RISK","SLOT_UNAVAILABLE","STALE_GROUP_MEMBERSHIP","STALE_VERSION"].includes(cause.code)){
+        setQuote(null);setAcceptRisk(false);attempt.current=null;
+      }
+      setError(cause instanceof Error?cause.message:"The change could not be confirmed. Check your receipt before retrying.");
+    }finally{
+      inFlight.current=null;
+      if(!controller.signal.aborted)setBusy(false);
+    }
+  }
+
+  return <section className="sq-form" aria-label="Change group appointments">
+    <h4>Change every appointment in this group</h4>
+    <p>Choose a new time for each person. The current appointments stay booked until you confirm all changes.</p>
+    {group.items.map((item,index)=>{
+      const options=(available[days[item.id]]??[]).filter(slot=>slot.id!==item.slot.id&&slot.available&&slot.published&&
+        slot.allocation==="appointment"&&slot.tenant_id===tenant&&slot.service_id===item.slot.service_id);
+      return <fieldset key={item.id} disabled={busy}>
+        <legend>{index+1}. {item.slot.service} · {item.dependent?.name??"Myself"}</legend>
+        <p>Currently {formatTime(item.slot.starts_at,item.slot.timezone)}</p>
+        <label>New date for appointment {index+1}<input type="date" value={days[item.id]} min={localDate(new Date().toISOString(),item.slot.timezone)}
+          onChange={event=>{clearQuote();setLoading(true);setDays(old=>({...old,[item.id]:event.target.value}));
+            setChoices(old=>({...old,[item.id]:""}));}}/></label>
+        <label>New time for appointment {index+1}<select value={choices[item.id]??""} disabled={loading}
+          onChange={event=>{clearQuote();setChoices(old=>({...old,[item.id]:event.target.value}));}}>
+          <option value="">{loading?"Loading times…":"Choose a replacement"}</option>
+          {options.map(slot=><option value={slot.id} key={slot.id} disabled={selections.some((id,i)=>i!==index&&id===slot.id)}>
+            {formatTime(slot.starts_at,slot.timezone)} · {slot.professional}{slot.branch_name?" · "+slot.branch_name:""}
+          </option>)}
+        </select></label>
+        {!loading&&!options.length&&!availabilityError&&<p>No eligible times on this date.</p>}
+      </fieldset>;
+    })}
+    {availabilityError&&<p role="alert">{availabilityError} <button type="button" className="sq-outline"
+      onClick={()=>{setLoading(true);setRefresh(value=>value+1);}}>Retry availability</button></p>}
+    {error&&<p className="sq-error" role="alert">{error}</p>}
+    {quote&&<div className="sq-panel sq-form" aria-label="Review group reschedule">
+      <h4>Review replacement appointments</h4>
+      <ol>{quote.slots.map((slot,index)=><li key={slot.id}>
+        {group.items[index]?.dependent?.name??"Myself"} · {slot.service} · {formatTime(slot.starts_at,slot.timezone)}
+        {quote.members[index]?.deadline&&<span> · Deadline risk: {quote.members[index].risk.replaceAll("_"," ")}</span>}
+      </li>)}</ol>
+      <p>Estimated group finish: {formatTime(quote.estimated_finish,group.items[0].slot.timezone)} · with buffer {formatTime(quote.upper_finish,group.items[0].slot.timezone)}</p>
+      {quote.requires_risk_acceptance&&<label className="sq-check"><input type="checkbox" checked={acceptRisk} disabled={busy}
+        onChange={event=>setAcceptRisk(event.target.checked)}/>I accept that one or more appointments may finish after the original deadline.</label>}
+      <button type="button" className="sq-primary" disabled={busy||quote.requires_risk_acceptance&&!acceptRisk}
+        onClick={()=>void submit("commit")}>{busy?"Changing appointments…":"Confirm all appointment changes"}</button>
+    </div>}
+    {!quote&&<button type="button" className="sq-outline" disabled={!valid||busy||loading||!!availabilityError}
+      onClick={()=>void submit("preview")}>{busy?"Checking times…":"Review group changes"}</button>}
+    <button type="button" className="sq-outline" disabled={busy} onClick={onClose}>Keep current appointments</button>
+  </section>;
+}

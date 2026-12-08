@@ -22,6 +22,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from .database_admission import DatabaseAdmission, DatabaseAdmissionMiddleware
 from .environment import runtime_environment
 from .security import response_security_headers
 from .web_session import (
@@ -82,6 +83,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             raise RuntimeError("SMARTQUEUE_MOCK_OTP_CODE must be a synthetic six-digit code.")
     app.state.secret = secret.encode()
     app.state.mock_code = mock_code
+    app.state.database_admission = DatabaseAdmission()
     app.state.engine = create_engine(database_url, pool_pre_ping=True, hide_parameters=True)
     # A bounded periodic job uses the same tenant lock as booking mutations.
     # Test processes remain deterministic; they exercise refresh explicitly.
@@ -111,6 +113,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="SmartQueue AI", version="0.1.0", lifespan=lifespan)
+app.add_middleware(DatabaseAdmissionMiddleware, prefix=API)
 
 
 @app.middleware("http")

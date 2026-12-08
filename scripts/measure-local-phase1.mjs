@@ -1,0 +1,88 @@
+import {performance} from "node:perf_hooks";
+import {randomUUID} from "node:crypto";
+import assert from "node:assert/strict";
+
+const base = "http://127.0.0.1:8190/api/v1";
+if (process.env.WINTERFELL_BENCH_DISPOSABLE_TEST !== "yes")
+  throw new Error("Run only against the dedicated disposable WINTERFELL API launcher.");
+const mockOtp = process.env.SMARTQUEUE_MOCK_OTP_CODE;
+if (!/^\d{6}$/.test(mockOtp ?? "")) throw new Error("Synthetic OTP not configured.");
+
+async function request(path, method = "GET", headers = {}, payload) {
+  const started = performance.now();
+  try {
+    const res = await fetch(base + path, {
+      method, headers: { ...headers, ...(payload === undefined ? {} : {"Content-Type": "application/json"}) },
+      body: payload === undefined ? undefined : JSON.stringify(payload),
+      signal: AbortSignal.timeout(15000), redirect: "error",
+    });
+    const body = await res.json().catch(() => null);
+    return {status:res.status, body, ms:performance.now()-started};
+  } catch {
+    return {status:0, ms:performance.now()-started, body:null};
+  }
+}
+async function fixture(path, method, headers, payload, status) {
+  const got = await request(path,method,headers,payload);
+  assert.equal(got.status,status, method+" "+path);
+  return got.body;
+}
+async function actor() {
+  const challenge = await fixture("/auth/register","POST",{},{
+    channel:"email",identifier:"wf-bench-"+randomUUID()+"@example.com"
+  },202);
+  const signed = await fixture("/auth/verify-otp","POST",{},{
+    challenge_id:challenge.challenge_id,code:mockOtp
+  },200);
+  return {Authorization:"Bearer "+signed.access_token};
+}
+async function tenantFixture(start) {
+  const owner = await actor();
+  const tenant = await fixture("/tenants","POST",owner,{
+    name:"Synthetic workload studio",slug:"wf-"+randomUUID(),category:"salon",timezone:"Asia/Kolkata"
+  },201);
+  const staff = {...owner,"X-Tenant-ID":tenant.id};
+  const service = await fixture("/services","POST",staff,{name:"Benchmark appointment",duration_min:15,capacity:1},201);
+  const pro = await fixture("/schedule/professionals","POST",staff,{name:"Synthetic specialist",specialty:"Benchmark"},201);
+  const customers = [];
+  for (let n = 0; n < 4; n++) customers.push(await actor());
+  const slots = [];
+  for (let n = 0; n < 10; n++) {
+    slots.push(await fixture("/schedule/slots","POST",staff,{
+      service_id:service.id,professional_id:pro.id, starts_at:new Date(start + n*20*60000).toISOString(),
+      allocation:"appointment",published:true,buffer_min:0,
+    },201));
+  }
+  return {tenant:tenant.id,staff,customers,slots};
+}
+function percentile(data,p) {
+  const ms = data.map(result=>result.ms).sort((a,b)=>a-b);
+  return Math.round(ms[Math.max(0,Math.ceil(ms.length*p)-1)]*10)/10;
+}
+const start = Date.now()+2*3600000;
+const tenants = [await tenantFixture(start),await tenantFixture(start)];
+await request("/schedule/catalog?limit=20&one_per_business=true");
+const jobs = [];
+for (const t of tenants) {
+  for (let i=0;i<30;i++) jobs.push({kind:"reads",expected:200,run:()=>request("/schedule/catalog?tenant_id="+t.tenant+"&limit=20")});
+  for (let i=0;i<10;i++) jobs.push({kind:"reads",expected:200,run:()=>request("/schedule/queue", "GET", t.staff)});
+  for (let i=0;i<10;i++) {
+    const headers={...t.customers[i%t.customers.length],"Idempotency-Key":randomUUID()};
+    jobs.push({kind:"bookings",expected:201,tenant:t.tenant,run:()=>request("/schedule/bookings","POST",headers,{slot_id:t.slots[i].id})});
+  }
+}
+const began = performance.now();
+const rows=await Promise.all(jobs.map(async job=>({...job,...await job.run()})));
+const unexpected = rows.filter(row=>row.status!==row.expected);
+const rowsOf = kind => rows.filter(row=>row.kind===kind);
+const bookings = rowsOf("bookings").filter(row=>row.status===201);
+const count = new Set(bookings.map(row=>row.tenant+":"+row.body.token_number)).size;
+console.log(JSON.stringify({
+  environment:"loopback HTTP, disposable PostgreSQL, 2 synthetic tenants, 100 simultaneous requests",
+  elapsed_ms:Math.round(performance.now()-began),unexpected_errors:unexpected.length,
+  unexpected_statuses:unexpected.map(row=>row.status), unexpected_error_pct:unexpected.length/rows.length*100,
+  reads:{count:rowsOf("reads").length,p50_ms:percentile(rowsOf("reads"),.5),p95_ms:percentile(rowsOf("reads"),.95)},
+  bookings:{count:rowsOf("bookings").length,confirmed:bookings.length,p50_ms:percentile(rowsOf("bookings"),.5),
+    p95_ms:percentile(rowsOf("bookings"),.95),duplicate_tokens:bookings.length-count},
+}));
+if (unexpected.length || count !== bookings.length) process.exitCode=1;

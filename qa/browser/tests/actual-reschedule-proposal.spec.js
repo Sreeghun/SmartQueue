@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 const base='http://127.0.0.1:8188/api/v1';
 const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 
-test('real staff proposal moves the booking only after customer consent',async({page,playwright})=>{
+test('real staff proposal moves the booking only after customer consent',async({page,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   test.setTimeout(60000);
   const apis=[];
@@ -36,23 +36,33 @@ test('real staff proposal moves the booking only after customer consent',async({
       starts_at:date+'T'+hour+':00:00.000Z',buffer_min:0,allocation:'appointment',published:true},scope);
     const current=await slot('10'), replacement=await slot('11');
     const booking=await create(customer,'/schedule/bookings',{slot_id:current.id});
-    const proposal=await create(owner,'/schedule/reception-bookings/'+booking.id+'/proposals',{
-      slot_id:replacement.id,expected_version:booking.version,
-    },scope);
-    expect(proposal.status).toBe('pending');
     const customerBookings=()=>call(customer.api,'/schedule/bookings','GET',customer.auth);
-    expect((await customerBookings()).find(x=>x.id===booking.id)?.status).toBe('confirmed');
+    let actor=owner;
     await page.route('**/api/v1/**',async route=>{
       const request=route.request(), observed=await request.allHeaders(), url=new URL(request.url());
-      const headers={...web,Cookie:customer.cookie};
-      for(const field of ['content-type','x-winterfell-session','idempotency-key']){
+      const headers={...web,Cookie:actor.cookie};
+      for(const field of ['content-type','x-winterfell-session','x-tenant-id','idempotency-key']){
         if(observed[field])headers[field]=observed[field];
       }
       const body=request.postDataBuffer();
-      const reply=await customer.api.fetch(base+url.pathname.slice('/api/v1'.length)+url.search,
+      const reply=await actor.api.fetch(base+url.pathname.slice('/api/v1'.length)+url.search,
         {method:request.method(),headers,...(body?{data:body}:{}),maxRedirects:0});
       await route.fulfill({status:reply.status(),contentType:'application/json',body:await reply.body()});
     });
+    await page.goto('/operations?tab=reservations');
+    await page.getByRole('button',{name:'Propose a new time'}).click();
+    const dialog=page.getByRole('dialog',{name:'Propose a new time'});
+    await dialog.getByRole('button',{name:/QA stylist/}).click();
+    const send=dialog.getByRole('button',{name:'Send proposal to customer'});
+    await expect(send).toBeDisabled();
+    await dialog.getByRole('button',{name:'Review selection'}).click();
+    await expect(send).toBeEnabled();
+    expect(await call(customer.api,'/schedule/reschedule-proposals','GET',customer.auth)).toEqual([]);
+    await page.screenshot({path:testInfo.outputPath('calendar-proposal.png'),animations:'disabled'});
+    await send.click();
+    await expect(page.getByText('The original booking stays confirmed until the customer accepts.',{exact:false})).toBeVisible();
+    expect((await customerBookings()).find(x=>x.id===booking.id)?.status).toBe('confirmed');
+    actor=customer;
     await page.goto('/book');
     const section=page.getByRole('region',{name:'Proposed appointment changes'});
     await section.getByRole('button',{name:'Review proposed time'}).click();

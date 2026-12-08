@@ -1,6 +1,7 @@
 import {expect,test} from '@playwright/test';
 
-test('reception can propose a replacement without editing the current reservation',async({page})=>{
+for(const scenario of ['retry','conflict']){
+test('reception reviews a replacement without editing the current reservation: '+scenario,async({page})=>{
   await page.emulateMedia({reducedMotion:'reduce'});
   const tenant={id:'proposal-tenant',name:'Proposal Studio',role:'receptionist',timezone:'UTC',status:'active'};
   const session={session_id:'staff-proposal-session',user_id:'staff-user',
@@ -15,6 +16,7 @@ test('reception can propose a replacement without editing the current reservatio
   const booked={id:'customer-booking',token_number:42,status:'confirmed',source:'self',version:3,slot:original};
   const anonymous={...booked,id:'anonymous-booking',token_number:43,source:'reception'};
   const writes=[];
+  let conflict=false;
   await page.route('**/api/v1/**',async route=>{
     const req=route.request();
     const url=new URL(req.url());
@@ -24,7 +26,7 @@ test('reception can propose a replacement without editing the current reservatio
     if(path==='/schedule/catalog'){
       expect(url.searchParams.get('tenant_id')).toBe(tenant.id);
       expect(url.searchParams.get('service')).toBe('Cut');
-      return route.fulfill({json:url.searchParams.get('day')===alternateDay?[next,different]:[original]});
+      return route.fulfill({json:url.searchParams.get('day')===alternateDay?(conflict?[different]:[next,different]):[original]});
     }
     if(path==='/services')return route.fulfill({json:{items:[]}});
     if(path==='/schedule/professionals'||path==='/schedule/slots')return route.fulfill({json:[]});
@@ -36,6 +38,10 @@ test('reception can propose a replacement without editing the current reservatio
       expect(req.postDataJSON()).toEqual({slot_id:next.id,expected_version:3});
       writes.push(req.headers()['idempotency-key']);
       expect(writes.at(-1)).toBeTruthy();
+      if(scenario==='conflict'){
+        conflict=true;
+        return route.fulfill({status:409,json:{code:'SLOT_UNAVAILABLE',message:'This slot is no longer available.'}});
+      }
       if(writes.length===1)return route.fulfill({status:503,json:{message:'Temporarily unavailable'}});
       return route.fulfill({status:201,json:{id:'proposal',booking_id:booked.id,current:original,replacement:next,
         expires_at:new Date(Date.now()+3600000).toISOString(),status:'pending'}});
@@ -53,16 +59,29 @@ test('reception can propose a replacement without editing the current reservatio
   expect(writes).toEqual([]);
   await trigger.click();
   await dialog.getByLabel(/New appointment date/).fill(alternateDay);
-  const picker=dialog.getByRole('combobox',{name:'Proposed appointment time'});
-  await expect(picker.locator('option[value="matching-slot"]')).toHaveCount(1);
-  await expect(picker.locator('option[value="different-slot"]')).toHaveCount(0);
-  await picker.selectOption('matching-slot');
+  const candidate=dialog.getByRole('button',{name:/Replacement Stylist/});
+  await expect(candidate).toBeVisible();
+  await expect(dialog.getByRole('button',{name:/Colour Stylist/})).toHaveCount(0);
   const send=dialog.getByRole('button',{name:'Send proposal to customer'});
+  await candidate.focus();
+  await candidate.press('Enter');
+  await expect(send).toBeDisabled();
+  await dialog.getByRole('button',{name:'Review selection'}).click();
+  await expect(send).toBeEnabled();
+  expect(writes).toEqual([]);
   await send.click();
   await expect(dialog.getByRole('alert')).toBeVisible();
+  if(scenario==='conflict'){
+    await expect(dialog.getByRole('alert')).toContainText('This slot is no longer available.');
+    await expect(dialog.getByText('No available times for this service',{exact:false})).toBeVisible();
+    await expect(send).toBeDisabled();
+    expect(writes).toHaveLength(1);
+    return;
+  }
   await send.click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText('The original booking stays confirmed until the customer accepts.',{exact:false})).toBeVisible();
   expect(writes).toHaveLength(2);
   expect(writes[1]).toBe(writes[0]);
 });
+}

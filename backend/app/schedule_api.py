@@ -1,11 +1,12 @@
 """Draft scheduling API. All scheduling mutations serialize on the tenant row."""
 import hashlib
 from datetime import UTC, date, datetime, time, timedelta
+from secrets import token_urlsafe
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Header, Query
+from fastapi import FastAPI, Header, Query, Request
 from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import exists, func, select, tuple_, update
 from sqlalchemy.orm import Session
@@ -191,12 +192,28 @@ class BookingView(ApiSchema):
     dependent: DependentView | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+class AppointmentCheckInCode(ApiSchema):
+    code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=55, max_length=55,
+                                           pattern=r"^Appointment [A-Za-z0-9_-]{43}$")]
+
+
+class AppointmentCheckInCredential(AppointmentCheckInCode):
+    expires_at: datetime
+
+
+class AppointmentCheckInPreview(ApiSchema):
+    token_number: int
+    service: str
+    starts_at: datetime
+    timezone: str
+
+
 RELEASED = ("cancelled", "no_show", "skipped")
 
 
 def install_schedule_routes(app: FastAPI) -> None:
     # Import existing app dependencies only after they have been defined.
-    from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, advisory_lock, service_role
+    from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, advisory_lock, digest, service_role
 
     def error(status: int, code: str, message: str) -> ApiError:
         return ApiError(status, code, message)
@@ -1130,7 +1147,8 @@ def install_schedule_routes(app: FastAPI) -> None:
             ScheduleBooking.tenant_id == tenant_id).order_by(ScheduleBooking.created_at.desc()).limit(100))]
 
     def update_booking(booking_id: UUID, payload: BookingAction, user_id: UUID, db: Session,
-                       tenant_id: UUID | None, receipt: ScheduleCallReceipt | None = None) -> BookingView:
+                       tenant_id: UUID | None, receipt: ScheduleCallReceipt | None = None, *,
+                       appointment_qr: bool = False) -> BookingView:
         q = select(ScheduleBooking).where(ScheduleBooking.id == booking_id)
         q = q.where(ScheduleBooking.customer_id == user_id) if tenant_id is None else q.where(
             ScheduleBooking.tenant_id == tenant_id)
@@ -1173,6 +1191,9 @@ def install_schedule_routes(app: FastAPI) -> None:
 
         if action == "check_in" and b.status == "confirmed":
             b.status = "checked_in"
+            if appointment_qr:
+                audit(db, selected_tenant, user_id, "appointment_qr_checked_in", b.id,
+                      {"version": b.version + 1})
         elif action == "start" and b.status == "checked_in" and now >= slot.starts_at:
             earlier = db.scalar(select(exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
                 ScheduleSlot.tenant_id == selected_tenant, ScheduleSlot.professional_id == slot.professional_id,
@@ -1224,6 +1245,7 @@ def install_schedule_routes(app: FastAPI) -> None:
             b.status = "no_show"
         else:
             raise error(409, "INVALID_TRANSITION", "This action is not currently allowed.")
+        b.check_in_digest = b.check_in_expires_at = b.check_in_version = None
         b.version += 1
         db.add(ScheduleEvent(tenant_id=selected_tenant, actor_id=user_id, booking_id=b.id,
                              action=action, version=b.version))
@@ -1243,6 +1265,72 @@ def install_schedule_routes(app: FastAPI) -> None:
     def staff_action(booking_id: UUID, payload: BookingAction, user_id: Principal, db: Database,
                      tenant_id: TenantSelector) -> BookingView:
         return update_booking(booking_id, payload, user_id, db, tenant_id)
+
+    def check_in_unavailable() -> ApiError:
+        return error(409, "CHECK_IN_UNAVAILABLE", "Appointment code unavailable. Ask for a new code or use manual check-in.")
+
+    def check_in_eligible(booking: ScheduleBooking, slot: ScheduleSlot, tenant: Tenant, now: datetime) -> bool:
+        zone = ZoneInfo(tenant.timezone)
+        return (booking.customer_id is not None and booking.status == "confirmed" and booking.counter_id is None
+                and slot.allocation == "appointment" and slot.starts_at.astimezone(zone).date()
+                == now.astimezone(zone).date())
+
+    @app.post("/api/v1/schedule/bookings/{booking_id}/check-in-code", responses=SERVICE_ERRORS)
+    def issue_check_in_code(booking_id: UUID, request: Request, user_id: Principal,
+                            db: Database) -> AppointmentCheckInCredential:
+        owned = select(ScheduleBooking).where(ScheduleBooking.id == booking_id, ScheduleBooking.customer_id == user_id)
+        tenant_id = db.scalar(owned.with_only_columns(ScheduleBooking.tenant_id))
+        if tenant_id is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        tenant = tenant_lock(db, tenant_id)
+        booking = db.scalar(owned.with_for_update())
+        if booking is None:
+            raise check_in_unavailable()
+        slot = get_slot(db, booking.slot_id, tenant_id)
+        now = datetime.now(UTC)
+        if not check_in_eligible(booking, slot, tenant, now):
+            raise check_in_unavailable()
+        code = f"Appointment {token_urlsafe(32)}"
+        expires_at = now + timedelta(minutes=5)
+        booking.check_in_digest = digest(request, "appointment-check-in-v1", code)
+        booking.check_in_expires_at = expires_at
+        booking.check_in_version = booking.version
+        db.commit()
+        return AppointmentCheckInCredential(code=code, expires_at=expires_at)
+
+    def resolve_check_in(payload: AppointmentCheckInCode, request: Request, user_id: UUID, db: Session,
+                         tenant_id: UUID) -> tuple[ScheduleBooking, ScheduleSlot, Tenant]:
+        # Authorize and lock the selected tenant before consulting any QR state.
+        staff(db, tenant_id, user_id, operators)
+        tenant = db.get(Tenant, tenant_id)
+        booking = db.scalar(select(ScheduleBooking).where(
+            ScheduleBooking.tenant_id == tenant_id,
+            ScheduleBooking.check_in_digest == digest(request, "appointment-check-in-v1", payload.code),
+        ).with_for_update())
+        now = datetime.now(UTC)
+        if (tenant is None or booking is None or booking.check_in_expires_at is None
+                or booking.check_in_expires_at <= now or booking.check_in_version != booking.version):
+            raise check_in_unavailable()
+        slot = get_slot(db, booking.slot_id, tenant_id)
+        if not check_in_eligible(booking, slot, tenant, now):
+            raise check_in_unavailable()
+        return booking, slot, tenant
+
+    @app.post("/api/v1/schedule/appointment-check-in/preview", responses=SERVICE_ERRORS)
+    def preview_check_in(payload: AppointmentCheckInCode, request: Request, user_id: Principal,
+                         db: Database, tenant_id: TenantSelector) -> AppointmentCheckInPreview:
+        booking, slot, tenant = resolve_check_in(payload, request, user_id, db, tenant_id)
+        service = db.get(Service, slot.service_id)
+        assert service is not None
+        return AppointmentCheckInPreview(token_number=booking.token_number, service=service.name,
+                                         starts_at=slot.starts_at, timezone=tenant.timezone)
+
+    @app.post("/api/v1/schedule/appointment-check-in", responses=SERVICE_ERRORS)
+    def redeem_check_in(payload: AppointmentCheckInCode, request: Request, user_id: Principal,
+                        db: Database, tenant_id: TenantSelector) -> BookingView:
+        booking, _, _ = resolve_check_in(payload, request, user_id, db, tenant_id)
+        return update_booking(booking.id, BookingAction(action="check_in", expected_version=booking.version),
+                              user_id, db, tenant_id, appointment_qr=True)
 
     @app.get("/api/v1/schedule/queue", responses=SERVICE_ERRORS)
     def queue_board(user_id: Principal, db: Database, tenant_id: TenantSelector,

@@ -58,3 +58,7 @@ Reception can open a service's waiting list, issue an anonymous token and cancel
 Configuration and Rolling schedules let managers choose an active branch and an optional resource from that branch. Calendar and Reception show the assigned branch. Customer slot choices, booking details and appointment offers show the branch display name when one is assigned.
 
 When the selected day has more than one location choice, the customer availability screen shows an accessible location selector. All locations is the default and unassigned times remain available. Changing the location clears the previously selected appointment rather than silently substituting another.
+
+## Appointment QR check-in
+
+My bookings offers a five-minute QR and selectable text code for the current business day. In Business Workspace → Reception, staff scan into the code field or paste the text, review the appointment reference, service and time, and confirm. Reservations still offers manual check-in.

@@ -168,3 +168,12 @@ Web confirmation uses an idempotent, same-service, same-tenant replacement trans
 ## 2026-12-07: Mobile customer self-rescheduling
 
 My Token reuses the web rescheduling transaction with the signed-in account and booking version. Automatic checks: npm test (8 passed), lint, typecheck, and local Expo exports for iOS, Android, and web passed. Verified visible Chrome using customer-reschedule.spec.js with synthetic responses and timed pauses to show conflict and retry. No physical phone use, production changes, rollout or deployment.
+
+## 2026-12-08 · Appointment QR check-in
+
+- Worked in `D:\SmartQueue-AI` on `development/scheduling-increment`. Requested baseline `c8a7cea`, with concurrent commits `136a098` and `0ca09a4` retained. Inspected branch, worktree and status information and preserved the pre-existing untracked entries.
+- Used the existing PostgreSQL binaries to start an isolated loopback cluster with a disposable `smartqueue_test` database. Ran `python -m alembic upgrade head` and `python -m alembic check` successfully. The development database was outside the test configuration.
+- Ran `python -m pytest -q tests/test_appointment_check_in.py tests/test_ticket_reference.py tests/test_customer_reschedule.py tests/test_reschedule_proposals.py tests/test_web_session_policy.py tests/test_security_headers.py` from `backend`. Sixteen passed with a UTC PostgreSQL session. Earlier local-time runs hit exact timestamp-string assertions in scheduling regressions. Their assertions were preserved. An independent QR-only run passed all four tests.
+- Backend `python -m ruff check .` and `python -m mypy app` passed. From `apps/web`, `npm run lint`, `npm run typecheck`, `npm run build` and `npm test` passed, including 21 unit tests. Existing dependencies encoded and independently decoded the QR.
+- Issuance persists a purpose-specific digest, expiry and version. Confirmation checks tenant and role, updates the booking, clears the credential and writes the schedule event and staff audit in one transaction. API caching is disabled and the QR is passed in request bodies. No dependencies, release deployment or external messages were needed.
+- Chrome passed `playwright test actual-appointment-check-in.spec.js --workers 1` in 35.9 seconds with the production web build and the real, isolated HTTP API and PostgreSQL. The successful run used alternate loopback ports after the default API port remained occupied. The initial Chrome run failed on authentication in the test harness, which now gives each actor its own API request context.

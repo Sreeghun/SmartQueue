@@ -1,4 +1,13 @@
 # Testing and release rules
+
+## Appointment QR check-in
+
+With a migrated disposable `smartqueue_test` database configured, run `python -m pytest -q tests/test_appointment_check_in.py tests/test_ticket_reference.py tests/test_customer_reschedule.py tests/test_reschedule_proposals.py tests/test_web_session_policy.py tests/test_security_headers.py` from `backend`. Use PostgreSQL's UTC session timezone for the existing scheduling tests that compare serialized timestamps.
+
+Build the web client, then run `scripts/verify-actual-shift.ps1 -Python <backend-python> -Scenario AppointmentCheckIn` from the repository root with the test database configured. Chrome forwards browser requests to the isolated HTTP API, independently decodes the rendered QR, and verifies that confirmation changes the database-backed booking exactly once.
+
+## General test coverage
+
 Use Pytest with real PostgreSQL integration tests, frontend unit tests and Playwright, mobile component tests and device smoke tests. CI lint/typecheck/build/test and migration checks. Test auth/OTP expiry/rate limits, roles, tenant isolation across reads/writes/events, service configuration, token state transitions, appointment capacity, queue pause, skip/rejoin, audit, ETA range, idempotency, webhook signature/replay, AI tool authorization, consent, delivery retry, subscription limits, responsive UI and accessibility.
 ## Mandatory scenarios
 100 concurrent token requests produce 100 unique sequences and no lost bookings; repeated identical idempotency key produces one token; mismatched payload conflicts. Duplicate webhook creates no duplicate booking. Concurrent call-next never assigns same token twice or overfills counter. Tenant A cannot read/write tenant B data via IDs, search, exports, WebSocket or AI tools. AI outage leaves manual booking working. Notification failure does not cancel confirmed booking. Redis outage does not corrupt queue. Reconnect reconciles snapshot and events. Restore backup in isolated environment and reconcile outbox. Test noisy/code-switched voice and human handoff; verify no clinical triage. No real PII in fixtures. Measure p95 latency and load; targets to be agreed after baseline. Report exact results and distinguish mock/sandbox/live verification. Never claim production readiness with skipped critical tests.

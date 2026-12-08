@@ -1,0 +1,144 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import schedule_api
+from app.main import app
+from app.models import ScheduleBooking, WorkspaceAudit
+from test_customer_reschedule import book, key, slot
+from test_schedule_api import login, schedule_client as schedule_fixture, setup
+
+schedule_client = schedule_fixture
+SCHEDULE = "/api/v1/schedule"
+REDEEM = f"{SCHEDULE}/appointment-check-in"
+
+
+def appointment(c: TestClient) -> tuple[dict, dict, dict, dict, str]:
+    now = datetime.now(UTC)
+    timezone = "UTC" if now.hour < 22 else "America/New_York"
+    staff, ids = setup(c, timezone=timezone)
+    customer = login(c)
+    booking = book(c, customer, slot(c, staff, ids, now + timedelta(hours=1)))
+    return staff, ids, customer, booking, f"{SCHEDULE}/bookings/{booking['id']}/check-in-code"
+
+
+def issue(c: TestClient, customer: dict, path: str) -> dict:
+    response = c.post(path, headers=customer)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    result = response.json()
+    assert set(result) == {"code", "expires_at"}
+    return result
+
+
+def staff_session(c: TestClient, owner: dict, role: str) -> dict:
+    address = {"channel": "email", "identifier": f"qa+{uuid4().hex}@example.com"}
+    invitation = c.post("/api/v1/staff/invitations", headers=owner, json=address | {"role": role})
+    assert invitation.status_code == 201
+    challenge = c.post("/api/v1/auth/register", json=address)
+    assert challenge.status_code == 202
+    web = {"Origin": "https://winterfell.test", "X-Winterfell-Web": "1"}
+    session = c.post("/api/v1/auth/web/verify-otp", headers=web,
+                     json={"challenge_id": challenge.json()["challenge_id"], "code": "640625"})
+    assert session.status_code == 200
+    staff = web | {"Cookie": session.headers["set-cookie"].split(";", 1)[0],
+                   "X-Winterfell-Session": session.json()["session_id"], "X-Tenant-ID": owner["X-Tenant-ID"]}
+    accepted = c.post(f"/api/v1/account/invitations/{invitation.json()['id']}/accept", headers=staff)
+    assert accepted.status_code == 200
+    return staff
+
+
+def test_scope_preview_rotation_and_atomic_redemption(schedule_client: TestClient) -> None:
+    c = schedule_client
+    staff, _, customer, booking, path = appointment(c)
+    outsider = login(c)
+    foreign_staff, _ = setup(c)
+    receptionist = staff_session(c, staff, "receptionist")
+    counter = staff_session(c, staff, "counter_staff")
+    assert c.post(path).status_code == 401
+    assert c.post(path, headers=outsider).status_code == 404
+    assert c.post(path, headers=staff).status_code == 404
+    original = {"code": issue(c, customer, path)["code"]}
+    code = {"code": issue(c, customer, path)["code"]}
+    assert c.post(REDEEM, headers=staff, json=original).status_code == 409
+    assert c.post(REDEEM, json=code).status_code == 401
+    assert c.post(REDEEM, headers=customer | {"X-Tenant-ID": staff["X-Tenant-ID"]}, json=code).status_code == 404
+    assert c.post(REDEEM, headers=foreign_staff, json=code).status_code == 409
+    assert c.post(REDEEM, headers=counter, json=code).status_code == 403
+    assert c.post(REDEEM, headers=staff, json={"code": "Ticket " + "A" * 43}).status_code == 422
+    preview = c.post(f"{REDEEM}/preview", headers=receptionist, json=code)
+    assert preview.status_code == 200, preview.text
+    assert set(preview.json()) == {"token_number", "service", "starts_at", "timezone"}
+    assert preview.json()["token_number"] == booking["token_number"]
+    assert c.get(f"{SCHEDULE}/bookings", headers=customer).json()[0]["status"] == "confirmed"
+
+    def redeem(_: int) -> int:
+        response = c.post(REDEEM, headers=receptionist, json=code)
+        if response.status_code == 200:
+            updated = response.json()
+            assert (updated["status"], updated["version"]) == ("checked_in", booking["version"] + 1)
+        return response.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(redeem, range(2))) == [200, 409]
+    assert c.post(REDEEM, headers=staff, json=code).status_code == 409
+    with Session(app.state.engine) as db:
+        row = db.get(ScheduleBooking, UUID(booking["id"]))
+        assert row is not None and row.check_in_digest is None
+        events = list(db.scalars(select(WorkspaceAudit).where(
+            WorkspaceAudit.tenant_id == UUID(staff["X-Tenant-ID"]),
+            WorkspaceAudit.action == "appointment_qr_checked_in",
+        )))
+        assert len(events) == 1
+
+
+def test_expiry_changes_and_manual_fallback(schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    c = schedule_client
+    staff, _, customer, booking, path = appointment(c)
+    issued = issue(c, customer, path)
+
+    class ExpiredClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromisoformat(issued["expires_at"]) + timedelta(seconds=1)
+
+    with monkeypatch.context() as clock:
+        clock.setattr(schedule_api, "datetime", ExpiredClock)
+        assert c.post(REDEEM, headers=staff, json={"code": issued["code"]}).status_code == 409
+    assert c.get(f"{SCHEDULE}/bookings", headers=customer).json()[0]["status"] == "confirmed"
+    code = {"code": issue(c, customer, path)["code"]}
+    manual_path = f"{SCHEDULE}/reception-bookings/{booking['id']}"
+    assert c.patch(manual_path, headers=staff, json={"action": "check_in", "expected_version": 1}).status_code == 200
+    assert c.post(REDEEM, headers=staff, json=code).status_code == 409
+    assert c.post(path, headers=customer).status_code == 409
+
+    staff, _, customer, booking, path = appointment(c)
+    code = {"code": issue(c, customer, path)["code"]}
+    assert c.patch(f"{SCHEDULE}/bookings/{booking['id']}", headers=customer,
+                   json={"action": "cancel", "expected_version": 1}).status_code == 200
+    assert c.post(REDEEM, headers=staff, json=code).status_code == 409
+
+
+def test_reschedule_invalidates_old_code(schedule_client: TestClient) -> None:
+    c = schedule_client
+    staff, ids, customer, booking, path = appointment(c)
+    code = {"code": issue(c, customer, path)["code"]}
+    new_slot = slot(c, staff, ids, datetime.now(UTC) + timedelta(days=1))
+    move = c.post(f"{SCHEDULE}/bookings/{booking['id']}/reschedule", headers=key(customer),
+                  json={"slot_id": new_slot, "expected_version": booking["version"]})
+    assert move.status_code == 201, move.text
+    assert c.post(REDEEM, headers=staff, json=code).status_code == 409
+    assert c.post(path, headers=customer).status_code == 409
+
+
+def test_future_appointment_cannot_issue_code(schedule_client: TestClient) -> None:
+    c = schedule_client
+    staff, ids = setup(c)
+    customer = login(c)
+    booking = book(c, customer, slot(c, staff, ids, datetime.now(UTC) + timedelta(days=1)))
+    assert c.post(f"{SCHEDULE}/bookings/{booking['id']}/check-in-code", headers=customer).status_code == 409

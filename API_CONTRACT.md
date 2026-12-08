@@ -131,3 +131,9 @@ Slot, booking and appointment offer responses can include a nullable `branch_nam
 ## Dependent profiles and single appointments
 
 `GET /api/v1/account/dependents` returns the signed-in account’s active profiles only. `POST` creates a name-only profile with explicit `confirm_authority: true`; `DELETE /api/v1/account/dependents/{id}` archives it without modifying reservations. Only `POST /api/v1/schedule/bookings` accepts optional `dependent_id`. The booking account must own an active profile to make a new booking; its private booking view includes `dependent: {id, name}`. Staff and public responses do not expose that profile. Existing appointments keep the association after archiving or rescheduling. This does not allocate group or simultaneous multi-person capacity.
+
+## Appointment QR check-in
+
+- `POST /api/v1/schedule/bookings/{booking_id}/check-in-code` requires the authenticated booking owner. A confirmed appointment allocated for the current business-local date returns `{code, expires_at}` with `Cache-Control: no-store`. The opaque code contains a purpose prefix and a random value. Issuance replaces any prior code and the new code is valid for at most five minutes.
+- `POST /api/v1/schedule/appointment-check-in/preview` and `POST /api/v1/schedule/appointment-check-in` accept `{code}` in the request body. Both require the selected tenant's active owner, manager, or receptionist. Preview returns `{token_number, service, starts_at, timezone}` and leaves the booking untouched. Confirmation revalidates eligibility and returns the updated staff booking view after the check-in, version increment, invalidation and audit commit together.
+- Expired, superseded, redeemed, changed, ineligible, and wrong-tenant codes return `409 CHECK_IN_UNAVAILABLE` to authorized staff. Unauthorized access and malformed requests use the standard API errors. Failed attempts leave valid codes usable. The existing manual booking action remains available.

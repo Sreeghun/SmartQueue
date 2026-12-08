@@ -93,3 +93,7 @@ A staff-initiated skip releases an unstarted, counter-linked walk-in. A single s
 ## Explicit self-rescheduling preserves appointment history
 
 A customer-confirmed same-service move creates a new booking and releases the old one in the same tenant-locked transaction, reusing standard bookability checks. This avoids mutating the original start or breaking an accepted waitlist offer's reference to the original booking. No staff-initiated change, silent swap or external notification is included.
+
+## Same-day appointment QR check-in
+
+Use a five-minute opaque credential for one confirmed appointment on the business-local appointment date. Store only a purpose-specific digest, expiry and issued booking version on the booking so preview can stay read-only and redemption can reuse the staff transition and audit transaction. Reception accepts a keyboard-mode QR scanner or pasted text and asks staff to confirm the preview. The existing public walk-in ticket uses a distinct purpose and continues to show ticket status.

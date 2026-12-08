@@ -296,6 +296,8 @@ class ScheduleBooking(CreatedAt, Base):
         Index("uq_booking_active_slot", "tenant_id", "slot_id", unique=True,
               postgresql_where=text("status NOT IN ('cancelled', 'no_show', 'skipped')")),
         Index("ix_booking_customer", "customer_id", "tenant_id"),
+        Index("uq_booking_check_in_digest", "check_in_digest", unique=True,
+              postgresql_where=text("check_in_digest IS NOT NULL")),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
@@ -315,6 +317,9 @@ class ScheduleBooking(CreatedAt, Base):
     actual_finish: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expected_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     version: Mapped[int] = mapped_column(server_default="1")
+    check_in_digest: Mapped[str | None] = mapped_column(String(64))
+    check_in_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    check_in_version: Mapped[int | None] = mapped_column()
 
 
 class RescheduleProposal(CreatedAt, Base):

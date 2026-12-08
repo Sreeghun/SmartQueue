@@ -153,3 +153,10 @@ See [Master Feature Registry](docs/master-feature-registry.md) and [Phase 01 rep
 ## Phase 1: Customer appointment rescheduling
 
 Customers can expressly move their own future confirmed appointment to another time for the same business and service. The old reservation stays active on failure. Successful moves keep the old slot in cancelled history and issue one new reference, even when the request repeats. Mobile uses the same explicit confirmation under My Token, preserving an existing finish-by preference unless the customer clears it. Staff-proposed moves, device acceptance and external notifications remain open.
+
+## Phase 1: Appointment QR check-in
+
+- Booking owners can display a five-minute code under My bookings on the appointment's business-local date. Authorized staff can scan or paste the code in Reception, review the appointment and confirm. The check-in and audit commit together. Manual check-in stays available under Reservations.
+- Migration and schema drift checks passed on a disposable PostgreSQL `smartqueue_test` database. Sixteen targeted tests passed, including authorization, expiry, code replacement, concurrent redemption, replay, cancellation, rescheduling and the walk-in QR regression. Backend lint and types, web lint, types, build and 21 web unit tests passed.
+- The Chrome scenario independently decoded the displayed QR, submitted it as a keyboard scanner would, verified the preview left the booking confirmed, redeemed it over the real HTTP API and rejected replay.
+- Native display, physical scanner acceptance and Phase 1 acceptance remain open.

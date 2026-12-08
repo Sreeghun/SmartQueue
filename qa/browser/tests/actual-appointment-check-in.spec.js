@@ -1,0 +1,103 @@
+import {test,expect} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+import decodeQr from 'jsqr';
+
+const backend=`http://127.0.0.1:${Number(process.env.SMARTQUEUE_ACTUAL_QR_API_PORT??8188)}`;
+const origin={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
+
+test.use({trace:'off'});
+
+test('customer QR decodes to a reception code and checks in through the real API once',async({browser,playwright,baseURL})=>{
+  test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
+  test.setTimeout(60000);
+  const contexts=[];
+  const clients=[];
+  async function call(api,path,method='GET',headers={},data,expected=200){
+    const res=await api.fetch(backend+'/api/v1'+path,{method,headers,maxRedirects:0,
+      ...(data===undefined?{}:{data})});
+    expect(res.status(),method+' '+path).toBe(expected);
+    return res.json();
+  }
+  async function actor(){
+    const api=await playwright.request.newContext();
+    clients.push(api);
+    const challenge=await call(api,'/auth/register','POST',{},
+      {channel:'email',identifier:'appointment-qr+'+randomUUID()+'@example.com'},202);
+    const signed=await api.post(backend+'/api/v1/auth/web/verify-otp',{headers:origin,
+      data:{challenge_id:challenge.challenge_id,code:'640625'}});
+    expect(signed.status()).toBe(200);
+    const session=await signed.json();
+    const cookie=signed.headers()['set-cookie'].split(';',1)[0];
+    return {api,auth:{...origin,Cookie:cookie,'X-Winterfell-Session':session.session_id}};
+  }
+  async function screen({api,auth}){
+    const context=await browser.newContext({baseURL});
+    contexts.push(context);
+    await context.route('**/api/v1/**',async route=>{
+      const req=route.request(),url=new URL(req.url()),observed=await req.allHeaders();
+      const headers={...origin,Cookie:auth.Cookie};
+      for(const name of ['content-type','x-winterfell-session','x-tenant-id','idempotency-key']){
+        if(observed[name])headers[name]=observed[name];
+      }
+      if(url.pathname.includes('check-in'))expect(url.search).toBe('');
+      const data=req.postDataBuffer();
+      const res=await api.fetch(backend+url.pathname+url.search,{method:req.method(),headers,
+        ...(data?{data}:{}),maxRedirects:0});
+      await route.fulfill({status:res.status(),headers:res.headers(),body:await res.body()});
+    });
+    return context.newPage();
+  }
+  try{
+    const owner=await actor(),customer=await actor();
+    const tenant=await call(owner.api,'/tenants','POST',owner.auth,{name:'Maple QR Studio',slug:'qa-'+randomUUID(),
+      category:'salon',timezone:new Date().getUTCHours()<22?'UTC':'America/New_York'},201);
+    const scoped={...owner.auth,'X-Tenant-ID':tenant.id};
+    const service=await call(owner.api,'/services','POST',scoped,{name:'Synthetic visit',duration_min:30,capacity:1},201);
+    const professional=await call(owner.api,'/schedule/professionals','POST',scoped,{name:'Maple Stylist',specialty:'Visits'},201);
+    const slot=await call(owner.api,'/schedule/slots','POST',scoped,{service_id:service.id,professional_id:professional.id,
+      starts_at:new Date(Date.now()+3600000).toISOString(),allocation:'appointment',published:true,buffer_min:0},201);
+    const booking=await call(customer.api,'/schedule/bookings','POST',{...customer.auth,'Idempotency-Key':randomUUID()},
+      {slot_id:slot.id},201);
+    const bookingStatus=async()=>(await call(customer.api,'/schedule/bookings','GET',customer.auth))
+      .find(row=>row.id===booking.id).status;
+
+    const customerPage=await screen(customer);
+    await customerPage.goto('/book');
+    await customerPage.getByRole('button',{name:'Show check-in QR'}).click();
+    const raster=await customerPage.getByRole('img',{name:'Appointment check-in QR code'}).evaluate(async svg=>{
+      const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}));
+      try{
+        const image=new Image();
+        image.src=url;
+        await image.decode();
+        const canvas=document.createElement('canvas');
+        canvas.width=296;
+        canvas.height=296;
+        const ctx=canvas.getContext('2d');
+        ctx.imageSmoothingEnabled=false;
+        ctx.drawImage(image,0,0,296,296);
+        return Array.from(ctx.getImageData(0,0,296,296).data);
+      }finally{URL.revokeObjectURL(url);}
+    });
+    const scanned=decodeQr(Uint8ClampedArray.from(raster),296,296,{inversionAttempts:'dontInvert'})?.data;
+    expect(Boolean(scanned&&/^Appointment [A-Za-z0-9_-]{43}$/.test(scanned))).toBe(true);
+
+    const reception=await screen(owner);
+    await reception.goto('/operations?tab=reception');
+    const field=reception.getByRole('textbox',{name:'Scan or paste the appointment code'});
+    await field.fill(scanned);
+    await field.press('Enter');
+    const confirm=reception.getByRole('button',{name:'Confirm check-in'});
+    await expect(confirm).toBeVisible();
+    expect(await bookingStatus()).toBe('confirmed');
+    await confirm.click();
+    await expect(reception.getByRole('status').filter({hasText:'checked in.'})).toBeVisible();
+    expect(await bookingStatus()).toBe('checked_in');
+    await field.fill(scanned);
+    await reception.getByRole('button',{name:'Review check-in'}).click();
+    await expect(reception.getByRole('alert').filter({hasText:'Appointment code unavailable'})).toBeVisible();
+  }finally{
+    await Promise.all(contexts.map(context=>context.close()));
+    await Promise.all(clients.map(api=>api.dispose()));
+  }
+});

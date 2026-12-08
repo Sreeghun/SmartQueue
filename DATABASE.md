@@ -1,5 +1,9 @@
 # Data model
 
+## Appointment QR credential
+
+Revision `0028_appointment_check_in` adds nullable `check_in_digest`, `check_in_expires_at`, and `check_in_version` columns to `schedule_bookings`. PostgreSQL indexes non-null digests uniquely. Each issuance stores a purpose-specific keyed digest, the expiry and the current booking version. No raw credential is stored. Issuance and redemption use the existing tenant-first locking order. Redemption clears the credential in the same transaction as the booking version, schedule event and staff audit update. Eligibility and version checks invalidate codes for rescheduled or cancelled bookings.
+
 ## Appointment closures
 
 Alembic revision `0025_appointment_closures` adds `appointment_closures`, keyed by tenant and business-local date. Booking logic treats slot intervals as half-open: a slot ending at midnight does not overlap the next date. Closing and reopening do not modify existing reservations.

@@ -1,9 +1,9 @@
 """Request and attendee invariants for atomic group appointment booking."""
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-from typing import Self
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import AwareDatetime, Field, model_validator
@@ -57,3 +57,77 @@ def has_attendee_overlap(items: Sequence[AttendeeInterval]) -> bool:
             return True
         latest_end[interval.dependent_id] = interval.ends_at
     return False
+
+
+
+TravelConflict = Literal["GROUP_BRANCH_CHANGE", "GROUP_ITINERARY_CONFLICT", "GROUP_TRAVEL_TIME_CONFLICT"]
+
+
+@dataclass(frozen=True)
+class BranchTravel:
+    """Verified, directional travel policy between named branches of one business."""
+
+    origin: UUID
+    destination: UUID
+    minutes: int
+
+    def __post_init__(self) -> None:
+        if self.origin == self.destination:
+            raise ValueError("Travel routes must connect different branches.")
+        if type(self.minutes) is not int or self.minutes < 0:
+            raise ValueError("Travel time must be a nonnegative whole number of minutes.")
+
+
+@dataclass(frozen=True)
+class AttendeeVisit:
+    """Server inputs from scoped slot assignments and a server forecast, never a booking request."""
+
+    attendee_id: UUID | None
+    branch_id: UUID | None
+    starts_at: datetime
+    estimated_start: datetime
+    estimated_finish: datetime
+    upper_finish: datetime
+
+    def __post_init__(self) -> None:
+        for when in (self.starts_at, self.estimated_start, self.estimated_finish, self.upper_finish):
+            if when.utcoffset() is None:
+                raise ValueError("Itinerary timestamps must include a timezone.")
+        if not (self.estimated_start.astimezone(UTC) <= self.estimated_finish.astimezone(UTC)
+                <= self.upper_finish.astimezone(UTC)):
+            raise ValueError("Itinerary forecast is out of order.")
+
+
+def first_itinerary_conflict(visits: Sequence[AttendeeVisit], routes: Sequence[BranchTravel] = ()) -> TravelConflict | None:
+    """Evaluate same-attendee transitions for one tenant; unknown cross-branch travel fails closed.
+
+    A caller must scope attendees and routes to its authorized group and tenant before calling.
+    With no configured routes, this preserves the same-location-only checkout policy. For routed
+    transitions we require time after the earlier upper finish, not its point estimate.
+    """
+    travel_minutes: dict[tuple[UUID, UUID], int] = {}
+    for route in routes:
+        pair = (route.origin, route.destination)
+        if pair in travel_minutes:
+            raise ValueError("Travel routes cannot contain duplicate directions.")
+        travel_minutes[pair] = route.minutes
+
+    previous: dict[UUID | None, AttendeeVisit] = {}
+    for visit in sorted(visits, key=lambda item: item.starts_at.astimezone(UTC)):
+        earlier = previous.get(visit.attendee_id)
+        if earlier is not None:
+            next_start = visit.estimated_start.astimezone(UTC)
+            if earlier.branch_id == visit.branch_id:
+                if earlier.estimated_finish.astimezone(UTC) > next_start:
+                    return "GROUP_ITINERARY_CONFLICT"
+            else:
+                if earlier.branch_id is None or visit.branch_id is None:
+                    return "GROUP_BRANCH_CHANGE"
+                minutes = travel_minutes.get((earlier.branch_id, visit.branch_id))
+                if minutes is None:
+                    return "GROUP_BRANCH_CHANGE"
+                # Compare available whole minutes without constructing an unbounded timedelta.
+                if (next_start - earlier.upper_finish.astimezone(UTC)) // timedelta(minutes=1) < minutes:
+                    return "GROUP_TRAVEL_TIME_CONFLICT"
+        previous[visit.attendee_id] = visit
+    return None

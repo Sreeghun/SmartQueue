@@ -79,3 +79,23 @@ or target acceptance is not established. The database-query test uses a
 populated board; the mixed benchmark starts without checked-in appointments.
 Separate request admission wait from handler time and include populated
 boards when measuring the next increment.
+
+
+### Admission wait investigation
+
+At `c2668c2` (same app code as `f23a73a`), temporary loopback-only
+instrumentation timed the existing admission semaphore without changing its
+behavior. One 100-request run succeeded with 20 unique bookings and no errors.
+
+| Route | Requests | Admission wait p50 | Admission wait p95 | End-to-end p95 |
+|---|---:|---:|---:|---:|
+| Catalog | 60 | 345.8 ms | 511.0 ms | 723.8 ms |
+| Staff board | 20 | 415.0 ms | 594.8 ms | 783.5 ms |
+| Booking | 20 | 701.9 ms | 867.5 ms | 1122.0 ms |
+
+Both read routes exceeded the target before handler execution at p95. These
+are separate percentiles, so their difference is not a handler-time percentile.
+A fresh isolated experiment admitting 12 instead of 8 measured combined read
+p95 of 842.4 / 650.4 ms and booking p95 of 1175.7 / 974.1 ms in two
+100-request trials (zero errors and 20 unique bookings per run). It did not
+beat the earlier comparable eight-admission runs and was not adopted.

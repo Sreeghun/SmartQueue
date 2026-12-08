@@ -93,8 +93,17 @@ function tabClick(event:MouseEvent<HTMLAnchorElement>,tab:Tab){
   openTab(tab);
 }
 export default function Operations(){
-  const {session,epoch}=useSession();
-  return <WorkspaceGate kind="operations"><OperationsWorkspace key={session?epoch:"signed-out"}/></WorkspaceGate>;
+  const {session,epoch,expireSession}=useSession();
+  const [recoveredAt,setRecoveredAt]=useState<number|null>(null);
+  function onRecovered(reference:string){
+    if(session?.session_id!==reference)return;
+    setRecoveredAt(epoch);
+    expireSession(reference);
+  }
+  return <WorkspaceGate kind="operations" signedOutNotice={!session&&recoveredAt===epoch-1
+    ?"Test authenticator replaced. Sign in again to continue.":undefined}>
+    <OperationsWorkspace key={session?epoch:"signed-out"} onRecovered={onRecovered}/>
+  </WorkspaceGate>;
 }
 function BookingProposalActions({booking,bookings,tenant,session,disabled,onExpired,asOf}:{
   booking:Booking;bookings:Booking[];tenant:Tenant;session:Session;disabled:boolean;onExpired:()=>void;asOf:number;
@@ -114,7 +123,7 @@ function BookingProposalActions({booking,bookings,tenant,session,disabled,onExpi
       }}/>
   </>;
 }
-function OperationsWorkspace(){
+function OperationsWorkspace({onRecovered}:{onRecovered:(reference:string)=>void}){
   const [sidebarCompact,setSidebarCompact]=useState(false);
   const [calendarDay,setCalendarDay]=useState("");const [initialDate]=useState(()=>new Date().toISOString());const [calendarOffset,setCalendarOffset]=useState(0);
   const [slotsLoaded,setSlotsLoaded]=useState(false);const viewVersion=useRef(0);const requestVersion=useRef(0);
@@ -153,7 +162,7 @@ function OperationsWorkspace(){
       <AppointmentWaitlistStaff tenant={activeTenant} session={session} services={services} onExpired={onCounterSessionExpired}/>
       <AppointmentOffersStaff tenant={activeTenant} session={session} onExpired={onCounterSessionExpired}/>
     </div>}
-    {tab==="staff-access"&&activeTenant?.role==="owner"&&session&&<><StaffStudio key={session.session_id+":"+activeTenant.id} session={session} tenant={activeTenant}/><PrivilegedMfaPanel key={"mfa:"+session.session_id+":"+activeTenant.id} tenant={activeTenant.id} sessionRef={session.session_id}/></>}
+    {tab==="staff-access"&&activeTenant?.role==="owner"&&session&&<><StaffStudio key={session.session_id+":"+activeTenant.id} session={session} tenant={activeTenant}/><PrivilegedMfaPanel key={"mfa:"+session.session_id+":"+activeTenant.id} tenant={activeTenant.id} sessionRef={session.session_id} onRecovered={onRecovered}/></>}
     {tab==="rolling-schedules"&&manager&&activeTenant&&<RecurringStudio key={session.session_id+":"+tenant}
       session={session} tenant={activeTenant} services={services} professionals={professionals} onChanged={()=>void refresh()}/>}
     </>}</div></>}</main></div></div>;

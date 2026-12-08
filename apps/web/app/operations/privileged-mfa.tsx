@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 
-type Purpose = "enroll" | "reverify";
+type Purpose = "enroll" | "reverify" | "recover";
 type Challenge = { challenge_id: string; expires_at: string };
 type Proof = {
   verified_until: string;
@@ -16,16 +16,19 @@ type Proof = {
 type Flow =
   | { stage: "idle" }
   | { stage: "identity"; purpose: Purpose; challenge: Challenge }
-  | { stage: "authenticator"; challenge: Challenge; until: number; setupKey: string }
+  | { stage: "authenticator"; challenge: Challenge; until: number; setupKey: string; replacement?: boolean }
+  | { stage: "recovery-code"; challenge: Challenge; until: number }
+  | { stage: "recovery-setup"; challenge: Challenge; until: number }
   | { stage: "enrolled" }
   | { stage: "backup"; codes: string[]; until: number }
   | { stage: "verified"; until: number };
 
-type Scope = { tenant: string; sessionRef: string };
+type Scope = { tenant: string; sessionRef: string; onRecovered: (reference: string) => void };
+type Step = "start" | "identity" | "authenticator" | "recovery" | "replacement";
 const prefix = "/privileged-mfa";
 const enabled = process.env.NEXT_PUBLIC_SMARTQUEUE_ENABLE_PRIVILEGED_MFA_TEST === "true";
 
-function failure(error: unknown, step: "start" | "identity" | "authenticator"): string {
+function failure(error: unknown, step: Step): string {
   if (error instanceof ApiFailure) {
     if ([404, 503].includes(error.status)) return "Test verification is not available in this environment.";
     if (error.status === 403) return "Only an active owner of this business can use this panel.";
@@ -35,12 +38,13 @@ function failure(error: unknown, step: "start" | "identity" | "authenticator"): 
       ? "Your session may have ended. Sign in again before continuing."
       : "That code or challenge was not accepted. Check the code or start again.";
   }
+  if (step === "replacement") return "Replacement could not be confirmed. Check whether you are still signed in before retrying.";
   return step === "identity"
     ? "Verification response unavailable. If a setup key was already issued, it cannot be retrieved. Close and start again."
     : "Verification could not be completed. No change to your sign-in requirements was made.";
 }
 
-export function PrivilegedMfaPanel({ tenant, sessionRef }: Scope) {
+export function PrivilegedMfaPanel({ tenant, sessionRef, onRecovered }: Scope) {
   return <section className="sq-panel" aria-label="Owner account protection">
     <div className="sq-section-head"><div>
       <p className="sq-kicker">People / security</p>
@@ -48,17 +52,17 @@ export function PrivilegedMfaPanel({ tenant, sessionRef }: Scope) {
     </div><span className="sq-kicker">{enabled ? "Test only" : "Unavailable"}</span></div>
     <p>Try authenticator setup or confirm your account identity again. Existing sign-in and staff permissions stay unchanged.</p>
     {!enabled ? <p>Test verification is disabled in this environment. Production enrollment and recovery are not available.</p>
-      : <MfaFlow key={tenant + ":" + sessionRef} tenant={tenant} sessionRef={sessionRef}/>}
+      : <MfaFlow key={tenant + ":" + sessionRef} tenant={tenant} sessionRef={sessionRef} onRecovered={onRecovered}/>}
   </section>;
 }
 
-function MfaFlow({ tenant, sessionRef }: Scope) {
+function MfaFlow({ tenant, sessionRef, onRecovered }: Scope) {
   const [flow, setFlow] = useState<Flow>({ stage: "idle" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const inflight = useRef<AbortController | null>(null);
   const deadline = flow.stage === "identity" ? Date.parse(flow.challenge.expires_at)
-    : flow.stage === "authenticator" || flow.stage === "verified" || flow.stage === "backup" ? flow.until : null;
+    : "until" in flow ? flow.until : null;
 
   function reset() {
     inflight.current?.abort();
@@ -92,7 +96,7 @@ function MfaFlow({ tenant, sessionRef }: Scope) {
   }, [deadline, flow.stage]);
 
   async function post<T>(
-    step: "start" | "identity" | "authenticator", path: string, body: unknown,
+    step: Step, path: string, body: unknown,
     success: (data: T) => void,
   ) {
     if (inflight.current || document.hidden) return;
@@ -116,7 +120,7 @@ function MfaFlow({ tenant, sessionRef }: Scope) {
   }
 
   function start(purpose: Purpose) {
-    void post<Challenge>("start", "/challenges", { purpose }, (challenge) => {
+    void post<Challenge>("start", "/challenges", { purpose: purpose === "recover" ? "reverify" : purpose }, (challenge) => {
       if (!challenge.challenge_id || !(Date.parse(challenge.expires_at) > Date.now())) {
         setError("A valid verification challenge was not received.");
         return;
@@ -125,13 +129,33 @@ function MfaFlow({ tenant, sessionRef }: Scope) {
     });
   }
 
+  function startReplacement() {
+    if (flow.stage !== "recovery-setup" || flow.until <= Date.now()) return;
+    const { challenge, until: proofExpiry } = flow;
+    // Never repeat this request after success: the key is returned once.
+    void post<Proof & { expires_at: string }>("recovery", "/replacement-setup",
+      { challenge_id: challenge.challenge_id }, (setup) => {
+        const until = Math.min(proofExpiry, Date.parse(setup.expires_at));
+        if (!(until > Date.now()) || typeof setup.setup_key !== "string" || !/^[A-Z2-7]{32}$/.test(setup.setup_key)
+          || setup.algorithm !== "SHA1" || setup.period !== "30" || setup.digits !== "6") {
+          reset();
+          setError("No valid replacement setup was returned. Start again.");
+          return;
+        }
+        setFlow({ stage: "authenticator", challenge, until, setupKey: setup.setup_key, replacement: true });
+      });
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const code = new FormData(form).get("code");
     form.reset();
-    if (typeof code !== "string" || !/^[0-9]{6}$/.test(code)) {
-      setError("Enter a six-digit code.");
+    const isBackup = flow.stage === "recovery-code";
+    if (typeof code !== "string" || (isBackup
+      ? code.length !== 39 || !/^[0-9A-Fa-f]{4}(?:-[0-9A-Fa-f]{4}){7}$/.test(code)
+      : !/^[0-9]{6}$/.test(code))) {
+      setError(isBackup ? "Enter one unused backup code, including the hyphens." : "Enter a six-digit code.");
       return;
     }
     if (deadline === null || deadline <= Date.now()) {
@@ -146,6 +170,8 @@ function MfaFlow({ tenant, sessionRef }: Scope) {
         if (!(until > Date.now())) {
           reset();
           setError("Verification expired. Start again.");
+        } else if (purpose === "recover") {
+          setFlow({ stage: "recovery-code", challenge, until });
         } else if (purpose === "reverify") {
           setFlow({ stage: "verified", until });
         } else if (typeof proof.setup_key === "string" && /^[A-Z2-7]{32}$/.test(proof.setup_key)
@@ -156,7 +182,24 @@ function MfaFlow({ tenant, sessionRef }: Scope) {
           setError("No compatible setup key was returned. Start again.");
         }
       });
+    } else if (flow.stage === "recovery-code") {
+      const { challenge, until } = flow;
+      void post<{ status: string }>("recovery", "/recover-proof",
+        { challenge_id: challenge.challenge_id, code }, (result) => {
+          if (result.status === "replacement_authorized") setFlow({ stage: "recovery-setup", challenge, until });
+          else { reset(); setError("Recovery authorization could not be confirmed."); }
+        });
     } else if (flow.stage === "authenticator") {
+      if (flow.replacement) {
+        void post<{ status: string; sign_in_required?: boolean }>("replacement", "/replacement-confirm",
+          { challenge_id: flow.challenge.challenge_id, code }, (result) => {
+            if (result.status === "replaced" && result.sign_in_required === true) {
+              reset();
+              onRecovered(sessionRef);
+            } else { reset(); setError("Replacement could not be confirmed. Check your session."); }
+          });
+        return;
+      }
       void post<{ status: string; backup_codes?: unknown }>("authenticator", "/confirm",
         { challenge_id: flow.challenge.challenge_id, code },
         (result) => {
@@ -184,23 +227,31 @@ function MfaFlow({ tenant, sessionRef }: Scope) {
       <div className="sq-actions">
         <button type="button" className="sq-primary" disabled={busy} onClick={() => start("enroll")}>Start authenticator setup</button>
         <button type="button" className="sq-outline" disabled={busy} onClick={() => start("reverify")}>Verify identity again</button>
+        <button type="button" className="sq-outline" disabled={busy} onClick={() => start("recover")}>Recover test authenticator</button>
       </div>
     </div>}
-    {(flow.stage === "identity" || flow.stage === "authenticator") && <>
+    {flow.stage === "recovery-setup" && <div className="sq-actions">
+      <button type="button" className="sq-primary" disabled={busy} onClick={startReplacement}>Show replacement setup key</button>
+      <button type="button" className="sq-outline" onClick={reset}>Close private setup</button>
+    </div>}
+    {(flow.stage === "identity" || flow.stage === "authenticator" || flow.stage === "recovery-code") && <>
       {flow.stage === "identity" && <p>Enter the synthetic identity code configured for this test server.</p>}
       {flow.stage === "authenticator" && <>
         <p>In an authenticator app, add a time-based account with this setup key. Keep it private. It will disappear when you close this panel or leave this tab.</p>
+        {flow.replacement && <p>Confirming the new authenticator invalidates old backup codes and signs this test account out on all devices.</p>}
         {flow.setupKey && <div className="sq-panel" role="group" aria-label="One-time setup key">
           <p><code>{flow.setupKey}</code></p>
           <button type="button" className="sq-outline" onClick={() => setFlow({ ...flow, setupKey: "" })}>Hide setup key</button>
         </div>}
       </>}
       <form key={flow.stage} className="sq-form" onSubmit={submit} autoComplete="off">
-        <label>{flow.stage === "identity" ? "Synthetic identity code" : "Authenticator code"}
-          <input name="code" type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="off" required/>
+        <label>{flow.stage === "identity" ? "Synthetic identity code" : flow.stage === "recovery-code" ? "Unused backup code" : flow.replacement ? "New authenticator code" : "Authenticator code"}
+          <input name="code" type="password" inputMode={flow.stage === "recovery-code" ? "text" : "numeric"}
+            pattern={flow.stage === "recovery-code" ? undefined : "[0-9]{6}"} maxLength={flow.stage === "recovery-code" ? 39 : 6}
+            autoComplete="off" spellCheck={false} required/>
         </label>
         <div className="sq-actions">
-          <button type="submit" className="sq-primary" disabled={busy}>{flow.stage === "identity" ? "Confirm identity" : "Confirm authenticator"}</button>
+          <button type="submit" className="sq-primary" disabled={busy}>{flow.stage === "identity" ? "Confirm identity" : flow.stage === "recovery-code" ? "Verify backup code" : flow.replacement ? "Confirm replacement and sign out" : "Confirm authenticator"}</button>
           <button type="button" className="sq-outline" onClick={reset}>Close private setup</button>
         </div>
       </form>

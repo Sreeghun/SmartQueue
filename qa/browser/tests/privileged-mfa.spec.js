@@ -15,7 +15,7 @@ const backupFixture = Array.from({ length: 8 }, (_, index) => ("BA00-".repeat(7)
 
 async function fixtures(page, role = "owner", backup = false) {
   const writes = [];
-  let selectedPurpose = "enroll", enrolled = false, verified = false;
+  let selectedPurpose = "enroll", enrolled = false, verified = false, revoked = false, recoveryProven = false;
   await page.route("**/api/v1/**", async route => {
     const req = route.request(), path = new URL(req.url()).pathname.replace("/api/v1", "");
     if (req.method() === "OPTIONS") return route.fulfill({
@@ -34,7 +34,7 @@ async function fixtures(page, role = "owner", backup = false) {
         } : {}),
       },
     });
-    if (path === "/auth/web/session") return reply(session);
+    if (path === "/auth/web/session") return revoked ? reply({}, 401) : reply(session);
     if (path === "/tenants") return reply({ items: [{ ...tenant, role }, { ...other, role }] });
     if (path === "/services") return reply({ items: [] });
     if (path.startsWith("/staff/") || path.startsWith("/schedule/")) return reply([]);
@@ -59,6 +59,20 @@ async function fixtures(page, role = "owner", backup = false) {
       return reply(selectedPurpose === "enroll"
         ? { setup_key: fixtureKey, algorithm: "SHA1", digits: "6", period: "30", verified_until: future }
         : { verified_until: future });
+    }
+    if (path.endsWith("/recover-proof")) {
+      if (!verified || selectedPurpose !== "reverify" || data.code !== backupFixture[0]) return reply({}, 401);
+      recoveryProven = true;
+      return reply({ status: "replacement_authorized" });
+    }
+    if (path.endsWith("/replacement-setup")) {
+      if (!recoveryProven || Object.keys(data).length !== 1) return reply({}, 401);
+      return reply({ setup_key: fixtureKey, algorithm: "SHA1", digits: "6", period: "30", expires_at: future });
+    }
+    if (path.endsWith("/replacement-confirm")) {
+      if (!recoveryProven || data.code !== "392165") return reply({}, 401);
+      revoked = true;
+      return reply({ status: "replaced", sign_in_required: true });
     }
     if (!verified || data.code !== "392165") return reply({}, 401);
     enrolled = true;
@@ -167,4 +181,30 @@ test("backup codes only appear after successful enrollment and clear when the ta
   });
   await expect(codes).toHaveCount(0);
   expect(writes).toEqual(["challenges", "identity", "confirm"]);
+});
+
+
+test("test recovery requires identity, backup code and new authenticator, then signs out", async ({ page }) => {
+  const writes = await fixtures(page);
+  await page.goto("/operations?tab=staff-access");
+  const panel = page.getByRole("region", { name: "Owner account protection" });
+  await panel.getByRole("button", { name: "Recover test authenticator" }).click();
+  await panel.getByLabel("Synthetic identity code").fill("178582");
+  await panel.getByRole("button", { name: "Confirm identity" }).click();
+  await expect(panel.getByText(fixtureKey)).toHaveCount(0);
+  await panel.getByLabel("Unused backup code").fill(backupFixture[0]);
+  await panel.getByRole("button", { name: "Verify backup code" }).click();
+  const reveal = panel.getByRole("button", { name: "Show replacement setup key" });
+  await expect(reveal).toBeVisible();
+  expect(writes).toEqual(["challenges", "identity", "recover-proof"]);
+  await reveal.click();
+  await expect(panel.getByText(fixtureKey)).toBeVisible();
+  await panel.getByLabel("New authenticator code").fill("000000");
+  await panel.getByRole("button", { name: "Confirm replacement and sign out" }).click();
+  await expect(panel.getByRole("alert")).toContainText("not accepted");
+  await panel.getByLabel("New authenticator code").fill("392165");
+  await panel.getByRole("button", { name: "Confirm replacement and sign out" }).click();
+  await expect(page.getByText("Test authenticator replaced. Sign in again to continue.")).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  expect(writes).toEqual(["challenges", "identity", "recover-proof", "replacement-setup", "replacement-confirm", "replacement-confirm"]);
 });

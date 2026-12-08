@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { apiBase, tokenLabel } from "../../lib/schedule-api";
 
-type Token = {token_number:number;counter:string;state:"Called"|"Serving"};
-type Board = {status:"loading"|"ready"|"closed"|"offline";tokens:Token[]};
+import { displayTokens, type DisplayToken } from "./display-data";
+type Board = {status:"loading"|"ready"|"closed"|"offline";tokens:DisplayToken[]};
 
 export function WaitingRoom(){
   const [board,setBoard]=useState<Board>({status:"loading",tokens:[]});
@@ -37,9 +37,9 @@ export function WaitingRoom(){
             return;
           }
           if(!response.ok)throw new Error("Unavailable");
-          const snapshot=await response.json() as {tokens:Token[]};
+          const snapshot=displayTokens(await response.json());
           if(revision!==epoch)return;
-          setBoard({status:"ready",tokens:snapshot.tokens});
+          setBoard({status:"ready",tokens:snapshot});
         }catch{
           if(revision!==epoch)return;
           setBoard({status:"offline",tokens:[]});
@@ -56,23 +56,31 @@ export function WaitingRoom(){
     };
   },[]);
 
+  const statusMessage={loading:"Connecting to the queue…",ready:board.tokens.length?"Live queue display":"No tokens called yet.",
+    closed:"This display link is unavailable. Ask reception for a new one.",
+    offline:"Connection interrupted. Reconnecting…"}[board.status];
   return <main id="wf-main" className="wf-display" tabIndex={-1}>
     <header className="wf-display-head">
-      <p className="sq-kicker">WINTERFELL / SERVICE FLOOR</p>
-      <h1>Waiting room</h1>
-      <p>Go to the numbered counter when your token is called.</p>
+      <div><p className="sq-kicker">WINTERFELL / SERVICE FLOOR</p>
+        <h1>Waiting room</h1>
+        <p>Go to the numbered counter when your token is called.</p>
+      </div>
+      <div className="wf-display-status" data-state={board.status} role="status">
+        <span className="wf-display-indicator" aria-hidden="true"/>{statusMessage}
+      </div>
     </header>
-    <section aria-label="Current calls" aria-live="polite" className="wf-display-grid">
-      {board.tokens.map(t=><article className="wf-display-ticket" key={t.counter}>
+    <section aria-label="Current calls" aria-live="polite" aria-relevant="additions text" className="wf-display-grid">
+      {board.tokens.map(t=><article className="wf-display-ticket" data-state={t.state} key={t.token_number}>
         <span className="sq-kicker">{t.state}</span>
         <strong>{tokenLabel(t.token_number)}</strong>
         <span>{t.counter}</span>
       </article>)}
-      {board.tokens.length===0&&<p className="wf-display-empty">{
-        {loading:"Connecting to the queue…",ready:"No tokens called yet.",
-         closed:"This display link is unavailable. Ask reception for a new one.",
-         offline:"Connection interrupted. Reconnecting…"}[board.status]
-      }</p>}
     </section>
+    {board.tokens.length===0&&<div className="wf-display-empty">
+      <p>{board.status==="ready"?"Please wait for your token to be called.":
+        board.status==="closed"?"Visit reception for assistance.":
+        board.status==="offline"?"Token information is hidden until the connection is restored.":"Checking for current calls."}</p>
+    </div>}
+    <footer className="wf-display-footer">Please keep your token ready. Ask reception if you need assistance.</footer>
   </main>;
 }

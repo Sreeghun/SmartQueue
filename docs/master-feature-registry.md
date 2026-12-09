@@ -161,3 +161,5 @@ Account/security candidate (`0b8b714` archive): bearer-only session listing and 
 Counter stale-review protection verified in Chrome: changed token ID/version invalidates reviewed reserves; refresh blocks submitting; older responses cannot reopen stale controls, and identical uncertain retries keep their key. Existing FIFO and capacity rules are unchanged.
 
 Local-only professional verification intake is verified on disposable PostgreSQL and Chrome fixtures. The owner request and its snapshot remain private. No real evidence intake, independent credential review, or public verification is enabled.
+
+Professional test reviewers can now read eligible synthetic requests. A changed snapshot or reviewer affiliation removes the request from visibility; Chrome confirms revoked access clears rendered rows. Production route remains disabled; independent decisions and real evidence are still open.

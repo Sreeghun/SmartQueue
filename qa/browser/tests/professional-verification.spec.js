@@ -50,3 +50,44 @@ for(const role of ["owner","manager"]){
     await panel.screenshot({path:info.outputPath("professional-test-request.png"),animations:"disabled"});
   });
 }
+
+
+test("professional reviewer queue clears data when reviewer access is lost",async({page},info)=>{
+  test.skip(process.env.SMARTQUEUE_TEST_PROFESSIONAL_UI!=="1","Requires isolated local test mode.");
+  let denied=false, writes=0;
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname.replace("/api/v1","");
+    if(path==="/auth/web/session")return route.fulfill({json:{
+      session_id:"local-reviewer-session",expires_at:"2099-01-01T00:00:00Z",can_use_operations:false,
+    }});
+    if(path==="/platform/professional-verification/test-pending"){
+      expect(req.headers()["x-winterfell-session"]).toBe("local-reviewer-session");
+      expect(req.headers()["x-tenant-id"]).toBeUndefined();
+      if(req.method()!=="GET")writes++;
+      if(denied)return route.fulfill({status:403,json:{code:"PERMISSION_DENIED",message:"No grant."}});
+      return route.fulfill({json:[{
+        professional_id:"1256e68b-e3e3-4d1d-8222-221154b74126",tenant_id:"a86ac5ae-60f1-4d0e-890e-34e993bfc609",
+        professional_name:"Synthetic independent professional",specialty:"Example specialty",business_name:"Synthetic other studio",
+        submitted_at:"2026-12-09T06:00:00Z",
+      }]});
+    }
+    return route.fulfill({status:404,json:{}});
+  });
+  await page.goto("/platform-professional-verification");
+  const panel=page.getByRole("region",{name:"Synthetic professional requests"});
+  const row=panel.getByRole("listitem");
+  await expect(row).toContainText("Synthetic independent professional");
+  await panel.screenshot({path:info.outputPath("professional-review-queue.png"),animations:"disabled"});
+  denied=true;
+  await panel.getByRole("button",{name:"Refresh professional requests"}).click();
+  await expect(panel.getByRole("alert")).toHaveText("No permission to view professional test requests.");
+  await expect(row).toHaveCount(0);
+  expect(writes).toBe(0);
+});
+
+test("professional reviewer is disabled in the production build",async({page})=>{
+  test.skip(process.env.SMARTQUEUE_TEST_PROFESSIONAL_UI==="1","Requires a production build.");
+  const response=await page.goto("/platform-professional-verification");
+  expect(response.status()).toBe(404);
+  await expect(page.getByRole("heading",{name:"Professional verification review"})).toHaveCount(0);
+});

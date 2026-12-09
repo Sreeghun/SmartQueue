@@ -310,3 +310,5 @@ Real Chrome/API/PostgreSQL reassignment passed: a first customer declined, openi
 - Counter workspace: reproduced enabled Call during delayed refresh, added synchronous and rendered guards, and verified refreshed token scope, out-of-order responses, access loss, and identical retry. Final lint, production build and two Chrome tests passed. No backend or production changes.
 
 - Professional test intake: Alembic upgrade/downgrade/upgrade and drift passed on disposable PostgreSQL. Two focused PostgreSQL tests passed and two existing optional tests skipped, targeted type checks and Ruff passed. Web lint/build and two Chrome fixture checks passed; production feature remains off. No real evidence or document uploads.
+
+- Professional reviewer queue: three PostgreSQL tests passed, no migration drift, Ruff and targeted mypy passed. Three opt-in Chrome scenarios passed including access-loss clearing. Local production build and a Chrome 404 check passed. No real evidence, decisions, publication or deployments.

@@ -263,3 +263,5 @@ Counter dispatch review is bound to the reviewed station, lane, token and versio
 
 ### Professional verification intake
 A default-off local owner panel and API record one synthetic attestation per professional, reject cross-business and manager access, and flag edited details without altering the original receipt. Migration round-trip and drift, focused PostgreSQL, web build and Chrome checks passed. Evidence submission, independent review, badges and real credentials are not implemented by this change.
+
+Professional verification also has a private read-only local reviewer queue, gated to existing platform reviewers and limited to current, unaffiliated synthetic requests. PostgreSQL and Chrome checks passed and production route returns 404. Neither reviewer decisions nor production credentials are enabled.

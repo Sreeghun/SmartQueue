@@ -397,3 +397,6 @@ Web and Expo now validate the bounded receipt payload. A broken private receipt 
 ## Phase 1: Clear individual appointment cancellation
 
 Web My bookings reviews the exact appointment before cancellation and keeps error and retry handling in its card. A confirmed cancellation moves to Past appointments. No backend contract changed. Verified: 45 web unit tests, strict lint and production Next.js/TypeScript, four Chromium fixtures, and the real Chromium/API/PostgreSQL group scenario in which only the chosen appointment was cancelled.
+
+### Listed public business hours
+Public business profiles now display optional weekday opening times edited in Business Workspace → Business profile. Editing hours never updates a booking, holiday closure or staff schedule. One same-day interval per listed weekday; branch-specific and native views are separate work.

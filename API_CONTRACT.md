@@ -284,3 +284,6 @@ Owners and managers may list recent visible candidate ratings via `GET /api/v1/s
 ### Exact staff booking reference lookup
 
 The existing `GET /api/v1/schedule/reception-bookings` still returns up to 100 recent records without a query. With optional `token_number` (positive safe integer), it returns zero or one booking for the authorized, selected business, even outside the recent page. The route keeps the same staff authorization and staff-safe response fields. Successful reads are `Cache-Control: no-store`. It does not search another business, change a reservation or issue a new reference.
+
+### Listed business opening hours
+The active business public profile returns `opening_hours`, a Monday-first array of up to seven `{weekday, opens_at, closes_at}` records. `weekday` is an integer from 0 (Monday) to 6 (Sunday). Times are strict 24-hour `HH:mm` in the profile's published timezone. The same tenant-scoped owner/manager profile write accepts this optional field. Omitting it preserves stored hours; an empty array deliberately removes all listed hours. There is at most one same-day interval per listed day. Omitted days are unspecified, not declared closed. Profile hours do not set appointment or queue availability, holiday closures, or branch-specific hours. Public details never derive from private staff schedules.

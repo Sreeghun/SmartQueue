@@ -201,3 +201,6 @@ Businesses can report a numeric rating, but cannot hide it by reporting. Indepen
 
 ### Explicit reception start after a QR scan
 Scanning only identifies the appointment. Authorized reception staff can explicitly start it if the booking is due and the professional has no blocking work, or record arrival without starting. Start uses the existing scheduling checks and commits service state, QR consumption and audit atomically. A failed start does not consume the QR. Keep the existing five-minute date-scoped credentials; issuing a QR at booking for future visits needs a separate credential lifecycle change.
+
+### Publish listed hours separately from operational schedules
+Business profiles default to no listed hours. Owners and managers may explicitly publish one local interval per weekday or remove the list. Existing profile clients may continue omitting the new field. Do not infer opening hours from published appointment slots or expose staff availability to fill in missing hours.

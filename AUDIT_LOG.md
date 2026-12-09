@@ -463,3 +463,8 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 - Found a malformed group-receipts response could crash native My Token. Added shared response validation, localized retry and stale-action clearing on web/native. Verified browser failure/recovery with an intentionally malformed fixture and normal group checkout/reschedule/cancellation against real local PostgreSQL. Updated the opt-in Expo browser test to expand the collapsed Past list before inspecting a cancelled card.
 
 - Recovered cloud branch at 4973831 and moved the checkout and test dependencies to persistent cloud storage so later authorized runs do not need to reclone or reinstall. Tested individual cancellation review, no-write dismiss, uncertain-response refresh, and group isolation in real browser/API/PostgreSQL. No push or deployment.
+
+### Public opening hours (cloud, disposable test data)
+- PostgreSQL 17: upgrade to 0062, downgrade to 0061, upgrade and Alembic schema check passed. Nine focused tests passed, covering scope, validation, legacy writes, explicit removal, suspended tenants and unchanged published appointment availability. Ruff and mypy passed.
+- Node 24: 45 web unit tests, lint, types and the production-mode web build passed. Six Chromium checks passed, including owner publication/removal and guest readback against the real loopback API and test PostgreSQL.
+- No production use, native acceptance or remote push.

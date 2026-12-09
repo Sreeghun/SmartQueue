@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import FastAPI, Query, Request
-from pydantic import AwareDatetime, Field, StringConstraints
+from pydantic import AwareDatetime, Field, StringConstraints, field_validator, model_validator
 from sqlalchemy import func, select, true
 
 from .appointment_closures import appointment_block_for_slot
@@ -17,9 +17,32 @@ from .schemas import ApiSchema
 from .staff_api import audit
 
 
+ClockText = Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
+
+
+class OpeningInterval(ApiSchema):
+    weekday: int = Field(ge=0, le=6, strict=True)  # Monday = 0
+    opens_at: ClockText
+    closes_at: ClockText
+
+    @model_validator(mode="after")
+    def check_order(self) -> "OpeningInterval":
+        if self.opens_at >= self.closes_at:
+            raise ValueError("Opening time must be before closing time on the same day.")
+        return self
+
+
 class ProfileInput(ApiSchema):
     description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
     locality: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+    opening_hours: list[OpeningInterval] = Field(default_factory=list, max_length=7)
+
+    @field_validator("opening_hours")
+    @classmethod
+    def order_opening_hours(cls, hours: list[OpeningInterval]) -> list[OpeningInterval]:
+        if len({entry.weekday for entry in hours}) != len(hours):
+            raise ValueError("Only one interval per weekday can be published.")
+        return sorted(hours, key=lambda entry: entry.weekday)
 
 
 class PublicProfile(ProfileInput):
@@ -64,6 +87,8 @@ def install_discovery_routes(app: FastAPI) -> None:
             VerifiedRating.tenant_id == business_id, ~VerifiedRating.hidden)).one()
         return PublicProfile(id=tenant.id, name=tenant.name, category=tenant.category, timezone=tenant.timezone,
                              description=data.description if data else "", locality=data.locality if data else "",
+                             opening_hours=[OpeningInterval.model_validate(entry) for entry in data.opening_hours]
+                             if data else [],
                              rating=round(float(average), 1) if count else None, rating_count=count)
 
     @app.get("/api/v1/businesses/{business_id}/branches", responses=SERVICE_ERRORS)
@@ -120,6 +145,10 @@ def install_discovery_routes(app: FastAPI) -> None:
             db.add(BusinessProfile(tenant_id=tenant_id, **payload.model_dump()))
         else:
             row.description, row.locality = payload.description, payload.locality
+            if "opening_hours" in payload.model_fields_set:
+                row.opening_hours = [entry.model_dump() for entry in payload.opening_hours]
+            else:
+                payload.opening_hours = [OpeningInterval.model_validate(entry) for entry in row.opening_hours]
         audit(db, tenant_id, user_id, "business_profile_updated", tenant_id, {})
         db.commit()
         return payload

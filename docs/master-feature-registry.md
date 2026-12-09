@@ -229,3 +229,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Advance appointment QR: web My bookings and native My Token offer a one-time appointment-day code after a future visit is confirmed. Early and wrong-business scans cannot alter the booking. The browser/API/PostgreSQL flow and dedicated appointment-day service tests verify the boundary. Native package exports do not imply a physical phone scan.
 
 - Customer cancellation: the web card now explicitly reviews the visit and keeps unrelated group appointments unchanged. Confirmed in a real browser with the disposable scheduler database.
+
+- Business discovery opening hours: public web profiles show explicit business-local hours maintained by authorized managers or owners. Unlisted hours remain unknown; neither customer appointment slots nor internal schedules are republished as hours. This verifies the public web surface only; branch-specific splits, overnight hours and native parity remain unverified or unimplemented.

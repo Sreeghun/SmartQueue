@@ -5,7 +5,9 @@ import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
 import { isBusinessId } from "../business/[businessId]/profile-data";
 
-type Profile = { id: string; name: string; description: string; locality: string; rating: number | null; rating_count: number };
+import { weekdays, type OpeningInterval } from "./opening-hours";
+
+type Profile = {opening_hours?: OpeningInterval[]; id: string; name: string; description: string; locality: string; rating: number | null; rating_count: number };
 type Favorite = { id: string; name: string; category: string };
 
 type ProfileResult =
@@ -126,7 +128,68 @@ export function RateVisit({ booking, session }: {booking:string;session:Session}
 }
 
 export function BusinessProfileStudio({tenant,session}:{tenant:Tenant;session:Session}){
-  const [description,setDescription]=useState("");const [locality,setLocality]=useState("");const [loaded,setLoaded]=useState(false);const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");
-  useEffect(()=>{const c=new AbortController();void request<Profile>(apiBase,`/businesses/${tenant.id}/profile`,{signal:c.signal}).then(r=>{if(!c.signal.aborted){setDescription(r.description);setLocality(r.locality);setLoaded(true);}}).catch(()=>{if(!c.signal.aborted)setMessage("Profile unavailable.");});return()=>c.abort();},[tenant.id]);
-  return <section className="sq-section sq-panel" id="business-profile"><h2>Public business profile</h2><p>These details appear to customers. Do not include private staff or patient data. Location is business-provided, not independently verified.</p><form className="sq-form" onSubmit={async e=>{e.preventDefault();if(busy||!loaded)return;setBusy(true);setMessage("");try{await request(apiBase,"/businesses/profile",{sessionRef:session.session_id,tenant:tenant.id,method:"POST",body:{description,locality}});setMessage("Public profile saved.");}catch(e){setMessage(e instanceof Error?e.message:"Could not save profile.");}finally{setBusy(false);}}}><label>Business description<textarea value={description} onChange={e=>setDescription(e.target.value)} maxLength={1000} rows={4}/></label><label>Public locality<input value={locality} onChange={e=>setLocality(e.target.value)} maxLength={200}/></label><button className="sq-primary" disabled={!loaded||busy}>Publish details</button></form>{message&&<p role="status">{message}</p>}</section>;
+  const [description,setDescription]=useState("");
+  const [locality,setLocality]=useState("");
+  const [hours,setHours]=useState<OpeningInterval[]>([]);
+  const [hoursEdited,setHoursEdited]=useState(false);
+  const [loaded,setLoaded]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    const c=new AbortController();
+    void request<Profile>(apiBase,`/businesses/${tenant.id}/profile`,{signal:c.signal}).then(r=>{
+      if(c.signal.aborted)return;
+      setDescription(r.description);setLocality(r.locality);setHours(r.opening_hours??[]);setLoaded(true);
+    }).catch(()=>{if(!c.signal.aborted)setError("Profile unavailable.");});
+    return()=>c.abort();
+  },[tenant.id]);
+  function changeDay(day:number,row:OpeningInterval|null){
+    setHoursEdited(true);
+    setHours(current=>[...current.filter(entry=>entry.weekday!==day),...(row?[row]:[])]);
+  }
+  return <section className="sq-section sq-panel" id="business-profile">
+    <h2>Public business profile</h2>
+    <p>These details appear to customers. Do not include private staff or patient data. Location is business-provided, not independently verified.</p>
+    <form className="sq-form" onSubmit={async e=>{
+      e.preventDefault();
+      if(busy||!loaded)return;
+      setMessage("");setError("");
+      if(hours.some(row=>!row.opens_at||!row.closes_at||row.opens_at>=row.closes_at)){
+        setError("Each listed day needs an opening time before its closing time.");return;
+      }
+      setBusy(true);
+      try{
+        const result=await request<{opening_hours?:OpeningInterval[]}>(apiBase,"/businesses/profile",{
+          sessionRef:session.session_id,tenant:tenant.id,method:"POST",
+          body:{description,locality,...(hoursEdited?{opening_hours:hours}:{})},
+        });
+        setHours(result.opening_hours??[]);setHoursEdited(false);setMessage("Public profile saved.");
+      }catch(e){setError(e instanceof Error?e.message:"Could not save profile.");}
+      finally{setBusy(false);}
+    }}>
+      <fieldset disabled={!loaded||busy} className="sq-form">
+        <legend>Profile details</legend>
+        <label>Business description<textarea value={description} onChange={e=>setDescription(e.target.value)} maxLength={1000} rows={4}/></label>
+        <label>Public locality<input value={locality} onChange={e=>setLocality(e.target.value)} maxLength={200}/></label>
+        <details>
+          <summary>Listed opening hours</summary>
+          <p>Use your business’s local time. These hours are for display only and don’t change bookings or staff schedules. Unlisted days aren’t shown.</p>
+          {weekdays.map((name,weekday)=>{
+            const row=hours.find(entry=>entry.weekday===weekday);
+            return <fieldset key={name} className="sq-form">
+              <legend>{name}</legend>
+              <label><input type="checkbox" aria-label={`List ${name} hours`} checked={!!row} onChange={e=>changeDay(weekday,e.target.checked?{weekday,opens_at:"",closes_at:""}:null)}/> List hours</label>
+              {row&&<>
+                <label>Opens<input type="time" aria-label={`${name} opens`} required value={row.opens_at} onChange={e=>changeDay(weekday,{...row,opens_at:e.target.value})}/></label>
+                <label>Closes<input type="time" aria-label={`${name} closes`} required value={row.closes_at} onChange={e=>changeDay(weekday,{...row,closes_at:e.target.value})}/></label>
+              </>}
+            </fieldset>;
+          })}
+        </details>
+      </fieldset>
+      <button className="sq-primary" disabled={!loaded||busy}>Publish details</button>
+    </form>
+    {message&&<p role="status">{message}</p>}{error&&<p role="alert" className="sq-error">{error}</p>}
+  </section>;
 }

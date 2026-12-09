@@ -14,7 +14,9 @@ import { availabilityLifetime, branchPath, branchesPath, professionalComparison,
 import { PublicTestGallery } from "./public-test-gallery";
 import styles from "./public-profile.module.css";
 
-type Profile={id:string;name:string;category:string;description:string;locality:string;timezone:string;rating:number|null;rating_count:number};
+import { OpeningHours, type OpeningInterval } from "../../book/opening-hours";
+
+type Profile={opening_hours?:OpeningInterval[];id:string;name:string;category:string;description:string;locality:string;timezone:string;rating:number|null;rating_count:number};
 type Result<T>={phase:"loading"|"missing"|"failed"|"expired"}|{phase:"ready";data:T;receivedAt:number};
 
 function usePublicData<T>(path:string,availability=false){
@@ -135,6 +137,7 @@ export function BusinessProfile({businessId}:{businessId:string}){
           <h2 id="profile-about">About this business</h2>
           <p className={styles.description}>{data.description||"No business description has been provided."}</p>
         </section>
+        <OpeningHours hours={data.opening_hours} timezone={data.timezone}/>
         <PublicTestGallery businessId={businessId}/>
         <BranchDirectory businessId={businessId}/>
         <Appointments businessId={businessId} path={paths.appointments} timezone={data.timezone}/>

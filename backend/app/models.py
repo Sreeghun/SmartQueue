@@ -524,9 +524,11 @@ class WorkspaceAudit(CreatedAt, Base):
 
 class BusinessProfile(Base):
     __tablename__ = "business_profiles"
+    __table_args__ = (CheckConstraint("jsonb_typeof(opening_hours) = 'array'", name="ck_business_profile_hours_array"),)
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
     description: Mapped[str] = mapped_column(String(1000))
     locality: Mapped[str] = mapped_column(String(200))
+    opening_hours: Mapped[list[dict[str, object]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
 
 
 class FavoriteBusiness(CreatedAt, Base):

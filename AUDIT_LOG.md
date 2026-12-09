@@ -393,3 +393,6 @@ Verified shared timezone handling, rejecting ambiguous/invalid local times and u
 
 ## 2026-12-09: Discovery ratings threshold
 Verified that hidden and unrated businesses cannot satisfy a threshold and eligible results are evaluated before the page limit. Five PostgreSQL/API tests passed on the disposable loopback database. Web/Expo builds and four headed Chrome cases passed, with 51 mobile unit tests. The initial Expo browser locator matched both an inactive Home card and the Explore result; scoping it to the visible navigation panel resolved the fixture issue without a product workaround. No schema, live data, push or deployment changes.
+
+## 2026-12-09 UTC: Visit-date discovery
+Verified a previous-UTC-day appointment correctly matches the next business-local date in Asia/Kolkata, while a UTC business and an unpublished appointment do not match. The first assertion had a tied synthetic start time, made deterministic before the clean six-test PostgreSQL pass. Four browser fixtures passed on web and Expo, with no writes. No schema change, live data, deployment or device install.

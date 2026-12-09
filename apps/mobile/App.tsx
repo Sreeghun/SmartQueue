@@ -29,6 +29,7 @@ import { businessProfilePath, firstAvailabilityPath } from "./lib/saved-paths";
 import { LOCALITY_SEARCH_MAX_LENGTH, SERVICE_SEARCH_MAX_LENGTH, localityFilterText, serviceFilterText,
   withDiscoveryFilters, withServiceFilter } from "./lib/service-discovery";
 import { budgetParam, listedPrice, parseRupees } from "../../packages/schedule-client/service-price";
+import { isVisitDay, visitDayParam } from "../../packages/schedule-client/visit-day-filter";
 import { minimumRatingParam, ratingChoices } from "../../packages/schedule-client/rating-filter";
 import { estimatedFinishCutoff, fitsEstimatedFinish, localClockPattern } from "../../packages/schedule-client/finish-filter";
 import { appointmentInput, appointmentRiskReview, archiveDependent, createDependent } from "./lib/dependents-api";
@@ -207,8 +208,11 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   const [budgetError,setBudgetError]=useState("");
   const [detailBudget,setDetailBudget]=useState<number|null>(null);
   const [minimumRating,setMinimumRating]=useState(0);
-  const filtered=serviceQuery!==""||localityQuery!==""||budget!==null||minimumRating!==0;
-  const searchPath=withDiscoveryFilters("/schedule/catalog?limit=100&one_per_business=true",serviceQuery,localityQuery)+budgetParam(budget)+minimumRatingParam(minimumRating);
+  const [visitDayDraft,setVisitDayDraft]=useState("");
+  const [visitDay,setVisitDay]=useState("");
+  const [visitDayError,setVisitDayError]=useState("");
+  const filtered=serviceQuery!==""||localityQuery!==""||budget!==null||minimumRating!==0||visitDay!=="";
+  const searchPath=withDiscoveryFilters("/schedule/catalog?limit=100&one_per_business=true",serviceQuery,localityQuery)+budgetParam(budget)+minimumRatingParam(minimumRating)+visitDayParam(visitDay);
   const [detailQuery,setDetailQuery]=useState("");
   const [refreshSequence,setRefreshSequence]=useState(0);
   const [searchResult,setSearchResult]=useState<{query:string;sequence:number;rows:Slot[];error:string}|null>(null);
@@ -238,7 +242,7 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   };
   const [query,setQuery]=useState(route.params?.businessQuery??"");const [category,setCategory]=useState("All");
   const incomingQuery=route.params?.businessQuery;const incomingRequest=route.params?.discoveryRequest;
-  useEffect(()=>{if(incomingQuery===undefined)return;const timer=setTimeout(()=>{setQuery(incomingQuery);setCategory("All");setServiceDraft("");setServiceQuery("");setLocalityDraft("");setLocalityQuery("");setBudgetDraft("");setBudget(null);setBudgetError("");setMinimumRating(0);setRefreshSequence(n=>n+1);},0);return()=>clearTimeout(timer);},[incomingQuery,incomingRequest]);
+  useEffect(()=>{if(incomingQuery===undefined)return;const timer=setTimeout(()=>{setQuery(incomingQuery);setCategory("All");setServiceDraft("");setServiceQuery("");setLocalityDraft("");setLocalityQuery("");setBudgetDraft("");setBudget(null);setBudgetError("");setMinimumRating(0);setVisitDayDraft("");setVisitDay("");setVisitDayError("");setRefreshSequence(n=>n+1);},0);return()=>clearTimeout(timer);},[incomingQuery,incomingRequest]);
   const [business,setBusiness]=useState<string|null>(null);const [businessInfo,setBusinessInfo]=useState<DiscoveryBusiness|null>(null);const [browseDay,setBrowseDay]=useState("");const [browseDays,setBrowseDays]=useState<string[]>([]);const [detail,setDetail]=useState<Slot[]>([]);const [detailError,setDetailError]=useState("");
   const [service,setService]=useState("");const [professional,setProfessional]=useState("");const [location,setLocation]=useState("");
   const [selectedId,setSelectedId]=useState<string|null>(null);const [deadline,setDeadline]=useState("");const [acceptedReview,setAcceptedReview]=useState<string|null>(null);const bookingWrite=useRef(false);const [bookingBusy,setBusy]=useState(false);const [message,setMessage]=useState("");
@@ -325,6 +329,16 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
       </Pressable>)}
     </View>
     <Copy muted>Uses the average of visible ratings from completed visits.</Copy>
+    <Field label="Visit date (YYYY-MM-DD)" value={visitDayDraft} maxLength={10} placeholder="YYYY-MM-DD"
+      onChange={v=>{setVisitDayDraft(v);setVisitDayError("");}}/>
+    <Button onPress={()=>{
+      const value=visitDayDraft.trim();
+      if(value&&!isVisitDay(value)){setVisitDayError("Enter a valid date in YYYY-MM-DD format.");return;}
+      setVisitDayError("");setVisitDay(value);setRefreshSequence(n=>n+1);
+    }}>Apply visit date</Button>
+    {visitDay&&<Button secondary onPress={()=>{setVisitDay("");setVisitDayDraft("");setVisitDayError("");}}>Clear visit date</Button>}
+    {visitDayError&&<Text accessibilityRole="alert" style={{color:colors.text}}>{visitDayError}</Text>}
+    <Copy muted>Search the date in each business’s timezone.</Copy>
     </Panel><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{categories.map(c=>pill(c,category===c,()=>setCategory(c),c))}</ScrollView>{message&&!business&&<Copy muted>{message}</Copy>}<Panel><Button secondary onPress={()=>setWaitlistOpen(open=>!open)}>{waitlistOpen?"Hide appointment waitlist":"Open appointment waitlist"}</Button>{waitlistOpen&&(a.session&&base?<AppointmentWaitlist key={account} base={base} token={a.session.access_token}/>:<><Copy muted>Sign in to join or manage the appointment waitlist.</Copy><SignIn/></>)}</Panel>{a.session&&<Panel key={account}><Copy size={20} weight="700">Saved businesses</Copy>{saved.error&&<><Copy muted>{saved.error}</Copy><Button secondary onPress={()=>void saved.load()}>Reload saved businesses</Button></>}{savedError&&savedError.account===account&&!saved.error&&<Copy muted>{savedError.message}</Copy>}{saved.rows===null&&!saved.error&&<Copy muted>Loading saved businesses.</Copy>}{saved.rows?.length===0&&<Copy muted>Save a business from its availability screen.</Copy>}{saved.rows?.map(item=><View key={item.id} style={styles.stack}><Copy weight="600">{item.name}</Copy>{item.category!=="unavailable"&&<Button secondary disabled={savedLoading} onPress={()=>void openSaved(item)}>View availability for {item.name}</Button>}<Button secondary disabled={saved.busy} onPress={()=>void saved.toggle(item)}>Remove {item.name} from saved</Button></View>)}</Panel>}{filtered&&!base?<Copy muted>Set an approved API endpoint to search appointments.</Copy>:filtered&&!matchingSearch?<Copy muted>Finding matching appointments.</Copy>:matchingSearch?.error&&filtered?<Panel><Copy>{matchingSearch.error}</Copy><Button secondary onPress={()=>setRefreshSequence(n=>n+1)}>Retry search</Button></Panel>:!groups.length&&<Panel><Copy>No available appointments found.</Copy><Copy muted>Refresh or try another search.</Copy></Panel>}{groups.map(group=>{const s=group[0];return <Panel key={s.tenant_id}><CategoryArtwork category={s.category}/><Copy size={22} weight="700">{s.business}</Copy><Copy muted>{serviceQuery?"Next available service: "+s.service:"Explore services, specialists and dates"}</Copy>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<Copy>{s.service} · Listed price {listedPrice(s.price_minor)}</Copy>}<Copy>Next: {formatTime(s.starts_at,s.timezone)}</Copy><Button disabled={savedLoading} onPress={()=>openBusiness({id:s.tenant_id,name:s.business,category:s.category,timezone:s.timezone},s,serviceQuery,budget)}>Explore availability</Button></Panel>;})}
   <Modal visible={business!==null} transparent animationType={a.reduced?"none":"slide"} onRequestClose={()=>{if(!busy)closeBusiness();}}><View style={styles.backdrop}><SafeAreaView edges={["bottom"]} style={[styles.sheet,{backgroundColor:colors.card}]}><ScrollView contentContainerStyle={{gap:14,padding:20}} keyboardShouldPersistTaps="handled"><View style={styles.handle}/><Button secondary disabled={busy} onPress={closeBusiness}>Close</Button><Copy muted>YOUR VISIT / AVAILABILITY</Copy>{businessInfo&&<CategoryArtwork category={businessInfo.category}/>}{business&&<TestBusinessGallery key={business} base={base} businessId={business}/>}<Copy size={25} weight="700">{businessInfo?.name??"Choose a time"}</Copy>{a.session&&businessInfo&&<><Button secondary disabled={saved.busy||!saved.rows||busy} onPress={()=>void saved.toggle(businessInfo)}>{saved.rows?.some(row=>row.id===businessInfo.id)?"Remove from saved businesses":"Save business"}</Button>{saved.error&&<Copy muted>{saved.error}</Copy>}</>}<Copy muted>Up to 100 intervals per selected date · {businessInfo?.timezone??"Business timezone"}</Copy>{detailQuery!==""&&<><Copy muted>Showing services matching {detailQuery}</Copy><Button secondary disabled={busy} onPress={()=>{setDetailQuery("");setDetail([]);setDetailError("Loading availability.");setLocation("");setService("");setProfessional("");clearChoice();}}>Show all services here</Button></>}{detailBudget!==null&&<><Copy muted>Maximum listed price: {listedPrice(detailBudget)}</Copy>
     <Button secondary disabled={busy} onPress={()=>{setDetailBudget(null);setDetail([]);setDetailError("Loading availability.");setLocation("");setService("");setProfessional("");clearChoice();}}>Clear budget here</Button>

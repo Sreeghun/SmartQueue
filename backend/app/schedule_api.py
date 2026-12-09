@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Header, Query, Request, Response
 from pydantic import AwareDatetime, Field, StringConstraints
-from sqlalchemy import exists, func, select, tuple_, update
+from sqlalchemy import Date, cast, exists, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from .appointment_closures import appointment_closed, closure_days, closure_for_slot, hits_closure, window_days
@@ -441,6 +441,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                 locality: Annotated[str | None, Query(max_length=200, pattern=r"^[^\x00]*$")] = None,
                 max_price_minor: Annotated[int | None, Query(ge=0, le=MAX_SERVICE_PRICE_MINOR)] = None,
                 min_rating: Annotated[int | None, Query(ge=1, le=5)] = None,
+                visit_day: date | None = None,
                 ) -> list[CatalogSlotView]:
         now = datetime.now(UTC)
         query = (select(ScheduleSlot).join(Tenant, Tenant.id == ScheduleSlot.tenant_id)
@@ -467,6 +468,20 @@ def install_schedule_routes(app: FastAPI) -> None:
             begin = datetime.combine(day, time.min, zone).astimezone(UTC)
             end = datetime.combine(day + timedelta(days=1), time.min, zone).astimezone(UTC)
             query = query.where(ScheduleSlot.starts_at >= begin, ScheduleSlot.starts_at < end)
+        if visit_day is not None:
+            if day is not None or from_time is not None or until_time is not None:
+                raise error(422, "INVALID_DATE", "A discovery visit date cannot be combined with other date filters.")
+            if not now.date() - timedelta(days=1) <= visit_day <= now.date() + timedelta(days=367):
+                return []
+            midnight = datetime.combine(visit_day, time.min, UTC)
+            # Bound the slot scan first; the exact date is then evaluated in each business timezone.
+            local_start_day = cast(func.timezone(Tenant.timezone, ScheduleSlot.starts_at), Date)
+            local_today = cast(func.timezone(Tenant.timezone, now), Date)
+            query = query.where(
+                ScheduleSlot.starts_at >= midnight - timedelta(days=1),
+                ScheduleSlot.starts_at < midnight + timedelta(days=2),
+                local_start_day == visit_day, local_today >= visit_day - timedelta(days=366),
+            )
         if from_time is not None:
             query = query.where(ScheduleSlot.starts_at >= from_time)
         if until_time is not None:

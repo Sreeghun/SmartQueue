@@ -317,3 +317,6 @@ Web and Expo customers can filter the loaded business/day by the later end of th
 
 ## Phase 1: Minimum verified business rating
 Web and Expo discovery filter by the unrounded average of visible completed-visit ratings before choosing results. Any rating includes unrated businesses. Verified five focused PostgreSQL/API tests, Ruff, mypy and drift; web production build, mobile lint/types and 51 tests, all three Expo exports, and four headed Chrome fixture checks. Physical-device testing and performance profiling for the optional query remain open.
+
+## Phase 1: Cross-business visit-date discovery
+The web and Expo discovery pages can narrow businesses to those with a published appointment on the chosen business-local date, and open availability on that date. Six PostgreSQL/API tests and four headed Chrome fixture checks passed. Strict app lint/types, the production web build, mobile unit tests and Expo Android/iOS/web exports also passed. Physical-phone checks remain open.

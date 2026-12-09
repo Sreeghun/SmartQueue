@@ -258,3 +258,6 @@ The staff recovery options GET accepts `cause=branch_closure`. It requires a bra
 
 ## Verified rating discovery filter
 Optional `min_rating` (whole stars, 1 through 5) excludes businesses with no visible completed-visit ratings or whose exact, unrounded average is below the cutoff. It is evaluated before one-per-business selection and limit, combines with existing discovery filters, and does not publish individual reviews, edit ratings, or affect booking. Omit it to include unrated businesses.
+
+## Search for appointments on a visit date
+Optional `visit_day=YYYY-MM-DD` finds upcoming published starts on the named calendar date in each business’s timezone. It composes with the service, locality, price and rating filters and applies before one-per-business selection and the result limit. It uses the same 366-day business-local booking horizon as the single-business calendar. It cannot be combined with `day`, `from_time` or `until_time`. No reservations or holds are created.

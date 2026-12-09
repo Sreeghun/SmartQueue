@@ -171,6 +171,23 @@
               ],
               "title": "Min Rating"
             }
+          },
+          {
+            "name": "visit_day",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Visit Day"
+            }
           }
         ],
         "responses": {

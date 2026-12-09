@@ -223,3 +223,7 @@ Scheduling timezone acceptance: extended UTC response formatting to reception
 QR preview, proposal and booking timestamps, group forecasts, dispatch previews,
 and staff recovery options. The business's timezone still drives the calendar;
 the normalized response does not move appointments or change consent.
+
+## Phase 1: Staff waitlist hold receipt
+- Completed: Business Workspace switches an issued receipt to "Hold deadline passed" when its deadline arrives, including after a background tab resumes. This is not a claim that the offer expired; the customer may have accepted. Staff are directed to reload availability.
+- Verified on Windows: production web build with TypeScript, web lint, 42 web unit tests and 2 synthetic Chrome regressions. No API, database, booking policy or automatic offer changes. Live offer status and automated reallocation remain outside this increment.

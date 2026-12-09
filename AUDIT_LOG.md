@@ -237,3 +237,7 @@ group scheduling. Five QA contract tests, live OpenAPI date-time shape checks,
 Ruff and mypy passed. The QA and backend lock files use different typing-extension
 versions; backend was restored to its own pinned version before both final runs.
 No production or laptop migration, frontend change, or performance tuning.
+
+### Staff waitlist receipt deadline
+- The browser stops showing the issuance snapshot as an active offer once the returned hold deadline passes. The refresh message deliberately does not infer expiry or make another booking or offer request.
+- Windows verification: production web build, lint, 42 web tests, and Chrome staff-offer preview regressions (2 passed). No real accounts or database writes.

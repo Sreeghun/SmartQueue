@@ -40,6 +40,36 @@ function offerError(cause: ApiFailure): string {
   return "The offer could not be created. Try again after loading the available slots.";
 }
 
+function OfferReceipt({offer}: {offer: Offer}) {
+  const deadline = Date.parse(offer.expires_at);
+  const [deadlinePassed, setDeadlinePassed] = useState(() => Number.isFinite(deadline) && Date.now() >= deadline);
+  useEffect(() => {
+    if (offer.status !== "offered" || !Number.isFinite(deadline)) return;
+    let timer: number;
+    function checkDeadline() {
+      window.clearTimeout(timer);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) setDeadlinePassed(true);
+      else timer = window.setTimeout(checkDeadline, Math.min(remaining, 2_147_483_647));
+    }
+    timer = window.setTimeout(checkDeadline, 0);
+    document.addEventListener("visibilitychange", checkDeadline);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", checkDeadline);
+    };
+  }, [deadline, offer.status]);
+
+  const needsRefresh = offer.status === "offered" && deadlinePassed;
+  return <div role="status">
+    <p><strong>{needsRefresh ? "Hold deadline passed." : `Offer status: ${offer.status.replaceAll("_"," ")}.`}</strong>{" "}
+      {offer.service} at {formatTime(offer.starts_at, offer.timezone)}. Hold deadline:{" "}
+      {localDate(offer.expires_at, offer.timezone)} at {formatTime(offer.expires_at, offer.timezone)} ({offer.timezone}).
+    </p>
+    {needsRefresh && <p>The customer may already have accepted. Load available slots again before issuing another offer.</p>}
+  </div>;
+}
+
 function StaffOfferPanel({tenant, session, onExpired}: Props) {
   const heading=useId();
   const today=localDate(new Date().toISOString(), tenant.timezone);
@@ -207,11 +237,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
       </button>
     </form>}
     {error&&<p role="alert" className="sq-error">{error}</p>}
-    {offer&&<p role="status">
-      <strong>Offer status: {offer.status.replaceAll("_"," ")}.</strong>{" "}
-      {offer.service} at {formatTime(offer.starts_at, offer.timezone)}. Hold deadline:{" "}
-      {localDate(offer.expires_at, offer.timezone)} at {formatTime(offer.expires_at, offer.timezone)} ({offer.timezone}).
-    </p>}
+    {offer&&<OfferReceipt key={offer.id+":"+offer.version} offer={offer}/>}
     {refreshError&&<p role="alert">The offer was confirmed. Could not refresh availability; load the available slots again.</p>}
   </section>;
 }

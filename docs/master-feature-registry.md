@@ -195,3 +195,5 @@ Staff security: test-only exact-action MFA is now wired to staff removal and ver
 The staff screen now handles the test-only staff-removal step-up end to end in the browser UI, without saving temporary codes or grants. Other actions, general login enforcement and production activation remain open.
 
 - Single-branch recovery now offers explicitly assigned alternatives at other active branches of the same business, without changing or holding a booking. The local API consent flow and Chrome fixture passed; incident tracking and broader disruption policies remain open.
+
+- Web and Expo appointment selection now filter the currently loaded business/day by the conservative finish estimate. This is not a globally ranked finish search, a stored deadline, or a queue-priority change. Global wait and completion filters remain open.

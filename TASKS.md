@@ -311,3 +311,6 @@ A separately granted test reviewer can hide or restore a numeric rating on the i
 
 ## Phase 1: Recovery for a single closed branch
 The Reservations recovery dialog can search other active branches for the same service, including same-day slots. No original branch means a manual availability check is required. The proposal rejects a branch or resource that became unavailable after preview. Nine PostgreSQL/API cases and one headed Chrome fixture test passed, along with schema drift, lint, types and the production web build. No durable branch-closure calendar or notifications added.
+
+## Phase 1: Finish-by filter in appointment selection
+Web and Expo customers can filter the loaded business/day by the later end of the finish estimate. It is an advisory view filter, not a booking deadline or priority claim. Strict lint, web production build/type checks, 51 mobile tests, all three Expo exports and six headed Chrome fixture checks passed. Global finish/wait filters and physical-device acceptance remain open.

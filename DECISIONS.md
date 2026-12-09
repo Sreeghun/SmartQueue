@@ -173,3 +173,6 @@ Use an optional INR price in integer paise, consistent with India's initial scop
 
 ## Numeric rating moderation
 Preserve the original verified score and allow reversible exclusion from public aggregates. Keep the reviewer grant separate from verification and tenant staff roles. Do not expose customer or booking references or allow authors and actively affiliated staff to moderate. Keep the test surface local and opt-in; production moderator provisioning, dispute intake, and policy rollout require separate work.
+
+## Finish-by filtering scope
+Filter the loaded business/day appointments client-side using the existing authoritative forecast response, rather than scanning all businesses or treating an estimate as a guarantee. Resolve the business-local cutoff only if it identifies one instant; skipped/repeated local times and invalid estimates do not qualify. Re-evaluate fresh data and clear the selected time when the filter changes; never send the search preference in a booking write. Global finish-time and wait filters remain separate.

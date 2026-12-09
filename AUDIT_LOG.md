@@ -387,3 +387,6 @@ Added a local opt-in reviewer list, separate grants, reasoned reversible decisio
 
 ## 2026-12-09: Single-branch recovery scope
 Added an advisory branch-specific option without changing the business-wide closure policy. Disposable PostgreSQL covered same-day alternate capacity, rejection after branch archive, and customer-only acceptance with the original unchanged until consent. Nine focused tests, Ruff, mypy and Alembic drift passed. Headed Chrome used sample appointments and confirmed zero writes from the preview. Strict web lint and production build passed; no migration, push or external delivery.
+
+## 2026-12-09: Advisory availability finish filter
+Verified shared timezone handling, rejecting ambiguous/invalid local times and unavailable or inconsistent forecast rows. Chrome verified filtering and clearing without writes on both desktop web and the phone-sized Expo web export. Web build and four fixture tests passed; mobile lint/types, 51 unit tests, Android/iOS/web exports and two browser tests passed. No API changes, device install, push or deployment.

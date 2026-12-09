@@ -161,3 +161,5 @@ Professional synthetic results are not credential verification. Reviewer writes 
 Queue wait monitoring uses a server-recorded rejoin timestamp, not issuance age or time of a later refresh. Keep legacy rejoin age unknown rather than estimating it; retain the existing FIFO order and appointment protection.
 
 Use the same explicit walk-in reserve eligibility in dispatch options and queue guidance so the monitor cannot recommend an appointment or archived equipment. Staff advice is observational; automatic priority or converting appointment capacity remains out of scope for this increment.
+
+Queue overrides are explicit, nonclinical, audited one-shot actions by owner/manager only. The bypassed FIFO head is protected from another override, the original issuance/rejoin ordering remains intact, and human priority does not imply availability or use an appointment slot.

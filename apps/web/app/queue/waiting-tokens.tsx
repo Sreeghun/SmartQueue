@@ -6,7 +6,8 @@ import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/
 import type { Session, Tenant } from "../../lib/schedule-api";
 import { TicketPreview } from "./ticket-preview";
 
-type Token = { id:string; token_number:number; status:string; version:number };
+type Token = { id:string; token_number:number; status:string; version:number; priority_pending?:boolean; priority_bypassed?:boolean };
+type PriorityReview = {head:Token; target:Token};
 const rejoinReasons:Record<string,string>={
   already_rejoined:"Already rejoined once",
   disabled:"Rejoin is disabled for this business",
@@ -29,6 +30,14 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
   const lanePath=`/queue/sessions/${encodeURIComponent(laneId)}`;
   const [tokens,setTokens]=useState<Token[]|null>(null);
   const [previewId,setPreviewId]=useState("");
+  const [priorityReview,setPriorityReview]=useState<PriorityReview|null>(null);
+  const canReviewPriority=dispatchAllowed&&(tenant.role==="owner"||tenant.role==="manager");
+  const head=tokens?.[0];
+  const priorityAllowed=canReviewPriority&&head?.priority_pending===false&&head?.priority_bypassed===false&&
+    (tokens?.length??0)>1;
+  const currentPriority=priorityAllowed&&priorityReview&&head?.id===priorityReview.head.id&&
+    head.version===priorityReview.head.version&&tokens?.some(t=>t.id===priorityReview.target.id&&
+      t.version===priorityReview.target.version&&t.status==="waiting")?priorityReview:null;
   const [ticketRef,setTicketRef]=useState<{id:string;reference?:string;pending:boolean;failed:boolean}|null>(null);
   const previewRevision=useRef(0);
   const selected=tokens?.find(token=>token.id===previewId&&token.status==="waiting");
@@ -124,6 +133,30 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
     }finally{working.current=false;setBusy(false);}
   }
 
+  async function promote(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(!currentPriority||disabled||working.current)return;
+    const {head:prior,target}=currentPriority;
+    const reason=new FormData(event.currentTarget).get("reason");
+    if(reason!=="accessibility_support"&&reason!=="service_recovery")return;
+    if(!window.confirm("Call "+tokenLabel(target.token_number)+" next? "+tokenLabel(prior.token_number)+
+      " cannot be passed over again. Appointments are not affected."))return;
+    working.current=true;invalidate();setBusy(true);setError("");setNotice("");
+    try{
+      await request<Token>(apiBase,path+"/"+encodeURIComponent(target.id)+"/priority",{
+        method:"PATCH",tenant:tenant.id,sessionRef:session.session_id,
+        body:{reason,expected_version:target.version,expected_head_id:prior.id,expected_head_version:prior.version},
+      });
+      setPriorityReview(null);setOptions(null);
+      await refresh();onDispatched();
+      setNotice(tokenLabel(target.token_number)+" is next when a walk-in reserve is available.");
+    }catch(e){
+      if(e instanceof ApiFailure&&e.status===401)onExpired();
+      if(e instanceof ApiFailure&&[403,404,409].includes(e.status)){setPriorityReview(null);setOptions(null);await refresh();}
+      setError(e instanceof Error?e.message:"Priority could not be confirmed. Refresh the waiting list.");
+    }finally{working.current=false;setBusy(false);}
+  }
+
   async function loadDispatch(){
     if(!dispatchAllowed||disabled||working.current)return;
     working.current=true;setBusy(true);setError("");setOptions(null);
@@ -173,12 +206,30 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
     {open&&tokens===null&&!error&&<p role="status">Loading waiting tokens.</p>}
     {tokens?.length===0&&<p>No waiting tokens.</p>}
     {tokens&&tokens.length>0&&<ol>{tokens.map(token=><li key={token.id}>
-      <strong>{tokenLabel(token.token_number)}</strong>{" "}
+      <strong>{tokenLabel(token.token_number)}</strong>{" "}{token.priority_pending&&<small>Priority next </small>}
       <button type="button" className="sq-outline" disabled={disabled||busy} aria-label={`Cancel ${tokenLabel(token.token_number)}`}
         onClick={()=>void change(token)}>Cancel</button>{" "}
       <button type="button" className="sq-outline" disabled={disabled||busy} onClick={()=>void showTicket(token.id)}
         aria-label={`Preview ticket ${tokenLabel(token.token_number)}`}>Preview ticket</button>
     </li>)}</ol>}
+    {canReviewPriority&&head?.priority_pending&&<p>One priority ticket is already next.</p>}
+    {canReviewPriority&&head?.priority_bypassed&&!head.priority_pending&&<p>The first ticket has already been passed over and is protected.</p>}
+    {priorityAllowed&&<form className="sq-form" onSubmit={promote}>
+      <label>Priority ticket<select value={currentPriority?.target.id??""} disabled={disabled||busy} onChange={event=>{
+        const target=tokens?.find(t=>t.id===event.target.value);
+        setPriorityReview(head&&target&&target.id!==head.id?{head,target}:null);
+      }}>
+        <option value="">Choose a later ticket</option>
+        {tokens?.slice(1).map(token=><option key={token.id} value={token.id}>{tokenLabel(token.token_number)}</option>)}
+      </select></label>
+      {priorityReview&&!currentPriority&&<p role="status">The queue changed. Select the ticket again.</p>}
+      <label>Priority reason<select name="reason" defaultValue="" required disabled={disabled||busy}>
+        <option value="">Choose a reason</option><option value="accessibility_support">Accessibility support</option>
+        <option value="service_recovery">Service recovery</option>
+      </select></label>
+      <small>Staff must confirm. This does not use an appointment slot.</small>
+      <button type="submit" className="sq-outline" disabled={disabled||busy||!currentPriority}>Review priority</button>
+    </form>}
     {selected&&<TicketPreview label={tokenLabel(selected.token_number)} businessDate={businessDate}
       reference={selectedRef?.reference} referencePending={selectedRef?.pending??false}
       referenceFailed={selectedRef?.failed??false}

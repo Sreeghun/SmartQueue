@@ -8,7 +8,7 @@ import type {Session,Tenant} from "../../lib/schedule-api";
 
 type Lane={id:string;service_id:string;business_date:string;status:"open"|"paused"|"closed"};
 type Snapshot=Omit<Lane,"id"|"service_id">&{as_of:string;waiting_count:number;oldest_issued_minutes:number|null;
-  fifo_head_wait_minutes:number|null;fifo_head_rejoined:boolean;dispatch_guidance?:Guidance};
+  fifo_head_wait_minutes:number|null;fifo_head_rejoined:boolean;next_is_priority?:boolean;dispatch_guidance?:Guidance};
 const guidanceText={
   queue_not_open:"Queue must be open before calling the next ticket.",
   no_waiting:"No walk-ins are waiting.",
@@ -98,6 +98,7 @@ export function QueueFairnessMonitor({tenant,session,onExpired}:{tenant:Tenant;s
       if(!row||row.business_date!==day||!status(row.status)||!Number.isFinite(Date.parse(row.as_of))||
         !Number.isInteger(row.waiting_count)||row.waiting_count<0||row.waiting_count>100||
         !age(row.oldest_issued_minutes)||!age(row.fifo_head_wait_minutes)||typeof row.fifo_head_rejoined!=="boolean"||
+        (row.next_is_priority!==undefined&&typeof row.next_is_priority!=="boolean")||
         (row.dispatch_guidance!==undefined&&!validGuidance(row.dispatch_guidance)))throw new Error("Invalid queue snapshot");
       setSnapshot(row);
     }catch(e){failure(e,c);}
@@ -126,6 +127,7 @@ export function QueueFairnessMonitor({tenant,session,onExpired}:{tenant:Tenant;s
       {snapshot&&(!stale?<div role="status" className="sq-panel">
         <p><strong>{snapshot.status[0].toUpperCase()+snapshot.status.slice(1)} · {snapshot.waiting_count} waiting</strong></p>
         {snapshot.oldest_issued_minutes!==null&&<p>Oldest ticket issued {snapshot.oldest_issued_minutes} min ago (not continuous wait).</p>}
+        {snapshot.next_is_priority&&<p>The next ticket has staff-approved priority.</p>}
         {snapshot.fifo_head_wait_minutes!==null?
           <p>Next ticket has waited {snapshot.fifo_head_wait_minutes} min{snapshot.fifo_head_rejoined?" since rejoining":""}.</p>:
           snapshot.fifo_head_rejoined&&<p>Next ticket rejoined. Its current wait is not recorded.</p>}

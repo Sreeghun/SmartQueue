@@ -183,3 +183,5 @@ Queue wait after rejoin: the observer reports elapsed minutes since an authorize
 Queue dispatch guidance: the staff-only monitor now gives the observable blocker or the earliest explicit walk-in reserve. Existing FIFO and tenant-locked confirmation are unchanged. Automatic starvation prevention and dynamic allocation policy are not complete.
 
 Manual walk-in capacity recovery: a current no-reserve warning links to the scoped reserve form. The existing locked scheduling endpoint rejects overlapping appointments and only creates new explicit capacity after staff confirmation.
+
+Phase 1 functionality: published-locality discovery filters combine with service on web and mobile. Owner/manager one-shot queue priority is audited with a protected FIFO head and no appointment displacement. The actual default-off local waitlist startup and customer consent path were verified against disposable PostgreSQL; production activation, device acceptance, and dynamic allocation remain open.

@@ -349,3 +349,9 @@ Queue dispatch eligibility: Codex CLI returned no diff because its Windows sandb
 - PostgreSQL: seven counter, recovery and service-mode tests passed. A new reserve overlapping a confirmed appointment returned 409 and the original booking stayed unchanged. Ruff and Alembic drift checks passed.
 - Web lint, production build, and seven headed Chrome checks passed across focused runs. The new fixture initially reached the right form but timed out on its dropdown locator; the accessibility-role locator passed on rerun.
 - This reuses the existing slot creation endpoint. No schema, capacity allocation policy, live data, or deployment changes.
+
+### Parallel Phase 1 locality, waitlist lifecycle and queue priority
+- Locality catalog and Android/iOS client code: 3 focused PostgreSQL checks in a new loopback database, 47 mobile unit tests, strict lint and TypeScript. No physical device or mobile export in this increment.
+- Actual default-off waitlist and opt-in app startup exercised against fresh PostgreSQL without directly triggering the sweep: only the second customer was offered the slot and no booking existed before explicit acceptance. 11 waitlist and policy tests passed.
+- Priority: 12 targeted PostgreSQL tests and migration 0055 round-trip in isolation. Combined backend: 272 passed, 34 skipped, zero failures, plus Ruff, five-file mypy and Alembic drift checks. The separately verified opt-in lifecycle is one of the standard skips.
+- Combined web production build, lint and five headed Chrome fixtures passed, including owner confirmation and receptionist exclusion. Only synthetic test data; no live migration, external providers, deployment or push.

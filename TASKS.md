@@ -289,3 +289,5 @@ Staff queue guidance now distinguishes absent assigned/free counters from absent
 Browser session and private media upload responses now consistently emit UTC timestamps. Both regressions and the standard PostgreSQL suite passed under Asia/Kolkata; this is not production identity or media acceptance.
 
 When the walk-in monitor finds no reserve, staff can open reserve setup directly for the authorized business and service. It creates nothing on navigation; staff select a free professional/time and submit an unpublished walk-in interval through the existing endpoint. No booked interval can be reused. Automated capacity allocation remains separate.
+
+Public locality discovery is implemented on web and mobile without location permission. The local-optional waitlist worker was verified through real app startup and explicit customer acceptance; production activation and external delivery remain open. Bounded staff queue priority is implemented without appointment capacity or clinical decisions; automatic capacity creation remains open.

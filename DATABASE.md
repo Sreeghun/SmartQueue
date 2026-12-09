@@ -144,3 +144,5 @@ Revision 0052_test_prof_evidence records one immutable synthetic reference per p
 Revision 0053_test_prof_decision adds one private synthetic decision per existing evidence receipt, constrained by its tenant/professional key and a valid decision/reason pair. It records the reviewer user separately from current grant membership so revocation does not discard audit history. Downgrade refuses to discard decisions.
 
 Revision 0054_live_queue_rejoin_time adds nullable live_queue_tokens.rejoined_at. The server sets it in the same transaction as an authorized rejoin. Legacy rows are not backfilled from issuance time. Downgrade removes the observation only, not tokens or dispatch history.
+
+Revision 0055_live_queue_priority adds default-false priority flags to live queue tokens and a partial unique index allowing only one pending waiting priority per tenant/session. Existing raw FIFO order is preserved. Downgrade refuses to discard existing priority state.

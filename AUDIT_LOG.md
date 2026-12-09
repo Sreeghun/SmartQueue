@@ -449,3 +449,5 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 - Strict ESLint and Next.js production build/TypeScript passed. One Chromium test on the real loopback API/PostgreSQL passed, with a simulated camera stream, focus verification, no write on preview, and replay rejection. Private USB mobile Business Workspace preview rendered against synthetic fixtures.
 
 - Cloud Phase 1 customer history built from `1009942` on an isolated branch: web lint/build, 42 web and 51 mobile Node tests, and Chromium history and reschedule/proposal fixtures passed. No backend or schema change, no deployment, and no laptop sync performed.
+
+- Cloud Phase 1 reservations reference filter passed strict web lint, production build and seven Chromium fixture tests. No new backend route or mutation. Local cloud commit only; laptop integration deferred.

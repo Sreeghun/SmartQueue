@@ -366,3 +366,8 @@ Verification: strict web lint and production build/types passed. A 390px Chromiu
 
 My bookings groups active, upcoming and past appointments using the same rules as native. Overdue confirmed visits stay visible; completed visits show their recorded finish; failed refreshes do not appear as an empty account. The grouping is read-only and does not change booking actions or API contracts.
 Verification: 42 web and 51 mobile Node unit tests, strict web lint, production Next.js and TypeScript build, and three cloud Chromium fixture checks (booking history, rescheduling and proposals) passed. Native device and real API/browser acceptance were not re-run for this UI change.
+
+## Phase 1: Reception booking reference lookup
+
+Reservations can filter the currently loaded records by exact token reference, without writing to the server. The filter clears on business switch and leaves each booking's existing actions intact. Historical lookup beyond the loaded records is still separate.
+Verification: strict web lint, production Next.js/TypeScript build and seven cloud Chromium fixture checks passed, including keyboard submit, exact matching, invalid/no results, clearing, and switching between authorized business fixtures with the same token.

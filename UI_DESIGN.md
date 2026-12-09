@@ -79,3 +79,5 @@ Use an explicit Scan → Review → Confirm sequence. Staff can open a live, rea
 ### Customer booking history
 
 My bookings puts in-progress and overdue active appointments first, then upcoming visits in chronological order. Past visits are collapsed by default. A completed visit shows the recorded finish if available; a cancelled visit does not show an estimate. Unavailable data and an empty booking history are separate states. Existing reschedule, QR, cancellation, rating and group receipt controls retain their existing eligibility rules.
+
+In Business Workspace → Reservations, search the currently loaded records by an exact booking reference (such as WF-0001) or its numeric form. State the lookup's scope and show a distinct no-match result. Clear the filter on a business change; it does not look up customer names, contact details or other businesses.

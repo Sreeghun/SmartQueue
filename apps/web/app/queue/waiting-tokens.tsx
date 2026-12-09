@@ -7,7 +7,7 @@ import type { Session, Tenant } from "../../lib/schedule-api";
 import { TicketPreview } from "./ticket-preview";
 import { AutoWalkInWindow } from "./auto-walk-in-window";
 
-type Token = { id:string; token_number:number; status:string; version:number; priority_pending?:boolean; priority_bypassed?:boolean };
+type Token = { id:string; token_number:number; status:string; version:number; priority_pending?:boolean; priority_bypassed?:boolean; priority_wait_guard?:"long_wait"|"wait_unknown" };
 type PriorityReview = {head:Token; target:Token};
 const rejoinReasons:Record<string,string>={
   already_rejoined:"Already rejoined once",
@@ -35,7 +35,7 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
   const canReviewPriority=dispatchAllowed&&(tenant.role==="owner"||tenant.role==="manager");
   const head=tokens?.[0];
   const priorityAllowed=canReviewPriority&&head?.priority_pending===false&&head?.priority_bypassed===false&&
-    (tokens?.length??0)>1;
+    !head.priority_wait_guard&&(tokens?.length??0)>1;
   const currentPriority=priorityAllowed&&priorityReview&&head?.id===priorityReview.head.id&&
     head.version===priorityReview.head.version&&tokens?.some(t=>t.id===priorityReview.target.id&&
       t.version===priorityReview.target.version&&t.status==="waiting")?priorityReview:null;
@@ -217,6 +217,8 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
     </li>)}</ol>}
     {canReviewPriority&&head?.priority_pending&&<p>One priority ticket is already next.</p>}
     {canReviewPriority&&head?.priority_bypassed&&!head.priority_pending&&<p>The first ticket has already been passed over and is protected.</p>}
+    {dispatchAllowed&&head?.priority_wait_guard==="long_wait"&&<p>The next walk-in has waited at least 30 minutes and can’t be passed over.</p>}
+    {dispatchAllowed&&head?.priority_wait_guard==="wait_unknown"&&<p>The next walk-in’s current wait is unknown, so it can’t be passed over.</p>}
     {priorityAllowed&&<form className="sq-form" onSubmit={promote}>
       <label>Priority ticket<select value={currentPriority?.target.id??""} disabled={disabled||busy} onChange={event=>{
         const target=tokens?.find(t=>t.id===event.target.value);

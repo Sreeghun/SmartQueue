@@ -185,3 +185,6 @@ Existing records remain advisory. Owner/manager can opt in when recording a new 
 
 ### Automatic capacity runs on Call Next
 A manager approves a bounded working window, not blanket access to appointment time. There is no background run. The assigned counter can create one unpublished reserve and call the next eligible ticket within the same transaction, only when there is no existing reserve and a matching near-term gap. Future bookings and active disruptions are respected, and no change is made to existing reservations or priority.
+
+### Long-wait guard on manual priority
+Protect the next waiting ticket from another ticket being moved ahead after 30 minutes. Compute current wait from issuance or the recorded rejoin time; missing legacy rejoin data is protected conservatively. This does not assign priority based on age, override appointments, or promise a maximum wait without eligible capacity.

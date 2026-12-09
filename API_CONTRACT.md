@@ -274,3 +274,5 @@ Disruption recording additionally accepts a strict JSON boolean `blocks_appointm
 
 ### Automatic walk-in capacity (opt-in)
 Owners/managers can `GET` or `PUT /api/v1/queue/sessions/{id}/auto-walk-in` and `PATCH …/auto-walk-in/stop`. Set one professional, an optional branch/resource, an explicit current-day window (at most 8 hours), buffer, budget of 1–4, and `expected_version` (0 for the first approval). An assigned counter can use the current `auto_reserve_version` from dispatch options instead of a slot ID, only when no manual reserve is available. The approved time must have begun, the gap must start within 15 minutes, and the ordinary queue-head, scope, capacity and idempotency checks still apply. Stopping or replacing a window invalidates its old version.
+
+The staff waiting-list response includes `priority_wait_guard` on a protected next ticket (`long_wait` or `wait_unknown`; omitted otherwise). A priority write rechecks the current head under lock and returns `409 QUEUE_HEAD_WAIT_PROTECTED` after 30 minutes of measured waiting, or when reliable wait age is unavailable. Already-approved priority is not reordered.

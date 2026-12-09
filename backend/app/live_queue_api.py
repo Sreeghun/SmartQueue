@@ -10,7 +10,7 @@ from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
 from .models import LiveQueueSession, LiveQueueToken, ScheduleBooking, Service, Tenant, WalkInRejoinPolicy
-from .queue_fairness import QueueFairness, queue_fairness
+from .queue_fairness import PriorityGuard, QueueFairness, priority_wait_guard, queue_fairness
 from .schemas import ApiSchema
 from .staff_api import audit
 
@@ -59,6 +59,10 @@ class WaitingTokenView(ApiSchema):
     version: int
     priority_pending: bool = False
     priority_bypassed: bool = False
+
+
+class WaitingTokenListItem(WaitingTokenView):
+    priority_wait_guard: PriorityGuard | None = None
 
 
 class RejoinPolicyView(ApiSchema):
@@ -294,15 +298,21 @@ def install_live_queue_routes(app: FastAPI) -> None:
             raise ApiError(403, "PERMISSION_DENIED", "Only authorized staff can view queue aging.")
         return queue_fairness(db, tenant_id, session_id)
 
-    @app.get("/api/v1/queue/sessions/{session_id}/tokens", responses=SERVICE_ERRORS)
+    @app.get("/api/v1/queue/sessions/{session_id}/tokens", responses=SERVICE_ERRORS,
+             response_model_exclude_none=True)
     def waiting_tokens(session_id: UUID, user_id: Principal, db: Database,
-                       tenant_id: TenantSelector) -> list[WaitingTokenView]:
+                       tenant_id: TenantSelector, response: Response) -> list[WaitingTokenListItem]:
         authorize(db, tenant_id, user_id, write=False)
         session_for_token(db, tenant_id, session_id)
         query = select(LiveQueueToken).where(LiveQueueToken.tenant_id == tenant_id,
             LiveQueueToken.session_id == session_id, LiveQueueToken.status == "waiting")
-        return [token_view(row) for row in db.scalars(query.order_by(
-            LiveQueueToken.priority_pending.desc(), LiveQueueToken.queue_order, LiveQueueToken.token_number).limit(100))]
+        response.headers["Cache-Control"] = "private, no-store"
+        rows = list(db.scalars(query.order_by(LiveQueueToken.priority_pending.desc(),
+            LiveQueueToken.queue_order, LiveQueueToken.token_number).limit(100)))
+        now = datetime.now(UTC)
+        return [WaitingTokenListItem(**token_view(row).model_dump(),
+                 priority_wait_guard=priority_wait_guard(row, now) if index == 0 and not row.priority_pending else None)
+                for index, row in enumerate(rows)]
 
     @app.get("/api/v1/queue/sessions/{session_id}/skipped-tokens", responses=SERVICE_ERRORS)
     def skipped_walk_ins(session_id: UUID, user_id: Principal, db: Database,
@@ -349,6 +359,12 @@ def install_live_queue_routes(app: FastAPI) -> None:
             raise ApiError(409, "QUEUE_CHANGED", "Refresh the waiting list before reviewing priority.")
         if head.id == target.id or head.priority_pending or head.priority_bypassed:
             raise ApiError(409, "PRIORITY_UNAVAILABLE", "The next waiting ticket is protected from another bypass.")
+        wait_guard = priority_wait_guard(head, datetime.now(UTC))
+        if wait_guard is not None:
+            message = ("The next ticket has waited at least 30 minutes and cannot be passed over."
+                       if wait_guard == "long_wait" else
+                       "The next ticket's current wait is unknown and cannot be passed over.")
+            raise ApiError(409, "QUEUE_HEAD_WAIT_PROTECTED", message)
         head.priority_bypassed = True
         head.version += 1
         target.priority_pending = True

@@ -335,3 +335,7 @@ Verification: 36 PostgreSQL checks and three headed Chrome checks (one real API/
 ## Phase 1: Approved automatic walk-in capacity
 Queue Command lets managers approve or stop a bounded window. Reception and Counter Workspace can use a safe gap on Call Next when no existing reserve is available. Unattended background creation and broader starvation prevention are not part of this increment.
 Verification: 10 PostgreSQL tests, 4 headed Chrome checks (one real API/database), strict web lint/build and migration drift passed.
+
+## Phase 1: Protect long-waiting walk-ins
+Queue Command shows why an aged next ticket cannot be passed over. The server repeats the check at mutation time, so an earlier open review cannot bypass the protection. No schema change, queue reordering, or appointment writes.
+Verification: 7 focused backend and 4 headed Chrome fixture checks passed. Strict lint/build, Ruff, mypy and Alembic drift passed.

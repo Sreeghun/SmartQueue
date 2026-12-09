@@ -209,3 +209,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Disruption scheduling: owner/manager opt-in blocking is wired into new appointment availability, checkout and waitlist offers. Existing incident records default to advisory, and existing bookings and walk-in capacity remain intact. Automatic recovery and live notifications remain open.
 
 - Queue capacity: a manager-approved, limited window can create an unpublished reserve as part of an assigned counter’s Call Next. It preserves the current head and existing appointments, creates nothing when an ordinary reserve is available, and has no unattended worker.
+
+- Long-wait protection: the next waiting walk-in cannot be passed over by a new priority action after 30 minutes of measured current wait, or when a legacy rejoin makes the wait unknown. Queue Command shows the reason. Already-approved priority, existing appointments and normal dispatch are unchanged.

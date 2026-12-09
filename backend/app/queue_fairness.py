@@ -13,6 +13,18 @@ from .schemas import ApiSchema, UtcTimestamp
 from .walk_in_dispatch_policy import DispatchGuidance, dispatch_guidance
 
 
+PRIORITY_WAIT_LIMIT = timedelta(minutes=30)
+PriorityGuard = Literal["long_wait", "wait_unknown"]
+
+
+def priority_wait_guard(token: LiveQueueToken, now: datetime) -> PriorityGuard | None:
+    # A rejoin goes to the back. Original ticket age is not continuous waiting.
+    start = token.rejoined_at if token.queue_order != token.token_number else token.created_at
+    if start is None or start > now:
+        return "wait_unknown"
+    return "long_wait" if now - start >= PRIORITY_WAIT_LIMIT else None
+
+
 class QueueFairness(ApiSchema):
     business_date: date
     status: Literal["open", "paused", "closed"]

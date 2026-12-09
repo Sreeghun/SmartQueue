@@ -416,3 +416,8 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 - Verified upgrade/downgrade/upgrade for empty revision 0060 and no Alembic drift on isolated PostgreSQL. Ten backend tests passed, including cross-tenant and wrong-role denials, unavailable gaps, disruption awareness, exact concurrent replay, and unchanged appointment and queue order.
 - Strict web lint, Next.js production build/types, three headed queue fixture tests, and one real Chrome/API/PostgreSQL workflow passed. The real call consumed one approved use, left the next ticket waiting, and preserved the booked appointment.
 - The policy is off until explicitly configured. No hosted deployment, development database migration, schedule or unattended task was started.
+
+### Long-wait protection
+- Verified the exact 30-minute boundary, fresh versus unknown rejoin age, and server rejection of a stale priority attempt without changing either token. The protected head was still called normally.
+- Seven focused backend checks against disposable PostgreSQL and four headed Chrome fixture checks passed, plus Ruff, mypy, strict lint, production web build and Alembic drift.
+- No schema, appointment, capacity or already-approved priority changes. No push or deployment.

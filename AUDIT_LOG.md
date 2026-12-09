@@ -484,3 +484,7 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 ### Web checkout with business-local finish-by deadlines
 - 47 web unit tests, lint, typecheck and production-mode build passed. Four Chromium flows passed after rebuilding before starting the browser server; the first orchestration attempt started while Next was replacing its build manifests and was interrupted.
 - The real API and disposable PostgreSQL verified single and group checkout with a Los Angeles browser and different business timezones (Asia/Kolkata and UTC), exact persisted instants, one reservation per visit, and explicit risk consent. Group retry and advisory filter regressions also passed. No server, database schema, provider or production change.
+
+### Web self-reschedule finish-by
+- 47 web unit tests, lint and production build passed. Three Chromium tests passed: fixture conflict/retry with the unchanged exact deadline; a real Los Angeles browser against an India business on disposable PostgreSQL covering local edits, rejected risk without booking movement, successful reschedule and clearing the deadline; and the real group checkout regression.
+- No API, migration, production, security control or physical-device changes.

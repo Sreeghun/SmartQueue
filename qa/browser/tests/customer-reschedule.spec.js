@@ -9,7 +9,7 @@ test('customer can review a new time, retry a conflict, and confirm the change',
   const base={tenant_id:'move-tenant',service_id:'move-service',business:'Move fixture',category:'salon',timezone:'UTC',professional:'Test stylist',specialty:'Hair',service:'Test service',duration_min:30,buffer_min:0,allocation:'appointment',available:true,published:true};
   const previous={...base,id:'old-slot',starts_at:day+'T10:00:00Z',ends_at:day+'T10:30:00Z',estimated_finish:day+'T10:30:00Z',upper_finish:day+'T10:30:00Z'};
   const next={...previous,id:'new-slot',starts_at:day+'T11:00:00Z',ends_at:day+'T11:30:00Z',estimated_finish:day+'T11:30:00Z',upper_finish:day+'T11:30:00Z'};
-  const old={id:'existing-booking',token_number:1,slot:previous,source:'self',status:'confirmed',deadline:null,risk:'none',version:1};
+  const old={id:'existing-booking',token_number:1,slot:previous,source:'self',status:'confirmed',deadline:day+'T12:30:49.123Z',risk:'on_track',version:1};
   const moved={...old,id:'replacement',token_number:2,slot:next};
   const requests=[];
   await page.route('**/api/v1/**',async route=>{
@@ -34,6 +34,7 @@ test('customer can review a new time, retry a conflict, and confirm the change',
   const dialog=page.getByRole('dialog',{name:'Change appointment time'});
   await expect(dialog.getByText(/stays booked unless/)).toBeVisible();
   await dialog.getByRole('combobox',{name:'New appointment time'}).selectOption('new-slot');
+  await expect(dialog.getByLabel(/Optional finish-by deadline/)).toHaveValue(day+'T12:30');
   expect(requests).toHaveLength(0);
   await pause(5500);
   await dialog.getByRole('button',{name:'Confirm new time'}).click();
@@ -47,5 +48,5 @@ test('customer can review a new time, retry a conflict, and confirm the change',
   expect(requests).toHaveLength(2);
   expect(requests[0]).toEqual(requests[1]);
   expect(requests[0].idempotency).toBeTruthy();
-  expect(requests[0].data).toMatchObject({slot_id:'new-slot',expected_version:1});
+  expect(requests[0].data).toMatchObject({slot_id:'new-slot',expected_version:1,deadline:old.deadline,accept_risk:false});
 });

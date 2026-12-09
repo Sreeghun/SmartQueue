@@ -410,3 +410,6 @@ Mobile group booking now accepts a separate local date and HH:MM finish-by time.
 
 ### Website finish-by timezone correctness
 Single and group checkout interpret manually entered times in the displayed business timezone, not the customer's browser timezone. Nonexistent and ambiguous local times are rejected. For single visits risk consent is bound to the session, attendee, selected slot, deadline and displayed forecast. Reschedule editors are separate.
+
+### Website self-reschedule finish-by
+The customer can keep the existing finish-by instant, enter a new time in the replacement appointment's timezone, or explicitly clear it. Changing the deadline or replacement selection resets any risk acceptance. The original booking is retained until the server confirms the replacement. Native and group reschedule editors are unchanged.

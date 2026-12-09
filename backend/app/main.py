@@ -55,8 +55,10 @@ AUTH_ERROR = "Authentication credentials are invalid or expired."
 OTP_ERROR = "The challenge or verification code is invalid or expired."
 BEARER = HTTPBearer(auto_error=False, scheme_name="session")
 ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
-    status: {"model": Error} for status in (401, 403, 409, 422, 429, 503)
+    status: {"model": Error} for status in (401, 403, 409, 429, 503)
 }
+# Keep the published description independent of Python’s HTTPStatus wording.
+ERROR_RESPONSES[422] = {"model": Error, "description": "Unprocessable Content"}
 
 
 class ApiError(Exception):

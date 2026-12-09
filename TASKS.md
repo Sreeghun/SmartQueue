@@ -379,3 +379,8 @@ Signed-in customers can save an available public profile, open it from Account â
 ## Phase 1: Historical staff booking lookup
 
 Exact staff references now resolve beyond the latest 100 reservations using the existing authorized business scope. Older records are read-only in the lookup, and no customer contact fields or booking changes are exposed. Chromium verified the QR-to-lookup flow with the real API and disposable PostgreSQL; PostgreSQL verified the older-than-page case and repeated references in different tenants. Strict web lint, build, 42 unit tests and the Workspace Chromium fixtures passed.
+
+## Phase 1: Cross-platform contract and test media replay
+
+The generated API keeps the documented 422 description independently of Python's standard-library wording. Test-only media purge and status now serialize the same UTC completion timestamp on initial success, retry and refresh, even with a non-UTC PostgreSQL session. No routes, media permissions, deletion protections, or production activation changed.
+Verification: standard disposable PostgreSQL suite (Asia/Kolkata session) 302 passed, 29 skipped, 0 failed. Separate clusters passed 22 staff security/verification checks and one waitlist startup test that were skipped in the standard suite. Six media scanner/image cases remain unrun here. Ruff, mypy and schema drift check passed.

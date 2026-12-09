@@ -455,3 +455,5 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 - Cloud Phase 1 favorites round-trip verified via 42 web unit and 15 Chromium fixture tests; lint and Next.js production build passed. Existing routes reused. Saved in the cloud without push or laptop sync.
 
 - Historical staff reference lookup was verified on disposable PostgreSQL 17.6 and cloud Chromium, including real QR reception → lookup. Web lint, Next.js/TypeScript, unit tests and migration drift check passed. The first broader regression reported two unrelated failures, addressed separately. No new schema migration or deployment.
+
+- Stabilized the OpenAPI 422 description and test media purge UTC response. Reran the PostgreSQL suite: 302 passed, 29 skipped, zero failed. Separately verified 22 staff security/business verification cases and one waitlist startup case, leaving six media cases unrun in the cloud. No production access or deployment.

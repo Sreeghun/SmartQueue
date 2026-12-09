@@ -11,7 +11,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from "react";
 import { AccessibilityInfo, Animated, AppState, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { ApiFailure, formatTime, request, riskFor, groupBusinesses, availableLocations, slotsAtLocation, choices, professionalKey, serviceKey, localDate, deadlineValid, tokenLabel, calendarDays, catalogDayPath } from "../../packages/schedule-client/index";
+import { ApiFailure, formatTime, request, riskFor, groupBusinesses, availableLocations, slotsAtLocation, choices, professionalKey, serviceKey, localDate, tokenLabel, calendarDays, catalogDayPath } from "../../packages/schedule-client/index";
 import type { Booking, Session, Slot } from "../../packages/schedule-client/index";
 import { BrandIntro } from "./BrandIntro";
 import { TestBusinessGallery } from "./TestBusinessGallery";
@@ -24,6 +24,7 @@ import { AppointmentWaitlist } from "./AppointmentWaitlist";
 import { AppointmentOffers } from "./AppointmentOffers";
 import { RescheduleBooking } from "./RescheduleBooking";
 import { AppointmentCheckIn } from "./AppointmentCheckIn";
+import {localDeadline,type DeadlineChoice} from "./lib/local-deadline";
 import { appointmentQrMode } from "../../packages/schedule-client/appointment-qr";
 import { RescheduleProposals } from "./RescheduleProposals";
 import { canReschedule } from "./lib/reschedule";
@@ -248,7 +249,7 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   useEffect(()=>{if(incomingQuery===undefined)return;const timer=setTimeout(()=>{setQuery(incomingQuery);setCategory("All");setServiceDraft("");setServiceQuery("");setLocalityDraft("");setLocalityQuery("");setBudgetDraft("");setBudget(null);setBudgetError("");setMinimumRating(0);setVisitDayDraft("");setVisitDay("");setVisitDayError("");setRefreshSequence(n=>n+1);},0);return()=>clearTimeout(timer);},[incomingQuery,incomingRequest]);
   const [business,setBusiness]=useState<string|null>(null);const [businessInfo,setBusinessInfo]=useState<DiscoveryBusiness|null>(null);const [browseDay,setBrowseDay]=useState("");const [browseDays,setBrowseDays]=useState<string[]>([]);const [detail,setDetail]=useState<Slot[]>([]);const [detailError,setDetailError]=useState("");
   const [service,setService]=useState("");const [professional,setProfessional]=useState("");const [location,setLocation]=useState("");
-  const [selectedId,setSelectedId]=useState<string|null>(null);const [deadline,setDeadline]=useState("");const [acceptedReview,setAcceptedReview]=useState<string|null>(null);const bookingWrite=useRef(false);const [bookingBusy,setBusy]=useState(false);const [message,setMessage]=useState("");
+  const [selectedId,setSelectedId]=useState<string|null>(null);const [deadlineChoice,setDeadlineChoice]=useState<DeadlineChoice>(null);const [acceptedReview,setAcceptedReview]=useState<string|null>(null);const bookingWrite=useRef(false);const [bookingBusy,setBusy]=useState(false);const [message,setMessage]=useState("");
   const key=useRef<{payload:string;key:string}|null>(null);
   const token=a.session?.access_token;
   const [groupOwner,setGroupOwner]=useState<string|null>(null);
@@ -276,12 +277,17 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   const finishCutoff=finishClock&&businessInfo?estimatedFinishCutoff(browseDay,finishClock,businessInfo.timezone):null;
   const matchingDetail=finishClock?detail.filter(slot=>finishCutoff!==null&&fitsEstimatedFinish(slot,finishCutoff)):detail;
   const locations=availableLocations(detail);const localSlots=slotsAtLocation(detail,location);const services=[...new Map(localSlots.map(s=>[serviceKey(s),s])).entries()];const eligible=choices(localSlots,service,"","");const professionals=[...new Map(eligible.map(s=>[professionalKey(s),s])).entries()];const times=choices(eligible,"",professional,"");const visible=finishClock?times.filter(s=>finishCutoff!==null&&fitsEstimatedFinish(s,finishCutoff)):times;
-  const selected=visible.find(s=>s.id===selectedId)??null;const valid=selected?deadlineValid(selected,deadline):false;const selectedRisk=selected&&valid?riskFor(selected,deadline):"none";
+  const selected=visible.find(s=>s.id===selectedId)??null;
+  const deadlineResult=selected?localDeadline(selected.starts_at,selected.timezone,deadlineChoice):null;
+  const valid=deadlineResult?.ok===true;
+  const deadline=deadlineResult?.ok?deadlineResult.value:"";
+  const selectedRisk=selected&&valid?riskFor(selected,deadline):"none";
   const needsRiskReview=selectedRisk==="tight"||selectedRisk==="at_risk";
   const riskReview=selected&&valid?appointmentRiskReview(selected,deadline,account,dependentId):null;
   const riskAccepted=riskReview!==null&&riskReview===acceptedReview;
   if(acceptedReview!==null&&!riskAccepted)setAcceptedReview(null);
-  const clearChoice=()=>{setAttendee(null);setSelectedId(null);setDeadline("");setAcceptedReview(null);key.current=null;};
+  const clearChoice=()=>{setAttendee(null);setSelectedId(null);setDeadlineChoice(null);setAcceptedReview(null);key.current=null;};
+  const chooseDeadline=(value:DeadlineChoice)=>{setDeadlineChoice(value);setAcceptedReview(null);};
   const resetFinish=()=>{setFinishDraft("");setFinishFilter(null);setFinishError("");};
   const closeBusiness=()=>{resetFinish();setBusiness(null);setGroupOwner(null);setGroupWorking(null);};
   function openBusiness(info:DiscoveryBusiness, first?:Slot, filter="", maxPrice:number|null=null){
@@ -308,7 +314,7 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
     }
   }
   const pill=(label:string,active:boolean,onPress:()=>void,id:string)=> <Pressable key={id} disabled={busy} accessibilityRole="button" accessibilityState={{selected:active,disabled:busy}} onPress={onPress} style={[styles.pill,{backgroundColor:active?"#6846c4":colors.card,borderColor:active?"#a78bfa":colors.border}]}><Text style={{color:active?"white":colors.text}}>{label}</Text></Pressable>;
-  async function confirm(){if(!selected||!token||!valid||busy||detailError||!dependentValid||bookingWrite.current||(needsRiskReview&&!riskAccepted))return;bookingWrite.current=true;setBusy(true);try{if(deadline&&(!/([+-]\d{2}:\d{2}|Z)$/i.test(deadline)||!Number.isFinite(Date.parse(deadline))))throw new Error("Enter a valid deadline with a timezone offset.");const payload=JSON.stringify([token,appointmentInput(selected.id,deadline,riskAccepted,dependentId)]);if(key.current?.payload!==payload)key.current={payload,key:uniqueKey()};await a.book(selected,deadline,riskAccepted,key.current.key,dependentId);setRefreshSequence(n=>n+1);setMessage("Appointment confirmed. See My Token for details.");setBusiness(null);clearChoice();}catch(e){setMessage(errorText(e));if(e instanceof ApiFailure&&e.status===404&&dependentId)void dependents.load();if(e instanceof ApiFailure&&e.code==="SLOT_UNAVAILABLE")setDetail(old=>old.filter(s=>s.id!==selected.id));}finally{bookingWrite.current=false;setBusy(false);}}
+  async function confirm(){if(!selected||!token||!valid||busy||detailError||!dependentValid||bookingWrite.current||(needsRiskReview&&!riskAccepted))return;bookingWrite.current=true;setBusy(true);try{const payload=JSON.stringify([token,appointmentInput(selected.id,deadline,riskAccepted,dependentId)]);if(key.current?.payload!==payload)key.current={payload,key:uniqueKey()};await a.book(selected,deadline,riskAccepted,key.current.key,dependentId);setRefreshSequence(n=>n+1);setMessage("Appointment confirmed. See My Token for details.");setBusiness(null);clearChoice();}catch(e){setMessage(errorText(e));if(e instanceof ApiFailure&&e.status===404&&dependentId)void dependents.load();if(e instanceof ApiFailure&&e.code==="SLOT_UNAVAILABLE")setDetail(old=>old.filter(s=>s.id!==selected.id));}finally{bookingWrite.current=false;setBusy(false);}}
   return <Screen heading="Discover your next visit" kicker="WINTERFELL / Explore" refreshExtra={()=>setRefreshSequence(n=>n+1)}><Panel>{token&&base&&<AppointmentOffers key={token} base={base} token={token} expanded={waitlistOpen}
       onOpen={()=>setWaitlistOpen(true)} onBooked={()=>{setOfferBookingRevision(n=>n+1);void a.refresh();}}/>}<Button secondary onPress={()=>setWaitlistOpen(open=>!open)}>{waitlistOpen?"Hide appointment waitlist":"Open appointment waitlist"}</Button>{waitlistOpen&&(a.session&&base?<AppointmentWaitlist key={account+":"+offerBookingRevision} base={base} token={a.session.access_token}/>:<><Copy muted>Sign in to join or manage the appointment waitlist.</Copy><SignIn/></>)}</Panel><Field label="Search" value={query} onChange={setQuery} placeholder="Businesses and categories"/><Panel><Field label="Search by service" value={serviceDraft} onChange={setServiceDraft} placeholder="e.g. haircut" maxLength={SERVICE_SEARCH_MAX_LENGTH} onSubmit={applyService}/><Button onPress={applyService}>Find service</Button>{serviceQuery!==""&&<Button secondary onPress={()=>{setServiceDraft("");setServiceQuery("");setRefreshSequence(n=>n+1);}}>Clear service filter</Button>}
     <Field label="Search by area or city" value={localityDraft} onChange={setLocalityDraft}
@@ -382,7 +388,27 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   {!!dependents.error&&<><Copy muted>{dependents.error}</Copy><Button secondary disabled={busy} onPress={()=>void dependents.load()}>Retry profiles</Button></>}
   {!dependentValid&&<Copy muted>That profile is unavailable. Choose yourself or an active profile.</Copy>}
   {dependents.profiles?.length===0&&<Copy muted>Add a dependent in Profile if you want to book for someone else.</Copy>}
-  </View>}{!groupOpen&&<><Copy muted>Optional finish-by preference</Copy><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{[30,60,120].map(m=>{const value=new Date(Date.parse(selected.starts_at)+m*60000).toISOString();return pill(`+${m} min`,deadline===value,()=>{setDeadline(value);setAcceptedReview(null);},String(m));})}{pill("Flexible",!deadline,()=>{setDeadline("");setAcceptedReview(null);},"none")}</View><Field label="Custom deadline (ISO with timezone offset)" value={deadline} onChange={v=>{setDeadline(v);setAcceptedReview(null);}} placeholder="2026-12-08T14:00:00+05:30"/>{!valid&&<Copy muted>Finish-by time must be after the appointment starts.</Copy>}{selectedRisk!=="none"&&<Copy muted>Deadline {selectedRisk.replaceAll("_"," ")} · estimate only</Copy>}{["at_risk","tight"].includes(selectedRisk)&&<Button secondary disabled={busy} onPress={()=>setAcceptedReview(value=>value===riskReview?null:riskReview)}>{riskAccepted?"Risk accepted — undo":"Accept estimated deadline risk"}</Button>}{!a.session?<SignIn/>:<Button disabled={busy||!valid||!dependentValid||!!detailError||(needsRiskReview&&!riskAccepted)} onPress={()=>void confirm()}>{busy?"Confirming…":"Confirm appointment"}</Button>}</>}</Panel>}
+  </View>}{!groupOpen&&<><Copy weight="700">Need to finish by a certain time?</Copy>
+    <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
+      {pill("Flexible",deadlineChoice===null,()=>chooseDeadline(null),"deadline-flexible")}
+      {([30,60,120] as const).map(minutes=>pill(`+${minutes} min`,deadlineChoice?.kind==="relative"&&deadlineChoice.minutes===minutes,
+        ()=>chooseDeadline({kind:"relative",minutes}),`deadline-${minutes}`))}
+      {pill("Set a finish-by time",deadlineChoice?.kind==="custom",()=>{
+        if(deadlineChoice?.kind!=="custom")chooseDeadline({kind:"custom",clock:"",nextDay:false});
+      },"deadline-custom")}
+    </View>
+    {deadlineChoice?.kind==="custom"&&<>
+      <Copy muted>Use the business’s local time ({selected.timezone}).</Copy>
+      <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
+        {pill("Appointment day",!deadlineChoice.nextDay,()=>chooseDeadline({...deadlineChoice,nextDay:false}),"deadline-same-day")}
+        {pill("Next day",deadlineChoice.nextDay,()=>chooseDeadline({...deadlineChoice,nextDay:true}),"deadline-next-day")}
+      </View>
+      <Field label="Finish-by time (HH:MM)" value={deadlineChoice.clock} maxLength={5} placeholder="14:30"
+        onChange={clock=>chooseDeadline({...deadlineChoice,clock})}/>
+    </>}
+    {deadlineResult&&!deadlineResult.ok&&<Text accessibilityRole="alert" style={{color:colors.text}}>{deadlineResult.message}</Text>}
+    {deadline&&<Copy muted>Finish-by preference: {formatTime(deadline,selected.timezone)}. Estimates aren’t guarantees.</Copy>}
+    {selectedRisk!=="none"&&<Copy muted>Deadline {selectedRisk.replaceAll("_"," ")} · estimate only</Copy>}{["at_risk","tight"].includes(selectedRisk)&&<Button secondary disabled={busy} onPress={()=>setAcceptedReview(value=>value===riskReview?null:riskReview)}>{riskAccepted?"Risk accepted — undo":"Accept estimated deadline risk"}</Button>}{!a.session?<SignIn/>:<Button disabled={busy||!valid||!dependentValid||!!detailError||(needsRiskReview&&!riskAccepted)} onPress={()=>void confirm()}>{busy?"Confirming…":"Confirm appointment"}</Button>}</>}</Panel>}
   {groupOpen&&token&&<GroupBooking key={token+":"+business} base={base} token={token} dependents={dependents.profiles}
     candidate={selected&&dependentValid&&!detailError?{slot:selected,dependentId}:undefined}
     onWorking={working=>setGroupWorking(working?token:null)} onExpired={()=>a.expire(token)}

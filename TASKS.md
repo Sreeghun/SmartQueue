@@ -402,3 +402,6 @@ Web My bookings reviews the exact appointment before cancellation and keeps erro
 Public business profiles now display optional weekday opening times edited in Business Workspace → Business profile. Editing hours never updates a booking, holiday closure or staff schedule. One same-day interval per listed weekday; branch-specific and native views are separate work.
 
 Mobile Explore shows the selected business's public hours on demand from its availability sheet. Loading, empty and retry states are separate from booking. Expo exported Android, iOS and web; device testing remains pending.
+
+### Mobile single-appointment finish-by input
+Explore’s reservation card offers a business-local HH:MM preference for the appointment day or following day, without asking customers to enter ISO timestamps or UTC offsets. Flexible booking and the quick relative choices remain. The app rejects nonexistent, ambiguous, or non-later local times and resets risk consent on edits. Group editing and physical-device acceptance are separate.

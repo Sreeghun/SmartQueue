@@ -472,3 +472,7 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 ### Expo public opening hours
 - Node 24: 53 mobile unit tests, lint, types and Expo export for Android, iOS and web passed. Three Chromium tests passed; the real-API test used disposable PostgreSQL and confirmed guest retrieval, manual retry after a synthetic 503, no writes and no blocked time picker.
 - No production access or physical device testing. No dependencies changed.
+
+### Mobile local-time finish-by preference
+- Node 24: 56 mobile unit tests, lint, types and Expo exports for Android, iOS and web passed. Four Chromium tests passed on the final run, including a real API and disposable PostgreSQL booking that persisted one precise business-local deadline only after renewed consent. The initial browser run exposed a test selector collision between two concurrently seeded businesses; the rerun scoped discovery to the intended fixture. No application or test assertion was relaxed.
+- No API or database schema change, production access or physical-device verification.

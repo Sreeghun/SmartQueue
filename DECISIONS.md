@@ -122,3 +122,18 @@ exact object fingerprints, and record durable intent before unlink. A retry
 may accept already-absent recorded bytes on the same anchored directories only.
 Ambiguous storage remains conservatively charged; backups and production
 retention are outside this implementation.
+
+
+## WINTERFELL Phase 1 staff offer status candidate
+
+Use a receipt-specific staff GET with a status-only projection. Share effective
+expiry logic with existing offer receipts so a pending offer becomes expired at
+the same inclusive UTC boundary. Preserve recorded outcomes after the deadline.
+The Waitlist view checks immediately when visible, then every ten seconds while
+the receipt is active, with at most 96 automatic requests and an eight-second
+timeout per check. Returning to the tab triggers a check within that budget.
+Staff can refresh manually. Failed reads display unconfirmed status.
+
+The authoritative scheduling checkout is reserved for ZUKO. API documentation
+and verification evidence accompany the candidate worktree for review before
+integration.

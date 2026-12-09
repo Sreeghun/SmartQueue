@@ -32,7 +32,7 @@ test('staff previews eligibility without a hold and issuance rechecks stale avai
   expect(posts).toBe(0);await issue.click();await expect(panel.getByRole('alert')).toContainText('no longer available');expect(posts).toBe(1);
 });
 
-test('an issued waitlist receipt stops showing an active hold at its deadline',async({page},testInfo)=>{
+test('synthetic staff receipt confirms status, handles failure and stops checking terminal offers',async({page})=>{
   const now=new Date('2032-02-04T10:00:00Z');
   const deadline=new Date('2032-02-04T10:15:00Z');
   await page.clock.install({time:now});
@@ -40,10 +40,27 @@ test('an issued waitlist receipt stops showing an active hold at its deadline',a
   const session={session_id:'deadline-session',user_id:'staff',expires_at:'2032-02-04T12:00:00Z',can_use_operations:true,can_use_queue:true};
   const slot={id:'deadline-slot',tenant_id:tenant.id,service:'Cut',professional:'Test professional',
     published:true,available:true,allocation:'appointment',starts_at:'2032-02-04T11:00:00Z',timezone:'UTC'};
+  const otherTenant={...tenant,id:'other-tenant',name:'Other synthetic studio'};
   let offerWrites=0;
+  let statusChecks=0;
+  let outcome='offered';
+  let releaseStatus;
+  const waitForRelease=new Promise(resolve=>{releaseStatus=resolve;});
   await page.route('**/api/v1/**',async route=>{
     const req=route.request();
     const path=new URL(req.url()).pathname.replace('/api/v1','');
+    if(path==='/appointment-waitlist/staff/offers/test-offer/status'){
+      expect(req.method()).toBe('GET');
+      expect(req.headers()['x-tenant-id']).toBe(tenant.id);
+      expect(req.headers()['x-winterfell-session']).toBe(session.session_id);
+      statusChecks++;
+      if(outcome==='failed') return route.fulfill({status:503});
+      if(outcome==='delayed'){
+        await waitForRelease;
+        return route.fulfill({json:{status:'revoked'}});
+      }
+      return route.fulfill({json:{status:outcome}});
+    }
     if(path==='/appointment-waitlist/staff/offers'){
       expect(req.method()).toBe('POST');
       expect(req.headers()['x-tenant-id']).toBe(tenant.id);
@@ -52,7 +69,7 @@ test('an issued waitlist receipt stops showing an active hold at its deadline',a
       return route.fulfill({status:201,json:{id:'test-offer',slot_id:slot.id,service:slot.service,
         starts_at:slot.starts_at,timezone:'UTC',expires_at:deadline.toISOString(),status:'offered',version:1}});
     }
-    const responses={'/auth/web/session':session,'/tenants':{items:[tenant]},'/services':{items:[]},
+    const responses={'/auth/web/session':session,'/tenants':{items:[tenant,otherTenant]},'/services':{items:[]},
       '/schedule/professionals':[],'/schedule/slots':[],'/schedule/reception-bookings':[],
       '/schedule/catalog':offerWrites?[]:[slot]};
     return route.fulfill(path in responses?{json:responses[path]}:{status:404});
@@ -63,16 +80,40 @@ test('an issued waitlist receipt stops showing an active hold at its deadline',a
   await panel.getByLabel('Appointment slot').selectOption(slot.id);
   await panel.getByRole('button',{name:'Create temporary offer'}).click();
   await expect(panel.getByText('Offer status: offered.',{exact:true})).toBeVisible();
-  await page.clock.setFixedTime(new Date(deadline.getTime()-1000));
-  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
-  await expect(panel.getByText('Offer status: offered.',{exact:true})).toBeVisible();
+  await expect.poll(()=>statusChecks).toBe(1);
+  await expect(panel.getByRole('button',{name:'Refresh offer status',exact:true})).toBeEnabled();
+  await page.clock.fastForward(10_000);
+  await expect.poll(()=>statusChecks).toBe(2);
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.fastForward(30_000);
+  expect(statusChecks).toBe(2);
+  outcome='failed';
   await page.clock.setFixedTime(deadline);
-  await page.clock.runFor(1000);
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(()=>statusChecks).toBe(3);
   await expect(panel.getByText('Hold deadline passed.',{exact:true})).toBeVisible();
-  await expect(panel.getByText('Offer status: offered.',{exact:true})).toHaveCount(0);
-  await expect(panel.getByText(/customer may already have accepted/)).toBeVisible();
+  await expect(panel.getByText(/current offer status is unconfirmed/i)).toBeVisible();
+  await expect(panel.getByText('Offer status: expired.',{exact:true})).toHaveCount(0);
+  outcome='accepted';
+  await panel.getByRole('button',{name:'Refresh offer status',exact:true}).click();
+  await expect(panel.getByText('Offer status: accepted.',{exact:true})).toBeVisible();
+  await page.clock.fastForward(30_000);
+  expect(statusChecks).toBe(4);
+
+  outcome='delayed';
+  await panel.getByRole('button',{name:'Refresh offer status',exact:true}).click();
+  await expect.poll(()=>statusChecks).toBe(5);
+  await page.getByLabel('Active business').selectOption(otherTenant.id);
+  await expect(panel.getByText('Offer status: accepted.',{exact:true})).toHaveCount(0);
+  releaseStatus();
+  await expect(panel.getByText('Offer status: revoked.',{exact:true})).toHaveCount(0);
+  await page.clock.fastForward(30_000);
+  expect(statusChecks).toBe(5);
   expect(offerWrites).toBe(1);
-  if(process.env.SMARTQUEUE_OFFER_RECEIPT_SCREENSHOT){
-    await panel.screenshot({path:testInfo.outputPath('waitlist-hold-deadline.png'),animations:'disabled'});
-  }
 });

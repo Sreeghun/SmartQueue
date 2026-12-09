@@ -147,6 +147,9 @@ test('real temporary appointment offer holds a published slot until the customer
     expect(replay.id).toBe(booking.id);
     await expect(customerPage.getByText(/Appointment booked\. Your booking reference is WF-/)).toBeVisible();
     await expect(card.getByText('Accepted',{exact:true})).toBeVisible();
+    await page.bringToFront();
+    await staff.getByRole('button',{name:'Refresh offer status',exact:true}).click();
+    await expect(staff.getByText('Offer status: accepted.',{exact:true})).toBeVisible();
     expect(await call(customer.api,'/schedule/bookings','GET',customer.auth)).toEqual([
       expect.objectContaining({id:booking.id,status:'confirmed',slot:expect.objectContaining({id:slot.id})}),
     ]);

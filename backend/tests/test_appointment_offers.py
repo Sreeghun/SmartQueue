@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import appointment_offers
-from app.models import ScheduleSlot
+from app.models import AppointmentOffer, ScheduleSlot
 
 from test_locations import _branch, _resource
 from test_schedule_api import login, schedule_client as booking_fixture, setup
@@ -147,3 +147,75 @@ def test_expired_holds_release_before_cleanup_and_reissue_with_server_deadline(
               if entry["slot_id"] == slot and entry["status"] == "offered"]
     assert active == [reissued.json()]
     assert c.get(OFFERS, headers=first).json()["items"][0]["status"] == "expired"
+
+
+def test_staff_offer_status_is_private_read_only_and_uses_server_time(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    foreign, _ = setup(c, timezone="UTC")
+    receptionist = _member(c, owner, "receptionist")
+    manager = _member(c, owner, "manager")
+    counter = _member(c, owner, "counter_staff")
+    customer = login(c)
+    start = datetime.now(UTC) + timedelta(days=1)
+    slot = _slot(c, owner, ids, start)
+    _join(c, customer, ids, start)
+    issued = _issue(c, receptionist, slot)
+    assert issued.status_code == 201
+    offer = issued.json()
+    offer_id = UUID(offer["id"])
+    path = f"{STAFF}/{offer_id}/status"
+    assert c.get(path).status_code == 401
+    assert c.get(path, headers=counter).status_code == 403
+    tenant = {"X-Tenant-ID": owner["X-Tenant-ID"]}
+    assert c.get(path, headers=customer | tenant).status_code == 404
+    denied = c.get(path, headers=foreign)
+    missing = c.get(f"{STAFF}/{uuid4()}/status", headers=foreign)
+    assert denied.status_code == missing.status_code == 404
+    assert denied.json()["code"] == missing.json()["code"] == "RESOURCE_NOT_FOUND"
+    assert denied.json()["message"] == missing.json()["message"]
+    assert c.get(f"{STAFF}/invalid/status", headers=owner).status_code == 422
+
+    expiry = datetime.fromisoformat(offer["expires_at"])
+
+    class Clock(datetime):
+        stamp = expiry - timedelta(microseconds=1)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    monkeypatch.setattr(appointment_offers, "datetime", Clock)
+    for staff in (owner, manager, receptionist):
+        status = c.get(path, headers=staff)
+        assert status.status_code == 200
+        assert "no-store" in status.headers["Cache-Control"]
+        assert status.json() == {"status": "offered"}
+
+    audit_before = c.get("/api/v1/staff/audit", headers=owner).json()
+    Clock.stamp = expiry
+    assert c.get(path, headers=owner).json() == {"status": "expired"}
+    assert c.get(path, headers=owner).json() == {"status": "expired"}
+    with Session(c.app.state.engine) as db:
+        row = db.get(AppointmentOffer, offer_id)
+        assert row is not None and row.status == "offered" and row.version == 1
+    assert c.get("/api/v1/staff/audit", headers=owner).json() == audit_before
+    assert c.get("/api/v1/schedule/bookings", headers=customer).json() == []
+
+    # Persisted outcomes take precedence over elapsed deadlines.
+    for terminal in ("declined", "revoked", "expired", "offered"):
+        with Session(c.app.state.engine) as db:
+            row = db.get(AppointmentOffer, offer_id)
+            assert row is not None
+            row.status = terminal
+            db.commit()
+        expected = "expired" if terminal == "offered" else terminal
+        assert c.get(path, headers=owner).json() == {"status": expected}
+    Clock.stamp = expiry - timedelta(seconds=1)
+    booked = c.post(f"{OFFERS}/{offer_id}/accept", headers=customer | {"Idempotency-Key": uuid4().hex},
+                    json={"expected_version": 1})
+    assert booked.status_code == 201, booked.text
+    Clock.stamp = expiry + timedelta(seconds=1)
+    assert c.get(path, headers=owner).json() == {"status": "accepted"}

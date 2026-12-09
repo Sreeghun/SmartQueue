@@ -50,6 +50,10 @@ class OfferView(ApiSchema):
         return value.astimezone(UTC)
 
 
+class StaffOfferStatus(ApiSchema):
+    status: OfferStatus
+
+
 class OfferList(ApiSchema):
     items: list[OfferView]
 
@@ -92,9 +96,15 @@ def revoke_service_offers(db: Session, tenant_id: UUID, service_id: UUID) -> Non
             status="revoked", version=AppointmentOffer.version + 1))
 
 
+def effective_offer_status(status: str, expires_at: datetime, now: datetime) -> OfferStatus:
+    if status == "offered" and expires_at <= now:
+        return "expired"
+    return cast(OfferStatus, status)
+
+
 def render_offer(row: AppointmentOffer, slot: ScheduleSlot, tenant: Tenant, service: Service,
                  now: datetime, branch_name: str | None) -> OfferView:
-    state = "expired" if row.status == "offered" and row.expires_at <= now else cast(OfferStatus, row.status)
+    state = effective_offer_status(row.status, row.expires_at, now)
     return OfferView(id=row.id, slot_id=row.slot_id, service_id=row.service_id, business=tenant.name,
                      branch_name=branch_name,
                      service=service.name, starts_at=slot.starts_at, timezone=tenant.timezone,
@@ -172,6 +182,18 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
         if row is None:
             raise hidden()
         return row
+
+    @app.get(PATH + "/staff/offers/{offer_id}/status", responses=SERVICE_ERRORS)
+    def staff_appointment_offer_status(offer_id: UUID, user_id: Principal,
+                                       db: Database, tenant_id: TenantSelector) -> StaffOfferStatus:
+        if service_role(db, tenant_id, user_id, lock=False) not in {"owner", "manager", "receptionist"}:
+            raise ApiError(403, "PERMISSION_DENIED", "Only appointment staff may read offer status.")
+        row = db.execute(select(AppointmentOffer.status, AppointmentOffer.expires_at).where(
+            AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.id == offer_id,
+        )).one_or_none()
+        if row is None:
+            raise hidden()
+        return StaffOfferStatus(status=effective_offer_status(row.status, row.expires_at, datetime.now(UTC)))
 
     @app.post(PATH + "/staff/offers", status_code=201, responses=SERVICE_ERRORS)
     def issue_appointment_offer(payload: IssueOffer, key: IssueKey, user_id: Principal,

@@ -6,10 +6,15 @@ import { apiBase, ApiFailure, calendarDays, formatTime, localDate, request } fro
 import type { Session, Slot, Tenant } from "../../lib/schedule-api";
 
 type Props = {tenant: Tenant; session: Session; onExpired: () => void};
+const offerStatuses = ["offered", "accepted", "declined", "revoked", "expired"] as const;
+type OfferStatus = typeof offerStatuses[number];
+const statusIntervalMs = 10_000;
+const maxAutomaticChecks = 96;
+
 type Offer = {
   id: string; slot_id: string; service_id: string; business: string; service: string;
   branch_name?: string | null;
-  starts_at: string; timezone: string; expires_at: string; status: string; version: number;
+  starts_at: string; timezone: string; expires_at: string; status: OfferStatus; version: number;
 };
 type Slots = {day: string; options: Slot[]; capped: boolean};
 type Preview = {status: "eligible"|"empty"|"unavailable"; expired_offers: number; other_closed_offers: number; history_capped: boolean};
@@ -40,7 +45,92 @@ function offerError(cause: ApiFailure): string {
   return "The offer could not be created. Try again after loading the available slots.";
 }
 
-function OfferReceipt({offer}: {offer: Offer}) {
+function OfferReceipt({offer, tenant, sessionRef, onExpired}: {
+  offer: Offer; tenant: string; sessionRef: string; onExpired: () => void;
+}) {
+  const [status, setStatus] = useState<OfferStatus | null>(offer.status);
+  const [checking, setChecking] = useState(false);
+  const [autoPaused, setAutoPaused] = useState(false);
+  const terminal = useRef(offer.status !== "offered");
+  const automaticChecks = useRef(0);
+  const refresh = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    let timer: number | undefined;
+    let pending: AbortController | undefined;
+
+    function schedule(delay = statusIntervalMs) {
+      window.clearTimeout(timer);
+      if (terminal.current || document.visibilityState !== "visible") return;
+      if (automaticChecks.current >= maxAutomaticChecks) {
+        setAutoPaused(true);
+        return;
+      }
+      timer = window.setTimeout(() => void check(true), delay);
+    }
+
+    async function check(automatic: boolean) {
+      if (pending || document.visibilityState !== "visible" || (automatic && terminal.current)) return;
+      window.clearTimeout(timer);
+      if (automatic) automaticChecks.current++;
+      const controller = new AbortController();
+      pending = controller;
+      setChecking(true);
+      const timeout = window.setTimeout(() => controller.abort(), 8_000);
+      try {
+        const result = await request<{status: OfferStatus}>(apiBase,
+          `/appointment-waitlist/staff/offers/${encodeURIComponent(offer.id)}/status`,
+          {tenant, sessionRef, signal: controller.signal});
+        if (pending !== controller || controller.signal.aborted) return;
+        if (!offerStatuses.includes(result?.status)) throw new Error("Invalid offer status");
+        terminal.current = result.status !== "offered";
+        if (terminal.current) setAutoPaused(false);
+        setStatus(result.status);
+      } catch (cause) {
+        if (pending !== controller) return;
+        setStatus(null);
+        if (cause instanceof ApiFailure && cause.status === 401) {
+          terminal.current = true;
+          onExpired();
+        }
+      } finally {
+        window.clearTimeout(timeout);
+        if (pending === controller) {
+          pending = undefined;
+          setChecking(false);
+          if (automatic && !terminal.current && automaticChecks.current >= maxAutomaticChecks) {
+            setStatus(null);
+          }
+          schedule();
+        }
+      }
+    }
+
+    function cancelCheck() {
+      window.clearTimeout(timer);
+      const controller = pending;
+      pending = undefined;
+      controller?.abort();
+    }
+
+    function onVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        schedule(0);
+      } else {
+        cancelCheck();
+        setChecking(false);
+        if (!terminal.current) setStatus(null);
+      }
+    }
+
+    refresh.current = () => void check(false);
+    schedule(0);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      cancelCheck();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [offer.id, tenant, sessionRef, onExpired]);
   const deadline = Date.parse(offer.expires_at);
   const [deadlinePassed, setDeadlinePassed] = useState(() => Number.isFinite(deadline) && Date.now() >= deadline);
   useEffect(() => {
@@ -60,13 +150,21 @@ function OfferReceipt({offer}: {offer: Offer}) {
     };
   }, [deadline, offer.status]);
 
-  const needsRefresh = offer.status === "offered" && deadlinePassed;
-  return <div role="status">
-    <p><strong>{needsRefresh ? "Hold deadline passed." : `Offer status: ${offer.status.replaceAll("_"," ")}.`}</strong>{" "}
-      {offer.service} at {formatTime(offer.starts_at, offer.timezone)}. Hold deadline:{" "}
-      {localDate(offer.expires_at, offer.timezone)} at {formatTime(offer.expires_at, offer.timezone)} ({offer.timezone}).
-    </p>
-    {needsRefresh && <p>The customer may already have accepted. Load available slots again before issuing another offer.</p>}
+  const needsRefresh = deadlinePassed && status === null;
+  return <div>
+    <div role="status">
+      <p><strong>{needsRefresh ? "Hold deadline passed." : status
+        ? `Offer status: ${status}.` : "Offer status unknown."}</strong>{" "}
+        {offer.service} at {formatTime(offer.starts_at, offer.timezone)}. Hold deadline:{" "}
+        {localDate(offer.expires_at, offer.timezone)} at {formatTime(offer.expires_at, offer.timezone)} ({offer.timezone}).
+      </p>
+      {needsRefresh && <p>Current offer status is unconfirmed. The customer may already have accepted.</p>}
+      {status === null && !needsRefresh && <p>Could not confirm the current offer status.</p>}
+      {autoPaused && <p>Automatic refresh ended. Use Refresh offer status to check again.</p>}
+    </div>
+    <button type="button" className="sq-outline" disabled={checking} onClick={() => refresh.current()}>
+      {checking ? "Checking offer status" : "Refresh offer status"}
+    </button>
   </div>;
 }
 
@@ -237,7 +335,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
       </button>
     </form>}
     {error&&<p role="alert" className="sq-error">{error}</p>}
-    {offer&&<OfferReceipt key={offer.id+":"+offer.version} offer={offer}/>}
+    {offer&&<OfferReceipt key={offer.id+":"+offer.version} offer={offer} tenant={tenant.id} sessionRef={session.session_id} onExpired={onExpired}/>}
     {refreshError&&<p role="alert">The offer was confirmed. Could not refresh availability; load the available slots again.</p>}
   </section>;
 }

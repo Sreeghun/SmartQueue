@@ -241,3 +241,43 @@ No production or laptop migration, frontend change, or performance tuning.
 ### Staff waitlist receipt deadline
 - The browser stops showing the issuance snapshot as an active offer once the returned hold deadline passes. The refresh message deliberately does not infer expiry or make another booking or offer request.
 - Windows verification: production web build, lint, 42 web tests, and Chrome staff-offer preview regressions (2 passed). No real accounts or database writes.
+
+
+## 2026-12-09 WINTERFELL Phase 1 staff offer status candidate
+
+- Verified authoritative branch `development/scheduling-increment` at
+  `4f096b3` and preserved its four pre-existing untracked paths. Developed on
+  `codex/winterfell-offer-status` from that baseline. Integration, primary
+  documentation synchronization and integrated checks are assigned to ZUKO.
+- Changed the staff receipt, appointment offer API, focused API/Chrome tests,
+  API contract and decision log. The endpoint projects one status field after an
+  active staff membership check. PostgreSQL remains authoritative.
+- Offline `npm --prefix <app> ci --offline --cache <project-cache>` could not
+  find the locked QR packages for web and browser QA. Reused the existing local
+  dependency trees with `robocopy <source-node_modules> <target-node_modules> /E /NFL /NDL /NJH /NJS /NP`.
+  Dependency declarations and lockfiles were untouched.
+- Initialized a separate loopback PostgreSQL cluster on port 55493 with
+  `initdb`, `pg_ctl start` and `createdb smartqueue_test`. All records were
+  synthetic. From `backend`, `python -m alembic upgrade head` and
+  `python -m alembic check` passed against that database.
+- From `backend`, `python -m pytest -q tests/test_appointment_offers.py tests/test_offer_booking.py tests/test_offer_fifo_eligibility.py tests/test_appointment_offer_preview.py`
+  passed all 8 tests. This covers same-tenant roles, denied access, input
+  validation, response shape and no-store, UTC boundary, terminal precedence,
+  unchanged ledger version and audit, and booking/issuance regressions.
+- From `backend`, `python -m ruff check app/appointment_offers.py tests/test_appointment_offers.py`
+  and `python -m mypy --platform linux app` passed. Plain Windows
+  `python -m mypy app` reported existing POSIX-only `os.O_NOFOLLOW` and
+  `os.O_NONBLOCK` attributes in `media_purge_api.py`, outside this change.
+- `npm --prefix apps/web run lint -- --max-warnings=0`,
+  `npm --prefix apps/web run typecheck`, `npm --prefix apps/web test`
+  (42 passed) and `npm --prefix apps/web run build -- --webpack` passed.
+- With `SMARTQUEUE_BROWSER_CHANNEL=chrome`,
+  `npm --prefix qa/browser test -- staff-offer-preview.spec.js --workers 1 --trace off`
+  passed both synthetic fixture scenarios. They covered visible polling, hidden
+  pause, failed confirmation at the deadline, manual recovery, terminal stop
+  and a delayed response across a business switch.
+- `./scripts/verify-actual-shift.ps1 -Python <project-venv-python> -Scenario AppointmentOffers`
+  passed in local Chrome with the real loopback HTTP API and disposable
+  PostgreSQL. Staff issued a hold, the customer explicitly booked it, and staff
+  refreshed the receipt to see accepted. Full backend and browser regression,
+  separate session/receipt/view race scenarios, and hosted CI remain open.

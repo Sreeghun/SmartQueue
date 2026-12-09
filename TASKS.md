@@ -247,3 +247,8 @@ The internal transaction can stage one replacement hold following a decline or e
 
 ### Waitlist reoffer opt-in
 Owners and managers may explicitly opt in when issuing an offer; existing and manually issued offers default off. A replacement cannot chain further. Verified the migration round trip and schema drift, plus 12 focused PostgreSQL tests. Background triggering and staff-facing controls remain open.
+
+
+### Automatic waitlist replacement runner candidate (archive 2865d86)
+- Implemented candidate: development-only opt-in runner, owner/manager explicit per-offer UI, same-key retry, bounded selection and retry window, inactive-assignment guard. No schema change.
+- Archive verification: 42 web unit tests and one isolated SQLite advisory-query test passed; Python/TSX/JS syntax passed. PostgreSQL collection blocked by missing `pyotp`; actual transactions, full lint/types/build and browser tests remain pending. See `docs/phase-1-waitlist-reoffer-runner.md`. Not integrated or Phase 1-complete.

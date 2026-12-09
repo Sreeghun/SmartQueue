@@ -18,8 +18,10 @@ from .models import (
 )
 from .schemas import ApiSchema
 from .staff_api import audit
+from .slot_assignment import assignment_active
 
 OFFER_MINUTES = 15
+REOFFER_RETRY_MINUTES = 15
 REOFFER_ROLES = {"owner", "manager"}
 ISSUING_ROLES = REOFFER_ROLES | {"receptionist"}
 OfferStatus = Literal["offered", "accepted", "declined", "revoked", "expired"]
@@ -123,6 +125,8 @@ def offer_slot_available(db: Session, tenant_id: UUID, slot: ScheduleSlot, tenan
     if (not service.active or service.mode not in APPOINTMENT_MODES or professional is None
             or not slot.published or slot.allocation != "appointment" or slot.starts_at <= now):
         return False
+    if not assignment_active(db, tenant_id, slot.branch_id, slot.resource_id):
+        return False
     if appointment_closed(db, tenant, slot.starts_at, slot.ends_at):
         return False
     held = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.tenant_id == tenant_id,
@@ -164,7 +168,8 @@ def next_eligible_entry(db: Session, tenant_id: UUID, slot: ScheduleSlot, tenant
 
 
 def _stage_next_offer(db: Session, tenant: Tenant, slot: ScheduleSlot, service: Service,
-                      actor_id: UUID, request_digest: str, *, auto_reoffer: bool = False) -> AppointmentOffer:
+                      actor_id: UUID, request_digest: str, *, auto_reoffer: bool = False,
+                      reoffer_until: datetime | None = None) -> AppointmentOffer:
     """Stage an offer under the caller's tenant lock; only the caller commits."""
     from .main import ApiError
 
@@ -172,14 +177,16 @@ def _stage_next_offer(db: Session, tenant: Tenant, slot: ScheduleSlot, service: 
         return ApiError(409, "SLOT_UNAVAILABLE", "This appointment slot is not available for an offer.")
 
     now = datetime.now(UTC)
-    if not offer_slot_available(db, tenant.id, slot, tenant, service, now):
+    if ((reoffer_until is not None and now >= reoffer_until)
+            or not offer_slot_available(db, tenant.id, slot, tenant, service, now)):
         raise unavailable()
     candidate = next_eligible_entry(db, tenant.id, slot, tenant, service, now)
     if candidate is None:
         raise ApiError(409, "WAITLIST_NO_ELIGIBLE_ENTRY", "No eligible waitlist entry remains for this slot.")
     lock_offer_customer(db, candidate.customer_id)
     now = datetime.now(UTC)
-    if not offer_slot_available(db, tenant.id, slot, tenant, service, now):
+    if ((reoffer_until is not None and now >= reoffer_until)
+            or not offer_slot_available(db, tenant.id, slot, tenant, service, now)):
         raise unavailable()
     current = next_eligible_entry(db, tenant.id, slot, tenant, service, now)
     if current is None or current.id != candidate.id:
@@ -220,7 +227,9 @@ def stage_appointment_reoffer(db: Session, tenant_id: UUID, actor_id: UUID,
         AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.request_digest == digest))
     if existing is not None:
         return existing
-    if effective_offer_status(prior.status, prior.expires_at, datetime.now(UTC)) not in {"declined", "expired"}:
+    now = datetime.now(UTC)
+    if (prior.expires_at <= now - timedelta(minutes=REOFFER_RETRY_MINUTES)
+            or effective_offer_status(prior.status, prior.expires_at, now) not in {"declined", "expired"}):
         return None
     latest = db.scalar(select(AppointmentOffer.id).where(
         AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.slot_id == prior.slot_id
@@ -236,7 +245,8 @@ def stage_appointment_reoffer(db: Session, tenant_id: UUID, actor_id: UUID,
     if tenant is None or slot is None or service is None:
         return None
     try:
-        return _stage_next_offer(db, tenant, slot, service, actor_id, digest).id
+        return _stage_next_offer(db, tenant, slot, service, actor_id, digest,
+                                 reoffer_until=prior.expires_at + timedelta(minutes=REOFFER_RETRY_MINUTES)).id
     except ApiError as error:
         if error.code in {"SLOT_UNAVAILABLE", "WAITLIST_NO_ELIGIBLE_ENTRY"}:
             return None

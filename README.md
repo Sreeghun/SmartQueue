@@ -44,3 +44,8 @@ Use the same loopback host consistently. `/account` manages active sessions and 
 ## Core platform candidate
 
 See `docs/core-platform-candidate.md` for implemented workflows, verification and remaining release gates. The separately packaged guarded updater checks the exact baseline, copies only changed source files, runs the existing test workflow, and optionally backs up/migrates the local development DB and starts the services. Do not overwrite the live checkout wholesale.
+
+
+## Local automatic waitlist replacement (candidate)
+
+After acceptance on the disposable test database, explicitly set `SMARTQUEUE_ENABLE_WAITLIST_REOFFER=true` in the local backend process environment to enable the worker. It is disabled by default and always disabled in test and production. Staff owners/managers must preview eligibility and explicitly opt in on an individual offer. Remove the environment flag and restart only the managed backend to disable the worker. No provider is needed. See `docs/phase-1-waitlist-reoffer-runner.md` for limits and verification.

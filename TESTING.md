@@ -56,3 +56,7 @@ The opt-in real Chrome shift suite (`qa/browser/tests/actual-shift.spec.js`, `SM
 ## Local verification reviewer workspace
 
 The opt-in Chromium tests use `NEXT_PUBLIC_SMARTQUEUE_ENABLE_BUSINESS_REVIEW_TEST=true` in the loopback Next.js development server and `SMARTQUEUE_VERIFY_LOCAL_BUSINESS_RESULT=1` for the test runner. The actual-browser case additionally requires `SMARTQUEUE_ACTUAL_VERIFICATION_REVIEW=1`, the disposable `MFA_TEST_DATABASE_URL` at loopback port 55463, and `SMARTQUEUE_FIXTURE_PYTHON` pointing to the pinned backend Python environment. Run the test API only on loopback port 8188 with `SMARTQUEUE_ENV=test`, fixture OTP and `SMARTQUEUE_ENABLE_BUSINESS_REVIEW_TEST=true`. It provisions and removes only a synthetic reviewer grant. The production reviewer-page negative check runs without the local opt-in.
+
+
+### Local automatic waitlist replacement candidate
+Run the existing offer regression with the migrated disposable PostgreSQL database and targeted staff-offer Chrome suite, including the two-sweep race, inactive assignment and same-key opt-in retry. The isolated advisory SELECT test uses SQLite only and cannot establish PostgreSQL locks or transaction safety. See `docs/phase-1-waitlist-reoffer-runner.md`.

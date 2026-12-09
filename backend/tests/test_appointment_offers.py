@@ -299,3 +299,56 @@ def test_worker_reoffer_is_scoped_and_replay_safe(
     assert c.get(OFFERS, headers=third).json() == {"items": []}
     assert c.get("/api/v1/schedule/bookings", headers=second).json() == []
     assert _issue(c, owner, slot).json()["code"] == "SLOT_UNAVAILABLE"
+
+
+def test_periodic_reoffer_sweep_reuses_consent_and_stops_at_one(schedule_client: TestClient) -> None:
+    from app.appointment_reoffer_worker import sweep_due_reoffers
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    first, second, third = (login(c) for _ in range(3))
+    start = datetime.now(UTC) + timedelta(days=1)
+    slot = _slot(c, owner, ids, start)
+    for customer in (first, second, third):
+        _join(c, customer, ids, start)
+    issued = c.post(STAFF, headers=owner | {"Idempotency-Key": uuid4().hex},
+                    json={"slot_id": slot, "auto_reoffer": True})
+    assert issued.status_code == 201, issued.text
+    prior = issued.json()
+    assert c.patch(f"{OFFERS}/{prior['id']}/decline", headers=first,
+                   json={"expected_version": 1}).status_code == 200
+    # Scan just past the predecessor's preceding UUID: independent of unrelated
+    # synthetic test tenants that may remain in the disposable database.
+    cursor = UUID(int=UUID(prior["id"]).int - 1)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda _: sweep_due_reoffers(c.app.state.engine, cursor), range(2)))
+    replacement, = c.get(OFFERS, headers=second).json()["items"]
+    assert replacement["slot_id"] == slot and replacement["status"] == "offered"
+    assert c.get("/api/v1/schedule/bookings", headers=second).json() == []
+    assert c.patch(f"{OFFERS}/{replacement['id']}/decline", headers=second,
+                   json={"expected_version": 1}).status_code == 200
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    assert c.get(OFFERS, headers=third).json() == {"items": []}
+
+
+def test_inactive_assignment_cannot_receive_waitlist_offer(schedule_client: TestClient) -> None:
+    from app.models import BusinessResource
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    customer = login(c)
+    start = datetime.now(UTC) + timedelta(days=1)
+    branch = _branch(c, owner, "Synthetic branch")
+    resource = _resource(c, owner, branch["id"], "Synthetic resource")
+    slot = _slot(c, owner, ids | {"branch_id": branch["id"], "resource_id": resource["id"]}, start)
+    _join(c, customer, ids, start)
+    # Simulate disruption in the disposable database; do not relax inventory guards.
+    with Session(c.app.state.engine) as db, db.begin():
+        row = db.get(BusinessResource, UUID(resource["id"]))
+        assert row is not None
+        row.active = False
+    preview = c.get(STAFF + "/preview", headers=owner, params={"slot_id": slot})
+    assert preview.status_code == 200 and preview.json()["status"] == "unavailable"
+    rejected = _issue(c, owner, slot)
+    assert rejected.status_code == 409 and rejected.json()["code"] == "SLOT_UNAVAILABLE"
+    assert c.get(OFFERS, headers=customer).json() == {"items": []}

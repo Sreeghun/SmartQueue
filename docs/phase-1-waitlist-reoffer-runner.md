@@ -1,0 +1,26 @@
+# Phase 1 local automatic waitlist replacement — review candidate
+
+Source: archive commit comment `2865d8628d1824e137fbead02d347df92c4bbf92`. The archive is a committed tree, not the original Git history. Apply only after checking current checkout and uncommitted work; do not force or overwrite. This change resumes the last TASKS.md item, not all of Phase 1.
+
+## Behavior and bounds
+
+- Staff owner/manager can opt in only after an eligible preview. Checkbox defaults off and resets when slot/date/preview changes. Receptions cannot opt in. The existing issuance POST is explicit; an uncertain response reuses the original idempotency key and decision. An opt-in receipt means authorized, not that a background worker is running or that a new hold was created.
+- Local backend worker requires `SMARTQUEUE_ENV=development` and `SMARTQUEUE_ENABLE_WAITLIST_REOFFER=true`. It is never started by test or production processes. No automatic activation is part of this patch. In a reviewed local checkout with migration 0050 applied and synthetic data, set the flag before starting the backend; to disable it, remove the flag and restart the managed backend. Turning off the flag stops future sweeps, not previously committed holds. A pending sweep may finish before shutdown.
+- Four advisory candidates maximum per sweep; a rotating UUID cursor wraps at the end. A new transaction per predecessor revalidates current role, same tenant, latest offer, expiry, slot and FIFO eligibility using existing authority/lock order. The retry window is the earlier of slot start and 15 minutes after the original hold deadline. Expiry at the boundary is excluded. The worker does not hold a long scan transaction during issuance. SQL timeouts bound individual statements; all failed transactions roll back. Multiple workers can select the same candidate; dedup remains the existing deterministic predecessor digest and DB constraints.
+- The prior offer must be opted in and declined or expired, not revoked, accepted, superseded, or unauthorized. The replacement has no opt-in and does not chain. Reassignment must not use an inactive branch or resource. Existing manual issue/preview checks now enforce this too. No new cancellation endpoint is provided; per-offer cancellation beyond existing revocation/supersession is a separate policy question. No new database schema, route, locks, rate limits, admission tuning, external message, appointment move or automatic booking.
+
+## Verification on supplied archive
+
+Executed:
+
+- `PYTHONPATH=backend python -m pytest -q backend/tests/test_appointment_reoffer_selection.py` — 1 passed. Actual advisory SQL against a deliberately minimal synthetic SQLite schema: role/status/opt-in, elapsed authorization, inactive tenant, future availability, supersession, UUID cursor; PostgreSQL dialect compilation. This is **not** a PostgreSQL integration test.
+- `node --experimental-strip-types --test` from `apps/web` (Node 22.16, local design-token package linked) — 42 passed. Existing unit suite; new browser test was not executed.
+- AST parse on five changed Python source/test files; TSX transpile using available TypeScript; `node --check qa/browser/tests/staff-offer-preview.spec.js` — passed. Syntax checks are not full application type checking.
+- PostgreSQL integration collection (`PYTHONPATH=backend python -m pytest -q backend/tests/test_appointment_offers.py --collect-only`) — blocked by missing `pyotp`. PostgreSQL/psycopg, pinned Node 24/Next dependencies, Ruff and mypy are unavailable here. No production-like latency or load result claimed.
+
+## Local acceptance before activation
+
+1. Review patch, exact HEAD and dirty paths. Apply in a review worktree if concurrent work exists. Use only `smartqueue_test` on loopback with pinned dependencies and migration 0050. No migration is added by this patch. Use existing `scripts/verify-scheduling.ps1 -RunClientBuilds -RunBrowser` for consolidated verification, or the existing pinned local fixture harness for targeted tests first.
+2. Run `backend/tests/test_appointment_reoffer_selection.py` and `backend/tests/test_appointment_offers.py` using pytest in the backend directory with the approved test DB configuration; verify both new PostgreSQL tests plus prior offer tests. Verify database sessions use UTC. Run backend Ruff/mypy and web lint/types/build. Run `npm.cmd test -- staff-offer-preview.spec.js --workers 1` from `qa/browser` against the reviewed web build. Use existing `SMARTQUEUE_BROWSER_CHANNEL=chrome` configuration as needed.
+3. Confirm real PostgreSQL decline/expiry, current manager revocation, supersession, inactive assignment, concurrent sweeps and no duplicate or unauthorized holds. Confirm no third customer gets a chained hold and no booking happens before acceptance. Verify a default-off worker does not run; opt in on an individual synthetic offer, explicitly enable only in local development, and observe one replacement on next eligible sweep. Confirm disable/restart prevents additional sweeps. Do not activate in an environment with real customer records for this review.
+4. Record actual outcomes in TASKS.md and master registry. Full integrated regression, hardware checks, other missing Phase 1 modules and performance targets remain open. Production activation and real notification delivery are not authorized.

@@ -143,3 +143,7 @@ integration.
 An automatic reoffer starts in a fresh transaction with current owner or manager authority, takes the existing tenant lock first and acquires at most one customer lock. It may follow only the latest declined or expired offer for the same tenant and slot; explicit revocation is not a trigger. The deterministic predecessor key uses a separate hash namespace. The transaction creates only a hold and never accepts it. Do not wire a runner until tenant opt-in, bounded retry and cancellation are defined.
 
 Use per-offer authorization rather than tenant-wide retroactive reoffers. Only the original issuing owner or manager may authorize one replacement. The replacement never inherits permission. Opt-in is immutable for the same idempotency key. The trigger will be added separately so existing appointments are unaffected.
+
+
+### Bounded local reoffer worker candidate
+Use a development-only explicit environment flag and a rotating UUID cursor, with at most four attempts per sweep and a 60-second interval. Reuse the existing transaction and preserve tenant/customer lock order. The authorization ends at the earlier of slot start and 15 minutes after the original hold deadline. Revoked, superseded or unauthorized predecessors cannot trigger a replacement; disabling the worker stops future sweeps. No per-offer cancellation API is introduced. Review this limitation and production policy before rollout.

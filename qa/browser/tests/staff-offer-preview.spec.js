@@ -184,3 +184,55 @@ test('a closed receipt guides staff to a fresh preview without issuing a new off
   expect(keys[1]).toBeTruthy();
   expect(keys[1]).not.toBe(keys[0]);
 });
+
+test('manager reoffer opt-in requires preview and survives same-key retry; receptionist cannot opt in',async({page})=>{
+  const now=Date.now();
+  const tenant={id:'opt-in-tenant',name:'Synthetic studio',role:'manager',timezone:'UTC',status:'active'};
+  const reception={...tenant,id:'reception-tenant',name:'Reception studio',role:'receptionist'};
+  const session={session_id:'opt-in-session',user_id:'staff',expires_at:new Date(now+3600000).toISOString(),can_use_operations:true};
+  const slot={id:'opt-in-slot',tenant_id:tenant.id,service:'Cut',professional:'Synthetic professional',published:true,
+    available:true,allocation:'appointment',starts_at:new Date(now+86400000).toISOString(),timezone:'UTC'};
+  const writes=[];
+  await page.route('**/api/v1/**',async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname.replace('/api/v1','');
+    if(path==='/appointment-waitlist/staff/offers/preview') return route.fulfill({json:{status:'eligible',expired_offers:0,other_closed_offers:0,history_capped:false}});
+    if(path==='/appointment-waitlist/staff/offers'){
+      writes.push({body:req.postDataJSON(),key:req.headers()['idempotency-key']});
+      if(writes.length===1)return route.fulfill({status:503});
+      return route.fulfill({status:201,json:{id:'opt-in-offer',slot_id:slot.id,service:slot.service,status:'offered',version:1,
+        starts_at:slot.starts_at,timezone:'UTC',expires_at:new Date(now+900000).toISOString()}});
+    }
+    if(path==='/appointment-waitlist/staff/offers/opt-in-offer/status')return route.fulfill({json:{status:'offered'}});
+    const responses={'/auth/web/session':session,'/tenants':{items:[tenant,reception]},'/services':{items:[]},
+      '/schedule/professionals':[],'/schedule/slots':[],'/schedule/reception-bookings':[],
+      '/schedule/catalog':[{...slot,tenant_id:new URL(req.url()).searchParams.get('tenant_id')}]};
+    return route.fulfill(path in responses?{json:responses[path]}:{status:404});
+  });
+  await page.goto('/operations?tab=waitlist');
+  const panel=page.getByRole('region',{name:'Offer an appointment from the waitlist'});
+  const load=async()=>{
+    await panel.getByLabel(/Offer appointment date/).fill(slot.starts_at.slice(0,10));
+    await panel.getByRole('button',{name:'Load available slots'}).click();
+    await panel.getByLabel('Appointment slot').selectOption(slot.id);
+  };
+  await load();
+  const opt=panel.getByRole('checkbox',{name:'Allow one automatic replacement offer'});
+  await expect(opt).toHaveCount(0);
+  await panel.getByRole('button',{name:'Preview next eligible offer'}).click();
+  await expect(opt).not.toBeChecked();
+  await opt.check();
+  expect(writes).toHaveLength(0);
+  await panel.getByRole('button',{name:'Create temporary offer'}).click();
+  await expect(panel.getByText(/retry preserves your original/)).toBeVisible();
+  await panel.getByRole('button',{name:'Retry same offer'}).click();
+  await expect(panel.getByText(/One replacement offer authorized/)).toBeVisible();
+  expect(writes).toHaveLength(2);
+  expect(writes[0].body).toEqual({slot_id:slot.id,auto_reoffer:true});
+  expect(writes[1]).toEqual(writes[0]);
+  await page.getByLabel('Active business').selectOption(reception.id);
+  await load();
+  await panel.getByRole('button',{name:'Preview next eligible offer'}).click();
+  await expect(panel.getByText(/An eligible applicant/)).toBeVisible();
+  await expect(opt).toHaveCount(0);
+  expect(writes).toHaveLength(2);
+});

@@ -203,3 +203,8 @@ Owner-only `GET` on the same test purge path reports `ready`, `pending`, or
 The existing staff issuance POST may return `409 WAITLIST_ELIGIBILITY_CHANGED` if the next eligible entry changes while the transaction acquires its customer lock. Refresh eligibility and retry. No hold is issued for that attempt. The internal replacement transaction does not add a public API.
 
 The staff issuance POST accepts an optional strict boolean `auto_reoffer` (default `false`). Only an owner or manager can set `true`. The request's idempotency key binds the requested slot and opt-in. The authorization applies to one replacement after decline or expiry, by the same still-authorized issuer; it does not run when an offer is revoked. Customer receipts are unchanged. A periodic runner is not enabled by this change.
+
+
+### Local automatic waitlist replacement runner (candidate)
+
+The existing issuance contract is unchanged. The staff opt-in UI binds the boolean to the original idempotency key; a retry uses the same slot and decision. The local worker stages at most one replacement per authorized predecessor after a decline or expiry, within the original hold deadline plus 15 minutes and before the slot starts. Availability also rejects inactive assigned branches and resources. No new endpoint, external delivery, automatic acceptance or booking mutation is introduced. Worker activation and real PostgreSQL/browser acceptance remain open.

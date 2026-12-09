@@ -18,8 +18,9 @@ type Offer = {
 };
 type Slots = {day: string; options: Slot[]; capped: boolean};
 type Preview = {status: "eligible"|"empty"|"unavailable"; expired_offers: number; other_closed_offers: number; history_capped: boolean};
-type Attempt = {slot: Slot; key: string};
+type Attempt = {slot: Slot; key: string; autoReoffer: boolean};
 const staffRoles = new Set(["owner", "manager", "receptionist"]);
+const reofferRoles = new Set(["owner", "manager"]);
 
 async function catalog(tenant: Tenant, day: string, signal: AbortSignal): Promise<Slots> {
   const params = new URLSearchParams({tenant_id: tenant.id, day, limit: "100"});
@@ -182,6 +183,9 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
   const [task, setTask]=useState<"load"|"preview"|"offer"|null>(null);
   const [preview,setPreview]=useState<Preview|null>(null);
   const [offer, setOffer]=useState<Offer|null>(null);
+  const [autoReoffer, setAutoReoffer]=useState(false);
+  const [receiptOptIn, setReceiptOptIn]=useState(false);
+  const canReoffer=reofferRoles.has(tenant.role);
   const [uncertain, setUncertain]=useState(false);
   const [error, setError]=useState("");
   const [refreshError, setRefreshError]=useState(false);
@@ -197,6 +201,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     setRefreshError(false);
     setOffer(null);
     setReviewSlot("");
+    setAutoReoffer(false);
     setDay(value);
   }
 
@@ -206,6 +211,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     const {signal}=controller;
     pending.current=controller;
     setTask("load");
+    setAutoReoffer(false);
     setReviewSlot("");
     setError("");
     setRefreshError(false);
@@ -237,6 +243,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     const controller=new AbortController();
     pending.current=controller;
     setTask("preview");
+    setAutoReoffer(false);
     setPreview(null);
     setError("");
     try {
@@ -261,7 +268,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     if (!slot || (!attempt.current && (preview ? preview.status!=="eligible" : reviewSlot===slot.id))) return;
     const controller=new AbortController();
     const {signal}=controller;
-    const current=attempt.current ?? {slot, key:crypto.randomUUID()};
+    const current=attempt.current ?? {slot, key:crypto.randomUUID(), autoReoffer:canReoffer && autoReoffer && preview?.status==="eligible"};
     attempt.current=current;
     pending.current=controller;
     setError("");
@@ -273,7 +280,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
       try {
         result=await request<Offer>(apiBase, "/appointment-waitlist/staff/offers", {
           method:"POST", key:current.key, sessionRef:session.session_id, tenant:tenant.id,
-          body:{slot_id:current.slot.id}, signal,
+          body:{slot_id:current.slot.id, ...(current.autoReoffer ? {auto_reoffer:true} : {})}, signal,
         });
       } catch (cause) {
         if (signal.aborted) return;
@@ -281,6 +288,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
         if (cause instanceof ApiFailure && [400,403,404,409,422].includes(cause.status)) {
           attempt.current=null;
           setUncertain(false);
+          setAutoReoffer(false);
           setSlots(null);
           setSlotId("");
           setPreview(null);
@@ -295,6 +303,8 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
       attempt.current=null;
       setUncertain(false);
       setOffer(result);
+      setReceiptOptIn(current.autoReoffer);
+      setAutoReoffer(false);
       setSlotId("");
       setPreview(null);
       setSlots(null);
@@ -328,7 +338,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     {((slots?.day===day&&slots.options.length>0)||uncertain)&&<form className="sq-form" onSubmit={create}>
       <label>Appointment slot
         <select value={slotId} required disabled={task!==null||uncertain}
-          onChange={event=>{setSlotId(event.target.value);setPreview(null);setError("");}}>
+          onChange={event=>{setSlotId(event.target.value);setPreview(null);setAutoReoffer(false);setError("");}}>
           <option value="">Choose a slot</option>
           {slots?.options.map(slot=><option key={slot.id} value={slot.id}>
             {formatTime(slot.starts_at, tenant.timezone)} · {slot.service} · {slot.professional}{slot.branch_name && ` · ${slot.branch_name}`}
@@ -344,11 +354,18 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
         <p>{preview.expired_offers} expired · {preview.other_closed_offers} other closed offers{preview.history_capped?" (latest 100 closed offers)":" for this slot"}.</p>
         <p>Preview only. Eligibility and availability are checked again when issuing; no hold or booking has been created.</p>
       </div>}
+      {canReoffer&&preview?.status==="eligible"&&!uncertain&&<div>
+        <label className="sq-check"><input type="checkbox" checked={autoReoffer} disabled={task!==null}
+          aria-describedby={heading+"-reoffer-help"} onChange={event=>setAutoReoffer(event.target.checked)} /> Allow one automatic replacement offer</label>
+        <p id={heading+"-reoffer-help"}>If the server&apos;s local reoffer worker is enabled, a decline or expiry may offer this slot to the next eligible customer. Authorization ends at the slot start or 15 minutes after the original hold deadline, whichever is earlier. No automatic booking, notification, or further replacement is authorized.</p>
+      </div>}
+      {uncertain&&<p>The retry preserves your original request and any one-replacement authorization.</p>}
       <button type="submit" className="sq-primary" disabled={task!==null||(!uncertain&&(!currentSlot||(preview ? preview.status!=="eligible" : reviewSlot===slotId)))}>
         {task==="offer"?"Checking offer":uncertain?"Retry same offer":"Create temporary offer"}
       </button>
     </form>}
     {error&&<p role="alert" className="sq-error">{error}</p>}
+    {offer&&receiptOptIn&&<p>One replacement offer authorized for this receipt, subject to server configuration and current eligibility.</p>}
     {offer&&<OfferReceipt key={offer.id+":"+offer.version} offer={offer} tenant={tenant.id} sessionRef={session.session_id} onExpired={onExpired}
       onReview={validDay&&task===null&&!uncertain?()=>void load(offer.slot_id):undefined}/>}
     {refreshError&&<p role="alert">The offer was confirmed. Could not refresh availability; load the available slots again.</p>}
@@ -357,5 +374,5 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
 
 export function AppointmentOffersStaff(props: Props) {
   if (!staffRoles.has(props.tenant.role)) return null;
-  return <StaffOfferPanel key={props.tenant.id+":"+props.tenant.timezone+":"+props.session.session_id} {...props}/>;
+  return <StaffOfferPanel key={props.tenant.id+":"+props.tenant.timezone+":"+props.tenant.role+":"+props.session.session_id} {...props}/>;
 }

@@ -93,6 +93,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Test processes remain deterministic; they exercise refresh explicitly.
     from .recurring import refresh_due
 
+    # Local opt-in only. Production activation needs separate operational review.
+    reoffer_enabled = (environment == "development"
+                       and os.environ.get("SMARTQUEUE_ENABLE_WAITLIST_REOFFER") == "true")
+
     stop = asyncio.Event()
 
     async def rolling_worker() -> None:
@@ -106,13 +110,30 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             except TimeoutError:
                 pass
 
+    async def reoffer_worker() -> None:
+        from .appointment_reoffer_worker import sweep_due_reoffers
+
+        cursor: UUID | None = None
+        while not stop.is_set():
+            try:
+                cursor = await asyncio.to_thread(sweep_due_reoffers, app.state.engine, cursor)
+            except SQLAlchemyError:
+                logging.getLogger(__name__).warning("Waitlist reoffer sweep unavailable; will retry")
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=60)
+            except TimeoutError:
+                pass
+
     worker = asyncio.create_task(rolling_worker()) if environment != "test" else None
+    reoffer_task = asyncio.create_task(reoffer_worker()) if reoffer_enabled else None
     try:
         yield
     finally:
         stop.set()
         if worker is not None:
             await worker
+        if reoffer_task is not None:
+            await reoffer_task
         app.state.engine.dispose()
 
 

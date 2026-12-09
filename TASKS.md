@@ -302,3 +302,6 @@ Staff Access now opens an authenticator prompt only when the server requires it 
 
 ## Phase 1: Listed prices and web budget discovery
 Owners and managers can set or clear an informational INR service price in Business Workspace → Configuration. Customers can filter eligible published appointments by maximum service price and keep that filter while browsing dates. Existing bookings, capacity and payment behavior are unchanged. Verified against disposable PostgreSQL: migration 0056 round-trip and no drift, 22 targeted tests, Ruff and targeted mypy. Web: strict lint, 42 unit tests, production Webpack/TypeScript build and nine headed Chrome fixture tests. Real browser-to-API pricing acceptance, native price controls and deployment remain open.
+
+## Phase 1: Mobile budget discovery
+Mobile Explore displays informational INR prices and carries the optional inclusive budget across availability dates. Clearing it within a business preserves the Explore search. Verified: 49 mobile unit tests, strict lint and typecheck, all three Expo exports, and two headed Expo-web Chrome fixture cases; one opt-in real group-booking scenario skipped. Web: 42 unit tests and production Webpack build. Physical-device and live end-to-end price checks remain open.

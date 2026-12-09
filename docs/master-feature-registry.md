@@ -134,3 +134,9 @@ receipt again after navigation or refresh. A storage failure requires checking
 status before an explicit retry. The browser flow is verified with synthetic
 fixtures; the real destructive operation remains confined to disposable POSIX
 backend tests.
+
+Scheduling timezone parity: receipt, proposal and staff arrival/recovery read
+models emit UTC ISO timestamps consistently, while window selection and displayed
+timezone remain business-local. New PostgreSQL regression coverage verifies a
+read-only reception QR preview and stable booking/proposal deadlines and replay.
+This is not a full audit of all API timestamps.

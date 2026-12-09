@@ -20,3 +20,19 @@ Waitlist offer files belong to the independent handoff. Inspect offer replay/lis
 ## Waitlist offer timestamp follow-up
 
 The returned waitlist patch allowed the integration owner to normalize OfferView starts_at and expires_at at the JSON boundary without touching ranking or mutations. The 11 focused PostgreSQL tests passed with each session timezone, including create/list equality and expiry/reissue. This closes the known slot and offer cases only, not an audit of every timestamp in the API.
+
+## Reception, recovery and proposal wire parity
+
+The new integration checks reproduced two more mismatches with PostgreSQL's
+session set to Asia/Kolkata: the receptionist's QR preview returned a local
+offset where the customer's slot already returned UTC, and booking/proposal
+deadline snapshots preserved a request or database offset. Both represented the
+same instants. The shared scheduling response serializer now emits UTC ISO
+timestamps for reception and slot views, deadlines and actual service times,
+proposal expiry, group forecasts, and staff recovery options. Proposal creation,
+listing and replay retain the same expiry, and a reception preview is still
+read-only. Business-local day selection and timezone labels are unchanged.
+
+Verification: seven focused suites passed all 27 PostgreSQL tests in UTC and
+all 27 in Asia/Kolkata. Live OpenAPI retained date-time formats and nullable
+variants. No stored appointment time, allocation rule or database schema changed.

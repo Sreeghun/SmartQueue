@@ -228,3 +228,12 @@ interrupted retry, persistent completion, role and disabled-API handling).
 Four focused disposable PostgreSQL API tests passed with the new read-only
 status route, plus backend Ruff/mypy and web lint, types and production build.
 No real file deletion, device test or deployment.
+
+Scheduling and reception UTC wire parity: two new Asia/Kolkata baseline regressions
+failed as expected (QR preview text and deadline representation). After the
+response-only fix, 27 focused PostgreSQL tests passed in UTC and 27 in
+Asia/Kolkata, including proposal consent/replay, check-in, recovery, offers and
+group scheduling. Five QA contract tests, live OpenAPI date-time shape checks,
+Ruff and mypy passed. The QA and backend lock files use different typing-extension
+versions; backend was restored to its own pinned version before both final runs.
+No production or laptop migration, frontend change, or performance tuning.

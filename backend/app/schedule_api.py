@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Header, Query, Request, Response
-from pydantic import AwareDatetime, Field, StringConstraints, field_serializer
+from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import exists, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
@@ -29,7 +29,7 @@ from .models import (
     ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, ServiceCounter, Tenant,
 )
 from .recurring import NewRecurring, RecurringPolicy, RecurringView, ReviseRecurring, materialize
-from .schemas import ApiSchema
+from .schemas import ApiSchema, UtcTimestamp
 from .scheduling import Forecast, ForecastItem, deadline_risk, forecast, generate_intervals, overlaps
 from .slot_assignment import SlotAssignment, assignment_active, occupied_slots, same_slot
 from .staff_api import audit
@@ -118,22 +118,16 @@ class SlotView(ApiSchema):
     professional: str
     specialty: str
     service: str
-    starts_at: datetime
-    ends_at: datetime
+    starts_at: UtcTimestamp
+    ends_at: UtcTimestamp
     duration_min: int
     buffer_min: int
     allocation: str
     available: bool
     published: bool
-    estimated_start: datetime
-    estimated_finish: datetime
-    upper_finish: datetime
-
-    @field_serializer("starts_at", "ends_at", "estimated_start", "estimated_finish", "upper_finish", when_used="json")
-    def utc_timestamp(self, value: datetime) -> datetime:
-        # PostgreSQL can return a different offset for an equal timestamp.
-        # Normalize the wire representation, not business-local date logic.
-        return value.astimezone(UTC)
+    estimated_start: UtcTimestamp
+    estimated_finish: UtcTimestamp
+    upper_finish: UtcTimestamp
 
 
 class IssueRescheduleProposal(ApiSchema):
@@ -154,8 +148,8 @@ class RescheduleProposalView(ApiSchema):
     booking_id: UUID
     current: SlotView
     replacement: SlotView
-    expires_at: datetime
-    deadline: datetime | None
+    expires_at: UtcTimestamp
+    deadline: UtcTimestamp | None
     status: str
 
 
@@ -180,7 +174,7 @@ class DispatchCounterView(ApiSchema):
 class DispatchSlotView(ApiSchema):
     id: UUID
     professional: str
-    starts_at: datetime
+    starts_at: UtcTimestamp
 
 
 class DispatchOptions(ApiSchema):
@@ -196,19 +190,19 @@ class BookingView(ApiSchema):
     slot: SlotView
     source: str
     status: str
-    deadline: datetime | None
+    deadline: UtcTimestamp | None
     risk: str
-    actual_start: datetime | None
-    actual_finish: datetime | None
+    actual_start: UtcTimestamp | None
+    actual_finish: UtcTimestamp | None
     version: int
     counter_id: UUID | None = None
     dependent: DependentView | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class GroupFinish(ApiSchema):
-    estimated_finish: datetime
-    upper_finish: datetime
-    deadline: datetime | None
+    estimated_finish: UtcTimestamp
+    upper_finish: UtcTimestamp
+    deadline: UtcTimestamp | None
     risk: str
 
 
@@ -235,7 +229,7 @@ class RescheduleGroup(ApiSchema):
 class GroupRescheduleMemberPreview(ApiSchema):
     booking_id: UUID
     slot_id: UUID
-    deadline: datetime | None
+    deadline: UtcTimestamp | None
     risk: str
 
 
@@ -250,13 +244,13 @@ class AppointmentCheckInCode(ApiSchema):
 
 
 class AppointmentCheckInCredential(AppointmentCheckInCode):
-    expires_at: datetime
+    expires_at: UtcTimestamp
 
 
 class AppointmentCheckInPreview(ApiSchema):
     token_number: int
     service: str
-    starts_at: datetime
+    starts_at: UtcTimestamp
     timezone: str
 
 

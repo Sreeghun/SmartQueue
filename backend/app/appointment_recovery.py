@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, aliased
 from .appointment_closures import closure_for_slot, window_days
 from .appointment_offers import live_offer_for_slot
 from .models import BusinessBranch, BusinessResource, Professional, ScheduleBooking, ScheduleSlot, Service, Tenant
-from .schemas import ApiSchema
+from .schemas import ApiSchema, UtcTimestamp
 from .scheduling import ForecastItem, deadline_risk, forecast
 
 RecoveryCause = Literal["delay", "staff_absence", "equipment_failure", "closure"]
@@ -32,9 +32,9 @@ class RecoveryOption(ApiSchema):
     professional_id: UUID
     professional: str
     branch: str | None
-    starts_at: datetime
-    estimated_finish: datetime
-    upper_finish: datetime
+    starts_at: UtcTimestamp
+    estimated_finish: UtcTimestamp
+    upper_finish: UtcTimestamp
     deadline_risk: str
 
 

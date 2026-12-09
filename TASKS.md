@@ -218,3 +218,8 @@ The owner sees persisted test purge status on a withdrawn photo, must explicitly
 confirm file deletion, and can recover from a partially completed purge after
 refreshing status. The development UI sends no request for managers or when
 unopted; no hosted or native application change.
+
+Scheduling timezone acceptance: extended UTC response formatting to reception
+QR preview, proposal and booking timestamps, group forecasts, dispatch previews,
+and staff recovery options. The business's timezone still drives the calendar;
+the normalized response does not move appointments or change consent.

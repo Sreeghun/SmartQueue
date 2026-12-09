@@ -100,6 +100,9 @@ def test_recovery_filters_actual_capacity_and_does_not_change_booking(
     assert response.headers["cache-control"] == "no-store"
     assert set(response.json()) == {"booking_id", "expected_version", "options"}
     assert [row["slot_id"] for row in response.json()["options"]] == [str(first)]
+    candidate = response.json()["options"][0]
+    for key in ("starts_at", "estimated_finish", "upper_finish"):
+        assert candidate[key].endswith("Z")
 
     with Session(c.app.state.engine) as db:
         actor = _actor(db, tenant)

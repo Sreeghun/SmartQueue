@@ -1,13 +1,21 @@
 import re
-from datetime import datetime
-from typing import Literal
+from datetime import UTC, datetime
+from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, TypeAdapter, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, EmailStr, Field, PlainSerializer, TypeAdapter, field_validator, model_validator
 
 Role = Literal["owner", "manager", "receptionist", "counter_staff"]
 EMAIL_ADAPTER: TypeAdapter[str] = TypeAdapter(EmailStr)
+
+
+def _utc_wire_timestamp(value: datetime) -> datetime:
+    return value.astimezone(UTC)
+
+
+# Preserve Python values/instants while giving scheduling clients one JSON form.
+UtcTimestamp = Annotated[AwareDatetime, PlainSerializer(_utc_wire_timestamp, return_type=datetime, when_used="json")]
 
 
 class ApiSchema(BaseModel):

@@ -24,7 +24,7 @@ from .group_booking_policy import (
 from .live_queue_api import require_queue_service
 from .service_capacity import allocation_allowed, effective_walk_in_frequency
 from .models import (
-    AppointmentWaitlist, BusinessBranch, CounterAssignment, DependentProfile, LiveQueueSession, LiveQueueToken,
+    AppointmentWaitlist, BusinessBranch, BusinessProfile, CounterAssignment, DependentProfile, LiveQueueSession, LiveQueueToken,
     Professional, RecurringSchedule, RescheduleProposal, ScheduleBooking, ScheduleBookingGroup,
     ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, ServiceCounter, Tenant,
 )
@@ -431,7 +431,9 @@ def install_schedule_routes(app: FastAPI) -> None:
                 tenant_id: UUID | None = None, from_time: AwareDatetime | None = None,
                 until_time: AwareDatetime | None = None, day: date | None = None,
                 one_per_business: bool = False,
-                service: Annotated[str | None, Query(max_length=80, pattern=r"^[^\x00]*$")] = None) -> list[SlotView]:
+                service: Annotated[str | None, Query(max_length=80, pattern=r"^[^\x00]*$")] = None,
+                locality: Annotated[str | None, Query(max_length=200, pattern=r"^[^\x00]*$")] = None,
+                ) -> list[SlotView]:
         now = datetime.now(UTC)
         query = (select(ScheduleSlot).join(Tenant, Tenant.id == ScheduleSlot.tenant_id)
                            .join(Service, Service.id == ScheduleSlot.service_id)
@@ -464,6 +466,12 @@ def install_schedule_routes(app: FastAPI) -> None:
         service_name = service.strip() if service is not None else ""
         if service_name:
             query = query.where(Service.name.icontains(service_name, autoescape=True))
+        locality_name = locality.strip() if locality is not None else ""
+        if locality_name:
+            query = query.where(exists().where(
+                BusinessProfile.tenant_id == ScheduleSlot.tenant_id,
+                BusinessProfile.locality.icontains(locality_name, autoescape=True),
+            ))
         if one_per_business:
             # PostgreSQL DISTINCT ON: earliest matching available interval for each business.
             ids = query.with_only_columns(ScheduleSlot.id, ScheduleSlot.tenant_id).distinct(

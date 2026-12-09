@@ -3,6 +3,7 @@
 import {useEffect,useEffectEvent,useId,useRef,useState,useSyncExternalStore} from "react";
 import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
 import {TestCoverPublication} from "./test-cover-publication";
+import {TestGalleryPublication} from "./test-gallery-publication";
 import styles from "./private-business-media.module.css";
 
 const endpoint="/business-media";
@@ -82,6 +83,7 @@ function PrivatePanel(props:WorkingProps&{role:string}){
   const {tenant,sessionRef,onExpired}=props;
   const withdrawEnabled=useSyncExternalStore(noSubscription,canWithdraw,()=>false)&&props.role==="owner";
   const [coverRefresh,setCoverRefresh]=useState(0);
+  const [galleryRefresh,setGalleryRefresh]=useState(0);
   const [photos,setPhotos]=useState<Media[]|null>(null);
   const [open,setOpen]=useState(false);
   const [reload,setReload]=useState(0);
@@ -195,15 +197,18 @@ function PrivatePanel(props:WorkingProps&{role:string}){
           </li>)}
         </ul>}
       </div>
-      {selected&&<PhotoReview key={selected.id} id={selected.id} {...props} onClose={()=>select(null)} onChecked={setCheckedReview}/>}
+      {selected&&<PhotoReview key={selected.id} id={selected.id} {...props} onClose={()=>select(null)} onChecked={setCheckedReview} onRevoked={()=>{if(selected.purpose==="gallery")setGalleryRefresh(n=>n+1);}}/>}
       <TestCoverPublication key={coverRefresh} {...props} candidate={selected?.purpose==="cover"&&checkedReview?.id===selected.id&&checkedReview.processing==="ready"&&checkedReview.review==="approved"&&checkedReview.revision===1?{id:selected.id,revision:1}:null}/>
+      <TestGalleryPublication key={coverRefresh+":"+galleryRefresh} {...props} reviewBusy={busy}
+        photoLabels={new Map(photos?.map((row,index)=>[row.id,`Gallery photo ${index+1}`]))}
+        candidate={selected?.purpose==="gallery"&&checkedReview?.id===selected.id&&checkedReview.processing==="ready"&&checkedReview.review==="approved"&&checkedReview.revision===1?selected.id:null}/>
       {error&&<p role="alert" className="sq-error">{error}</p>}
       {notice&&<p role="status" className="sq-positive">{notice}</p>}
     </>}
   </details>;
 }
 
-function PhotoReview({id,onClose,onChecked,...props}:WorkingProps&{id:string;onClose:()=>void;onChecked:(row:Review|null)=>void}){
+function PhotoReview({id,onClose,onChecked,onRevoked,...props}:WorkingProps&{id:string;onClose:()=>void;onChecked:(row:Review|null)=>void;onRevoked:()=>void}){
   const {tenant,sessionRef,onExpired}=props;
   const title=useId();
   const root=endpoint+"/"+id;
@@ -268,7 +273,7 @@ function PhotoReview({id,onClose,onChecked,...props}:WorkingProps&{id:string;onC
         decision:confirm,expected_revision:review.revision,...(confirm==="approve"&&previewRef.current?{preview_token:previewRef.current.token}:{}),
       }});
       if(ctrl.signal.aborted)return;
-      discard();setReview(row);onChecked(row);setNote(labels[row.review]+". This review does not publish the photo.");
+      discard();setReview(row);onChecked(row);if(confirm==="revoke")onRevoked();setNote(labels[row.review]+". This review does not publish the photo.");
     }catch(e){
       if(ctrl.signal.aborted)return;
       discard();setReview(null);onChecked(null);

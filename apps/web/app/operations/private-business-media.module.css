@@ -8,3 +8,5 @@
 .figure img { display: block; max-width: 100%; max-height: 21rem; object-fit: contain; border-radius: .55rem; }
 .figure figcaption { margin-top: .35rem; }
 .confirm { border-inline-start: .25rem solid currentColor; padding-inline-start: .75rem; }
+.galleryList { padding-inline-start: 1.5rem; }
+.galleryList li { margin-block: .75rem; }

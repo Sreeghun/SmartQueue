@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 const host = '127.0.0.1';
 const port = 3198;
 const baseURL = `http://${host}:${port}`;
+const galleryUi = process.env.SMARTQUEUE_TEST_GALLERY_UI === '1';
 const webDirectory = process.env.SMARTQUEUE_WEB_DIRECTORY
   ?? fileURLToPath(new URL('../../apps/web', import.meta.url));
 
@@ -18,7 +19,8 @@ export default defineConfig({
       ? { launchOptions: { slowMo: 1100 } } : {}),
   },
   webServer: {
-    command: `npm run start -- --hostname ${host} --port ${port}`,
+    command: `npm run ${galleryUi ? "dev" : "start"} -- --hostname ${host} --port ${port}`,
+    ...(galleryUi ? { env: { NEXT_PUBLIC_SMARTQUEUE_ENABLE_TEST_MEDIA_GALLERY: "true" } } : {}),
     cwd: webDirectory,
     url: baseURL,
     timeout: 60_000,

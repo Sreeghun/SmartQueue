@@ -34,3 +34,7 @@ a different web test API port. The Expo web run uses API port
 `actual-group-booking.spec.js` with the corresponding Playwright config.
 Use fresh fixture databases or run the clients in sequence. The browser harness
 forwards the test requests to that API and seeds synthetic accounts and slots.
+
+Run the owner-only synthetic gallery fixture checks using the local development frontend (port 3198):
+`SMARTQUEUE_TEST_GALLERY_UI=1 npx playwright test test-gallery-publication.spec.js`.
+The separate PostgreSQL gallery suite checks the real authorization, approval and byte-serving behavior.

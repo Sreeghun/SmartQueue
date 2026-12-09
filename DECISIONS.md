@@ -111,3 +111,5 @@ Missed walk-in close is a separate, explicit versioned staff action, not an auto
 Photo withdrawal is distinct from physical deletion. An explicit owner-only local test action makes the row ineligible before a worker can finalize or a cover can be fetched again. Files and quota charges remain until a separately designed and verified retention/purge workflow.
 
 Test verification decisions are isolated from production business status and public profiles. The reviewer grant is locked through commit; the active tenant row serializes writes alongside existing membership changes. No free-text evidence or production reviewer grants are accepted. An opt-in owner display is loopback development only. Real evidence intake, production roles and reviewers' UI remain separate work.
+
+The gallery management interface is owner-only and enabled solely for the explicitly opted-in development UI on loopback. It builds a local draft and publishes through the existing server-verified, versioned replacement endpoint; it never serves raw bytes or treats private approval as a publication action. Removing a gallery item leaves its private media record intact.

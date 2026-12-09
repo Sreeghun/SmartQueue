@@ -4,7 +4,7 @@ for(const role of ["owner","manager"]){
   test("professional verification panel is safe for "+role,async({page},info)=>{
     test.skip(process.env.SMARTQUEUE_TEST_PROFESSIONAL_UI!=="1","Requires isolated local test mode.");
     const id="1256e68b-e3e3-4d1d-8222-221154b74126";
-    let reads=0,writes=0;
+    let reads=0,writes=0,evidenceWrites=0;
     await page.route("**/api/v1/**",async route=>{
       const req=route.request(),path=new URL(req.url()).pathname.replace("/api/v1","");
       if(path==="/auth/web/session")return route.fulfill({json:{
@@ -14,6 +14,7 @@ for(const role of ["owner","manager"]){
         id:"local-verification-tenant",name:"Synthetic studio",role,timezone:"UTC",status:"active",
       }]}});
       if(path==="/schedule/professionals")return route.fulfill({json:[{id,name:"Synthetic professional"}]});
+      if(path==="/businesses/local-verification-tenant/profile")return route.fulfill({json:{description:"Sample studio",locality:"Test locality"}});
       if(path==="/business-verification/request")return route.fulfill({json:{status:"not_requested"}});
       if(path==="/professionals/"+id+"/test-verification-request"){
         expect(req.headers()["x-winterfell-session"]).toBe("local-verification-session");
@@ -23,6 +24,17 @@ for(const role of ["owner","manager"]){
           writes++;
         }else reads++;
         return route.fulfill({json:{status:writes?"requested":"not_requested"}});
+      }
+      if(path==="/professionals/"+id+"/test-verification-evidence"){
+        expect(req.headers()["x-winterfell-session"]).toBe("local-verification-session");
+        expect(req.headers()["x-tenant-id"]).toBe("local-verification-tenant");
+        if(req.method()==="POST"){
+          expect(req.postDataJSON()).toEqual({registry_reference:"TEST-DEMO0001"});
+          evidenceWrites++;
+        }
+        return route.fulfill({json:evidenceWrites?{
+          registry_reference:"TEST-DEMO0001",submitted_at:"2026-12-09T06:00:00Z",
+        }:null});
       }
       if(path==="/services")return route.fulfill({json:{items:[]}});
       return route.fulfill({json:[]});
@@ -47,7 +59,15 @@ for(const role of ["owner","manager"]){
     // Development Strict Mode can repeat the initial read; the owner action must write exactly once.
     expect(reads).toBeGreaterThanOrEqual(1);
     expect(writes).toBe(1);
-    await panel.screenshot({path:info.outputPath("professional-test-request.png"),animations:"disabled"});
+    const input=panel.getByLabel("Synthetic registry reference");
+    const record=panel.getByRole("button",{name:"Record test reference"});
+    await input.fill("real-ID-123");
+    await expect(record).toBeDisabled();
+    await input.fill("TEST-DEMO0001");
+    await record.click();
+    await expect(panel.getByText("Test reference TEST-DEMO0001 recorded privately. No verification badge was issued.")).toBeVisible();
+    expect(evidenceWrites).toBe(1);
+    await panel.screenshot({path:info.outputPath("professional-test-evidence.png"),animations:"disabled"});
   });
 }
 

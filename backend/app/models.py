@@ -247,6 +247,21 @@ class ProfessionalVerificationRequest(CreatedAt, Base):
     specialty: Mapped[str] = mapped_column(String(120))
 
 
+class ProfessionalVerificationEvidence(CreatedAt, Base):
+    __tablename__ = "test_professional_verification_evidence"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "professional_id"],
+            ["test_professional_verification_requests.tenant_id",
+             "test_professional_verification_requests.professional_id"],
+            name="fk_test_prof_evidence_request",
+        ),
+        CheckConstraint("registry_reference ~ '^TEST-[A-Z0-9]{8}$'", name="ck_test_prof_evidence_reference"),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    professional_id: Mapped[UUID] = mapped_column(primary_key=True)
+    registry_reference: Mapped[str] = mapped_column(String(13))
+
 class AppointmentClosure(Base):
     __tablename__ = "appointment_closures"
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)

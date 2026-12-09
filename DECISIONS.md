@@ -153,3 +153,5 @@ Use a development-only explicit environment flag and a rotating UUID cursor, wit
 - Reject non-boolean business attestations and stale synthetic approvals under the existing tenant lock. A stale attestation is not silently replaced; re-attestation lifecycle and real evidence remain open.
 
 Professional verification starts with a private synthetic owner attestation. Do not present request receipts as verified credentials. Preserve the original snapshot after profile edits; evidence intake, independent review and production policy remain separate.
+
+Keep synthetic professional evidence separate from the attested snapshot and the future reviewer decision. One receipt is permitted only for the original, still-authorized owner and current snapshot. An ambiguous retry can be checked by reading the existing receipt; an altered reference does not overwrite it.

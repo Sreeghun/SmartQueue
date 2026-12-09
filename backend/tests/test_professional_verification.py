@@ -104,3 +104,51 @@ def test_professional_reviewer_queue_hides_affiliations_and_stale_snapshots(
         item["professional_id"] for item in c.get(path, headers=reviewer).json()
     }
     assert c.get(path, headers=owner).status_code == 403
+
+
+def test_professional_evidence_requires_current_attestation_and_is_immutable(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    other, _ = setup(c)
+    manager = _member(c, owner, "manager")
+    prof = ids["professional_id"]
+    base = f"/api/v1/professionals/{prof}/test-verification-"
+    evidence = base + "evidence"
+    sample = {"registry_reference": "TEST-DEMO0001"}
+    assert c.post(evidence, headers=owner, json=sample).status_code == 404
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_TEST_PROFESSIONAL_VERIFICATION", "true")
+    assert c.post(evidence, headers=owner, json=sample).status_code == 404
+    assert c.post(base + "request", headers=owner, json={"attested": True}).status_code == 200
+    assert c.get(evidence, headers=owner).json() is None
+    assert c.post(evidence, headers=manager, json=sample).status_code == 403
+    assert c.get(evidence, headers=other).status_code == 404
+    assert c.post(evidence, headers=other, json=sample).status_code == 404
+    for invalid in ({"registry_reference": "license-123"}, sample | {"document": "invalid"}):
+        assert c.post(evidence, headers=owner, json=invalid).status_code == 422
+
+    def submit(_: int):
+        return c.post(evidence, headers=owner, json=sample)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(submit, range(3)))
+    body = results[0].json()
+    assert all(r.status_code == 200 and r.json() == body for r in results), results[0].text
+    assert body["registry_reference"] == sample["registry_reference"] and body["submitted_at"]
+    assert "no-store" in results[0].headers["Cache-Control"]
+    assert c.get(evidence, headers=owner).json() == body
+    assert c.post(evidence, headers=owner, json={"registry_reference": "TEST-DEMO0002"}).status_code == 409
+    with Session(c.app.state.engine) as db, db.begin():
+        audits = db.scalars(select(WorkspaceAudit).where(
+            WorkspaceAudit.subject_id == UUID(prof),
+            WorkspaceAudit.action == "test_professional_verification_evidence_recorded",
+        )).all()
+        assert len(audits) == 1
+        row = db.get(Professional, UUID(prof))
+        assert row is not None
+        row.name = "Updated synthetic professional"
+    assert c.get(evidence, headers=owner).status_code == 409
+    assert submit(0).status_code == 409
+    monkeypatch.setenv("SMARTQUEUE_ENV", "production")
+    assert c.get(evidence, headers=owner).status_code == 404

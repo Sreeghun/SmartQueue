@@ -1,4 +1,4 @@
-"""Local synthetic owner intake only; no evidence uploads or verification badges."""
+"""Local synthetic professional intake; no credential uploads or verification badges."""
 
 import os
 from typing import Literal
@@ -10,7 +10,14 @@ from sqlalchemy.orm import Session
 
 from .business_verification import verification_reviewers
 from .business_verification_api import SubmitRequest
-from .models import Membership, Professional, ProfessionalVerificationRequest, Tenant
+from .business_verification_review_api import SubmitTestEvidence
+from .models import (
+    Membership,
+    Professional,
+    ProfessionalVerificationEvidence,
+    ProfessionalVerificationRequest,
+    Tenant,
+)
 from .schemas import ApiSchema, UtcTimestamp
 from .staff_api import audit
 
@@ -18,6 +25,11 @@ from .staff_api import audit
 class ProfessionalVerificationStatus(ApiSchema):
     status: Literal["not_requested", "requested", "details_changed"]
     submitted_at: UtcTimestamp | None = None
+
+
+class ProfessionalEvidenceReceipt(ApiSchema):
+    registry_reference: str
+    submitted_at: UtcTimestamp
 
 
 def require_professional_test(db: Session) -> None:
@@ -90,6 +102,50 @@ def install_professional_verification_routes(app: FastAPI) -> None:
         db.commit()
         return result
 
+
+
+    evidence_path = "/api/v1/professionals/{professional_id}/test-verification-evidence"
+
+    def evidence_request(db: Database, row: Professional, user_id: UUID) -> None:
+        receipt = db.get(ProfessionalVerificationRequest, (row.tenant_id, row.id))
+        if receipt is None or receipt.requested_by != user_id:
+            raise ApiError(404, "RESOURCE_NOT_FOUND", "Test request unavailable.")
+        if receipt.name != row.name or receipt.specialty != row.specialty:
+            raise ApiError(409, "PROFESSIONAL_DETAILS_CHANGED", "Professional details changed after attestation.")
+
+    def evidence_receipt(evidence: ProfessionalVerificationEvidence) -> ProfessionalEvidenceReceipt:
+        return ProfessionalEvidenceReceipt(
+            registry_reference=evidence.registry_reference, submitted_at=evidence.created_at,
+        )
+
+    @app.get(evidence_path, responses=SERVICE_ERRORS, include_in_schema=False)
+    def read_evidence(professional_id: UUID, response: Response, user_id: Principal, db: Database,
+                      tenant: TenantSelector) -> ProfessionalEvidenceReceipt | None:
+        response.headers["Cache-Control"] = "private, no-store"
+        row = load(db, tenant, user_id, professional_id, lock=True)
+        evidence_request(db, row, user_id)
+        existing = db.get(ProfessionalVerificationEvidence, (tenant, professional_id))
+        return evidence_receipt(existing) if existing is not None else None
+
+    @app.post(evidence_path, responses=SERVICE_ERRORS, include_in_schema=False)
+    def submit_evidence(professional_id: UUID, payload: SubmitTestEvidence, response: Response, user_id: Principal,
+                        db: Database, tenant: TenantSelector) -> ProfessionalEvidenceReceipt:
+        response.headers["Cache-Control"] = "private, no-store"
+        row = load(db, tenant, user_id, professional_id, lock=True)
+        evidence_request(db, row, user_id)
+        existing = db.get(ProfessionalVerificationEvidence, (tenant, professional_id))
+        if existing is None:
+            existing = ProfessionalVerificationEvidence(
+                tenant_id=tenant, professional_id=professional_id, registry_reference=payload.registry_reference,
+            )
+            db.add(existing)
+            audit(db, tenant, user_id, "test_professional_verification_evidence_recorded", professional_id, {})
+            db.flush()
+        elif existing.registry_reference != payload.registry_reference:
+            raise ApiError(409, "PROFESSIONAL_EVIDENCE_EXISTS", "A different test reference is already recorded.")
+        result = evidence_receipt(existing)
+        db.commit()
+        return result
 
     @app.get("/api/v1/platform/professional-verification/test-pending",
              responses=SERVICE_ERRORS, include_in_schema=False)

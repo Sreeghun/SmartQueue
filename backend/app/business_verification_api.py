@@ -6,6 +6,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from fastapi import FastAPI, Response
+from pydantic import field_validator
 
 from app.business_verification import verification_requests
 from app.models import Tenant
@@ -15,6 +16,13 @@ from app.staff_api import audit
 
 class SubmitRequest(ApiSchema):
     attested: Literal[True]
+
+    @field_validator("attested", mode="before")
+    @classmethod
+    def explicit_attestation(cls, value: object) -> object:
+        if value is not True:
+            raise ValueError("Explicit business attestation is required.")
+        return value
 
 
 class VerificationStatus(ApiSchema):

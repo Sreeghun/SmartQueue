@@ -147,3 +147,7 @@ Use per-offer authorization rather than tenant-wide retroactive reoffers. Only t
 
 ### Bounded local reoffer worker candidate
 Use a development-only explicit environment flag and a rotating UUID cursor, with at most four attempts per sweep and a 60-second interval. Reuse the existing transaction and preserve tenant/customer lock order. The authorization ends at the earlier of slot start and 15 minutes after the original hold deadline. Revoked, superseded or unauthorized predecessors cannot trigger a replacement; disabling the worker stops future sweeps. No per-offer cancellation API is introduced. Review this limitation and production policy before rollout.
+
+- Extend existing session revocation to bearer-authenticated clients rather than introducing a new device identity or session table. Current session appears first within the bounded list; all revocation remains account-scoped. No inferred device labels or production MFA activation.
+- Require both no-follow and nonblocking flags before anchored private media reads. Preserve the existing Windows private-directory ACL trust boundary; do not claim a new Windows purge or production storage implementation.
+- Reject non-boolean business attestations and stale synthetic approvals under the existing tenant lock. A stale attestation is not silently replaced; re-attestation lifecycle and real evidence remain open.

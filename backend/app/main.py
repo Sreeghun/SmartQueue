@@ -398,25 +398,53 @@ def logout_web(request: Request, db: Database, response: Response) -> dict[str, 
     return {"status": "signed_out"}
 
 
-@app.get(f"{API}/auth/web/sessions", responses=ERROR_RESPONSES)
-def list_web_sessions(request: Request, db: Database) -> list[SessionSummary]:
-    current = browser_access(request, db)
+def account_sessions(db: Session, current: AccessSession) -> list[SessionSummary]:
     rows = db.scalars(select(AccessSession).where(
         AccessSession.user_id == current.user_id, AccessSession.expires_at > datetime.now(UTC),
-    ).order_by(AccessSession.created_at.desc(), AccessSession.id).limit(50)).all()
+    ).order_by((AccessSession.id == current.id).desc(), AccessSession.created_at.desc(), AccessSession.id).limit(50)).all()
     return [SessionSummary(session_id=row.id, created_at=row.created_at, expires_at=row.expires_at,
                            current=row.id == current.id) for row in rows]
 
 
-@app.post(f"{API}/auth/web/sessions/{{session_id}}/revoke", responses=ERROR_RESPONSES)
-def revoke_web_session(request: Request, session_id: UUID, db: Database) -> dict[str, str]:
-    current = browser_access(request, db)
+def revoke_other_session(db: Session, current: AccessSession, session_id: UUID) -> dict[str, str]:
     if session_id == current.id:
         raise ApiError(409, "CURRENT_SESSION", "Use sign out to revoke your current session.")
     # Never reveal whether another user's session reference exists.
     db.execute(delete(AccessSession).where(AccessSession.id == session_id, AccessSession.user_id == current.user_id))
     db.commit()
     return {"status": "revoked"}
+
+
+def bearer_access(request: Request, db: Session,
+                  credentials: HTTPAuthorizationCredentials | None) -> AccessSession:
+    current = access_session(db, request.app.state.secret, credentials.credentials) if credentials else None
+    if current is None:
+        raise ApiError(401, "INVALID_SESSION", AUTH_ERROR)
+    return current
+
+
+@app.get(f"{API}/auth/sessions", responses=ERROR_RESPONSES)
+def list_native_sessions(request: Request, db: Database, response: Response,
+                         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(BEARER)]) -> list[SessionSummary]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return account_sessions(db, bearer_access(request, db, credentials))
+
+
+@app.post(f"{API}/auth/sessions/{{session_id}}/revoke", responses=ERROR_RESPONSES)
+def revoke_native_session(request: Request, session_id: UUID, db: Database, response: Response,
+                          credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(BEARER)]) -> dict[str, str]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return revoke_other_session(db, bearer_access(request, db, credentials), session_id)
+
+
+@app.get(f"{API}/auth/web/sessions", responses=ERROR_RESPONSES)
+def list_web_sessions(request: Request, db: Database) -> list[SessionSummary]:
+    return account_sessions(db, browser_access(request, db))
+
+
+@app.post(f"{API}/auth/web/sessions/{{session_id}}/revoke", responses=ERROR_RESPONSES)
+def revoke_web_session(request: Request, session_id: UUID, db: Database) -> dict[str, str]:
+    return revoke_other_session(db, browser_access(request, db), session_id)
 
 
 def make_cursor(request: Request, user_id: UUID, tenant_id: UUID) -> str:

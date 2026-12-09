@@ -88,15 +88,20 @@ def _read_private(store: MediaQuarantine, item: QuarantinedMedia, *, ceiling: in
         raise ProcessingError("Invalid quarantine object handle.")
     directory = store._open_directory()
     try:
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+        if directory is not None:
+            nofollow = getattr(os, "O_NOFOLLOW", 0)
+            nonblock = getattr(os, "O_NONBLOCK", 0)
+            if not nofollow or not nonblock:
+                raise ProcessingError("Safe anchored private file open is unavailable.")
+            flags |= nofollow | nonblock
         file = store._root / item.object_id
         before = file.lstat() if directory is None else os.stat(
             item.object_id, dir_fd=directory, follow_symlinks=False,
         )
         if not _plain_file(before) or before.st_size != item.byte_count:
             raise ProcessingError("The quarantined object is unavailable.")
-        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
         if directory is not None:
-            flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
             descriptor = os.open(item.object_id, flags, dir_fd=directory)
         else:
             descriptor = os.open(file, flags)

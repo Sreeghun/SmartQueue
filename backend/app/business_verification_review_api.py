@@ -174,8 +174,17 @@ def install_business_verification_review_routes(app: FastAPI) -> None:
 
         previous = _existing_decision(db, tenant_id)
         if previous is None:
-            if payload.decision == "approved" and _evidence(db, tenant_id) is None:
-                raise ApiError(409, "EVIDENCE_REQUIRED", "Test approval requires submitted registry evidence.")
+            if payload.decision == "approved":
+                if _evidence(db, tenant_id) is None:
+                    raise ApiError(409, "EVIDENCE_REQUIRED", "Test approval requires submitted registry evidence.")
+                # The tenant row is locked above. Evidence refers to the original
+                # attested snapshot, not a subsequently edited business profile.
+                unchanged = db.scalar(sa.select(requests.tenant_id).join(Tenant, Tenant.id == requests.tenant_id).where(
+                    requests.tenant_id == tenant_id, requests.business_name == Tenant.name,
+                    requests.business_slug == Tenant.slug, requests.business_category == Tenant.category,
+                ))
+                if unchanged is None:
+                    raise ApiError(409, "VERIFICATION_DETAILS_CHANGED", "Business details changed since attestation.")
             previous = db.execute(verification_test_decisions.insert().values(
                 tenant_id=tenant_id, reviewed_by=user_id, decision=payload.decision, reason=payload.reason,
             ).returning(*verification_test_decisions.c)).mappings().one()

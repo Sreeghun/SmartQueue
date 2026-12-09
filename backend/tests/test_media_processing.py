@@ -171,3 +171,16 @@ def test_dependency_exception_does_not_leak_diagnostics(
         private_preview(store, item, scanner=UnavailableScanner(), decoder=FakeDecoder())
     assert "private adapter" not in str(failure.value)
     assert failure.value.__suppress_context__
+
+
+@pytest.mark.parametrize("missing", ["O_NOFOLLOW", "O_NONBLOCK"])
+def test_anchored_read_requires_both_flags(missing: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    flags = {"O_RDONLY": 0, "O_NOFOLLOW": 1, "O_NONBLOCK": 2, "close": lambda fd: None}
+    del flags[missing]
+    monkeypatch.setattr(processing, "os", SimpleNamespace(**flags))
+    # A missing protection must reject before even accessing the private path.
+    store = SimpleNamespace(_open_directory=lambda: 7)
+    with pytest.raises(ProcessingError, match="Safe anchored private file open is unavailable"):
+        processing._read_private(store, QuarantinedMedia("a" * 48, "png", 1))

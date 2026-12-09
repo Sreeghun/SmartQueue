@@ -155,3 +155,5 @@ One-time, manager-authorized reoffer opt-in is persisted and defaults off. Postg
 
 
 Waitlist runner candidate (2865d86 archive): a bounded, local opt-in background sweep and explicit manager/owner authorization UI are implemented for review. No automatic booking or outbound message. Isolated advisory-query and web unit tests passed; real PostgreSQL, UI/build and integrated acceptance remain open. Production runner and broader automatic waitlist policy are not enabled.
+
+Account/security candidate (`0b8b714` archive): bearer-only session listing and explicit other-session revocation in native profile share the existing browser account policy. Private-media anchored reads require both secure flags, and synthetic verification approvals reject changed attested business details. Focused unit checks passed; PostgreSQL/browser regression and native export/device acceptance pending. This does not activate production MFA, identity/evidence providers, public verification or production media storage.

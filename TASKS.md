@@ -252,3 +252,8 @@ Owners and managers may explicitly opt in when issuing an offer; existing and ma
 ### Automatic waitlist replacement runner candidate (archive 2865d86)
 - Implemented candidate: development-only opt-in runner, owner/manager explicit per-offer UI, same-key retry, bounded selection and retry window, inactive-assignment guard. No schema change.
 - Archive verification: 42 web unit tests and one isolated SQLite advisory-query test passed; Python/TSX/JS syntax passed. PostgreSQL collection blocked by missing `pyotp`; actual transactions, full lint/types/build and browser tests remain pending. See `docs/phase-1-waitlist-reoffer-runner.md`. Not integrated or Phase 1-complete.
+
+- [ ] Account security increment (`0b8b714` candidate): native review/revoke UI and bearer routes implemented; verify on migrated isolated PostgreSQL, including foreign/current/expired sessions and cross-channel revocation, then mobile lint/types/export and device acceptance.
+- [ ] Private media anchored-read guard and explicit attestation/snapshot checks: focused unit tests passed; integrated PostgreSQL and pinned-environment checks pending. Production storage, real professional/business evidence, enforced MFA and recovery rollout remain open.
+
+Laptop acceptance: focused PostgreSQL and storage/session policy checks 39 passed, 1 skipped; Ruff and mypy (59 modules) passed; mobile 44 tests, lint, types, and Android/iOS/web exports passed. No native device or production activation. The integrated waitlist backend also passed a separate default-off / one opted-in replacement startup check on disposable PostgreSQL.

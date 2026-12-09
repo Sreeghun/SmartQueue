@@ -208,3 +208,9 @@ The staff issuance POST accepts an optional strict boolean `auto_reoffer` (defau
 ### Local automatic waitlist replacement runner (candidate)
 
 The existing issuance contract is unchanged. The staff opt-in UI binds the boolean to the original idempotency key; a retry uses the same slot and decision. The local worker stages at most one replacement per authorized predecessor after a decline or expiry, within the original hold deadline plus 15 minutes and before the slot starts. Availability also rejects inactive assigned branches and resources. No new endpoint, external delivery, automatic acceptance or booking mutation is introduced. Worker activation and real PostgreSQL/browser acceptance remain open.
+
+## Native account session controls
+
+`GET /api/v1/auth/sessions` accepts a valid bearer credential only, not cookie-only authentication or tenant selection. It returns up to 50 active sessions for that account, current session first, with `session_id`, `created_at`, `expires_at` and `current` only. `POST /api/v1/auth/sessions/{session_id}/revoke` deletes another session belonging to the same account; a missing or foreign reference has the same `{"status":"revoked"}` response and current-session revocation returns 409 `CURRENT_SESSION`. Use existing logout for the current session. Existing browser routes retain their origin/reference checks and share the account-scoped operation. No device fingerprint or session secret is returned. Revocation denies subsequent authentication, not already authorized in-flight operations.
+
+Business verification intake requires JSON boolean `true` for `attested` (not a number or string). A fresh synthetic approval also requires the locked tenant name, slug and category to match the original attested snapshot; otherwise 409 `VERIFICATION_DETAILS_CHANGED`. Exact retries of existing decisions are unchanged. No production credential decision is enabled.

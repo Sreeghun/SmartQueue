@@ -302,3 +302,7 @@ Real Chrome/API/PostgreSQL reassignment passed: a first customer declined, openi
 
 
 - Archive-based waitlist runner candidate: inspected archive comment `2865d8628d1824e137fbead02d347df92c4bbf92`; used a separate synthetic Git baseline, no original Git history or live checkout access. Added bounded local sweeps and explicit opt-in UI, with no schema/dependency/provider changes. Verification commands and limitations in `docs/phase-1-waitlist-reoffer-runner.md`. No local or production data touched.
+
+- Source checkpoint `0b8b714`: prepared native account session controls, anchored media read hardening, and verification attestation/snapshot checks. Isolated Python media/quarantine/attestation suite: 35 passed; mobile account-session model: 3 passed; standalone strict TypeScript and Python compile checks passed. Integration tests could not collect here because `pyotp` is absent; PostgreSQL, full lint/build, and device acceptance remain unverified. No migration, deployment, secret changes, external delivery or production provider activation.
+
+- Integrated the checksum-verified 0b8b714 account-security handoff. Backend focused checks 39 passed, 1 skipped; no schema drift, Ruff/mypy passed. Mobile 44 unit tests, lint, types and all three Expo exports passed. No credentials, external providers or production databases were used.

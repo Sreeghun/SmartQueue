@@ -9,11 +9,13 @@ from fastapi.testclient import TestClient
 from app import schedule_api
 
 from test_schedule_api import login, setup
-from test_schedule_api import schedule_client as schedule_client
+from test_schedule_api import schedule_client as booking_fixture
+
+schedule_client = booking_fixture
 
 
 def test_dispatch_is_assigned_fifo_idempotent_and_reserve_only(
-    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     c = schedule_client
     now = datetime.now(UTC)
@@ -117,3 +119,63 @@ def test_dispatch_is_assigned_fifo_idempotent_and_reserve_only(
     assert c.patch(lane_path, headers=owner, json={"action": "close", "expected_version": 3}).status_code == 200
     saved = c.get("/api/v1/schedule/bookings", headers=customer).json()
     assert [b["id"] for b in saved] == [reservation.json()["id"]] and saved[0]["status"] == "confirmed"
+
+
+def test_walk_ins_wait_for_working_capacity_without_taking_appointments(schedule_client: TestClient) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    timezone = "UTC" if now.hour < 20 else "Pacific/Honolulu"
+    owner, ids = setup(c, timezone=timezone)
+    customer = login(c)
+
+    def create(path: str, data: dict, headers: dict = owner) -> dict:
+        response = c.post(path, headers=headers | {"Idempotency-Key": uuid4().hex}, json=data)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    owner_id = next(row["user_id"] for row in c.get("/api/v1/queue/counter-staff", headers=owner).json()
+                    if row["role"] == "owner")
+    counter = create("/api/v1/queue/counters", {"name": "Sample station", "service_id": ids["service_id"]})
+    assert c.put(f"/api/v1/queue/counters/{counter['id']}/assignments/{owner_id}",
+                 headers=owner, json={"assigned": True}).status_code == 200
+    lane = create("/api/v1/queue/sessions", {"service_id": ids["service_id"]})
+    lane_url = f"/api/v1/queue/sessions/{lane['id']}"
+    first, second = [create(lane_url + "/tokens", {}) for _ in range(2)]
+    appointment = create("/api/v1/schedule/slots", ids | {
+        "starts_at": (now + timedelta(minutes=20)).isoformat(), "buffer_min": 0, "published": True,
+    })
+    reserved = create("/api/v1/schedule/bookings", {"slot_id": appointment["id"]}, customer)
+    branch = create("/api/v1/branches", {"name": "Test branch", "timezone": timezone})
+    resource = create("/api/v1/resources", {"branch_id": branch["id"], "name": "Test chair", "kind": "chair"})
+    broken = create("/api/v1/schedule/slots", ids | {
+        "starts_at": (now + timedelta(minutes=60)).isoformat(), "buffer_min": 0, "allocation": "walk_in",
+        "branch_id": branch["id"], "resource_id": resource["id"],
+    })
+    archived = c.patch(f"/api/v1/resources/{resource['id']}", headers=owner,
+                       json={"expected_version": 1, "active": False})
+    assert archived.status_code == 200, archived.text
+
+    def options() -> list:
+        result = c.get(lane_url + "/dispatch-options", headers=owner)
+        assert result.status_code == 200, result.text
+        return result.json()["slots"]
+
+    def waiting() -> list:
+        return [row["id"] for row in c.get(lane_url + "/tokens", headers=owner).json()]
+
+    body = {"counter_id": counter["id"], "expected_token_id": first["id"], "expected_version": first["version"]}
+    for slot_id, code in ((appointment["id"], "WALK_IN_RESERVE_REQUIRED"), (broken["id"], "SLOT_UNAVAILABLE")):
+        response = c.post(lane_url + "/call-next", headers=owner | {"Idempotency-Key": uuid4().hex},
+                          json=body | {"slot_id": slot_id})
+        assert response.status_code == 409 and response.json()["code"] == code
+    assert options() == []
+    assert waiting() == [first["id"], second["id"]]
+
+    active = create("/api/v1/schedule/slots", ids | {
+        "starts_at": (now + timedelta(minutes=100)).isoformat(), "buffer_min": 0, "allocation": "walk_in",
+    })
+    assert [row["id"] for row in options()] == [active["id"]]
+    called = create(lane_url + "/call-next", body | {"slot_id": active["id"]})
+    assert called["token_number"] == first["token_number"]
+    assert waiting() == [second["id"]]
+    assert c.get("/api/v1/schedule/bookings", headers=customer).json() == [reserved]

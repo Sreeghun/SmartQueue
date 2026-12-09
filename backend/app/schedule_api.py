@@ -24,7 +24,7 @@ from .group_booking_policy import (
 from .live_queue_api import require_queue_service
 from .service_capacity import allocation_allowed, effective_walk_in_frequency
 from .models import (
-    AppointmentWaitlist, BusinessBranch, CounterAssignment, DependentProfile, LiveQueueSession, LiveQueueToken,
+    AppointmentWaitlist, BusinessBranch, BusinessResource, CounterAssignment, DependentProfile, LiveQueueSession, LiveQueueToken,
     Professional, RecurringSchedule, RescheduleProposal, ScheduleBooking, ScheduleBookingGroup,
     ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, ServiceCounter, Tenant,
 )
@@ -987,7 +987,17 @@ def install_schedule_routes(app: FastAPI) -> None:
         ).join(Service, (Service.tenant_id == tenant_id) & (Service.id == ScheduleSlot.service_id)).where(
             ScheduleSlot.tenant_id == tenant_id, ScheduleSlot.service_id == lane.service_id,
             ScheduleSlot.allocation == "walk_in", ScheduleSlot.starts_at > now, ScheduleSlot.starts_at < day_end,
-            Professional.active, Service.active, ~exists().where(ScheduleBooking.tenant_id == tenant_id,
+            Professional.active, Service.active,
+            (ScheduleSlot.branch_id.is_(None) | exists().where(
+                BusinessBranch.tenant_id == ScheduleSlot.tenant_id,
+                BusinessBranch.id == ScheduleSlot.branch_id, BusinessBranch.active,
+            )),
+            (ScheduleSlot.resource_id.is_(None) | exists().where(
+                BusinessResource.tenant_id == ScheduleSlot.tenant_id,
+                BusinessResource.branch_id == ScheduleSlot.branch_id,
+                BusinessResource.id == ScheduleSlot.resource_id, BusinessResource.active,
+            )),
+            ~exists().where(ScheduleBooking.tenant_id == tenant_id,
                 ScheduleBooking.slot_id == ScheduleSlot.id,
                 ScheduleBooking.status.not_in(RELEASED))).order_by(ScheduleSlot.starts_at,
                     ScheduleSlot.id).limit(100)
@@ -1035,7 +1045,8 @@ def install_schedule_routes(app: FastAPI) -> None:
         if (slot.allocation != "walk_in" or slot.service_id != lane.service_id
                 or slot.starts_at.astimezone(zone).date() != lane.business_date):
             raise error(409, "WALK_IN_RESERVE_REQUIRED", "Choose today's walk-in reserve for this service.")
-        if not slot_view(db, slot).available:
+        if (not assignment_active(db, tenant_id, slot.branch_id, slot.resource_id)
+                or not slot_view(db, slot).available):
             raise error(409, "SLOT_UNAVAILABLE", "This walk-in reserve is no longer available.")
 
         # One authoritative booking per public token; preserve old placement in the audit record.

@@ -175,3 +175,5 @@ Scheduling acceptance: verified single-customer finish-by estimate, consent rese
 Mobile single-booking finish-by review binds consent to the displayed estimate, slot, attendee and deadline. Unit/lint/type checks passed; physical mobile acceptance remains open.
 
 Queue fairness: staff can observe read-only waiting counts and queue aging. Rejoined tokens do not imply continuous waiting; dispatch ordering and capacity are unchanged. Starvation prevention remains open.
+
+Queue dispatch progress: archived resources and branches are excluded from offered walk-in capacity and rejected under lock on confirmation. FIFO and booked appointments are preserved. Broader fairness intervention remains open.

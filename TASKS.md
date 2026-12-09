@@ -279,3 +279,5 @@ Mobile single-booking review now clears stale deadline acceptance when the displ
 The combined regression found one flaky staff recovery expiry assertion. Fixed the browser test without changing the zero-write requirement. Dedicated media/MFA, opt-in Chrome, physical mobile and production acceptance remain distinct from the standard pass.
 
 Queue fairness visibility: the staff dashboard can read a bounded, manual queue snapshot with oldest issuance and FIFO-head waiting time kept distinct. Automatic fairness intervention and production acceptance remain open.
+
+Busy-shift dispatch now ignores archived capacity. Regression verified that two walk-ins retained FIFO positions while no usable reserve existed, then the oldest received the newly available reserve without changing the confirmed appointment. General starvation prevention remains open.

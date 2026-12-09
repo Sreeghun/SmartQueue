@@ -226,3 +226,5 @@ The local professional pending queue now includes the synthetic registry_referen
 Single booking, reception booking and customer reschedule accept only JSON booleans for accept_risk. Omitted or false does not grant consent; strings, numbers and null return 422. The finish estimate and explicit risk acknowledgement rules are unchanged.
 
 GET /api/v1/queue/sessions/{session_id}/fairness returns a private no-store snapshot for authorized owners, managers or receptionists in the selected tenant and today's business-local date. It includes the lane state, observed UTC timestamp, waiting count, oldest issue age and FIFO head age when known. A rejoined head has no reported current wait. No token detail or mutation is exposed.
+
+Dispatch options exclude walk-in reserves assigned to inactive branches or equipment. The existing call-next operation rechecks assignments under the tenant lock and returns 409 SLOT_UNAVAILABLE without changing the FIFO queue when the chosen reserve is no longer eligible.

@@ -371,3 +371,7 @@ Verification: 42 web and 51 mobile Node unit tests, strict web lint, production 
 
 Reservations can filter the currently loaded records by exact token reference, without writing to the server. The filter clears on business switch and leaves each booking's existing actions intact. Historical lookup beyond the loaded records is still separate.
 Verification: strict web lint, production Next.js/TypeScript build and seven cloud Chromium fixture checks passed, including keyboard submit, exact matching, invalid/no results, clearing, and switching between authorized business fixtures with the same token.
+
+## Phase 1: Saved business profile round-trip
+
+Signed-in customers can save an available public profile, open it from Account → Saved businesses, and remove it explicitly. This reuses the existing private favorites API; public availability requests remain anonymous. Verification: strict web lint, production Next.js/TypeScript, 42 web unit tests and 15 cloud Chromium fixture checks passed. No database or native-device recheck for this web-only change.

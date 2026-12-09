@@ -451,3 +451,5 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 - Cloud Phase 1 customer history built from `1009942` on an isolated branch: web lint/build, 42 web and 51 mobile Node tests, and Chromium history and reschedule/proposal fixtures passed. No backend or schema change, no deployment, and no laptop sync performed.
 
 - Cloud Phase 1 reservations reference filter passed strict web lint, production build and seven Chromium fixture tests. No new backend route or mutation. Local cloud commit only; laptop integration deferred.
+
+- Cloud Phase 1 favorites round-trip verified via 42 web unit and 15 Chromium fixture tests; lint and Next.js production build passed. Existing routes reused. Saved in the cloud without push or laptop sync.

@@ -1,7 +1,9 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
+import { isBusinessId } from "../business/[businessId]/profile-data";
 
 type Profile = { id: string; name: string; description: string; locality: string; rating: number | null; rating_count: number };
 type Favorite = { id: string; name: string; category: string };
@@ -44,7 +46,7 @@ type FavoriteResult =
   | {status:"failed";message:string}
   | {status:"ready";saved:boolean};
 
-function BusinessFavorite({business,session}: {business:string;session:Session}) {
+export function BusinessFavorite({business,session}: {business:string;session:Session}) {
   const [result,setResult]=useState<FavoriteResult>({status:"loading"});
   const [attempt,setAttempt]=useState(0);
   const [busy,setBusy]=useState(false);
@@ -99,6 +101,7 @@ function BusinessFavorite({business,session}: {business:string;session:Session})
       {busy?"Updating saved business…":result.saved?"Remove saved business":"Save business"}
     </button>
     {notice&&<p role="status">{notice}</p>}
+    {result.saved&&<Link href="/account#saved-businesses">View saved businesses</Link>}
   </>;
 }
 
@@ -113,7 +116,7 @@ export function SavedBusinesses({ session }: {session:Session}) {
   const [rows,setRows]=useState<Favorite[]>([]);const [loaded,setLoaded]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState("");
   const load=useCallback(async(signal?:AbortSignal)=>{try{const data=await request<Favorite[]>(apiBase,"/account/favorites",{sessionRef:session.session_id,signal});if(!signal?.aborted){setRows(data);setLoaded(true);setError("");}}catch(e){if(!signal?.aborted){setRows([]);setLoaded(false);setError(e instanceof Error?e.message:"Saved businesses unavailable.");}}},[session.session_id]);
   useEffect(()=>{const c=new AbortController();const timer=setTimeout(()=>void load(c.signal),0);return()=>{clearTimeout(timer);c.abort();};},[load]);
-  return <section className="sq-panel"><h2>Saved businesses</h2>{loaded&&!rows.length&&<p>No saved businesses yet.</p>}<div className="sq-list">{rows.map(r=><article key={r.id}><div><strong>{r.name}</strong><p>{r.category}</p></div><button className="sq-outline" disabled={busy||!loaded} onClick={async()=>{setBusy(true);try{await request(apiBase,`/account/favorites/${r.id}`,{method:"POST",sessionRef:session.session_id,body:{saved:false}});await load();}catch(e){setError(e instanceof Error?e.message:"Could not remove favorite.");}finally{setBusy(false);}}}>Remove</button></article>)}</div>{error&&<p role="alert" className="sq-error">{error}</p>}<button className="sq-outline" disabled={busy} onClick={()=>void load()}>Refresh saved businesses</button></section>;
+  return <section className="sq-panel" id="saved-businesses" aria-labelledby="saved-businesses-title"><h2 id="saved-businesses-title">Saved businesses</h2>{!loaded&&!error&&<p role="status">Loading saved businesses…</p>}{loaded&&!rows.length&&<p>No saved businesses yet.</p>}<div className="sq-list">{rows.map(r=><article key={r.id}><div><strong>{r.name}</strong><p>{r.category}</p></div><div className="sq-actions">{isBusinessId(r.id)&&<Link className="sq-outline" href={`/business/${r.id.toLowerCase()}`} aria-label={`Open ${r.name} profile`}>View profile</Link>}<button className="sq-outline" aria-label={`Remove ${r.name} from saved businesses`} disabled={busy||!loaded} onClick={async()=>{setBusy(true);try{await request(apiBase,`/account/favorites/${r.id}`,{method:"POST",sessionRef:session.session_id,body:{saved:false}});await load();}catch(e){setError(e instanceof Error?e.message:"Could not remove favorite.");}finally{setBusy(false);}}}>Remove</button></div></article>)}</div>{error&&<p role="alert" className="sq-error">{error}</p>}<button className="sq-outline" disabled={busy} onClick={()=>void load()}>Refresh saved businesses</button></section>;
 }
 
 export function RateVisit({ booking, session }: {booking:string;session:Session}) {

@@ -221,3 +221,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Web appointment history: shared native and web grouping keeps overdue active visits visible, with distinct upcoming and collapsed past lists. Verified with the production web build and Chromium fixtures; this is not a new server or native-device acceptance result.
 
 - Reception booking lookup: staff can find an exact reference within the selected business's loaded Reservations list. No new public lookup, database reads, booking changes or access grants. Browser fixture verified business switching and overlapping token numbers; older records beyond the loaded list are not covered.
+
+- Favorites on web: signed-in customers can save a dedicated public business profile, view it from Account and reopen it without starting a booking. Signed-out browsing makes no private favorites request. Verified in Chromium fixtures; no new backend or deployment.

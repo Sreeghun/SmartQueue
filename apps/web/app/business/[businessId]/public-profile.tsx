@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { apiBase, ApiFailure, formatTime, request } from "../../../lib/schedule-api";
 import type { Slot } from "../../../lib/schedule-api";
+import { useSession } from "../../session-provider";
+import { BusinessFavorite } from "../../book/profile";
 import { BusinessArt } from "../../book/visuals";
 import { profileBookingHref } from "../../book/profile-booking-context";
 import { availabilityLifetime, branchPath, branchesPath, professionalComparison, professionalAppointments, professionalPath, profilePaths, publishedAppointments, visibleBranches } from "./profile-data";
@@ -98,6 +100,7 @@ function ProfileShell({children}:{children:ReactNode}){
 }
 
 export function BusinessProfile({businessId}:{businessId:string}){
+  const {session,checking,unavailable,logoutPending}=useSession();
   const paths=profilePaths(businessId);
   const {result,retry}=usePublicData<Profile>(paths.profile);
   const data=result.phase==="ready"&&result.data.id===businessId?result.data:null;
@@ -122,6 +125,9 @@ export function BusinessProfile({businessId}:{businessId:string}){
             <p className={styles.rating}>{data.rating_count>0&&typeof data.rating==="number"
               ?`${data.rating.toFixed(1)} out of 5 from ${data.rating_count} verified ${data.rating_count===1?"rating":"ratings"}`
               :"No verified ratings yet."}</p>
+            {session&&!checking&&!unavailable&&!logoutPending&&<div className="sq-actions">
+              <BusinessFavorite key={session.session_id+":"+businessId} business={businessId} session={session}/>
+            </div>}
           </div>
           <div className={styles.art}><BusinessArt category={data.category}/></div>
         </section>

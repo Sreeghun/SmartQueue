@@ -6,7 +6,7 @@ const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 const waitlist='/appointment-waitlist';
 const offers=waitlist+'/offers';
 
-test('real temporary appointment offer holds a published slot until the customer explicitly books',async({page,browser,baseURL,playwright})=>{
+test('real declined offer can be reviewed and reassigned before the next customer explicitly books',async({page,browser,baseURL,playwright})=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   const demo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
   test.setTimeout(demo?120000:60000);
@@ -57,6 +57,7 @@ test('real temporary appointment offer holds a published slot until the customer
     const publicApi=await playwright.request.newContext();
     apiContexts.push(publicApi);
     const owner=await login('owner');
+    const firstCustomer=await login('decliner');
     const customer=await login('customer');
     const other=await login('other');
     const tenantName='Maple Studio (appointment offers)';
@@ -73,7 +74,9 @@ test('real temporary appointment offer holds a published slot until the customer
       service_id:service.id,professional_id:professional.id,allocation:'appointment',
       published:true,buffer_min:0,starts_at:starts,branch_id:branch.id,resource_id:resource.id,
     },scope);
+    await create(firstCustomer,waitlist,{service_id:service.id,day});
     expect(await create(customer,waitlist,{service_id:service.id,day})).toMatchObject({service_id:service.id,day,status:'waiting'});
+    await create(other,waitlist,{service_id:service.id,day});
     const catalog=()=>call(publicApi,'/schedule/catalog?tenant_id='+tenant.id+'&day='+day);
     const publicSlot=(await catalog()).find(entry=>entry.id===slot.id);
     expect(publicSlot).toMatchObject({branch_name:branch.name});
@@ -109,6 +112,40 @@ test('real temporary appointment offer holds a published slot until the customer
     expect(await call(customer.api,'/schedule/bookings','GET',customer.auth)).toEqual([]);
     if(demo)await dwell(7500);
 
+    const original=(await call(firstCustomer.api,offers,'GET',firstCustomer.auth)).items;
+    expect(original).toEqual([expect.objectContaining({id:offer.id,status:'offered'})]);
+    expect((await call(customer.api,offers,'GET',customer.auth)).items).toEqual([]);
+    await call(firstCustomer.api,offers+'/'+offer.id+'/decline','PATCH',firstCustomer.auth,{expected_version:offer.version});
+    await staff.getByRole('button',{name:'Refresh offer status',exact:true}).click();
+    await expect(staff.getByText('Offer status: declined.',{exact:true})).toBeVisible();
+    expect((await catalog()).map(entry=>entry.id)).toContain(slot.id);
+
+    await staff.getByRole('button',{name:'Review same slot for next offer'}).click();
+    await expect(slotPicker).toHaveValue(slot.id);
+    const reissue=staff.getByRole('button',{name:'Create temporary offer'});
+    await expect(reissue).toBeDisabled();
+    await staff.getByRole('button',{name:'Preview next eligible offer'}).click();
+    await expect(reissue).toBeEnabled();
+    expect((await call(customer.api,offers,'GET',customer.auth)).items).toEqual([]);
+    expect((await catalog()).map(entry=>entry.id)).toContain(slot.id);
+    const [reissued]=await Promise.all([
+      page.waitForResponse(response=>response.request().method()==='POST'&&
+        new URL(response.url()).pathname==='/api/v1'+waitlist+'/staff/offers',{timeout:actionTimeout}),
+      reissue.click(),
+    ]);
+    expect(reissued.status()).toBe(201);
+    const activeOffer=await reissued.json();
+    expect(activeOffer).toMatchObject({slot_id:slot.id,status:'offered'});
+    expect(activeOffer.id).not.toBe(offer.id);
+    expect((await call(customer.api,offers,'GET',customer.auth)).items).toEqual([
+      expect.objectContaining({id:activeOffer.id,status:'offered'}),
+    ]);
+    expect((await call(firstCustomer.api,offers,'GET',firstCustomer.auth)).items).toEqual([
+      expect.objectContaining({id:offer.id,status:'declined'}),
+    ]);
+    expect((await call(other.api,offers,'GET',other.auth)).items).toEqual([]);
+    expect((await catalog()).map(entry=>entry.id)).not.toContain(slot.id);
+
     const customerContext=await browser.newContext({baseURL});
     browserContexts.push(customerContext);
     const customerPage=await customerContext.newPage();
@@ -132,18 +169,18 @@ test('real temporary appointment offer holds a published slot until the customer
 
     const [accepted]=await Promise.all([
       customerPage.waitForResponse(response=>response.request().method()==='POST'&&
-        new URL(response.url()).pathname==='/api/v1'+offers+'/'+offer.id+'/accept',{timeout:actionTimeout}),
+        new URL(response.url()).pathname==='/api/v1'+offers+'/'+activeOffer.id+'/accept',{timeout:actionTimeout}),
       card.getByRole('button',{name:'Confirm and book'}).click(),
     ]);
     expect(accepted.ok()).toBe(true);
-    expect(accepted.request().postDataJSON()).toEqual({expected_version:offer.version});
+    expect(accepted.request().postDataJSON()).toEqual({expected_version:activeOffer.version});
     expect((await accepted.request().allHeaders())['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/i);
     const booking=await accepted.json();
     expect(booking).toMatchObject({status:'confirmed',slot:{id:slot.id,branch_name:branch.name}});
     expect(booking.slot).not.toHaveProperty('resource_id');
-    const replay=await call(customer.api,offers+'/'+offer.id+'/accept','POST',{
+    const replay=await call(customer.api,offers+'/'+activeOffer.id+'/accept','POST',{
       ...customer.auth,'Idempotency-Key':(await accepted.request().allHeaders())['idempotency-key'],
-    },{expected_version:offer.version},201);
+    },{expected_version:activeOffer.version},201);
     expect(replay.id).toBe(booking.id);
     await expect(customerPage.getByText(/Appointment booked\. Your booking reference is WF-/)).toBeVisible();
     await expect(card.getByText('Accepted',{exact:true})).toBeVisible();

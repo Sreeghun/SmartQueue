@@ -236,3 +236,6 @@ the normalized response does not move appointments or change consent.
 
 ### Review the same waitlist slot after a closed offer
 Staff can reload the previous slot from a server-confirmed declined, expired, or revoked receipt. In the shortcut, sending again requires a fresh eligibility preview and an explicit action. Unavailable slots are not selected. Web production build, strict lint, 42 unit tests and 3 synthetic Chrome checks passed. Automatic reallocation remains open.
+
+
+Real Chrome/API/PostgreSQL reassignment passed: a first customer declined, opening the slot again; review and preview sent no offer; explicit staff issuance reached the next eligible customer, who confirmed the only booking. The third waitlisted customer received no offer. Test cluster was stopped; no development database, booking logic, or remote branch changed.

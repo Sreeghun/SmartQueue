@@ -291,3 +291,6 @@ No production or laptop migration, frontend change, or performance tuning.
 
 ### Guided waitlist review
 - Tested read-only review, unavailable slot, preview gate, and a separate idempotency key on explicit issuance in Chrome. Production build and TypeScript, strict lint, 42 web tests and 3 Chrome checks passed. No backend, database, deployment or remote changes.
+
+
+Real Chrome/API/PostgreSQL reassignment passed: a first customer declined, opening the slot again; review and preview sent no offer; explicit staff issuance reached the next eligible customer, who confirmed the only booking. The third waitlisted customer received no offer. Test cluster was stopped; no development database, booking logic, or remote branch changed.

@@ -34,6 +34,7 @@ from .scheduling import Forecast, ForecastItem, deadline_risk, forecast, generat
 from .slot_assignment import SlotAssignment, assignment_active, occupied_slots, same_slot
 from .staff_api import audit
 from .walk_in_dispatch_policy import ACTIVE, RELEASED, available_walk_in_reserves
+from .walk_in_gaps import WalkInGapRequest, WalkInGapView, first_walk_in_gap
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
@@ -679,6 +680,51 @@ def install_schedule_routes(app: FastAPI) -> None:
         return [ProfessionalView(id=p.id, name=p.name, specialty=p.specialty) for p in db.scalars(
             select(Professional).where(Professional.tenant_id == tenant_id, Professional.active)
             .order_by(Professional.name, Professional.id).limit(100))]
+
+    @app.post("/api/v1/schedule/walk-in-gap-preview", responses=SERVICE_ERRORS)
+    def walk_in_gap_preview(payload: WalkInGapRequest, user_id: Principal, db: Database,
+                            tenant_id: TenantSelector, response: Response) -> WalkInGapView:
+        permitted = {"owner", "manager"} if payload.branch_id or payload.resource_id else operators
+        if service_role(db, tenant_id, user_id, lock=False) not in permitted:
+            raise error(403, "PERMISSION_DENIED", "Only authorized staff can preview schedule gaps.")
+        response.headers["Cache-Control"] = "private, no-store"
+        validate_assignment(db, tenant_id, payload.branch_id, payload.resource_id)
+        tenant = db.get(Tenant, tenant_id)
+        service = db.scalar(select(Service).where(Service.id == payload.service_id,
+                                                 Service.tenant_id == tenant_id, Service.active))
+        professional = db.scalar(select(Professional.id).where(Professional.id == payload.professional_id,
+                                                               Professional.tenant_id == tenant_id, Professional.active))
+        if tenant is None or service is None or professional is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        if not allocation_allowed(service.mode, "walk_in"):
+            raise error(409, "SERVICE_MODE_CONFLICT", "This service accepts appointments only.")
+        now = datetime.now(UTC)
+        start = payload.window_start.astimezone(UTC)
+        end = payload.window_end.astimezone(UTC)
+        zone = ZoneInfo(tenant.timezone)
+        if not now < start < end <= now + timedelta(days=7) or end-start > timedelta(hours=8) or (
+            start.astimezone(zone).date() != (end-timedelta(microseconds=1)).astimezone(zone).date()
+        ):
+            raise error(422, "INVALID_GAP_WINDOW", "Choose one future business-day window up to eight hours.")
+        ongoing = select(ScheduleBooking.id).join(ScheduleSlot, (
+            (ScheduleSlot.tenant_id == ScheduleBooking.tenant_id) & (ScheduleSlot.id == ScheduleBooking.slot_id)
+        )).where(ScheduleBooking.tenant_id == tenant_id, ScheduleBooking.status.in_(("checked_in", "serving")),
+                 ScheduleSlot.starts_at <= now)
+        scope = ScheduleSlot.professional_id == professional
+        if payload.resource_id is not None:
+            scope = scope | (ScheduleSlot.resource_id == payload.resource_id)
+        if db.scalar(ongoing.where(scope).exists().select()):
+            return WalkInGapView(state="active_service")
+        conflicts = db.execute(occupied_slots(tenant_id, professional, payload.resource_id, start, end)
+            .with_only_columns(ScheduleSlot.starts_at, ScheduleSlot.ends_at)
+            .order_by(ScheduleSlot.starts_at, ScheduleSlot.ends_at).limit(201)).tuples().all()
+        if len(conflicts) > 200:
+            return WalkInGapView(state="unavailable")
+        duration = timedelta(minutes=service.duration_min + payload.buffer_min)
+        result = first_walk_in_gap(start, end, duration, conflicts)
+        if result is None:
+            return WalkInGapView(state="no_fit")
+        return WalkInGapView(state="candidate", starts_at=result, ends_at=result + duration)
 
     @app.post("/api/v1/schedule/slots", status_code=201, responses=SERVICE_ERRORS)
     def create_slot(payload: NewSlot, user_id: Principal, db: Database, tenant_id: TenantSelector) -> SlotView:

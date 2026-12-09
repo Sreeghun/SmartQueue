@@ -7,7 +7,7 @@ test('staff can go from a capacity warning to the scoped, unpublished reserve fo
   const service='f35e6541-c5a2-4abb-9608-a4ed3592da25';
   const lane='31f9faba-f3d9-4541-9107-e61f566830b7';
   const day=new Date(Date.now()+330*60000).toISOString().slice(0,10);
-  const writes=[];
+  const writes=[],previews=[];
   const tenants=[
     {id:business,name:'Sample Hanamkonda Studio',role:'receptionist',timezone:'Asia/Kolkata',status:'active'},
     {id:other,name:'Other sample studio',role:'receptionist',timezone:'Asia/Kolkata',status:'active'},
@@ -25,6 +25,13 @@ test('staff can go from a capacity warning to the scoped, unpublished reserve fo
       oldest_issued_minutes:15,fifo_head_wait_minutes:15,fifo_head_rejoined:false,
       dispatch_guidance:{state:'no_eligible_reserve',earliest_reserve_at:null},
     }});
+    if(path==='/schedule/walk-in-gap-preview'){
+      const body=req.postDataJSON();
+      previews.push(body);
+      const start=Date.parse(body.window_start)+5*60000;
+      return route.fulfill({json:{state:'candidate',starts_at:new Date(start).toISOString(),
+        ends_at:new Date(start+40*60000).toISOString()}});
+    }
     if(req.method()!=='GET'){
       writes.push({path,tenant:req.headers()['x-tenant-id'],body:req.postDataJSON()});
       return route.fulfill({status:201,json:{}});
@@ -43,7 +50,22 @@ test('staff can go from a capacity warning to the scoped, unpublished reserve fo
   await expect(form.getByText('Publish appointment to customer discovery')).toHaveCount(0);
   expect(writes).toEqual([]);
   await form.getByRole('combobox',{name:'Professional',exact:true}).selectOption('sample-professional');
-  await form.getByLabel('Start (device local time)').fill(day+'T23:20');
+  await form.getByText('Find a free opening',{exact:true}).click();
+  await form.getByLabel('Window starts (device local time)').fill(day+'T08:00');
+  await form.getByLabel('Window ends (device local time)').fill(day+'T10:00');
+  await form.getByRole('button',{name:'Preview walk-in opening'}).click();
+  await expect(form.getByText(/Possible opening:/)).toBeVisible();
+  await expect(form.getByLabel('Start (device local time)',{exact:true})).toHaveValue('');
+  expect(writes).toEqual([]);
+  await form.getByLabel('Buffer minutes').fill('15');
+  await form.getByRole('button',{name:'Use suggested start'}).click();
+  await expect(form.getByText('The inputs changed. Preview the opening again.')).toBeVisible();
+  await form.getByRole('button',{name:'Preview walk-in opening'}).click();
+  await expect(form.getByText(/Possible opening:/)).toBeVisible();
+  expect(previews).toHaveLength(2);
+  expect(writes).toEqual([]);
+  await form.getByRole('button',{name:'Use suggested start'}).click();
+  await expect(form.getByLabel('Start (device local time)',{exact:true})).toHaveValue(day+'T08:05');
   await form.screenshot({path:info.outputPath('walk-in-reserve-setup.png'),animations:'disabled'});
   await form.getByRole('button',{name:'Create walk-in reserve'}).click();
   await expect.poll(()=>writes.length).toBe(1);

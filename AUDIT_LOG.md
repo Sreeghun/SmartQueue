@@ -355,3 +355,8 @@ Queue dispatch eligibility: Codex CLI returned no diff because its Windows sandb
 - Actual default-off waitlist and opt-in app startup exercised against fresh PostgreSQL without directly triggering the sweep: only the second customer was offered the slot and no booking existed before explicit acceptance. 11 waitlist and policy tests passed.
 - Priority: 12 targeted PostgreSQL tests and migration 0055 round-trip in isolation. Combined backend: 272 passed, 34 skipped, zero failures, plus Ruff, five-file mypy and Alembic drift checks. The separately verified opt-in lifecycle is one of the standard skips.
 - Combined web production build, lint and five headed Chrome fixtures passed, including owner confirmation and receptionist exclusion. Only synthetic test data; no live migration, external providers, deployment or push.
+
+### Advisory walk-in gap preview
+- Five focused PostgreSQL tests passed. A confirmed appointment and its buffer were excluded; a competing slot created after preview caused the standard reserve-save path to reject the stale opening. The confirmed booking stayed unchanged. No Alembic drift; Ruff and two-file mypy passed.
+- Strict web lint, production build and six headed Chrome fixtures passed. The staff preview does not populate a time until explicitly chosen, changed inputs require a fresh preview, and only explicit reserve submission writes.
+- No automatic allocation, live data, schema changes, deployment or push.

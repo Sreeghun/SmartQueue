@@ -45,8 +45,8 @@ function offerError(cause: ApiFailure): string {
   return "The offer could not be created. Try again after loading the available slots.";
 }
 
-function OfferReceipt({offer, tenant, sessionRef, onExpired}: {
-  offer: Offer; tenant: string; sessionRef: string; onExpired: () => void;
+function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview}: {
+  offer: Offer; tenant: string; sessionRef: string; onExpired: () => void; onReview?: () => void;
 }) {
   const [status, setStatus] = useState<OfferStatus | null>(offer.status);
   const [checking, setChecking] = useState(false);
@@ -165,6 +165,8 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired}: {
     <button type="button" className="sq-outline" disabled={checking} onClick={() => refresh.current()}>
       {checking ? "Checking offer status" : "Refresh offer status"}
     </button>
+    {onReview && (status === "expired" || status === "declined" || status === "revoked") &&
+      <button type="button" className="sq-outline" disabled={checking} onClick={onReview}>Review same slot for next offer</button>}
   </div>;
 }
 
@@ -176,6 +178,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
   const validDay=Boolean(day&&day>=today&&day<=lastDay);
   const [slots, setSlots]=useState<Slots|null>(null);
   const [slotId, setSlotId]=useState("");
+  const [reviewSlot, setReviewSlot]=useState("");
   const [task, setTask]=useState<"load"|"preview"|"offer"|null>(null);
   const [preview,setPreview]=useState<Preview|null>(null);
   const [offer, setOffer]=useState<Offer|null>(null);
@@ -193,16 +196,17 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     setError("");
     setRefreshError(false);
     setOffer(null);
+    setReviewSlot("");
     setDay(value);
   }
 
-  async function load(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function load(reviewId?: string) {
     if (!validDay || pending.current || attempt.current) return;
     const controller=new AbortController();
     const {signal}=controller;
     pending.current=controller;
     setTask("load");
+    setReviewSlot("");
     setError("");
     setRefreshError(false);
     setSlots(null);
@@ -210,7 +214,16 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     setPreview(null);
     try {
       const result=await catalog(tenant, day, signal);
-      if (!signal.aborted) setSlots(result);
+      if (signal.aborted) return;
+      setSlots(result);
+      if (reviewId) {
+        if (result.options.some(slot=>slot.id===reviewId)) {
+          setReviewSlot(reviewId);
+          setSlotId(reviewId);
+        } else {
+          setError("The previous slot is not in the current availability results. No new offer was sent.");
+        }
+      }
     } catch {
       if (!signal.aborted) setError("Could not load appointment slots. Try again.");
     } finally {
@@ -245,7 +258,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     event.preventDefault();
     if (pending.current) return;
     const slot=attempt.current?.slot ?? slots?.options.find(item=>item.id===slotId);
-    if (!slot || (!attempt.current && preview && preview.status!=="eligible")) return;
+    if (!slot || (!attempt.current && (preview ? preview.status!=="eligible" : reviewSlot===slot.id))) return;
     const controller=new AbortController();
     const {signal}=controller;
     const current=attempt.current ?? {slot, key:crypto.randomUUID()};
@@ -301,7 +314,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
   return <section className="sq-panel" aria-labelledby={heading}>
     <h2 id={heading}>Offer an appointment from the waitlist</h2>
     <p>The next eligible customer for this service and date gets a hold for up to 15 minutes. This does not book the appointment or send a notification.</p>
-    <form className="sq-form" onSubmit={load}>
+    <form className="sq-form" onSubmit={event=>{event.preventDefault();void load();}}>
       <label>Offer appointment date ({tenant.timezone})
         <input required type="date" min={today} max={lastDay} value={day} disabled={task!==null||uncertain}
           onChange={event=>updateDay(event.target.value)} />
@@ -322,6 +335,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
           </option>)}
         </select>
       </label>
+      {!uncertain&&reviewSlot===slotId&&Boolean(reviewSlot)&&!preview&&<p>Preview eligibility before sending another offer. Reviewing does not reserve the slot.</p>}
       {!uncertain&&<button type="button" className="sq-outline" disabled={task!==null||!currentSlot} onClick={()=>void checkPreview()}>
         {task==="preview"?"Checking eligibility":"Preview next eligible offer"}
       </button>}
@@ -330,12 +344,13 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
         <p>{preview.expired_offers} expired · {preview.other_closed_offers} other closed offers{preview.history_capped?" (latest 100 closed offers)":" for this slot"}.</p>
         <p>Preview only. Eligibility and availability are checked again when issuing; no hold or booking has been created.</p>
       </div>}
-      <button type="submit" className="sq-primary" disabled={task!==null||(!uncertain&&(!currentSlot||(preview!==null&&preview.status!=="eligible")))}>
+      <button type="submit" className="sq-primary" disabled={task!==null||(!uncertain&&(!currentSlot||(preview ? preview.status!=="eligible" : reviewSlot===slotId)))}>
         {task==="offer"?"Checking offer":uncertain?"Retry same offer":"Create temporary offer"}
       </button>
     </form>}
     {error&&<p role="alert" className="sq-error">{error}</p>}
-    {offer&&<OfferReceipt key={offer.id+":"+offer.version} offer={offer} tenant={tenant.id} sessionRef={session.session_id} onExpired={onExpired}/>}
+    {offer&&<OfferReceipt key={offer.id+":"+offer.version} offer={offer} tenant={tenant.id} sessionRef={session.session_id} onExpired={onExpired}
+      onReview={validDay&&task===null&&!uncertain?()=>void load(offer.slot_id):undefined}/>}
     {refreshError&&<p role="alert">The offer was confirmed. Could not refresh availability; load the available slots again.</p>}
   </section>;
 }

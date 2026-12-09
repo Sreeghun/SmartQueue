@@ -120,3 +120,67 @@ test('synthetic staff receipt confirms status, handles failure and stops checkin
   expect(statusChecks).toBe(5);
   expect(offerWrites).toBe(1);
 });
+
+test('a closed receipt guides staff to a fresh preview without issuing a new offer',async({page},testInfo)=>{
+  const tenant={id:'reoffer-tenant',name:'Sample studio',role:'receptionist',timezone:'UTC',status:'active'};
+  const now=Date.now();
+  const session={session_id:'reoffer-session',user_id:'staff',expires_at:new Date(now+3600000).toISOString(),can_use_operations:true};
+  const slot={id:'reoffer-slot',tenant_id:tenant.id,service:'Cut',professional:'Sample staff',published:true,
+    available:true,allocation:'appointment',starts_at:new Date(now+86400000).toISOString(),timezone:'UTC'};
+  let available=true, checked=0;
+  const keys=[];
+  await page.route('**/api/v1/**',async route=>{
+    const req=route.request(),url=new URL(req.url()),path=url.pathname.replace('/api/v1','');
+    if(path==='/appointment-waitlist/staff/offers'){
+      expect(req.method()).toBe('POST');
+      expect(req.postDataJSON()).toEqual({slot_id:slot.id});
+      keys.push(req.headers()['idempotency-key']);
+      available=false;
+      return route.fulfill({status:201,json:{id:'offer-'+keys.length,slot_id:slot.id,service:slot.service,
+        status:'offered',version:1,starts_at:slot.starts_at,timezone:'UTC',expires_at:new Date(now+900000).toISOString()}});
+    }
+    if(/^\/appointment-waitlist\/staff\/offers\/offer-\d+\/status$/.test(path)){
+      expect(req.method()).toBe('GET');
+      return route.fulfill({json:{status:keys.length===1?'declined':'offered'}});
+    }
+    if(path==='/appointment-waitlist/staff/offers/preview'){
+      expect(req.method()).toBe('GET');
+      expect(url.searchParams.get('slot_id')).toBe(slot.id);
+      checked++;
+      return route.fulfill({json:{status:'eligible',expired_offers:0,other_closed_offers:1,history_capped:false}});
+    }
+    const responses={'/auth/web/session':session,'/tenants':{items:[tenant]},'/services':{items:[]},
+      '/schedule/professionals':[],'/schedule/slots':[],'/schedule/reception-bookings':[],'/schedule/catalog':available?[slot]:[]};
+    return route.fulfill(path in responses?{json:responses[path]}:{status:404});
+  });
+  await page.goto('/operations?tab=waitlist');
+  const panel=page.getByRole('region',{name:'Offer an appointment from the waitlist'});
+  await panel.getByLabel(/Offer appointment date/).fill(slot.starts_at.slice(0,10));
+  await panel.getByRole('button',{name:'Load available slots'}).click();
+  const slotPicker=panel.getByLabel('Appointment slot');
+  await slotPicker.selectOption(slot.id);
+  const issue=panel.getByRole('button',{name:'Create temporary offer'});
+  await issue.click();
+  await expect(panel.getByText('Offer status: declined.',{exact:true})).toBeVisible();
+  const review=panel.getByRole('button',{name:'Review same slot for next offer'});
+  await review.click();
+  await expect(panel.getByRole('alert')).toContainText('No new offer was sent.');
+  expect(keys).toHaveLength(1);
+  available=true;
+  await review.click();
+  await expect(slotPicker).toHaveValue(slot.id);
+  await expect(issue).toBeDisabled();
+  expect(keys).toHaveLength(1);
+  if(process.env.SMARTQUEUE_OFFER_RECEIPT_SCREENSHOT){
+    await panel.screenshot({path:testInfo.outputPath('waitlist-review-next-offer.png'),animations:'disabled'});
+  }
+  await panel.getByRole('button',{name:'Preview next eligible offer'}).click();
+  await expect(issue).toBeEnabled();
+  expect(checked).toBe(1);
+  expect(keys).toHaveLength(1);
+  await issue.click();
+  await expect.poll(()=>keys.length).toBe(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBeTruthy();
+  expect(keys[1]).not.toBe(keys[0]);
+});

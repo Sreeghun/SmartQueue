@@ -232,3 +232,7 @@ the normalized response does not move appointments or change consent.
 ## Phase 1: Integrated staff waitlist offer status
 - Fast-forwarded the laptop development branch to `00f12a0`. Staff can refresh an existing receipt and see the server-confirmed outcome without exposing customer data or changing bookings.
 - Integrated checks: production Next.js build and TypeScript, 42 web unit tests, 8 focused tests on a fresh local PostgreSQL test database, and the actual appointment-offer Chrome flow passed. Automatic reoffers and phase-wide acceptance remain open.
+
+
+### Review the same waitlist slot after a closed offer
+Staff can reload the previous slot from a server-confirmed declined, expired, or revoked receipt. In the shortcut, sending again requires a fresh eligibility preview and an explicit action. Unavailable slots are not selected. Web production build, strict lint, 42 unit tests and 3 synthetic Chrome checks passed. Automatic reallocation remains open.

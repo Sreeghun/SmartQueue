@@ -361,3 +361,7 @@ Verification: 16 focused QR, queue policy and scheduling PostgreSQL tests passed
 ## Phase 1: Live reception QR and clear appointment states
 Business Workspace now offers Scan → Review → Confirm with a live camera and desk scanner/paste fallback. Only the decoded appointment code leaves the device. Check-in and service start remain separate explicit actions. A confirmation links back to Reservations or resets for the next scan.
 Verification: strict web lint and production build/types passed. A 390px Chromium test against real local PostgreSQL/API denied the first camera request, then decoded QR pixels from a test stream, stopped the camera, verified that preview did not change the booking, started once, and rejected replay. The Realme loaded a USB preview using labeled demo data. The integrated camera flow was verified with a simulated camera stream; the prior standalone live scan already passed on the physical phone.
+
+## Phase 1: Simpler Business Workspace navigation
+Overview leads with plain-language daily tasks: see today's bookings, check in a customer, start or finish a visit, and call the next person when queue access allows it. On narrow screens, the existing setup tabs stay one tap away under More tools. Tab URLs, direct links and role boundaries are preserved.
+Verification: strict ESLint, production build and TypeScript, and six Chrome operations tests passed, including the 390px layout, deep links, back/forward and receptionist restrictions.

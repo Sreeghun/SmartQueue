@@ -447,3 +447,7 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 ### Reception QR polish and live scanning
 - Added the same pinned jsQR 1.4.0 dependency already locked in browser QA, lazy-loaded after explicit camera activation. No camera frames or audio are sent; stream stops at scan, close, navigation, or timeout. No server changes, schema changes, production deployment, or public site exposure.
 - Strict ESLint and Next.js production build/TypeScript passed. One Chromium test on the real loopback API/PostgreSQL passed, with a simulated camera stream, focus verification, no write on preview, and replay rejection. Private USB mobile Business Workspace preview rendered against synthetic fixtures.
+
+### Business Workspace daily actions
+- Added direct daily shortcuts and a compact mobile More tools group without changing endpoint permissions or removing tabs.
+- Strict web lint, production build/types and six Chrome operations tests passed. No schema, API, production, or real customer changes.

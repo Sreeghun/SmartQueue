@@ -75,3 +75,6 @@ Inside a business’s appointment picker, customers can filter the loaded visit 
 
 ### Reception QR panel
 Use an explicit Scan → Review → Confirm sequence. Staff can open a live, rear-facing camera when supported, or scan into the keyboard field and paste a code. Show the service, token and scheduled time before presenting Start appointment and Check in only with separate descriptions. On success, show the resulting state, Open Reservations and Scan next. Denied camera access leaves manual entry available.
+
+### Business Workspace starting point
+Overview presents daily reception tasks in plain language. Calendar, Reception, Reservations and authorized queue access remain directly available. Group the remaining tools separately on mobile without changing their destination URLs or role checks.

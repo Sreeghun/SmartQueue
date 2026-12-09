@@ -225,3 +225,28 @@ test("owner can set a bounded walk-in rejoin window",async({page},testInfo)=>{
   await settings.screenshot({path:testInfo.outputPath("missed-ticket-window.png"),animations:"disabled"});
   await expect(save).toBeDisabled();
 });
+
+test('phone overview prioritizes daily actions and keeps role-scoped setup one tap away',async({page})=>{
+  await workspaceFixture(page,'owner');
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/operations');
+  const nav=page.getByRole('navigation',{name:'Operations sections'});
+  const more=nav.getByRole('button',{name:'More tools'});
+  const setup=nav.getByRole('link',{name:'Configuration',exact:true});
+  const tasks=page.getByRole('region',{name:'Daily reception tasks'});
+  await expect(tasks.getByRole('link',{name:/See today/})).toBeVisible();
+  await expect(tasks.getByRole('link',{name:/Check in a customer/})).toBeVisible();
+  await expect(tasks.getByRole('link',{name:/Start or finish a visit/})).toBeVisible();
+  await expect(setup).toBeHidden();
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded','true');
+  await setup.click();
+  await expect(page.getByRole('heading',{name:'Configure the schedule',exact:true})).toBeVisible();
+  await page.reload();
+  await expect(setup).toHaveAttribute('aria-current','page');
+  await nav.getByRole('link',{name:'Overview',exact:true}).click();
+  await tasks.getByRole('link',{name:/Check in a customer/}).click();
+  await expect(page.getByRole('heading',{name:'Reception booking',exact:true})).toBeVisible();
+  await expect(setup).toBeHidden();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+});

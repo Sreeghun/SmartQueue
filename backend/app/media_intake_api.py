@@ -25,7 +25,7 @@ from starlette.requests import ClientDisconnect
 from .media_processing import PNG_SIGNATURE
 from .media_quarantine import MAX_BYTES, MediaQuarantine, QuarantineError, QuotaReservation
 from .models import BusinessMedia, BusinessMediaRate
-from .schemas import ApiSchema, Error
+from .schemas import ApiSchema, Error, UtcTimestamp
 from .staff_api import audit
 
 MediaType = Literal["image/jpeg", "image/png"]
@@ -47,8 +47,8 @@ class MediaIntakeView(ApiSchema):
     content_type: MediaType
     byte_count: int
     status: Literal["receiving", "quarantined", "withdrawn"]
-    created_at: datetime
-    received_at: datetime | None
+    created_at: UtcTimestamp
+    received_at: UtcTimestamp | None
     model_config = ConfigDict(extra="forbid", from_attributes=True)
 
 

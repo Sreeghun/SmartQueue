@@ -62,7 +62,7 @@ class SessionResponse(ApiSchema):
 class WebSessionResponse(ApiSchema):
     user_id: UUID
     session_id: UUID  # non-secret reference bound to the HttpOnly credential
-    expires_at: datetime
+    expires_at: UtcTimestamp
     can_use_operations: bool
     can_use_queue: bool
 

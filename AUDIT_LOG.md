@@ -340,3 +340,7 @@ Queue dispatch eligibility: Codex CLI returned no diff because its Windows sandb
 - PostgreSQL in Asia/Kolkata: 9 passed across queue fairness, counter dispatch/workspace, recovery and service modes. Alembic check, Ruff and targeted mypy passed.
 - Web lint, Webpack production build and two headed Chrome fixtures passed. The synthetic live preview also passed.
 - No schema, allocation or dispatch-write changes. No live data or deployment.
+
+### UTC API response regression
+- The initial full run with PostgreSQL in Asia/Kolkata found two existing API serialization inconsistencies: private media intake and browser session restore. The stored timestamps matched; the immediate and reread JSON offsets did not.
+- Both focused regressions passed after applying existing UTC serialization. Full backend: 270 passed, 33 skipped. Ruff, targeted mypy and Alembic drift passed. No data, schema, auth permissions, session durations, or media handling changed.

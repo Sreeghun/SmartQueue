@@ -232,3 +232,5 @@ Dispatch options exclude walk-in reserves assigned to inactive branches or equip
 The queue fairness response shape is unchanged. A rejoined FIFO head now reports elapsed minutes since the recorded rejoin, or null for legacy rows without a recorded rejoin. Oldest issue age still measures original issuance; the monitor does not change ordering or bookings.
 
 The private queue fairness snapshot includes dispatch_guidance: state and earliest_reserve_at (UTC or null). States are queue_not_open, no_waiting, service_unavailable, no_free_staffed_counter, no_eligible_reserve, and reserve_available. A staffed counter means an active assignment, not proof of presence. The guidance comes from current capacity reads and is not a hold or permission to dispatch. The assigned operator must still confirm through the locked call-next path. No counter, reserve or customer identifiers are returned.
+
+Browser session expiration and private media-intake timestamps are emitted in UTC on both immediate and subsequent reads. Database values and business-local display times are unchanged.

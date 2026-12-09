@@ -51,6 +51,7 @@ def test_owner_and_manager_upload_only_private_metadata(schedule_client: TestCli
     view = received.json()
     assert set(view) == {"id", "purpose", "content_type", "byte_count", "status", "created_at", "received_at"}
     assert view["status"] == "quarantined" and view["purpose"] == "cover" and view["byte_count"] == len(_PNG)
+    assert view["created_at"].endswith("Z") and view["received_at"].endswith("Z")
     media_id = UUID(view["id"])
     assert c.get(f"{_PATH}/{media_id}", headers=owner).json() == view
     assert c.get(f"{_PATH}/{media_id}", headers=other).status_code == 404

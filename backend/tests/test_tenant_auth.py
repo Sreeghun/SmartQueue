@@ -304,6 +304,7 @@ def test_browser_cookie_session_restore_csrf_logout_and_roles(client: TestClient
     cookie_pair = cookie.split(";", 1)[0]
     headers = web | {"Cookie": cookie_pair, "X-Winterfell-Session": data["session_id"]}
     restored = client.get("/api/v1/auth/web/session", headers=headers)
+    assert data["expires_at"].endswith("Z")
     assert restored.json() == data
     assert client.get("/api/v1/tenants", headers=headers).json()["items"] == []
     assert client.get("/api/v1/tenants", headers=headers | {"X-Winterfell-Session": str(uuid4())}).status_code == 401

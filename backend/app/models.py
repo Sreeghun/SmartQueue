@@ -228,6 +228,25 @@ class Professional(CreatedAt, Base):
     active: Mapped[bool] = mapped_column(server_default="true")
 
 
+class ProfessionalVerificationRequest(CreatedAt, Base):
+    __tablename__ = "test_professional_verification_requests"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "professional_id"], ["schedule_professionals.tenant_id", "schedule_professionals.id"],
+            name="fk_test_prof_verif_professional",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "requested_by"], ["tenant_memberships.tenant_id", "tenant_memberships.user_id"],
+            name="fk_test_prof_verif_owner",
+        ),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    professional_id: Mapped[UUID] = mapped_column(primary_key=True)
+    requested_by: Mapped[UUID] = mapped_column()
+    name: Mapped[str] = mapped_column(String(120))
+    specialty: Mapped[str] = mapped_column(String(120))
+
+
 class AppointmentClosure(Base):
     __tablename__ = "appointment_closures"
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)

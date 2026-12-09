@@ -159,3 +159,5 @@ Waitlist runner candidate (2865d86 archive): a bounded, local opt-in background 
 Account/security candidate (`0b8b714` archive): bearer-only session listing and explicit other-session revocation in native profile share the existing browser account policy. Private-media anchored reads require both secure flags, and synthetic verification approvals reject changed attested business details. Focused unit checks passed; PostgreSQL/browser regression and native export/device acceptance pending. This does not activate production MFA, identity/evidence providers, public verification or production media storage.
 
 Counter stale-review protection verified in Chrome: changed token ID/version invalidates reviewed reserves; refresh blocks submitting; older responses cannot reopen stale controls, and identical uncertain retries keep their key. Existing FIFO and capacity rules are unchanged.
+
+Local-only professional verification intake is verified on disposable PostgreSQL and Chrome fixtures. The owner request and its snapshot remain private. No real evidence intake, independent credential review, or public verification is enabled.

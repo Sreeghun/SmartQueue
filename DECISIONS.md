@@ -151,3 +151,5 @@ Use a development-only explicit environment flag and a rotating UUID cursor, wit
 - Extend existing session revocation to bearer-authenticated clients rather than introducing a new device identity or session table. Current session appears first within the bounded list; all revocation remains account-scoped. No inferred device labels or production MFA activation.
 - Require both no-follow and nonblocking flags before anchored private media reads. Preserve the existing Windows private-directory ACL trust boundary; do not claim a new Windows purge or production storage implementation.
 - Reject non-boolean business attestations and stale synthetic approvals under the existing tenant lock. A stale attestation is not silently replaced; re-attestation lifecycle and real evidence remain open.
+
+Professional verification starts with a private synthetic owner attestation. Do not present request receipts as verified credentials. Preserve the original snapshot after profile edits; evidence intake, independent review and production policy remain separate.

@@ -12,11 +12,13 @@ const message={
   unavailable:"This window could not be checked. Try a smaller window.",
 };
 
-export function WalkInGapPreview({service,tenant,sessionRef,timezone,disabled,onExpired}:{
-  service:string;tenant:string;sessionRef:string;timezone:string;disabled:boolean;onExpired:()=>void;
+export function WalkInGapPreview({service,tenant,sessionRef,timezone,disabled,canReserve,onExpired,onReserved}:{
+  service:string;tenant:string;sessionRef:string;timezone:string;disabled:boolean;canReserve:boolean;
+  onExpired:()=>void;onReserved:()=>void;
 }){
   const [review,setReview]=useState<Review|null>(null);
   const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
   const [loading,setLoading]=useState(false);
   const active=useRef<AbortController|null>(null);
   useEffect(()=>()=>active.current?.abort(),[]);
@@ -36,7 +38,7 @@ export function WalkInGapPreview({service,tenant,sessionRef,timezone,disabled,on
     const form=event.currentTarget.form;
     if(!form||active.current||disabled)return;
     const body=payload(form);
-    setReview(null);setError("");
+    setReview(null);setError("");setNotice("");
     if(!body){setError("Choose a professional and enter the working window first.");return;}
     const controller=new AbortController();
     active.current=controller;setLoading(true);
@@ -60,6 +62,33 @@ export function WalkInGapPreview({service,tenant,sessionRef,timezone,disabled,on
       if(active.current===controller&&!controller.signal.aborted){active.current=null;setLoading(false);}
     }
   }
+  async function reserve(event:MouseEvent<HTMLButtonElement>){
+    const form=event.currentTarget.form;
+    if(!form||!canReserve||disabled||active.current||review?.gap.state!=="candidate")return;
+    const body=payload(form);
+    if(!body||JSON.stringify(body)!==review.signature){
+      setReview(null);setError("The inputs changed. Preview the opening again.");return;
+    }
+    if(!window.confirm("Add at most one unpublished reserve at the first safe opening in this window? "+
+      "Only today's open queue can use it. Existing appointments won’t change."))return;
+    const controller=new AbortController();
+    active.current=controller;setReview(null);setLoading(true);setError("");setNotice("");
+    try{
+      const slot=await request<{starts_at:string}>(apiBase,"/schedule/walk-in-gap-reserve",{
+        method:"POST",tenant,sessionRef,signal:controller.signal,body:{...body,confirm_one_reserve:true},
+      });
+      if(controller.signal.aborted)return;
+      setNotice("Walk-in reserve added for "+formatTime(slot.starts_at,timezone)+" ("+timezone+").");
+      onReserved();
+    }catch(e){
+      if(controller.signal.aborted)return;
+      if(e instanceof ApiFailure&&e.status===401)onExpired();
+      setError(e instanceof Error?e.message:"Could not confirm the reserve. Refresh the queue before retrying.");
+    }finally{
+      if(active.current===controller&&!controller.signal.aborted){active.current=null;setLoading(false);}
+    }
+  }
+
   function useTime(event:MouseEvent<HTMLButtonElement>){
     const form=event.currentTarget.form;
     if(disabled||!form||!review?.gap.starts_at)return;
@@ -82,9 +111,12 @@ export function WalkInGapPreview({service,tenant,sessionRef,timezone,disabled,on
         {loading?"Checking openings.":"Preview walk-in opening"}
       </button>
       {error&&<p className="sq-error" role="alert">{error}</p>}
+      {notice&&<p className="sq-positive" role="status">{notice}</p>}
       {review&&(review.gap.state==="candidate"&&review.gap.starts_at&&review.gap.ends_at?
         <div><p role="status">Possible opening: {formatTime(review.gap.starts_at,timezone)} to {formatTime(review.gap.ends_at,timezone)} ({timezone}).</p>
-          <button type="button" className="sq-outline" disabled={disabled} onClick={useTime}>Use suggested start</button></div>
+          <button type="button" className="sq-outline" disabled={disabled} onClick={useTime}>Use suggested start</button>
+          {canReserve&&<button type="button" className="sq-primary" disabled={disabled||loading}
+            onClick={event=>void reserve(event)}>Add first safe reserve</button>}</div>
         :review.gap.state!=="candidate"&&<p role="status">{message[review.gap.state]}</p>)}
     </div>
   </details>;

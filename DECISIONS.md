@@ -163,3 +163,5 @@ Queue wait monitoring uses a server-recorded rejoin timestamp, not issuance age 
 Use the same explicit walk-in reserve eligibility in dispatch options and queue guidance so the monitor cannot recommend an appointment or archived equipment. Staff advice is observational; automatic priority or converting appointment capacity remains out of scope for this increment.
 
 Queue overrides are explicit, nonclinical, audited one-shot actions by owner/manager only. The bypassed FIFO head is protected from another override, the original issuance/rejoin ordering remains intact, and human priority does not imply availability or use an appointment slot.
+
+For a first capacity intervention, prefer a single explicitly approved window over a persistent automatic rule. Re-evaluate queue need and available reserve inside the shared scheduling lock to prevent duplicates. Never repurpose appointment intervals.

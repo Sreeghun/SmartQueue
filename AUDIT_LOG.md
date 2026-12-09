@@ -360,3 +360,8 @@ Queue dispatch eligibility: Codex CLI returned no diff because its Windows sandb
 - Five focused PostgreSQL tests passed. A confirmed appointment and its buffer were excluded; a competing slot created after preview caused the standard reserve-save path to reject the stale opening. The confirmed booking stayed unchanged. No Alembic drift; Ruff and two-file mypy passed.
 - Strict web lint, production build and six headed Chrome fixtures passed. The staff preview does not populate a time until explicitly chosen, changed inputs require a fresh preview, and only explicit reserve submission writes.
 - No automatic allocation, live data, schema changes, deployment or push.
+
+### One-shot walk-in capacity
+- Five focused PostgreSQL tests passed. Concurrent requests produced exactly one unpublished reserve and one rejection, with one audit entry, no queue reorder, and no confirmed appointment change. Invalid confirmation, missing demand, no safe gap, and cross-tenant or receptionist writes were rejected. Ruff, targeted mypy and schema drift checks passed.
+- Web lint, production build and two headed Chrome fixtures passed. An owner had to confirm; reception retained the existing manual flow.
+- No background allocator, schema change, live data, push or deployment.

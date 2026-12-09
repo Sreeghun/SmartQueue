@@ -187,3 +187,5 @@ Manual walk-in capacity recovery: a current no-reserve warning links to the scop
 Phase 1 functionality: published-locality discovery filters combine with service on web and mobile. Owner/manager one-shot queue priority is audited with a protected FIFO head and no appointment displacement. The actual default-off local waitlist startup and customer consent path were verified against disposable PostgreSQL; production activation, device acceptance, and dynamic allocation remain open.
 
 Manual gap finding: staff can preview the earliest fit including buffer, without reserving or shifting any appointments. Ongoing work and overlapping resources are checked conservatively. Verified local scope only; working hours are supplied by staff and automatic allocation is open.
+
+One-shot queue capacity: an owner or manager approves a window and the server adds at most one walk-in reserve only when needed. Existing bookings and queue order are untouched. Continuous unattended capacity allocation is not enabled.

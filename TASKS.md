@@ -293,3 +293,5 @@ When the walk-in monitor finds no reserve, staff can open reserve setup directly
 Public locality discovery is implemented on web and mobile without location permission. The local-optional waitlist worker was verified through real app startup and explicit customer acceptance; production activation and external delivery remain open. Bounded staff queue priority is implemented without appointment capacity or clinical decisions; automatic capacity creation remains open.
 
 Queue reserve setup can preview a non-overlapping opening within a staff-supplied working window. Using a suggested time populates the form only. Staff still explicitly submit the walk-in reserve; the database rejects a stale overlapping suggestion. Automatic capacity allocation is not enabled.
+
+Owner/manager can now add the earliest safe walk-in reserve in a confirmed working window, with queue need, role and overlap rechecked under lock. Reception retains manual controls. No background allocator is enabled.

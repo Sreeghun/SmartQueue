@@ -18,6 +18,10 @@ class WalkInGapRequest(SlotAssignment):
     buffer_min: int = Field(default=10, ge=0, le=120, strict=True)
 
 
+class ReserveWalkInGap(WalkInGapRequest):
+    confirm_one_reserve: bool = Field(strict=True)
+
+
 class WalkInGapView(ApiSchema):
     state: Literal["candidate", "no_fit", "active_service", "unavailable"]
     starts_at: UtcTimestamp | None = None

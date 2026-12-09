@@ -33,8 +33,8 @@ from .schemas import ApiSchema, UtcTimestamp
 from .scheduling import Forecast, ForecastItem, deadline_risk, forecast, generate_intervals, overlaps
 from .slot_assignment import SlotAssignment, assignment_active, occupied_slots, same_slot
 from .staff_api import audit
-from .walk_in_dispatch_policy import ACTIVE, RELEASED, available_walk_in_reserves
-from .walk_in_gaps import WalkInGapRequest, WalkInGapView, first_walk_in_gap
+from .walk_in_dispatch_policy import ACTIVE, RELEASED, available_walk_in_reserves, dispatch_guidance
+from .walk_in_gaps import ReserveWalkInGap, WalkInGapRequest, WalkInGapView, first_walk_in_gap
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
@@ -681,13 +681,7 @@ def install_schedule_routes(app: FastAPI) -> None:
             select(Professional).where(Professional.tenant_id == tenant_id, Professional.active)
             .order_by(Professional.name, Professional.id).limit(100))]
 
-    @app.post("/api/v1/schedule/walk-in-gap-preview", responses=SERVICE_ERRORS)
-    def walk_in_gap_preview(payload: WalkInGapRequest, user_id: Principal, db: Database,
-                            tenant_id: TenantSelector, response: Response) -> WalkInGapView:
-        permitted = {"owner", "manager"} if payload.branch_id or payload.resource_id else operators
-        if service_role(db, tenant_id, user_id, lock=False) not in permitted:
-            raise error(403, "PERMISSION_DENIED", "Only authorized staff can preview schedule gaps.")
-        response.headers["Cache-Control"] = "private, no-store"
+    def walk_in_gap_context(db: Session, tenant_id: UUID, payload: WalkInGapRequest) -> tuple[Tenant, Service]:
         validate_assignment(db, tenant_id, payload.branch_id, payload.resource_id)
         tenant = db.get(Tenant, tenant_id)
         service = db.scalar(select(Service).where(Service.id == payload.service_id,
@@ -698,7 +692,11 @@ def install_schedule_routes(app: FastAPI) -> None:
             raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
         if not allocation_allowed(service.mode, "walk_in"):
             raise error(409, "SERVICE_MODE_CONFLICT", "This service accepts appointments only.")
-        now = datetime.now(UTC)
+        return tenant, service
+
+    def calculate_walk_in_gap(db: Session, tenant: Tenant, service: Service,
+                              payload: WalkInGapRequest, now: datetime) -> WalkInGapView:
+        tenant_id = tenant.id
         start = payload.window_start.astimezone(UTC)
         end = payload.window_end.astimezone(UTC)
         zone = ZoneInfo(tenant.timezone)
@@ -710,12 +708,12 @@ def install_schedule_routes(app: FastAPI) -> None:
             (ScheduleSlot.tenant_id == ScheduleBooking.tenant_id) & (ScheduleSlot.id == ScheduleBooking.slot_id)
         )).where(ScheduleBooking.tenant_id == tenant_id, ScheduleBooking.status.in_(("checked_in", "serving")),
                  ScheduleSlot.starts_at <= now)
-        scope = ScheduleSlot.professional_id == professional
+        scope = ScheduleSlot.professional_id == payload.professional_id
         if payload.resource_id is not None:
             scope = scope | (ScheduleSlot.resource_id == payload.resource_id)
         if db.scalar(ongoing.where(scope).exists().select()):
             return WalkInGapView(state="active_service")
-        conflicts = db.execute(occupied_slots(tenant_id, professional, payload.resource_id, start, end)
+        conflicts = db.execute(occupied_slots(tenant_id, payload.professional_id, payload.resource_id, start, end)
             .with_only_columns(ScheduleSlot.starts_at, ScheduleSlot.ends_at)
             .order_by(ScheduleSlot.starts_at, ScheduleSlot.ends_at).limit(201)).tuples().all()
         if len(conflicts) > 200:
@@ -725,6 +723,59 @@ def install_schedule_routes(app: FastAPI) -> None:
         if result is None:
             return WalkInGapView(state="no_fit")
         return WalkInGapView(state="candidate", starts_at=result, ends_at=result + duration)
+
+    @app.post("/api/v1/schedule/walk-in-gap-preview", responses=SERVICE_ERRORS)
+    def walk_in_gap_preview(payload: WalkInGapRequest, user_id: Principal, db: Database,
+                            tenant_id: TenantSelector, response: Response) -> WalkInGapView:
+        permitted = {"owner", "manager"} if payload.branch_id or payload.resource_id else operators
+        if service_role(db, tenant_id, user_id, lock=False) not in permitted:
+            raise error(403, "PERMISSION_DENIED", "Only authorized staff can preview schedule gaps.")
+        response.headers["Cache-Control"] = "private, no-store"
+        tenant, service = walk_in_gap_context(db, tenant_id, payload)
+        return calculate_walk_in_gap(db, tenant, service, payload, datetime.now(UTC))
+
+    @app.post("/api/v1/schedule/walk-in-gap-reserve", status_code=201, responses=SERVICE_ERRORS)
+    def reserve_walk_in_gap(payload: ReserveWalkInGap, user_id: Principal, db: Database,
+                            tenant_id: TenantSelector, response: Response) -> SlotView:
+        # Same tenant lock as appointment writes, queue changes, inventory and policy edits.
+        staff(db, tenant_id, user_id, {"owner", "manager"})
+        response.headers["Cache-Control"] = "private, no-store"
+        if not payload.confirm_one_reserve:
+            raise error(422, "RESERVE_CONFIRMATION_REQUIRED", "Confirm one walk-in reserve for this window.")
+        tenant, service = walk_in_gap_context(db, tenant_id, payload)
+        now = datetime.now(UTC)
+        zone = ZoneInfo(tenant.timezone)
+        today = now.astimezone(zone).date()
+        if payload.window_start.astimezone(zone).date() != today:
+            raise error(422, "CURRENT_QUEUE_WINDOW_REQUIRED", "Choose a working window in today's queue.")
+        lane = db.scalar(select(LiveQueueSession).where(
+            LiveQueueSession.tenant_id == tenant_id, LiveQueueSession.service_id == service.id,
+            LiveQueueSession.business_date == today, LiveQueueSession.status == "open",
+        ))
+        waiting = lane is not None and bool(db.scalar(select(exists().where(
+            LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == lane.id,
+            LiveQueueToken.status == "waiting",
+        ))))
+        if lane is None or not waiting:
+            raise error(409, "QUEUE_RESERVE_NOT_NEEDED", "Open today's queue with a waiting ticket first.")
+        day_end = datetime.combine(today + timedelta(days=1), time.min, zone)
+        guidance = dispatch_guidance(db, tenant_id, service.id, queue_status="open",
+                                     has_waiting=True, now=now, day_end=day_end)
+        if guidance.state != "no_eligible_reserve":
+            raise error(409, "QUEUE_RESERVE_NOT_NEEDED", "Refresh the queue. It needs a staffed counter and no existing reserve.")
+        gap = calculate_walk_in_gap(db, tenant, service, payload, now)
+        if gap.state != "candidate" or gap.starts_at is None or gap.ends_at is None:
+            raise error(409, "NO_SAFE_WALK_IN_GAP", "No safe opening is available within this working window.")
+        row = ScheduleSlot(id=uuid4(), tenant_id=tenant_id, professional_id=payload.professional_id,
+                           service_id=service.id, branch_id=payload.branch_id, resource_id=payload.resource_id,
+                           starts_at=gap.starts_at, ends_at=gap.ends_at, duration_min=service.duration_min,
+                           buffer_min=payload.buffer_min, allocation="walk_in", published=False)
+        db.add(row)
+        db.flush()
+        audit(db, tenant_id, user_id, "walk_in_gap_reserved", row.id, {"session_id": str(lane.id)})
+        result = slot_view(db, row)
+        db.commit()
+        return result
 
     @app.post("/api/v1/schedule/slots", status_code=201, responses=SERVICE_ERRORS)
     def create_slot(payload: NewSlot, user_id: Principal, db: Database, tenant_id: TenantSelector) -> SlotView:

@@ -155,3 +155,5 @@ Adds `review_ref` (opaque server-generated unique UUID), `hidden` (default false
 
 ### Advisory disruption records (0058)
 `schedule_disruptions` is keyed by tenant and incident UUID. Composite foreign keys scope branch, professional and branch-resource assignment. Database constraints require the appropriate subject and a positive interval no longer than 168 hours. Resolution and recording use the existing workspace audit and retain the history; downgrade refuses to discard populated records.
+
+Disruption migration `0059` defaults `blocks_appointments` to false for all existing rows and indexes active blocks by tenant/time. The existing tenant lock serializes recording/resolving with new bookings. Downgrade refuses to discard active or historical blocking intent.

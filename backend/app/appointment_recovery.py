@@ -13,7 +13,7 @@ from fastapi import FastAPI, Query
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, aliased
 
-from .appointment_closures import closure_for_slot, window_days
+from .appointment_closures import appointment_block_for_slot, window_days
 from .appointment_offers import live_offer_for_slot
 from .models import BusinessBranch, BusinessResource, Professional, ScheduleBooking, ScheduleSlot, Service, Tenant
 from .schemas import ApiSchema, UtcTimestamp
@@ -105,7 +105,7 @@ def find_recovery_options(
                     Service.active, Service.mode.in_(("appointment_only", "hybrid")), Professional.active,
                     or_(ScheduleSlot.branch_id.is_(None), BusinessBranch.active),
                     or_(ScheduleSlot.resource_id.is_(None), BusinessResource.active),
-                    ~occupied, ~customer_conflict, ~live_offer_for_slot(now), ~closure_for_slot()))
+                    ~occupied, ~customer_conflict, ~live_offer_for_slot(now), ~appointment_block_for_slot()))
     if original.deadline is not None:
         query = query.where(ScheduleSlot.starts_at < original.deadline)
     if cause == "closure":

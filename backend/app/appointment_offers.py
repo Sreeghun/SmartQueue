@@ -11,7 +11,7 @@ from sqlalchemy import and_, case, exists, func, select, update
 from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql.selectable import Exists
 
-from .appointment_closures import appointment_closed
+from .appointment_closures import appointment_block_for_slot
 from .appointment_waitlist_api import APPOINTMENT_MODES, PATH, _user_lock_hash
 from .models import (
     AppointmentOffer, AppointmentWaitlist, BusinessBranch, Professional, ScheduleBooking, ScheduleSlot, Service, Tenant,
@@ -116,7 +116,7 @@ def render_offer(row: AppointmentOffer, slot: ScheduleSlot, tenant: Tenant, serv
                      expires_at=row.expires_at, status=state, version=row.version)
 
 
-def offer_slot_available(db: Session, tenant_id: UUID, slot: ScheduleSlot, tenant: Tenant,
+def offer_slot_available(db: Session, tenant_id: UUID, slot: ScheduleSlot,
                          service: Service, now: datetime) -> bool:
     from .schedule_api import RELEASED
 
@@ -127,13 +127,13 @@ def offer_slot_available(db: Session, tenant_id: UUID, slot: ScheduleSlot, tenan
         return False
     if not assignment_active(db, tenant_id, slot.branch_id, slot.resource_id):
         return False
-    if appointment_closed(db, tenant, slot.starts_at, slot.ends_at):
-        return False
-    held = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.tenant_id == tenant_id,
-        ScheduleSlot.id == slot.id, live_offer_for_slot(now)))
+    blocked = db.scalar(select(ScheduleSlot.id).join(Tenant, Tenant.id == ScheduleSlot.tenant_id).where(
+        ScheduleSlot.tenant_id == tenant_id, ScheduleSlot.id == slot.id,
+        live_offer_for_slot(now) | appointment_block_for_slot(),
+    ))
     already_booked = db.scalar(select(exists().where(ScheduleBooking.tenant_id == tenant_id,
         ScheduleBooking.slot_id == slot.id, ScheduleBooking.status.not_in(RELEASED))))
-    if held is not None or already_booked:
+    if blocked is not None or already_booked:
         return False
     return True
 
@@ -178,7 +178,7 @@ def _stage_next_offer(db: Session, tenant: Tenant, slot: ScheduleSlot, service: 
 
     now = datetime.now(UTC)
     if ((reoffer_until is not None and now >= reoffer_until)
-            or not offer_slot_available(db, tenant.id, slot, tenant, service, now)):
+            or not offer_slot_available(db, tenant.id, slot, service, now)):
         raise unavailable()
     candidate = next_eligible_entry(db, tenant.id, slot, tenant, service, now)
     if candidate is None:
@@ -186,7 +186,7 @@ def _stage_next_offer(db: Session, tenant: Tenant, slot: ScheduleSlot, service: 
     lock_offer_customer(db, candidate.customer_id)
     now = datetime.now(UTC)
     if ((reoffer_until is not None and now >= reoffer_until)
-            or not offer_slot_available(db, tenant.id, slot, tenant, service, now)):
+            or not offer_slot_available(db, tenant.id, slot, service, now)):
         raise unavailable()
     current = next_eligible_entry(db, tenant.id, slot, tenant, service, now)
     if current is None or current.id != candidate.id:

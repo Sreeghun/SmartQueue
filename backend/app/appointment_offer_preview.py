@@ -44,7 +44,7 @@ def preview_offer(db: Session, tenant_id: UUID, actor_id: UUID, slot_id: UUID,
     expired = sum(status == "expired" or (status == "offered" and expires <= now)
                   for status, expires in history[:HISTORY_LIMIT])
     status: Literal["eligible", "empty", "unavailable"] = "unavailable"
-    if offer_slot_available(db, tenant_id, slot, tenant, service, now):
+    if offer_slot_available(db, tenant_id, slot, service, now):
         status = "eligible" if next_eligible_entry(db, tenant_id, slot, tenant, service, now) is not None else "empty"
     return OfferPreview(status=status, expired_offers=expired,
                         other_closed_offers=min(len(history), HISTORY_LIMIT) - expired,

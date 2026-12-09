@@ -405,3 +405,9 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 - Ruff and mypy passed for the new backend module. PostgreSQL ran 18 disruption, recovery, closure and offer tests: 18 passed, none skipped. Verified tenant/branch constraints, exact concurrent replay and unchanged bookings.
 - Strict web lint and the Next.js production build/types passed. Two headed Chrome fixture tests and one headed Chrome/API/PostgreSQL scenario passed. The real scenario recorded an equipment incident, showed its single affected synthetic booking, and resolved without changing that booking.
 - Manual availability blocking, automated recovery, notifications, and production rollout remain open. No performance, rate-limit, or booking-lock settings were changed.
+
+### Opt-in disruption booking block
+- Verified revision 0059 upgrade, empty-block downgrade, upgrade and no Alembic drift on disposable PostgreSQL. No production or development database was migrated.
+- 35 focused PostgreSQL regressions passed, plus the separate group rollback case. Ruff, mypy, strict web lint and production build/type checks passed.
+- Two headed Chrome fixture checks and one real Chrome/local API/PostgreSQL scenario passed. An existing confirmed appointment survived the block; a separate affected slot disappeared, rejected a new booking, and reappeared on resolution.
+- Existing records are advisory by default. No speculative tuning, notification, deployment, or changes to existing booking or walk-in records.

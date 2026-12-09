@@ -12,7 +12,7 @@ from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import Date, cast, exists, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
-from .appointment_closures import appointment_closed, closure_days, closure_for_slot, hits_closure, window_days
+from .appointment_closures import appointment_block_for_slot, appointment_closed, closure_days, hits_closure, window_days
 from .appointment_queue_policy import QueuePolicyView, appointment_queue_policy
 from .appointment_offers import live_offer_for_slot, lock_offer_customer, offer_booking_snapshot
 from .branch_travel_policy import active_travel_routes
@@ -338,13 +338,13 @@ def install_schedule_routes(app: FastAPI) -> None:
         taken = db.scalar(select(exists().where(ScheduleBooking.slot_id == slot.id,
                                                 ScheduleBooking.status.not_in(RELEASED))))
         now = now or datetime.now(UTC)
-        held = not taken and slot.allocation == "appointment" and db.scalar(
-            select(ScheduleSlot.id).where(ScheduleSlot.id == slot.id,
-                                          live_offer_for_slot(now, exclude_offer_id=exclude_offer_id))) is not None
+        unavailable = not taken and slot.allocation == "appointment" and db.scalar(
+            select(ScheduleSlot.id).join(Tenant, Tenant.id == ScheduleSlot.tenant_id).where(
+                ScheduleSlot.id == slot.id,
+                live_offer_for_slot(now, exclude_offer_id=exclude_offer_id) | appointment_block_for_slot(),
+            )) is not None
         branch = db.get(BusinessBranch, slot.branch_id) if slot.branch_id is not None else None
-        closed = not taken and not held and slot.allocation == "appointment" and appointment_closed(
-            db, tenant, slot.starts_at, slot.ends_at)
-        return make_slot_view(slot, tenant, professional, service, bool(taken or held or closed),
+        return make_slot_view(slot, tenant, professional, service, bool(taken or unavailable),
                               projection or estimate(db, slot), now, branch.name if branch else None)
 
     def slot_views(db: Session, rows: list[ScheduleSlot], *,
@@ -378,7 +378,7 @@ def install_schedule_routes(app: FastAPI) -> None:
         now = datetime.now(UTC)
         taken.update(db.scalars(select(ScheduleSlot.id).join(Tenant, Tenant.id == ScheduleSlot.tenant_id).where(
             ScheduleSlot.id.in_({s.id for s in rows if s.allocation == "appointment"}),
-            live_offer_for_slot(now) | closure_for_slot())))
+            live_offer_for_slot(now) | appointment_block_for_slot())))
         result = []
         for index, slot in enumerate(rows):
             provider = (slot.tenant_id, slot.professional_id)
@@ -450,7 +450,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                            .where(ScheduleSlot.published, ScheduleSlot.allocation == "appointment",
                                   ScheduleSlot.starts_at > now, Tenant.status == "active",
                                   Service.active, Service.mode != "queue_only", Professional.active,
-                                  active_catalog_assignment(), ~live_offer_for_slot(now), ~closure_for_slot(),
+                                  active_catalog_assignment(), ~live_offer_for_slot(now), ~appointment_block_for_slot(),
                                   ~exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
                                                   ScheduleBooking.status.not_in(RELEASED))))
         if tenant_id is not None:

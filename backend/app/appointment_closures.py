@@ -4,11 +4,13 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
-from sqlalchemy import Date, cast, func, select
+from sqlalchemy import Date, cast, func, or_, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Exists
 
 from .models import AppointmentClosure, ScheduleSlot, Tenant
+from .schedule_disruptions import disruption_block_for_slot
 from .schemas import ApiSchema
 from .staff_api import audit
 
@@ -59,6 +61,10 @@ def closure_for_slot() -> Exists:
         AppointmentClosure.tenant_id == ScheduleSlot.tenant_id,
         AppointmentClosure.day.between(first, last),
     ).correlate(Tenant, ScheduleSlot).exists()
+
+
+def appointment_block_for_slot() -> ColumnElement[bool]:
+    return or_(closure_for_slot(), disruption_block_for_slot())
 
 
 def install_appointment_closure_routes(app: FastAPI) -> None:

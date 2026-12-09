@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 const base='http://127.0.0.1:8188/api/v1';
 const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 
-test('real staff tracker records an equipment incident without mutating a booking',async({page,playwright},info)=>{
+test('real staff tracker blocks new appointments without mutating a booking',async({page,playwright},info)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires isolated loopback test API and PostgreSQL.');
   test.setTimeout(90000);
   const contexts=[];
@@ -36,6 +36,9 @@ test('real staff tracker records an equipment incident without mutating a bookin
     const day=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
     const slot=await create('/schedule/slots',{service_id:service.id,professional_id:professional.id,branch_id:branch.id,
       resource_id:equipment.id,starts_at:day+'T04:30:00Z',buffer_min:0,allocation:'appointment',published:true},scope);
+    const spare=await create('/schedule/slots',{service_id:service.id,professional_id:professional.id,branch_id:branch.id,resource_id:equipment.id,starts_at:day+'T05:00:00Z',buffer_min:0,allocation:'appointment',published:true},scope);
+    const catalog=()=>call(client.api,'/schedule/catalog?tenant_id='+tenant.id+'&day='+day,'GET',{},undefined,200);
+    expect((await catalog()).some(row=>row.id===spare.id)).toBe(true);
     const booked=await create('/schedule/bookings',{slot_id:slot.id},client.headers,client.api);
     const writes=[];
     await page.route('**/api/v1/**',async route=>{
@@ -56,9 +59,13 @@ test('real staff tracker records an equipment incident without mutating a bookin
     await page.getByRole('combobox',{name:'Branch',exact:true}).selectOption(branch.id);
     await page.getByRole('combobox',{name:'Equipment',exact:true}).selectOption(equipment.id);
     await page.getByLabel('Disruption start').fill(day+'T09:55');
-    await page.getByLabel('Disruption end').fill(day+'T10:45');
+    await page.getByLabel('Disruption end').fill(day+'T11:15');
+    await page.getByLabel('Block new appointments during this disruption').check();
     await page.getByRole('button',{name:'Record disruption'}).click();
-    await expect(page.getByText('Disruption recorded. No appointments or availability changed.')).toBeVisible();
+    await expect(page.getByText('Disruption recorded. New appointments are blocked for the affected times.')).toBeVisible();
+    expect((await catalog()).some(row=>row.id===spare.id)).toBe(false);
+    const blocked=await call(client.api,'/schedule/bookings','POST',{...client.headers,'Idempotency-Key':randomUUID()},{slot_id:spare.id},409);
+    expect(blocked.code).toBe('SLOT_UNAVAILABLE');
     await expect(page.getByText(/Sample scanner/).filter({visible:true})).toHaveCount(1);
     await page.getByRole('button',{name:'View affected appointments'}).click();
     const panel=page.getByRole('region',{name:'Affected appointments'});
@@ -70,6 +77,7 @@ test('real staff tracker records an equipment incident without mutating a bookin
     await page.getByRole('button',{name:'Mark resolved'}).click();
     await page.getByRole('button',{name:'Confirm resolution'}).click();
     await expect(page.getByText('Disruption marked resolved. No appointments changed.')).toBeVisible();
+    expect((await catalog()).some(row=>row.id===spare.id)).toBe(true);
     expect(writes).toHaveLength(2);
     expect(writes.every(row=>row.method==='PUT'&&row.path.startsWith('/api/v1/schedule/disruptions/'))).toBe(true);
     const receipt=(await call(client.api,'/schedule/bookings','GET',client.headers,undefined,200)).find(row=>row.id===booked.id);

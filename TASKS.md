@@ -327,3 +327,7 @@ Public availability omits archived branches and equipment before selecting the e
 ## Phase 1: Schedule disruption tracking
 The Reservations tracker records and resolves branch closures, staff absences, and equipment failures and previews affected confirmed appointments. The record is private and advisory. Live capacity blocking, automatic recovery, notifications, and customer-facing activation are outside this increment.
 Verification: 18 PostgreSQL tests, two headed Chrome fixtures, one real Chrome/API/PostgreSQL flow, strict web lint and production build, Ruff, mypy and schema drift checks passed. No production or development database migration.
+
+## Phase 1: Opt-in disruption appointment blocking
+New incidents can optionally prevent overlapping appointments from appearing or being booked. After resolution, existing eligibility checks determine whether a slot becomes available again. Existing appointments and walk-ins are not changed. Automated recovery and live customer notifications remain separate.
+Verification: 36 PostgreSQL checks and three headed Chrome checks (one real API/database), strict web lint/build, and migration drift checks passed.

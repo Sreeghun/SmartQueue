@@ -40,7 +40,7 @@ test('owner records an incident, previews impact and confirms resolution',async(
       }else{
         const body=req.postDataJSON();
         expect(body).toMatchObject({cause:'equipment_failure',branch_id:'branch',resource_id:'scanner',
-          professional_id:null,start_at:day+'T04:30:00.000Z',end_at:day+'T06:30:00.000Z'});
+          professional_id:null,blocks_appointments:false,start_at:day+'T04:30:00.000Z',end_at:day+'T06:30:00.000Z'});
         stored={...body,id:path.split('/').at(-1),subject_label:'Sample scanner',resolved_at:null};
       }
       return route.fulfill({json:stored});
@@ -50,7 +50,7 @@ test('owner records an incident, previews impact and confirms resolution',async(
   });
   await page.goto('/operations?tab=reservations');
   await page.getByText('Disruption tracker',{exact:true}).click();
-  await expect(page.getByText(/does not block availability/)).toBeVisible();
+  await expect(page.getByText(/Recording alone does not block availability/)).toBeVisible();
   await page.getByLabel('Disruption reason').selectOption('equipment_failure');
   await page.getByRole('combobox',{name:'Branch',exact:true}).selectOption('branch');
   await page.getByRole('combobox',{name:'Equipment',exact:true}).selectOption('scanner');

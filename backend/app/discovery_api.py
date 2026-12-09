@@ -7,7 +7,7 @@ from fastapi import FastAPI, Query, Request
 from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import func, select, true
 
-from .appointment_closures import closure_for_slot
+from .appointment_closures import appointment_block_for_slot
 from .appointment_offers import live_offer_for_slot
 from .models import (
     BusinessBranch, BusinessProfile, BusinessResource, FavoriteBusiness, Professional, ScheduleBooking,
@@ -90,7 +90,7 @@ def install_discovery_routes(app: FastAPI) -> None:
                 Tenant.status == "active", Service.tenant_id == business_id, Professional.tenant_id == business_id,
                 ScheduleSlot.published, ScheduleSlot.allocation == "appointment", ScheduleSlot.starts_at > now,
                 Service.active, Service.mode != "queue_only", Professional.active,
-                ~booked, ~live_offer_for_slot(now), ~closure_for_slot(),
+                ~booked, ~live_offer_for_slot(now), ~appointment_block_for_slot(),
                 ScheduleSlot.resource_id.is_(None) | active_resource,
             )
             .order_by(ScheduleSlot.starts_at)

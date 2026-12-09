@@ -179,3 +179,6 @@ Filter the loaded business/day appointments client-side using the existing autho
 
 ### Schedule disruption advisory tracking
 A disruption record is not a live availability closure. It identifies affected confirmed bookings so staff can decide whether to use the existing proposal and customer-consent workflow. No booking, allocation, or public catalog mutation is triggered; operational blocking and automated recovery remain separate work.
+
+### Disruption blocking is explicit and appointment-only
+Existing records remain advisory. Owner/manager can opt in when recording a new incident; discovery, offers and authoritative checkout share the time-and-assignment predicate. Staff do not move or cancel existing bookings automatically. Walk-in capacity and schedule definitions are unchanged; a published appointment stays invisible/unbookable while an applicable block exists.

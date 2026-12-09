@@ -1,12 +1,13 @@
-"""Private, advisory disruption records; never change reservation or capacity state."""
+"""Private disruption records; block new appointments only with explicit staff opt-in."""
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import FastAPI, Query
-from pydantic import ConfigDict, model_validator
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, func, select
+from pydantic import ConfigDict, StrictBool, model_validator
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, false, func, or_, select, text
 from sqlalchemy.orm import Mapped, Session, mapped_column
+from sqlalchemy.sql.selectable import Exists
 
 from .models import Base, BusinessBranch, BusinessResource, CreatedAt, Professional, ScheduleBooking, ScheduleSlot
 from .schemas import ApiSchema, UtcTimestamp
@@ -36,6 +37,8 @@ class ScheduleDisruption(CreatedAt, Base):
         CheckConstraint("end_at > start_at AND end_at - start_at <= interval '168 hours'",
                         name="ck_disruption_interval"),
         Index("ix_disruption_tenant_start", "tenant_id", "start_at", "id"),
+        Index("ix_disruption_active_block", "tenant_id", "start_at",
+              postgresql_where=text("blocks_appointments AND resolved_at IS NULL")),
     )
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
     id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -46,6 +49,22 @@ class ScheduleDisruption(CreatedAt, Base):
     start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    blocks_appointments: Mapped[bool] = mapped_column(server_default=false())
+
+
+def disruption_block_for_slot() -> Exists:
+    # Select the exact affected assignment; an equipment issue does not close its branch.
+    row, slot = ScheduleDisruption, ScheduleSlot
+    return select(row.id).where(
+        row.tenant_id == slot.tenant_id, row.blocks_appointments, row.resolved_at.is_(None),
+        row.start_at < slot.ends_at, row.end_at > slot.starts_at,
+        or_(
+            (row.cause == "branch_closure") & (row.branch_id == slot.branch_id),
+            (row.cause == "staff_absence") & (row.professional_id == slot.professional_id),
+            (row.cause == "equipment_failure") & (row.branch_id == slot.branch_id)
+            & (row.resource_id == slot.resource_id),
+        ),
+    ).correlate(slot).exists()
 
 
 class NewDisruption(ApiSchema):
@@ -55,6 +74,7 @@ class NewDisruption(ApiSchema):
     resource_id: UUID | None = None
     start_at: UtcTimestamp
     end_at: UtcTimestamp
+    blocks_appointments: StrictBool = False
 
     @model_validator(mode="after")
     def validate_disruption(self) -> "NewDisruption":
@@ -176,7 +196,8 @@ def install_disruption_routes(app: FastAPI) -> None:
 
         row = ScheduleDisruption(tenant_id=tenant_id, id=incident_id, **payload.model_dump())
         db.add(row)
-        audit(db, tenant_id, user_id, "disruption_recorded", incident_id, {"cause": payload.cause})
+        audit(db, tenant_id, user_id, "disruption_recorded", incident_id, {"cause": payload.cause,
+                "blocks_appointments": payload.blocks_appointments})
         db.flush()
         result = current_view(db, row)
         db.commit()
@@ -191,7 +212,8 @@ def install_disruption_routes(app: FastAPI) -> None:
             raise missing()
         if row.resolved_at is None:
             row.resolved_at = datetime.now(UTC)
-            audit(db, tenant_id, user_id, "disruption_resolved", incident_id, {"cause": row.cause})
+            audit(db, tenant_id, user_id, "disruption_resolved", incident_id, {"cause": row.cause,
+                    "blocks_appointments": row.blocks_appointments})
         result = current_view(db, row)
         db.commit()
         return result

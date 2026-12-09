@@ -12,7 +12,7 @@ const reasons = {branch_closure:"Branch closure", staff_absence:"Staff absence",
 type Cause = keyof typeof reasons;
 type Location = {id:string; name:string};
 type Draft = {cause:Cause; branch_id:string|null; professional_id:string|null; resource_id:string|null;
-  start_at:string; end_at:string};
+  start_at:string; end_at:string; blocks_appointments:boolean};
 type Incident = Draft & {id:string; subject_label:string; resolved_at:string|null};
 type Page = {items:Incident[]; has_more:boolean};
 type Impact = {appointments:{booking_id:string; starts_at:string; ends_at:string}[]; has_more:boolean};
@@ -118,7 +118,8 @@ export function DisruptionTracker({tenant,sessionRef,timezone,canManage,professi
       ||(cause==="equipment_failure"&&!resource))return;
     const body:Draft={cause,branch_id:cause==="staff_absence"?null:branch,
       professional_id:cause==="staff_absence"?professional:null,resource_id:cause==="equipment_failure"?resource:null,
-      start_at:new Date(start).toISOString(),end_at:new Date(end).toISOString()};
+      start_at:new Date(start).toISOString(),end_at:new Date(end).toISOString(),
+      blocks_appointments:fields.get("blocks_appointments")==="on"};
     const signature=JSON.stringify(body);
     const ref=draft.current?.signature===signature?draft.current.id:crypto.randomUUID();
     draft.current={id:ref,signature};
@@ -127,7 +128,9 @@ export function DisruptionTracker({tenant,sessionRef,timezone,canManage,professi
       if(signal.aborted)return;
       if(item.id!==ref)throw new Error("The returned disruption did not match this request.");
       draft.current=null;form.reset();setBranch("");setCause("branch_closure");setOffset(0);refresh();
-      setNotice("Disruption recorded. No appointments or availability changed.");
+      setNotice(body.blocks_appointments
+        ? "Disruption recorded. New appointments are blocked for the affected times."
+        : "Disruption recorded. No appointments or availability changed.");
     });
   }
   async function showImpact(id:string,page=0){
@@ -150,7 +153,7 @@ export function DisruptionTracker({tenant,sessionRef,timezone,canManage,professi
   }
   return <details className="sq-panel wf-config-card" onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary>Disruption tracker</summary>
-    <p>Log a branch closure, staff absence, or equipment failure. This tracker does not block availability, move bookings, or notify customers.</p>
+    <p>Log a branch closure, staff absence, or equipment failure. Recording alone does not block availability. Existing appointments and walk-ins are not changed.</p>
     {open&&<>
       {canManage&&<form className="sq-form" onSubmit={event=>void save(event)}>
         <fieldset disabled={busy}>
@@ -171,6 +174,7 @@ export function DisruptionTracker({tenant,sessionRef,timezone,canManage,professi
             <label>Disruption start<input name="start" type="datetime-local" required/></label>
             <label>Disruption end<input name="end" type="datetime-local" required/></label>
           </div>
+          <label><input name="blocks_appointments" type="checkbox"/> Block new appointments during this disruption</label>
         </fieldset>
         <button className="sq-primary" disabled={busy}>Record disruption</button>
       </form>}
@@ -183,11 +187,12 @@ export function DisruptionTracker({tenant,sessionRef,timezone,canManage,professi
       {snapshot?.items.length===0&&<p>No disruptions on this page.</p>}
       {!!snapshot?.items.length&&<ul className="sq-list">{snapshot.items.map(item=><li key={item.id}>
         <strong>{reasons[item.cause]}{item.resolved_at?" · Resolved":""}</strong>
+        <p>{item.blocks_appointments&&!item.resolved_at?"Blocks new appointments in this window":"Not blocking new appointments"}</p>
         <p>{item.subject_label} · {formatTime(item.start_at,timezone)} to {formatTime(item.end_at,timezone)}</p>
         <button type="button" className="sq-outline" disabled={busy} onClick={()=>void showImpact(item.id)}>View affected appointments</button>
         {canManage&&!item.resolved_at&&<button type="button" className="sq-outline" disabled={busy}
           onClick={()=>{setResolve(item.id);setImpact(null);}}>Mark resolved</button>}
-        {resolve===item.id&&<div><p>Close this record without changing any appointment?</p>
+        {resolve===item.id&&<div><p>Resolve this disruption and lift its block, if any? Existing bookings won’t change.</p>
           <button type="button" className="sq-primary" disabled={busy} onClick={()=>void complete(item.id)}>Confirm resolution</button>
           <button type="button" className="sq-outline" disabled={busy} onClick={()=>setResolve("")}>Keep open</button></div>}
         {impact?.id===item.id&&<div aria-label="Affected appointments" role="region">

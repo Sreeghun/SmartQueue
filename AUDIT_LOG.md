@@ -344,3 +344,8 @@ Queue dispatch eligibility: Codex CLI returned no diff because its Windows sandb
 ### UTC API response regression
 - The initial full run with PostgreSQL in Asia/Kolkata found two existing API serialization inconsistencies: private media intake and browser session restore. The stored timestamps matched; the immediate and reread JSON offsets did not.
 - Both focused regressions passed after applying existing UTC serialization. Full backend: 270 passed, 33 skipped. Ruff, targeted mypy and Alembic drift passed. No data, schema, auth permissions, session durations, or media handling changed.
+
+### Scoped manual walk-in reserve setup
+- PostgreSQL: seven counter, recovery and service-mode tests passed. A new reserve overlapping a confirmed appointment returned 409 and the original booking stayed unchanged. Ruff and Alembic drift checks passed.
+- Web lint, production build, and seven headed Chrome checks passed across focused runs. The new fixture initially reached the right form but timed out on its dropdown locator; the accessibility-role locator passed on rerun.
+- This reuses the existing slot creation endpoint. No schema, capacity allocation policy, live data, or deployment changes.

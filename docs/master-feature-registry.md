@@ -181,3 +181,5 @@ Queue dispatch progress: archived resources and branches are excluded from offer
 Queue wait after rejoin: the observer reports elapsed minutes since an authorized rejoin when recorded, and deliberately leaves legacy timestamps unknown. No priority or capacity behavior changed.
 
 Queue dispatch guidance: the staff-only monitor now gives the observable blocker or the earliest explicit walk-in reserve. Existing FIFO and tenant-locked confirmation are unchanged. Automatic starvation prevention and dynamic allocation policy are not complete.
+
+Manual walk-in capacity recovery: a current no-reserve warning links to the scoped reserve form. The existing locked scheduling endpoint rejects overlapping appointments and only creates new explicit capacity after staff confirmation.

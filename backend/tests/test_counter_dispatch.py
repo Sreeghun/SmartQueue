@@ -145,6 +145,11 @@ def test_walk_ins_wait_for_working_capacity_without_taking_appointments(schedule
         "starts_at": (now + timedelta(minutes=20)).isoformat(), "buffer_min": 0, "published": True,
     })
     reserved = create("/api/v1/schedule/bookings", {"slot_id": appointment["id"]}, customer)
+    rejected = c.post("/api/v1/schedule/slots", headers=owner, json=ids | {
+        "starts_at": appointment["starts_at"], "buffer_min": 0, "allocation": "walk_in",
+    })
+    assert (rejected.status_code, rejected.json()["code"]) == (409, "OVERLAPPING_SLOT")
+    assert c.get("/api/v1/schedule/bookings", headers=customer).json() == [reserved]
     branch = create("/api/v1/branches", {"name": "Test branch", "timezone": timezone})
     resource = create("/api/v1/resources", {"branch_id": branch["id"], "name": "Test chair", "kind": "chair"})
     broken = create("/api/v1/schedule/slots", ids | {

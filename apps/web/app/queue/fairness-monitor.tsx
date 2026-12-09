@@ -1,6 +1,8 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
+import Link from "next/link";
+import {walkInSetupHref} from "../operations/walk-in-setup";
 import {apiBase,ApiFailure,localDate,request} from "../../lib/schedule-api";
 import type {Session,Tenant} from "../../lib/schedule-api";
 
@@ -101,6 +103,9 @@ export function QueueFairnessMonitor({tenant,session,onExpired}:{tenant:Tenant;s
     }catch(e){failure(e,c);}
     finally{finish(c);}
   }
+  const lane=lanes.find(item=>item.id===selected);
+  const reserveSetup=lane&&snapshot?.dispatch_guidance?.state==="no_eligible_reserve"
+    ?walkInSetupHref(tenant.id,lane.service_id):null;
   return <details className="sq-panel">
     <summary>Queue wait monitor</summary>
     <section className="sq-form" aria-label="Queue wait monitor">
@@ -132,6 +137,7 @@ export function QueueFairnessMonitor({tenant,session,onExpired}:{tenant:Tenant;s
             })}. Confirm availability before calling.
           </>}
         </p>}
+        {reserveSetup&&<Link className="sq-outline" prefetch={false} href={reserveSetup}>Set up a walk-in reserve</Link>}
         <p>Snapshot: {new Date(snapshot.as_of).toLocaleTimeString("en-IN",{timeZone:tenant.timezone})} ({tenant.timezone}).</p>
       </div>:<p role="status">Wait information is out of date. Refresh wait times.</p>)}
     </section>

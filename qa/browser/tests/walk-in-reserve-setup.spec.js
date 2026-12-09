@@ -1,0 +1,57 @@
+
+import {expect,test} from '@playwright/test';
+
+test('staff can go from a capacity warning to the scoped, unpublished reserve form',async({page},info)=>{
+  const business='6dcba23e-8728-4b7b-a37d-ae707aac9b21';
+  const other='6dcba23e-8728-4b7b-a37d-ae707aac9b22';
+  const service='f35e6541-c5a2-4abb-9608-a4ed3592da25';
+  const lane='31f9faba-f3d9-4541-9107-e61f566830b7';
+  const day=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+  const writes=[];
+  const tenants=[
+    {id:business,name:'Sample Hanamkonda Studio',role:'receptionist',timezone:'Asia/Kolkata',status:'active'},
+    {id:other,name:'Other sample studio',role:'receptionist',timezone:'Asia/Kolkata',status:'active'},
+  ];
+  await page.route('**/api/v1/**',async route=>{
+    const req=route.request(), path=new URL(req.url()).pathname.slice('/api/v1'.length);
+    if(path==='/auth/web/session')return route.fulfill({json:{session_id:'reserve-session',user_id:'demo',
+      can_use_queue:true,can_use_operations:true,expires_at:'2099-01-01T00:00:00Z'}});
+    if(path==='/tenants')return route.fulfill({json:{items:page.url().includes('/operations')?[...tenants].reverse():tenants}});
+    if(path==='/services')return route.fulfill({json:{items:[{id:service,name:'Styling',duration_min:30,active:true,mode:'hybrid'}]}});
+    if(path==='/schedule/professionals')return route.fulfill({json:[{id:'sample-professional',name:'Sample professional'}]});
+    if(path==='/queue/sessions')return route.fulfill({json:[{id:lane,service_id:service,status:'open',business_date:day}]});
+    if(path==='/queue/sessions/'+lane+'/fairness')return route.fulfill({json:{
+      as_of:new Date().toISOString(),business_date:day,status:'open',waiting_count:1,
+      oldest_issued_minutes:15,fifo_head_wait_minutes:15,fifo_head_rejoined:false,
+      dispatch_guidance:{state:'no_eligible_reserve',earliest_reserve_at:null},
+    }});
+    if(req.method()!=='GET'){
+      writes.push({path,tenant:req.headers()['x-tenant-id'],body:req.postDataJSON()});
+      return route.fulfill({status:201,json:{}});
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto('/queue');
+  await page.getByText('Queue wait monitor',{exact:true}).click();
+  await page.getByRole('button',{name:"Load today's queues"}).click();
+  await page.getByRole('button',{name:'Refresh wait times'}).click();
+  await page.getByRole('link',{name:'Set up a walk-in reserve'}).click();
+  const form=page.locator('details').filter({hasText:'Reserve a time interval'});
+  await expect(page.getByLabel('Active business')).toHaveValue(business);
+  await expect(form.getByText('Sample Hanamkonda Studio / Styling')).toBeVisible();
+  await expect(form.getByLabel('Capacity allocation')).toHaveCount(0);
+  await expect(form.getByText('Publish appointment to customer discovery')).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await form.getByRole('combobox',{name:'Professional',exact:true}).selectOption('sample-professional');
+  await form.getByLabel('Start (device local time)').fill(day+'T23:20');
+  await form.screenshot({path:info.outputPath('walk-in-reserve-setup.png'),animations:'disabled'});
+  await form.getByRole('button',{name:'Create walk-in reserve'}).click();
+  await expect.poll(()=>writes.length).toBe(1);
+  expect(writes[0]).toMatchObject({path:'/schedule/slots',tenant:business,body:{
+    allocation:'walk_in',published:false,professional_id:'sample-professional',service_id:service,
+  }});
+  await page.getByLabel('Active business').selectOption(other);
+  await expect(form.getByRole('button',{name:'Create walk-in reserve'})).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.has('reserve_business')).toBe(false);
+  expect(writes.length).toBe(1);
+});

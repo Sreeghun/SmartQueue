@@ -287,3 +287,5 @@ The queue monitor can distinguish total ticket age from waiting since an actual 
 Staff queue guidance now distinguishes absent assigned/free counters from absent walk-in reserves and reports the earliest eligible time. This helps staff act using the existing reserve workflow. No automatic reprioritization, cross-queue capacity allocation or starvation-prevention claim.
 
 Browser session and private media upload responses now consistently emit UTC timestamps. Both regressions and the standard PostgreSQL suite passed under Asia/Kolkata; this is not production identity or media acceptance.
+
+When the walk-in monitor finds no reserve, staff can open reserve setup directly for the authorized business and service. It creates nothing on navigation; staff select a free professional/time and submit an unpublished walk-in interval through the existing endpoint. No booked interval can be reused. Automated capacity allocation remains separate.

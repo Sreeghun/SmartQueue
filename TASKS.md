@@ -207,3 +207,5 @@ Calendar-to-proposal integration: drag or select an eligible confirmed customer 
 Missed walk-in recovery: owners/managers can choose same-day, a 5–120 minute window, or no rejoin. Reception sees why a skipped ticket cannot rejoin and can close it when the queue is active. Rejoining still preserves the ticket number, goes to the back, and is capped at once.
 
 Local-only secure gallery controls: Business Workspace → Business profile → Private business photos now lets owners select reviewed gallery images, draft the public test order, remove images, and explicitly confirm a versioned update. A stale save requires a fresh read; managers have no gallery controls. This is not enabled in the phone demo or production. Customer gallery rendering and actual asset deletion remain open.
+
+Customer business gallery (local test): published, sanitized synthetic images appear in the owner-selected order on the matching business profile. The anonymous same-origin request is bounded and periodic refresh removes stale images without blocking discovery or booking. Unavailable, malformed and revoked media fail closed. No native app or hosted demo change.

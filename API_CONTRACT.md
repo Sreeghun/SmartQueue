@@ -178,3 +178,9 @@ The separate business-review fixture flag gates owner GET/POST `/api/v1/business
 ## Missed walk-in rejoin policy
 
 Managers and owners can GET/PUT `/api/v1/queue/walk-in-rejoin-policy` for the selected business. The strict `window_minutes` setting is `null` (default, any time in the same business day), `0` (disabled) or 5–120 minutes after the missed call. PUT requires `expected_version` and records changed policy in the staff audit. The staff skipped-token list now includes tickets that cannot rejoin and a nullable `rejoin_block` with the reason: already rejoined, disabled, elapsed, unknown legacy missed time, or inactive queue. Staff can still close missed tickets in today’s active queue. The rejoin mutation rechecks the current policy under the tenant lock, retains the original ticket number and enqueues behind waiting tickets only. Booking and public QR contracts are unchanged.
+
+Local test only: anonymous `GET /api/v1/businesses/{business_id}/test-gallery`
+and `GET /api/v1/businesses/{business_id}/test-gallery/{media_id}` are UUID-based
+aliases for the existing slug gallery. They share the same bounded, approval-bound
+read policy, active-tenant predicate, and no-store response policy. They are not
+included in the generated public application contract.

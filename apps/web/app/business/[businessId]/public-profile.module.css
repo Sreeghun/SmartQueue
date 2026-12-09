@@ -43,3 +43,5 @@
 .comparison p,.comparison time{font-size:.85rem;color:var(--sq-muted)}
 .branchPreview{display:grid;gap:.65rem;border-top:1px solid var(--sq-line);padding-top:1rem;min-width:0}
 .branchPreview button{justify-self:start}
+.gallery { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .75rem; list-style: none; padding: 0; }
+.gallery img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; border-radius: .65rem; }

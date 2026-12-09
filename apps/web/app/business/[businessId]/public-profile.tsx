@@ -9,6 +9,7 @@ import type { Slot } from "../../../lib/schedule-api";
 import { BusinessArt } from "../../book/visuals";
 import { profileBookingHref } from "../../book/profile-booking-context";
 import { availabilityLifetime, branchPath, branchesPath, professionalComparison, professionalAppointments, professionalPath, profilePaths, publishedAppointments, visibleBranches } from "./profile-data";
+import { PublicTestGallery } from "./public-test-gallery";
 import styles from "./public-profile.module.css";
 
 type Profile={id:string;name:string;category:string;description:string;locality:string;timezone:string;rating:number|null;rating_count:number};
@@ -128,6 +129,7 @@ export function BusinessProfile({businessId}:{businessId:string}){
           <h2 id="profile-about">About this business</h2>
           <p className={styles.description}>{data.description||"No business description has been provided."}</p>
         </section>
+        <PublicTestGallery businessId={businessId}/>
         <BranchDirectory businessId={businessId}/>
         <Appointments businessId={businessId} path={paths.appointments} timezone={data.timezone}/>
       </>}

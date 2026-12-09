@@ -80,9 +80,14 @@ def test_gallery_is_private_until_owner_explicitly_releases_approved_tenant_phot
     assert r.status_code == 200, r.text
     assert r.json()["version"] == 1 and r.json()["selected"] == selected
     assert set(r.json()["approved_candidates"]) == {str(first), str(second)}
+    profile_gallery = f"/api/v1/businesses/{owner['X-Tenant-ID']}/test-gallery"
     listing = c.get(public)
     assert listing.json() == [{"media_id": str(second)}, {"media_id": str(first)}]
     assert listing.headers["cache-control"] == "no-store"
+    assert c.get(profile_gallery).json() == listing.json()
+    assert c.get(f"{profile_gallery}/{first}").content == png
+    assert c.get(f"{profile_gallery}/{outside}").status_code == 404
+    assert c.get(f"/api/v1/businesses/{outsider['X-Tenant-ID']}/test-gallery/{first}").status_code == 404
     assert c.get(_gallery(c, outsider)).json() == []
     assert c.get(f"{_gallery(c, outsider)}/{first}").status_code == 404
     image = c.get(f"{public}/{first}")
@@ -148,9 +153,12 @@ def test_gallery_fails_closed_on_flag_environment_storage_and_review_changes(
         _approved(c, owner, photo)
     assert c.put(_OWNER, headers=owner, json=_payload(revoked, withdrawn)).status_code == 200
     monkeypatch.delenv(_FLAG)
+    profile_gallery = f"/api/v1/businesses/{owner['X-Tenant-ID']}/test-gallery"
+    assert c.get(profile_gallery).status_code == 404
     assert c.get(public).status_code == 404 and c.get(_OWNER, headers=owner).status_code == 404
     monkeypatch.setenv(_FLAG, "true")
     monkeypatch.setenv("SMARTQUEUE_ENV", "production")
+    assert c.get(f"{profile_gallery}/{revoked}").status_code == 404
     assert c.get(public).status_code == 404 and c.get(f"{public}/{revoked}").status_code == 404
     monkeypatch.setenv("SMARTQUEUE_ENV", "test")
     with Session(c.app.state.engine) as db:
@@ -165,6 +173,7 @@ def test_gallery_fails_closed_on_flag_environment_storage_and_review_changes(
     assert r.status_code == 200, r.text
     assert c.get(public).json() == [{"media_id": str(withdrawn)}]
     assert c.get(f"{public}/{revoked}").status_code == 404
+    assert c.get(f"{profile_gallery}/{revoked}").status_code == 404
     monkeypatch.setenv("SMARTQUEUE_ENABLE_TEST_MEDIA_WITHDRAWAL", "true")
     r = c.post(f"{_path(withdrawn)}/withdraw", headers=owner, json={"confirmed": True})
     assert r.status_code == 200, r.text

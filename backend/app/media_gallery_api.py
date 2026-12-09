@@ -21,6 +21,7 @@ from .staff_api import audit
 MAX_GALLERY_ITEMS = 6
 _OWNER_PATH = "/api/v1/test-business-gallery"
 _PUBLIC_PATH = "/api/v1/public/businesses/{slug}/test-gallery"
+_PROFILE_PATH = "/api/v1/businesses/{business_id}/test-gallery"
 _PRIVATE_HEADERS = {"Cache-Control": "private, no-store"}
 _PUBLIC_HEADERS = {
     "Cache-Control": "no-store", "Pragma": "no-cache",
@@ -100,13 +101,14 @@ def install_test_gallery_routes(app: FastAPI) -> None:
         except (KeyError, OSError, ProcessingError, QuarantineError):
             raise unavailable() from None
 
-    def public_receipts(slug: str) -> Select[tuple[BusinessMediaProcessing]]:
+    def public_receipts(business: str | UUID) -> Select[tuple[BusinessMediaProcessing]]:
         return approved_media_receipts("gallery").join(BusinessTestGalleryItem, and_(
             BusinessTestGalleryItem.tenant_id == BusinessMediaProcessing.tenant_id,
             BusinessTestGalleryItem.media_id == BusinessMediaProcessing.media_id,
             BusinessTestGalleryItem.review_revision == 1,
         )).join(Tenant, Tenant.id == BusinessTestGalleryItem.tenant_id).where(
-            Tenant.slug == slug, Tenant.status == "active",
+            (Tenant.id == business if isinstance(business, UUID) else Tenant.slug == business),
+            Tenant.status == "active",
         )
 
     @app.get(_OWNER_PATH, responses=errors)
@@ -158,24 +160,20 @@ def install_test_gallery_routes(app: FastAPI) -> None:
         db.commit()
         return result
 
-    @app.get(_PUBLIC_PATH, responses=errors)
-    def list_gallery(slug: Slug, db: Database, response: Response) -> list[GalleryEntry]:
+    def list_gallery(business: str | UUID, db: Session, response: Response) -> list[GalleryEntry]:
         guard(db)
         response.headers.update(_PUBLIC_HEADERS)
-        query = public_receipts(slug).with_only_columns(BusinessTestGalleryItem.media_id).order_by(
+        query = public_receipts(business).with_only_columns(BusinessTestGalleryItem.media_id).order_by(
             BusinessTestGalleryItem.position,
         ).limit(MAX_GALLERY_ITEMS)
         return [GalleryEntry(media_id=mid) for mid in db.scalars(query)]
 
-    @app.get(f"{_PUBLIC_PATH}/{{media_id}}", responses={
-        **errors, 200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}},
-    }, response_class=Response)
-    def gallery_image(slug: Slug, media_id: UUID, db: Database) -> Response:
+    def gallery_image(business: str | UUID, media_id: UUID, db: Session) -> Response:
         guard(db)
         if not reads.acquire(blocking=False):
             raise ApiError(429, "MEDIA_PUBLICATION_BUSY", "Gallery serving is busy. Try again shortly.", 5)
         try:
-            receipt = db.scalar(public_receipts(slug).where(BusinessTestGalleryItem.media_id == media_id))
+            receipt = db.scalar(public_receipts(business).where(BusinessTestGalleryItem.media_id == media_id))
             if receipt is None:
                 raise unavailable()
             data = verified(receipt)
@@ -183,3 +181,23 @@ def install_test_gallery_routes(app: FastAPI) -> None:
             reads.release()
         return Response(data, media_type="image/png",
                         headers=_PUBLIC_HEADERS | {"Content-Disposition": 'inline; filename="gallery.png"'})
+
+    @app.get(_PUBLIC_PATH, responses=errors, name="list_gallery")
+    def list_by_slug(slug: Slug, db: Database, response: Response) -> list[GalleryEntry]:
+        return list_gallery(slug, db, response)
+
+    @app.get(_PUBLIC_PATH + "/{media_id}", responses={
+        **errors, 200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}},
+    }, response_class=Response, name="gallery_image")
+    def image_by_slug(slug: Slug, media_id: UUID, db: Database) -> Response:
+        return gallery_image(slug, media_id, db)
+
+    # Local profile UI uses the canonical tenant UUID. These test aliases do not
+    # extend the production/generated client contract.
+    @app.get(_PROFILE_PATH, include_in_schema=False)
+    def list_by_id(business_id: UUID, db: Database, response: Response) -> list[GalleryEntry]:
+        return list_gallery(business_id, db, response)
+
+    @app.get(_PROFILE_PATH + "/{media_id}", include_in_schema=False)
+    def image_by_id(business_id: UUID, media_id: UUID, db: Database) -> Response:
+        return gallery_image(business_id, media_id, db)

@@ -38,3 +38,13 @@ forwards the test requests to that API and seeds synthetic accounts and slots.
 Run the owner-only synthetic gallery fixture checks using the local development frontend (port 3198):
 `SMARTQUEUE_TEST_GALLERY_UI=1 npx playwright test test-gallery-publication.spec.js`.
 The separate PostgreSQL gallery suite checks the real authorization, approval and byte-serving behavior.
+
+The customer gallery is opt-in on the loopback development frontend. Run its
+Chromium fixture checks with `SMARTQUEUE_TEST_GALLERY_UI=1 npx playwright test public-test-gallery.spec.js`.
+For a real local stack, start the existing disposable FastAPI test server with
+`SMARTQUEUE_ENABLE_TEST_MEDIA_GALLERY=true` and serve the web app in development
+with `NEXT_PUBLIC_SMARTQUEUE_ENABLE_TEST_MEDIA_GALLERY=true`,
+`NEXT_PUBLIC_SMARTQUEUE_API_URL=` (empty to use same-origin), and
+`SMARTQUEUE_TEST_GALLERY_API_ORIGIN=http://127.0.0.1:8188` (match the API's loopback
+port). The opt-in development proxy forwards only public profile, catalog and gallery
+routes; it is not a production or owner-management proxy.

@@ -407,3 +407,6 @@ Mobile Explore shows the selected business's public hours on demand from its ava
 Explore’s reservation card offers a business-local HH:MM preference for the appointment day or following day, without asking customers to enter ISO timestamps or UTC offsets. Flexible booking and the quick relative choices remain. The app rejects nonexistent, ambiguous, or non-later local times and resets risk consent on edits. Group editing and physical-device acceptance are separate.
 
 Mobile group booking now accepts a separate local date and HH:MM finish-by time. The date defaults to the date of the latest appointment; a later date can still be entered. Changing the deadline requires a new availability review and risk decision. The same group booking key and payload are reused when the confirmation response is uncertain.
+
+### Website finish-by timezone correctness
+Single and group checkout interpret manually entered times in the displayed business timezone, not the customer's browser timezone. Nonexistent and ambiguous local times are rejected. For single visits risk consent is bound to the session, attendee, selected slot, deadline and displayed forecast. Reschedule editors are separate.

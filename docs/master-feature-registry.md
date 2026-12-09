@@ -237,3 +237,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Mobile finish-by booking UX: single appointments accept a plain business-local time on the appointment date or the next day, keep the original appointment start separate, and require fresh explicit risk consent after edits. Booking API, server-side risk enforcement and idempotency are unchanged.
 
 - Mobile group finish-by booking UX: the group reservation can use a readable local date and time rather than an ISO timestamp. The latest appointment anchors the timezone and the lower bound. Staff permissions, transactional checkout, dependent privacy and exact retry behavior are unchanged. Group rescheduling and physical devices are separate surfaces.
+
+- Web finish-by booking UX: single and group checkout use the displayed business timezone, including when the visitor is in another timezone. The server still receives an absolute instant and enforces booking and risk rules. Single-visit consent expires when its displayed forecast or attendee changes. Existing appointment dates and reschedule inputs are unaffected.

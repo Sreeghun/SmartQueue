@@ -3,8 +3,8 @@ import {randomUUID} from 'node:crypto';
 const base='http://127.0.0.1:8188/api/v1';
 const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 
-test.use({timezoneId:'Asia/Kolkata',trace:'off',screenshot:'off',video:'off'});
-test('real booking waits for explicit finish-by consent',async({page,playwright})=>{
+test.use({timezoneId:'America/Los_Angeles',trace:'off',screenshot:'off',video:'off'});
+test('real booking waits for explicit finish-by consent',async({page,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   test.setTimeout(60000);
   const apis=[];
@@ -68,6 +68,7 @@ test('real booking waits for explicit finish-by consent',async({page,playwright}
     await expect(confirm).toBeDisabled();
     await risk.check();
     await expect(confirm).toBeEnabled();
+    await page.screenshot({path:testInfo.outputPath('business-local-finish-by.png'),animations:'disabled'});
     // The changed deadline still carries risk, but the earlier acknowledgement no longer applies.
     await deadline.fill(localClock(35));
     await expect(dialog.getByText(/Deadline tight/)).toBeVisible();

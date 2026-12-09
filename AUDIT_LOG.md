@@ -480,3 +480,7 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 ### Mobile group local finish-by date and time
 - 57 mobile unit tests, ESLint, TypeScript and all three Expo exports passed. Three Chromium flows passed: real single appointment and group booking on isolated PostgreSQL, and a fixture demonstrating an unchanged confirmation body and idempotency key after a lost response. The group receipt stored the selected business-local time as the expected instant, and changing/cancelling one appointment retained the other.
 - No API, schema, access-control, production or physical-device changes.
+
+### Web checkout with business-local finish-by deadlines
+- 47 web unit tests, lint, typecheck and production-mode build passed. Four Chromium flows passed after rebuilding before starting the browser server; the first orchestration attempt started while Next was replacing its build manifests and was interrupted.
+- The real API and disposable PostgreSQL verified single and group checkout with a Los Angeles browser and different business timezones (Asia/Kolkata and UTC), exact persisted instants, one reservation per visit, and explicit risk consent. Group retry and advisory filter regressions also passed. No server, database schema, provider or production change.

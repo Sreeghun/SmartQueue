@@ -257,3 +257,5 @@ Owners and managers may explicitly opt in when issuing an offer; existing and ma
 - [ ] Private media anchored-read guard and explicit attestation/snapshot checks: focused unit tests passed; integrated PostgreSQL and pinned-environment checks pending. Production storage, real professional/business evidence, enforced MFA and recovery rollout remain open.
 
 Laptop acceptance: focused PostgreSQL and storage/session policy checks 39 passed, 1 skipped; Ruff and mypy (59 modules) passed; mobile 44 tests, lint, types, and Android/iOS/web exports passed. No native device or production activation. The integrated waitlist backend also passed a separate default-off / one opted-in replacement startup check on disposable PostgreSQL.
+
+Counter dispatch review is bound to the reviewed station, lane, token and version. Refresh blocks dispatch and drops stale options; missed responses can retry only an identical command with its original key. Production web build, lint and two Chrome checks passed, including out-of-order refresh, stale token, revoked access and retry. No backend dispatch or capacity changes.

@@ -13,30 +13,45 @@ type Station = {
 };
 type Available = {counters:{id:string}[];slots:{id:string;professional:string;starts_at:string}[];timezone:string};
 
+type Review = {station:string;session:string;token:string;version:number;data:Available|null};
+
+function matchesReview(review:Review,row:Station){
+  return row.id===review.station&&row.session_id===review.session&&row.session_status==="open"&&
+    !row.active&&row.next_token?.id===review.token&&row.next_token.version===review.version;
+}
+
 export function CounterWorkspace({session,tenant,onExpired}:{
   session:Session;tenant:Tenant;onExpired:()=>void;
 }){
   const [stations,setStations]=useState<Station[]|null>(null);
-  const [choices,setChoices]=useState<{station:string;session:string;data:Available}|null>(null);
+  const [choices,setChoices]=useState<Review|null>(null);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
+  const [refreshing,setRefreshing]=useState(false);
   const [asOf,setAsOf]=useState<number|null>(null);
   const updating=useRef(false);
+  const reading=useRef(false);
   const generation=useRef(0);
   const invalidate=useCallback(()=>{generation.current++;},[]);
   const key=useRef<{command:string;value:string}|null>(null);
   const refresh=useCallback(async(signal?:AbortSignal)=>{
     const epoch=++generation.current;
+    reading.current=true;
+    setRefreshing(true);
     try{
       const rows=await request<Station[]>(apiBase,"/queue/my-counters",{sessionRef:session.session_id,tenant:tenant.id,signal});
       if(signal?.aborted||epoch!==generation.current)return;
-      setStations(rows);setError("");setAsOf(Date.now());
+      setStations(rows);
+      setChoices(review=>review?.data&&!rows.some(row=>matchesReview(review,row))?{...review,data:null}:review);
+      setError("");setAsOf(Date.now());
     }catch(e){
       if(signal?.aborted||epoch!==generation.current)return;
       setStations(null);setChoices(null);setAsOf(null);
       setError(e instanceof Error?e.message:"Counter workspace is unavailable.");
       if(e instanceof ApiFailure&&e.status===401)onExpired();
+    }finally{
+      if(!signal?.aborted&&epoch===generation.current){reading.current=false;setRefreshing(false);}
     }
   },[session.session_id,tenant.id,onExpired]);
   useEffect(()=>{
@@ -48,7 +63,7 @@ export function CounterWorkspace({session,tenant,onExpired}:{
 
   async function perform(work:()=>Promise<string|void>, after:boolean){
     if(updating.current)return;
-    updating.current=true;generation.current++;setBusy(true);setError("");setNotice("");
+    updating.current=true;generation.current++;reading.current=false;setRefreshing(false);setBusy(true);setError("");setNotice("");
     try{
       const note=await work();
       if(after){setChoices(null);await refresh();}
@@ -65,21 +80,22 @@ export function CounterWorkspace({session,tenant,onExpired}:{
   const scope={tenant:tenant.id,sessionRef:session.session_id};
   const route=(id:string)=>"/queue/sessions/"+encodeURIComponent(id);
   function find(row:Station){
-    if(!row.session_id)return;
+    if(reading.current||updating.current||!row.session_id||row.session_status!=="open"||row.active||!row.next_token)return;
     const lane=row.session_id;
+    const {id:token,version}=row.next_token;
     void perform(async()=>{
       setChoices(null);
       const list=await request<Available>(apiBase,route(lane)+"/dispatch-options",scope);
-      setChoices({station:row.id,session:lane,data:list});
+      setChoices({station:row.id,session:lane,token,version,data:list});
     },false);
   }
   function call(event:FormEvent<HTMLFormElement>,row:Station){
     event.preventDefault();
     const reserve=new FormData(event.currentTarget).get("reserve");
-    if(!row.session_id||row.session_status!=="open"||!row.next_token||!choices||
-      choices.station!==row.id||choices.session!==row.session_id||!choices.data.slots.some(slot=>slot.id===reserve))return;
-    const path=route(row.session_id)+"/call-next";
-    const body={counter_id:row.id,slot_id:reserve,expected_token_id:row.next_token.id,expected_version:row.next_token.version};
+    if(reading.current||updating.current||!choices?.data||!matchesReview(choices,row)||!choices.data.counters.some(counter=>counter.id===row.id)||
+      !choices.data.slots.some(slot=>slot.id===reserve))return;
+    const path=route(choices.session)+"/call-next";
+    const body={counter_id:choices.station,slot_id:reserve,expected_token_id:choices.token,expected_version:choices.version};
     const command=JSON.stringify({path,body});
     if(key.current?.command!==command)key.current={command,value:crypto.randomUUID()};
     const idempotency=key.current.value;
@@ -108,12 +124,13 @@ export function CounterWorkspace({session,tenant,onExpired}:{
       <button className="sq-outline" disabled={busy} onClick={()=>void refresh()}>Refresh counters</button>
     </div>
     {error&&<p className="sq-error" role="alert">{error}</p>}
+    {choices?.data===null&&<p role="status">The reviewed queue token or counter changed. Find walk-in reserves again before calling.</p>}
     {notice&&<p className="sq-positive" role="status">{notice}</p>}
     {stations===null&&!error&&<p role="status">Loading your counters.</p>}
     {stations?.length===0&&<p role="status">No counters assigned to you for this business.</p>}
     {stations?.map(row=>{
       const active=row.active;
-      const configured=choices?.station===row.id&&choices.session===row.session_id?choices.data:null;
+      const configured=choices&&matchesReview(choices,row)?choices.data:null;
       return <section key={row.id} className="sq-panel sq-form" aria-label={row.name}>
         <div><p className="sq-kicker">{row.service}</p><h2>{row.name}</h2>
           <p>{row.waiting} waiting · {row.session_status==="open"?"Queue open":row.session_status==="paused"?"Queue paused":"No open queue"}</p></div>
@@ -127,17 +144,17 @@ export function CounterWorkspace({session,tenant,onExpired}:{
             </>:<button className="sq-primary" disabled={busy} onClick={()=>advance(row,"complete")}>Complete service</button>}
           </div></>:row.session_status==="open"&&row.next_token&&<>
             <p>Next: <strong>{tokenLabel(row.next_token.number)}</strong></p>
-            <button className="sq-outline" disabled={busy} onClick={()=>find(row)}>Find walk-in reserves</button>
+            <button className="sq-outline" disabled={busy||refreshing} onClick={()=>find(row)}>Find walk-in reserves</button>
             {configured&&(!configured.counters.some(c=>c.id===row.id)||!configured.slots.length
               ?<p>No eligible walk-in reserve for this counter right now.</p>
               :<form className="sq-form" onSubmit={event=>call(event,row)}>
-                <label>Walk-in reserve <select name="reserve" required disabled={busy}>
+                <label>Walk-in reserve <select name="reserve" required disabled={busy||refreshing}>
                   <option value="">Choose a reserve</option>
                   {configured.slots.map(slot=><option key={slot.id} value={slot.id}>
                     {slot.professional} / {formatTime(slot.starts_at,configured.timezone)}
                   </option>)}
                 </select></label>
-                <button className="sq-primary" disabled={busy}>Call {tokenLabel(row.next_token.number)}</button>
+                <button className="sq-primary" disabled={busy||refreshing}>Call {tokenLabel(row.next_token.number)}</button>
               </form>)}
           </>}
       </section>;

@@ -1,0 +1,33 @@
+const clockPattern = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
+export const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+export type PublishedHours = { timezone: string; rows: { weekday: number; opening: string; closing: string }[] };
+
+function record(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function zone(value: unknown): value is string {
+  if (typeof value !== "string" || !value) return false;
+  try { new Intl.DateTimeFormat("en-IN", { timeZone: value }); return true; } catch { return false; }
+}
+
+export function businessOpeningHours(data: unknown, expectedBusiness: string): PublishedHours | null {
+  const profile = record(data);
+  if (!profile || profile.id !== expectedBusiness || !zone(profile.timezone)) return null;
+  if (profile.opening_hours === undefined) return { timezone: profile.timezone, rows: [] };
+  if (!Array.isArray(profile.opening_hours) || profile.opening_hours.length > 7) return null;
+  const rows: PublishedHours["rows"] = [];
+  const seen = new Set<number>();
+  for (const raw of profile.opening_hours) {
+    const row = record(raw);
+    if (!row) return null;
+    const { weekday, opens_at, closes_at } = row;
+    if (typeof weekday !== "number" || !Number.isInteger(weekday) || weekday < 0 || weekday > 6 || seen.has(weekday) ||
+        typeof opens_at !== "string" || opens_at.length !== 5 || !clockPattern.test(opens_at) ||
+        typeof closes_at !== "string" || closes_at.length !== 5 || !clockPattern.test(closes_at) || opens_at >= closes_at) return null;
+    rows.push({ weekday, opening: opens_at, closing: closes_at });
+    seen.add(weekday);
+  }
+  return { timezone: profile.timezone, rows: rows.sort((a, b) => a.weekday - b.weekday) };
+}

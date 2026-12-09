@@ -468,3 +468,7 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 - PostgreSQL 17: upgrade to 0062, downgrade to 0061, upgrade and Alembic schema check passed. Nine focused tests passed, covering scope, validation, legacy writes, explicit removal, suspended tenants and unchanged published appointment availability. Ruff and mypy passed.
 - Node 24: 45 web unit tests, lint, types and the production-mode web build passed. Six Chromium checks passed, including owner publication/removal and guest readback against the real loopback API and test PostgreSQL.
 - No production use, native acceptance or remote push.
+
+### Expo public opening hours
+- Node 24: 53 mobile unit tests, lint, types and Expo export for Android, iOS and web passed. Three Chromium tests passed; the real-API test used disposable PostgreSQL and confirmed guest retrieval, manual retry after a synthetic 503, no writes and no blocked time picker.
+- No production access or physical device testing. No dependencies changed.

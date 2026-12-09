@@ -390,3 +390,6 @@ Added an advisory branch-specific option without changing the business-wide clos
 
 ## 2026-12-09: Advisory availability finish filter
 Verified shared timezone handling, rejecting ambiguous/invalid local times and unavailable or inconsistent forecast rows. Chrome verified filtering and clearing without writes on both desktop web and the phone-sized Expo web export. Web build and four fixture tests passed; mobile lint/types, 51 unit tests, Android/iOS/web exports and two browser tests passed. No API changes, device install, push or deployment.
+
+## 2026-12-09: Discovery ratings threshold
+Verified that hidden and unrated businesses cannot satisfy a threshold and eligible results are evaluated before the page limit. Five PostgreSQL/API tests passed on the disposable loopback database. Web/Expo builds and four headed Chrome cases passed, with 51 mobile unit tests. The initial Expo browser locator matched both an inactive Home card and the Explore result; scoping it to the visible navigation panel resolved the fixture issue without a product workaround. No schema, live data, push or deployment changes.

@@ -197,3 +197,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Single-branch recovery now offers explicitly assigned alternatives at other active branches of the same business, without changing or holding a booking. The local API consent flow and Chrome fixture passed; incident tracking and broader disruption policies remain open.
 
 - Web and Expo appointment selection now filter the currently loaded business/day by the conservative finish estimate. This is not a globally ranked finish search, a stored deadline, or a queue-priority change. Global wait and completion filters remain open.
+
+- Web and Expo discovery support an optional minimum verified business rating. Visible ratings are averaged before choosing the available result per business; unrated businesses remain visible without the filter. PostgreSQL and browser fixture checks passed.

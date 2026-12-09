@@ -26,7 +26,7 @@ from .service_capacity import allocation_allowed, effective_walk_in_frequency
 from .models import (
     AppointmentWaitlist, BusinessBranch, BusinessProfile, CounterAssignment, DependentProfile, LiveQueueSession, LiveQueueToken,
     Professional, RecurringSchedule, RescheduleProposal, ScheduleBooking, ScheduleBookingGroup,
-    ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, ServiceCounter, Tenant,
+    ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, ServiceCounter, Tenant, VerifiedRating,
 )
 from .recurring import NewRecurring, RecurringPolicy, RecurringView, ReviseRecurring, materialize
 from .schemas import MAX_SERVICE_PRICE_MINOR, ApiSchema, UtcTimestamp
@@ -440,6 +440,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                 service: Annotated[str | None, Query(max_length=80, pattern=r"^[^\x00]*$")] = None,
                 locality: Annotated[str | None, Query(max_length=200, pattern=r"^[^\x00]*$")] = None,
                 max_price_minor: Annotated[int | None, Query(ge=0, le=MAX_SERVICE_PRICE_MINOR)] = None,
+                min_rating: Annotated[int | None, Query(ge=1, le=5)] = None,
                 ) -> list[CatalogSlotView]:
         now = datetime.now(UTC)
         query = (select(ScheduleSlot).join(Tenant, Tenant.id == ScheduleSlot.tenant_id)
@@ -481,6 +482,12 @@ def install_schedule_routes(app: FastAPI) -> None:
             ))
         if max_price_minor is not None:
             query = query.where(Service.price_minor <= max_price_minor)
+        if min_rating is not None:
+            meets_rating = (select(VerifiedRating.tenant_id)
+                            .where(VerifiedRating.tenant_id == ScheduleSlot.tenant_id, ~VerifiedRating.hidden)
+                            .group_by(VerifiedRating.tenant_id).having(func.avg(VerifiedRating.stars) >= min_rating)
+                            .correlate(ScheduleSlot).exists())
+            query = query.where(meets_rating)
         if one_per_business:
             # PostgreSQL DISTINCT ON: earliest matching available interval for each business.
             ids = query.with_only_columns(ScheduleSlot.id, ScheduleSlot.tenant_id).distinct(

@@ -255,3 +255,6 @@ On explicitly enabled literal loopback `smartqueue_test` PostgreSQL, `GET /api/v
 
 ## Single-branch appointment recovery
 The staff recovery options GET accepts `cause=branch_closure`. It requires a branch on the original booking (otherwise 422 `BRANCH_NOT_ASSIGNED`) and excludes both that branch and unassigned or inactive alternatives. Same-day options at a different active branch in the same business remain eligible. The request does not record a closure, hold a slot, or change any booking. The existing proposal checks active assignment again, and the booking changes only after customer acceptance.
+
+## Verified rating discovery filter
+Optional `min_rating` (whole stars, 1 through 5) excludes businesses with no visible completed-visit ratings or whose exact, unrounded average is below the cutoff. It is evaluated before one-per-business selection and limit, combines with existing discovery filters, and does not publish individual reviews, edit ratings, or affect booking. Omit it to include unrated businesses.

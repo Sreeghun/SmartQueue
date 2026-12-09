@@ -314,3 +314,6 @@ The Reservations recovery dialog can search other active branches for the same s
 
 ## Phase 1: Finish-by filter in appointment selection
 Web and Expo customers can filter the loaded business/day by the later end of the finish estimate. It is an advisory view filter, not a booking deadline or priority claim. Strict lint, web production build/type checks, 51 mobile tests, all three Expo exports and six headed Chrome fixture checks passed. Global finish/wait filters and physical-device acceptance remain open.
+
+## Phase 1: Minimum verified business rating
+Web and Expo discovery filter by the unrounded average of visible completed-visit ratings before choosing results. Any rating includes unrated businesses. Verified five focused PostgreSQL/API tests, Ruff, mypy and drift; web production build, mobile lint/types and 51 tests, all three Expo exports, and four headed Chrome fixture checks. Physical-device testing and performance profiling for the optional query remain open.

@@ -20,6 +20,7 @@ import { BusinessArt, VisitCalendar } from "./visuals";
 import { BusinessDetails, RateVisit } from "./profile";
 import type { Session } from "../../lib/schedule-api";
 import { budgetParam, listedPrice, parseRupees } from "../../lib/service-price";
+import { minimumRatingParam, ratingChoices } from "../../../../packages/schedule-client/rating-filter";
 import { estimatedFinishCutoff, fitsEstimatedFinish } from "../../../../packages/schedule-client/finish-filter";
 
 const serviceParam=(filter:string)=>filter?"&service="+encodeURIComponent(filter):"";
@@ -33,8 +34,9 @@ export default function Book(){
   const [budget,setBudget]=useState<number|null>(null);
   const [detailBudget,setDetailBudget]=useState<number|null>(null);
   const [budgetError,setBudgetError]=useState("");
+  const [minimumRating,setMinimumRating]=useState(0);
   const catalogPath="/schedule/catalog?limit=100&one_per_business=true"+serviceParam(serviceFilter)+
-    (localityFilter?"&locality="+encodeURIComponent(localityFilter):"")+budgetParam(budget);
+    (localityFilter?"&locality="+encodeURIComponent(localityFilter):"")+budgetParam(budget)+minimumRatingParam(minimumRating);
   const [profileScope,setProfileScope]=useState<(ProfileBookingContext&{receivedAt:number;firstStart:number})|null>(null);
   const [profileNotice,setProfileNotice]=useState("");
   const contextRequest=useRef<AbortController|null>(null);
@@ -184,6 +186,14 @@ export default function Book(){
       <small id="catalog-budget-help">Only services with a listed price match a budget. No online payment.</small>
       {budgetError&&<p role="alert" className="sq-error">{budgetError}</p>}
     </form>
+    <div className="sq-form">
+      <label>Minimum business rating
+        <select value={minimumRating} onChange={e=>setMinimumRating(Number(e.target.value))} aria-describedby="rating-filter-help">
+          {ratingChoices.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+      </label>
+      <small id="rating-filter-help">Uses the average of visible ratings from completed visits.</small>
+    </div>
     <div className="sq-carousel" aria-label="Business categories">{categories.map(c=><button className="sq-pill" aria-pressed={category===c} key={c} onClick={()=>setCategory(c)}>{c}</button>)}</div>{error&&<p className="sq-error" role="alert">{error} · Showing last fetched data, if available.</p>}{visibleCatalog?.error&&<p className="sq-error" role="alert">{visibleCatalog.error}</p>}{!visibleCatalog?<p role="status">Loading available appointments…</p>:filtered.length===0?<div className="sq-empty"><CalendarDays size={32}/><h3>No published appointments found</h3><p>Try another search or ask a business to publish available slots.</p></div>:<div className="sq-results">{groups.map(group=>{const s=group[0];return <article className="sq-result wf-business" key={s.tenant_id}><BusinessArt category={s.category}/><div className="sq-result-body"><span className="sq-kicker">{s.category}</span><h3>{s.business}</h3><p>{serviceFilter?`Next available service: ${s.service}`:"Discover services, specialists and available dates."}</p>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<p>{s.service} · Listed price {listedPrice(s.price_minor)}</p>}<div className="sq-result-time"><CalendarDays size={17}/><span>Next published time<br/><strong>{formatTime(s.starts_at,s.timezone)}</strong></span></div><button className="sq-primary" onClick={()=>{contextRequest.current?.abort();setProfileScope(null);setProfileNotice("");setBusiness(s.tenant_id);setBusinessInfo(s);setDetailFilter(serviceFilter);setDetailBudget(budget);setBrowseDay(localDate(s.starts_at,s.timezone));setBrowseDays(calendarDays(localDate(new Date().toISOString(),s.timezone),366));setDetailSlots([]);setDetailError("Loading availability…");choose(null);dialog.current?.showModal();}}>Explore availability <ArrowUpRight size={16}/></button><Link className="sq-outline" href={`/business/${s.tenant_id}`} aria-label={`View profile for ${s.business}`}>Business profile</Link></div></article>;})}</div>}</section>
     <section id="my-bookings" className="sq-section"><div className="sq-section-head"><div><p className="sq-kicker">Your day</p><h2>My bookings</h2></div>{session&&<button className="sq-outline" onClick={()=>void refresh()}>Refresh</button>}</div>{checking?<p role="status">Checking your secure session…</p>:unavailable?<p role="status">Session service unavailable. Use the session retry above.</p>:logoutPending?<p>Complete sign out before signing in again.</p>:!session?<div className="sq-auth"><SignIn onSession={setSession}/></div>:bookings.length===0?<p>No appointments booked yet.</p>:<div className="sq-results">{bookings.map(b=><BookingCard key={b.id} booking={b} session={session} asOf={bookingSnapshot?.asOf??0} onReschedule={()=>{if(Date.parse(b.slot.starts_at)<=Date.now()){setNotice("This appointment can no longer be changed.");void refresh();return;}setChange({booking:b,sessionRef:session.session_id});}} onCancel={async()=>{if(!window.confirm("Cancel this appointment?"))return;try{await request(apiBase,`/schedule/bookings/${b.id}`,{method:"PATCH",sessionRef:session.session_id,body:{action:"cancel",expected_version:b.version}});await refresh();}catch(e){setError(e instanceof Error?e.message:"Could not cancel.");if(e instanceof ApiFailure&&e.status===401)expireSession(session.session_id);}}}/>)}</div>}
       {session&&!checking&&!unavailable&&!logoutPending&&<PrivateGroupReceipts key={"group-receipts:"+session.session_id} session={session}

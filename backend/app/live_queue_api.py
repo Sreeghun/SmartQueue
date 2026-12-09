@@ -46,11 +46,19 @@ class ChangeWaitingToken(ApiSchema):
     expected_version: int = Field(strict=True, ge=1)
 
 
+class PrioritizeWaitingToken(ChangeWaitingToken):
+    expected_head_id: UUID
+    expected_head_version: int = Field(strict=True, ge=1)
+    reason: Literal["accessibility_support", "service_recovery"]
+
+
 class WaitingTokenView(ApiSchema):
     id: UUID
     token_number: int
     status: str
     version: int
+    priority_pending: bool = False
+    priority_bypassed: bool = False
 
 
 class RejoinPolicyView(ApiSchema):
@@ -140,7 +148,8 @@ def allocate_waiting_token(db: Session, lane: LiveQueueSession, actor_id: UUID, 
                         .values(last_booking_token=Tenant.last_booking_token + 1)
                         .returning(Tenant.last_booking_token)).scalar_one()
     row = LiveQueueToken(id=uuid4(), tenant_id=tenant_id, session_id=session_id, issued_by=actor_id,
-                         token_number=number, queue_order=number, idempotency_key=key, status="waiting", version=1)
+                         token_number=number, queue_order=number, idempotency_key=key, status="waiting", version=1,
+                         priority_pending=False, priority_bypassed=False)
     db.add(row)
     detail: dict[str, object] = {"session_id": str(session_id)}
     if kiosk:
@@ -267,7 +276,8 @@ def install_live_queue_routes(app: FastAPI) -> None:
 
 
     def token_view(row: LiveQueueToken) -> WaitingTokenView:
-        return WaitingTokenView(id=row.id, token_number=row.token_number, status=row.status, version=row.version)
+        return WaitingTokenView(id=row.id, token_number=row.token_number, status=row.status, version=row.version,
+                                priority_pending=row.priority_pending, priority_bypassed=row.priority_bypassed)
 
     def session_for_token(db: Session, tenant_id: UUID, session_id: UUID) -> LiveQueueSession:
         row = db.scalar(select(LiveQueueSession).where(LiveQueueSession.id == session_id,
@@ -291,7 +301,8 @@ def install_live_queue_routes(app: FastAPI) -> None:
         session_for_token(db, tenant_id, session_id)
         query = select(LiveQueueToken).where(LiveQueueToken.tenant_id == tenant_id,
             LiveQueueToken.session_id == session_id, LiveQueueToken.status == "waiting")
-        return [token_view(row) for row in db.scalars(query.order_by(LiveQueueToken.queue_order, LiveQueueToken.token_number).limit(100))]
+        return [token_view(row) for row in db.scalars(query.order_by(
+            LiveQueueToken.priority_pending.desc(), LiveQueueToken.queue_order, LiveQueueToken.token_number).limit(100))]
 
     @app.get("/api/v1/queue/sessions/{session_id}/skipped-tokens", responses=SERVICE_ERRORS)
     def skipped_walk_ins(session_id: UUID, user_id: Principal, db: Database,
@@ -311,6 +322,44 @@ def install_live_queue_routes(app: FastAPI) -> None:
         return [MissedTokenView(**token_view(row).model_dump(), rejoin_block=rejoin_block(
             row, policy, now, active=active,
         )) for row in rows]
+
+    @app.patch("/api/v1/queue/sessions/{session_id}/tokens/{token_id}/priority", responses=SERVICE_ERRORS)
+    def prioritize_waiting_token(session_id: UUID, token_id: UUID, payload: PrioritizeWaitingToken,
+                                 user_id: Principal, db: Database, tenant_id: TenantSelector,
+                                 response: Response) -> WaitingTokenView:
+        # Manager authorization takes the same tenant lock as dispatch, issue and rejoin.
+        authorize(db, tenant_id, user_id, write=True)
+        response.headers["Cache-Control"] = "private, no-store"
+        lane = session_for_token(db, tenant_id, session_id)
+        require_queue_service(db, tenant_id, lane.service_id)
+        tenant = db.get(Tenant, tenant_id)
+        if tenant is None:
+            raise unavailable()
+        if lane.status != "open" or lane.business_date != datetime.now(UTC).astimezone(ZoneInfo(tenant.timezone)).date():
+            raise ApiError(409, "QUEUE_NOT_DISPATCHABLE", "Priority requires today's open service queue.")
+        waiting = select(LiveQueueToken).where(LiveQueueToken.tenant_id == tenant_id,
+            LiveQueueToken.session_id == session_id, LiveQueueToken.status == "waiting")
+        target = db.scalar(waiting.where(LiveQueueToken.id == token_id).with_for_update())
+        if target is None:
+            raise unavailable()
+        head = db.scalar(waiting.order_by(LiveQueueToken.priority_pending.desc(),
+            LiveQueueToken.queue_order, LiveQueueToken.token_number).limit(1).with_for_update())
+        if head is None or (head.id, head.version, target.version) != (
+                payload.expected_head_id, payload.expected_head_version, payload.expected_version):
+            raise ApiError(409, "QUEUE_CHANGED", "Refresh the waiting list before reviewing priority.")
+        if head.id == target.id or head.priority_pending or head.priority_bypassed:
+            raise ApiError(409, "PRIORITY_UNAVAILABLE", "The next waiting ticket is protected from another bypass.")
+        head.priority_bypassed = True
+        head.version += 1
+        target.priority_pending = True
+        target.version += 1
+        audit(db, tenant_id, user_id, "waiting_token_prioritized", target.id, {
+            "session_id": str(session_id), "bypassed_token_id": str(head.id), "reason": payload.reason,
+            "target_version": target.version, "head_version": head.version,
+        })
+        result = token_view(target)
+        db.commit()
+        return result
 
     @app.patch("/api/v1/queue/sessions/{session_id}/tokens/{token_id}/rejoin", responses=SERVICE_ERRORS)
     def rejoin_walk_in(session_id: UUID, token_id: UUID, payload: ChangeWaitingToken,
@@ -382,6 +431,7 @@ def install_live_queue_routes(app: FastAPI) -> None:
         if row.version != payload.expected_version or row.status != "waiting":
             raise ApiError(409, "TOKEN_CHANGED", "This waiting token has changed. Refresh before retrying.")
         row.status = "cancelled"
+        row.priority_pending = False
         row.version += 1
         row.cancelled_at = datetime.now(UTC)
         audit(db, tenant_id, user_id, "waiting_token_cancelled", row.id, {"session_id": str(session_id)})

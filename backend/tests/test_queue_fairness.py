@@ -47,7 +47,7 @@ def test_queue_aging_is_scoped_read_only_and_honest_after_rejoin(schedule_client
     assert body["fifo_head_wait_minutes"] == 22
     assert body["fifo_head_rejoined"] is False
     assert set(body) == {"business_date", "status", "as_of", "waiting_count", "oldest_issued_minutes",
-                         "fifo_head_wait_minutes", "fifo_head_rejoined", "dispatch_guidance"}
+                         "fifo_head_wait_minutes", "fifo_head_rejoined", "next_is_priority", "dispatch_guidance"}
     assert body["dispatch_guidance"] == {"state": "no_free_staffed_counter", "earliest_reserve_at": None}
     assert [row["id"] for row in c.get(url + "/tokens", headers=owner).json()] == ids_in_order
     with Session(c.app.state.engine) as db, db.begin():

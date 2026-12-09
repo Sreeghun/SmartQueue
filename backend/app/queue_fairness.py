@@ -21,6 +21,7 @@ class QueueFairness(ApiSchema):
     oldest_issued_minutes: int | None
     fifo_head_wait_minutes: int | None
     fifo_head_rejoined: bool
+    next_is_priority: bool
     dispatch_guidance: DispatchGuidance
 
 
@@ -31,19 +32,20 @@ def queue_fairness(db: Session, tenant_id: UUID, session_id: UUID) -> QueueFairn
     token = LiveQueueToken
     # Fetch at most one queue's bounded waiting set in FIFO order. The lateral
     # snapshot binds the lane status/date and its waiting tokens to the same read.
-    waiting = select(token.created_at, token.queue_order, token.token_number, token.rejoined_at).where(
+    waiting = select(token.created_at, token.queue_order, token.token_number, token.rejoined_at,
+                     token.priority_pending).where(
         token.tenant_id == lane.tenant_id, token.session_id == lane.id, token.status == "waiting",
-    ).order_by(token.queue_order, token.token_number).limit(101).correlate(lane).lateral()
+    ).order_by(token.priority_pending.desc(), token.queue_order, token.token_number).limit(101).correlate(lane).lateral()
     rows = db.execute(select(
         lane.business_date, lane.status, Tenant.timezone, lane.service_id,
-        waiting.c.created_at, waiting.c.queue_order, waiting.c.token_number, waiting.c.rejoined_at,
+        waiting.c.created_at, waiting.c.queue_order, waiting.c.token_number, waiting.c.rejoined_at, waiting.c.priority_pending,
     ).select_from(lane).join(Tenant, Tenant.id == lane.tenant_id).outerjoin(waiting, true()).where(
         lane.id == session_id, lane.tenant_id == tenant_id, Tenant.status == "active",
-    ).order_by(waiting.c.queue_order, waiting.c.token_number)).all()
+    ).order_by(waiting.c.priority_pending.desc(), waiting.c.queue_order, waiting.c.token_number)).all()
     if not rows:
         raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
     now = datetime.now(UTC)
-    business_date, status, zone, service_id, head_issued, head_order, head_number, head_rejoined_at = rows[0]
+    business_date, status, zone, service_id, head_issued, head_order, head_number, head_rejoined_at, priority = rows[0]
     tz = ZoneInfo(zone)
     if business_date != now.astimezone(tz).date():
         raise ApiError(409, "QUEUE_DAY_CHANGED", "Queue aging is only available for today's business date.")
@@ -67,5 +69,6 @@ def queue_fairness(db: Session, tenant_id: UUID, session_id: UUID) -> QueueFairn
         "oldest_issued_minutes": minutes_since(min(issued)) if issued else None,
         "fifo_head_wait_minutes": minutes_since(wait_started_at) if wait_started_at is not None else None,
         "fifo_head_rejoined": head_rejoined,
+        "next_is_priority": bool(priority),
         "dispatch_guidance": guidance,
     })

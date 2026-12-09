@@ -98,7 +98,7 @@ def test_staff_waiting_tokens_are_retry_safe_and_preserve_reservations(schedule_
     waiting = c.get(tokens, headers=owner).json()
     numbers = [row["token_number"] for row in waiting]
     assert numbers == sorted(numbers) and len(numbers) == 5
-    assert set(waiting[0]) == {"id", "token_number", "status", "version"}
+    assert set(waiting[0]) == {"id", "token_number", "status", "version", "priority_pending", "priority_bypassed"}
     blocked = c.patch(lane_path, headers=owner, json={"action": "close", "expected_version": 1})
     assert blocked.status_code == 409 and blocked.json()["code"] == "QUEUE_HAS_WAITING_TOKENS"
 

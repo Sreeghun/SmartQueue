@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Identity, Index, String, UniqueConstraint, func, text
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Identity, Index, String, UniqueConstraint, false, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -661,6 +661,9 @@ class LiveQueueToken(CreatedAt, Base):
         CheckConstraint("(status = 'cancelled') = (cancelled_at IS NOT NULL)", name="ck_live_queue_token_cancelled_at"),
         Index("ix_live_queue_token_waiting", "tenant_id", "session_id", "queue_order", "token_number",
               postgresql_where=text("status = 'waiting'")),
+        CheckConstraint("NOT priority_pending OR status = 'waiting'", name="ck_live_queue_pending_priority"),
+        Index("uq_live_queue_pending_priority", "tenant_id", "session_id", unique=True,
+              postgresql_where=text("priority_pending")),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column()
@@ -675,6 +678,8 @@ class LiveQueueToken(CreatedAt, Base):
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     skipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     rejoined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    priority_pending: Mapped[bool] = mapped_column(server_default=false())
+    priority_bypassed: Mapped[bool] = mapped_column(server_default=false())
 
 
 class BusinessMedia(CreatedAt, Base):

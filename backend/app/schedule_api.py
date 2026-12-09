@@ -1026,7 +1026,8 @@ def install_schedule_routes(app: FastAPI) -> None:
             raise error(409, "COUNTER_BUSY", "Finish or cancel the active counter token first.")
         token = db.scalar(select(LiveQueueToken).where(LiveQueueToken.tenant_id == tenant_id,
             LiveQueueToken.session_id == session_id, LiveQueueToken.status == "waiting")
-            .order_by(LiveQueueToken.queue_order, LiveQueueToken.token_number).limit(1))
+            .order_by(LiveQueueToken.priority_pending.desc(), LiveQueueToken.queue_order,
+                      LiveQueueToken.token_number).limit(1))
         if token is None or token.id != payload.expected_token_id or token.version != payload.expected_version:
             raise error(409, "QUEUE_CHANGED", "Refresh the waiting list before calling the next token.")
         slot = get_slot(db, payload.slot_id, tenant_id)
@@ -1057,6 +1058,7 @@ def install_schedule_routes(app: FastAPI) -> None:
             b.status = "checked_in"
             b.version += 1
         token.status = "called"
+        token.priority_pending = False
         token.version += 1
         db.flush()
         db.add(ScheduleEvent(tenant_id=tenant_id, actor_id=user_id, booking_id=b.id,

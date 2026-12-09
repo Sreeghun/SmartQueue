@@ -99,7 +99,8 @@ def install_counter_routes(app: FastAPI) -> None:
         # Keep projections and assignment checks in the same read statement. Never load customer fields.
         queued = (LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == LiveQueueSession.id,
                   LiveQueueToken.status == "waiting")
-        first = select(LiveQueueToken.id).where(*queued).order_by(LiveQueueToken.queue_order, LiveQueueToken.token_number).limit(1)
+        first = select(LiveQueueToken.id).where(*queued).order_by(
+            LiveQueueToken.priority_pending.desc(), LiveQueueToken.queue_order, LiveQueueToken.token_number).limit(1)
         total = select(func.count()).select_from(LiveQueueToken).where(*queued)
         statement = select(ServiceCounter.id, ServiceCounter.name, Service.name.label("service_name"),
             LiveQueueSession.id.label("session_id"), LiveQueueSession.status.label("session_status"),

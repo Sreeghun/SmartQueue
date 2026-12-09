@@ -3,7 +3,8 @@ import {randomUUID} from 'node:crypto';
 const base='http://127.0.0.1:8188/api/v1';
 const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 
-test('real staff proposal moves the booking only after customer consent',async({page,playwright},testInfo)=>{
+for(const entry of ["reservations","calendar"]){
+test('real '+entry+' proposal moves the booking only after customer consent',async({page,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   test.setTimeout(60000);
   const apis=[];
@@ -49,16 +50,26 @@ test('real staff proposal moves the booking only after customer consent',async({
         {method:request.method(),headers,...(body?{data:body}:{}),maxRedirects:0});
       await route.fulfill({status:reply.status(),contentType:'application/json',body:await reply.body()});
     });
-    await page.goto('/operations?tab=reservations');
-    await page.getByRole('button',{name:'Propose a new time'}).click();
+    await page.goto('/operations?tab='+entry);
+    if(entry==="calendar"){
+      const calendar=page.getByRole('region',{name:'Appointment calendar'});
+      await calendar.getByRole('button',{name:'Day grid'}).click();
+      await calendar.getByRole('button',{name:'Next day'}).click();
+      const source=calendar.getByRole('button',{name:/Select .*Consultation/});
+      await source.click();
+      await calendar.getByRole('button',{name:'Review replacement'}).click();
+    }else await page.getByRole('button',{name:'Propose a new time'}).click();
     const dialog=page.getByRole('dialog',{name:'Propose a new time'});
-    await dialog.getByRole('button',{name:/QA stylist/}).click();
+    if(entry==="calendar"){
+      await expect(dialog.getByText(/Calendar move/)).toBeVisible();
+      await expect(dialog.getByRole('button',{name:/QA stylist/})).toHaveAttribute('aria-pressed','true');
+    }else await dialog.getByRole('button',{name:/QA stylist/}).click();
     const send=dialog.getByRole('button',{name:'Send proposal to customer'});
     await expect(send).toBeDisabled();
     await dialog.getByRole('button',{name:'Review selection'}).click();
     await expect(send).toBeEnabled();
     expect(await call(customer.api,'/schedule/reschedule-proposals','GET',customer.auth)).toEqual([]);
-    await page.screenshot({path:testInfo.outputPath('calendar-proposal.png'),animations:'disabled'});
+    await page.screenshot({path:testInfo.outputPath(entry+'-proposal.png'),animations:'disabled'});
     await send.click();
     await expect(page.getByText('The original booking stays confirmed until the customer accepts.',{exact:false})).toBeVisible();
     expect((await customerBookings()).find(x=>x.id===booking.id)?.status).toBe('confirmed');
@@ -74,3 +85,4 @@ test('real staff proposal moves the booking only after customer consent',async({
     expect(after.filter(x=>x.status==='confirmed').map(x=>x.slot.id)).toEqual([replacement.id]);
   }finally{await Promise.all(apis.map(api=>api.dispose()));}
 });
+}

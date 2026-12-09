@@ -1,19 +1,25 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useState } from "react";
-import { formatTime, localDate } from "../../lib/schedule-api";
-import type { Slot } from "../../lib/schedule-api";
+import { useRef, useState } from "react";
+import { formatTime, localDate, tokenLabel } from "../../lib/schedule-api";
+import type { Booking, Session, Slot, Tenant } from "../../lib/schedule-api";
 import styles from "./calendar.module.css";
-import {calendarIntervals, intervalState, shiftCalendarDay, timeBand} from "./calendar-grid-model";
+import {businessDay, calendarIntervals, intervalState, shiftCalendarDay, timeBand} from "./calendar-grid-model";
+import {calendarMoveHint,moveSource} from "./calendar-move-model";
+import type {MoveSource} from "./calendar-move-model";
+import {currentRecoveryBooking} from "./recovery-proposal-selection";
+import type {RecoveryProposalSelection} from "./recovery-proposal-selection";
+import {ProposalDialog} from "./reschedule-proposal";
 
 function label(date: string, options: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat("en-IN", { ...options, timeZone: "UTC" })
     .format(new Date(`${date}T12:00:00Z`));
 }
 
-export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded, offset, onDayChange, onPageChange, onReserve }: {
+export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded, offset, onDayChange, onPageChange, onReserve, bookings, asOf, tenant, session, onExpired }: {
   slots: Slot[];
+  bookings: Booking[]; asOf: number; tenant: Tenant; session: Session; onExpired: () => void;
   selectedDate: string;
   timezone: string;
   busy: boolean;
@@ -29,6 +35,23 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
   const [view,setView]=useState<"week"|"day">("week");
   const dates = Array.from({ length: 7 }, (_, index) => shiftCalendarDay(firstDate, index));
   const daySlots = loaded?calendarIntervals(slots,selectedDate,timezone,capacity):[];
+  const [source,setSource]=useState<MoveSource|null>(null);
+  const [proposal,setProposal]=useState<RecoveryProposalSelection|null>(null);
+  const [notice,setNotice]=useState("");
+  const drag=useRef<MoveSource|null>(null);
+  const scope={tenant,session};
+  const active=moveSource(source,scope,bookings,asOf);
+  const displayed=loaded?bookings.filter(row=>moveSource(row,scope,bookings,asOf)
+    &&businessDay(row.slot.starts_at,timezone)===selectedDate):[];
+  const proposalBooking=proposal&&loaded&&!busy
+    ?currentRecoveryBooking(proposal,{...scope,bookings},Math.max(proposal.receivedAt,asOf)):null;
+
+  function chooseSlot(slot:Slot,origin:MoveSource|null,now:number) {
+    if(busy||!loaded||slots.filter(row=>row.id===slot.id).length!==1)return;
+    const hint=calendarMoveHint(origin,scope,bookings,slot,selectedDate,now);
+    if(hint){setProposal(hint);setNotice("");}
+    else setNotice("That interval can’t replace this booking. Select a fresh time for the same service.");
+  }
 
   function moveWeek(days: number) {
     const next = shiftCalendarDay(firstDate, days);
@@ -86,9 +109,46 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
         </select>
       </label>
     </div>
+    {(displayed.length>0||active||source)&&<section className={styles.moves} aria-label="Calendar moves">
+      <h3>Propose a calendar move</h3>
+      <p>Drag a confirmed appointment onto a compatible time, or select it and choose a replacement. The customer must accept before anything moves.</p>
+      {displayed.map(row=><div key={row.id} className={styles.moveSource}>
+        <span className={styles.moveGrip} data-testid="calendar-move-grip" draggable={!busy}
+        onDragStart={event=>{
+          if(busy)return;
+          const choice={id:row.id,version:row.version};
+          drag.current=choice;setSource(choice);setNotice("");
+          event.dataTransfer.setData("application/x-winterfell-calendar-move","preview");
+          event.dataTransfer.setData("text/plain","WINTERFELL preview");
+          event.dataTransfer.effectAllowed="copy";
+        }}
+        onDragEnd={()=>{drag.current=null;}}>Drag</span>
+        <button type="button" className="sq-outline" disabled={busy} aria-pressed={active?.id===row.id}
+          onClick={()=>{setSource({id:row.id,version:row.version});setNotice("");}}>
+          Select {tokenLabel(row.token_number)} · {row.slot.service} · {formatTime(row.slot.starts_at,timezone)}
+        </button>
+      </div>)}
+      {active&&<p role="status">Selected {tokenLabel(active.token_number)}. Choose a replacement below or load another date.</p>}
+      {source&&!active&&<p role="status">That booking changed or expired. Select it again if it is still eligible.</p>}
+      {source&&<button type="button" className="sq-outline" onClick={()=>{setSource(null);setNotice("");}}>Clear move selection</button>}
+    </section>}
+    {notice&&<p role="status">{notice}</p>}
     {!loaded ? <p role="status" className={styles.empty}>Loading selected date or availability unavailable. Use Refresh if needed.</p> : !daySlots.length
       ? <p className={styles.empty}>No loaded intervals for this date and capacity filter.</p>
-      : <div className={styles.grid} role="list" aria-label="Loaded intervals">{daySlots.map(slot => <article key={slot.id} role="listitem" className={styles.interval}>
+      : <div className={styles.grid} role="list" aria-label="Loaded intervals">{daySlots.map(slot => {
+        const hint=calendarMoveHint(source,scope,bookings,slot,selectedDate,asOf);
+        return <article key={slot.id} role="listitem" className={styles.interval}
+          data-move-target={Boolean(hint)&&!busy}
+          onDragOver={event=>{
+            if(!busy&&drag.current&&calendarMoveHint(drag.current,scope,bookings,slot,selectedDate,asOf)){
+              event.preventDefault();event.dataTransfer.dropEffect="copy";
+            }
+          }}
+          onDrop={event=>{
+            if(!drag.current)return;
+            event.preventDefault();
+            const origin=drag.current;drag.current=null;chooseSlot(slot,origin,Date.now());
+          }}>
         <div className={styles.time}>{timeBand(slot.starts_at,timezone)}</div>
         <div>
           <strong>{slot.professional} · {slot.service}</strong>
@@ -99,7 +159,15 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
         <button type="button" className="sq-outline" disabled={!slot.available || busy} onClick={() => onReserve(slot)}>
           {slot.available ? "Reserve at reception" : "Unavailable"}
         </button>
-      </article>)}</div>}
+        {hint&&!busy&&<button type="button" className="sq-outline" onClick={()=>chooseSlot(slot,source,Date.now())}>
+          Review replacement
+        </button>}
+      </article>;})}</div>}
+    {proposal&&proposalBooking&&<ProposalDialog key={proposal.bookingId+":"+proposal.receivedAt}
+      booking={proposalBooking} tenant={tenant.id} session={session} recovery={proposal} calendarMove
+      disabled={busy} onExpired={onExpired} onClose={()=>setProposal(null)} onSent={()=>{
+        setProposal(null);setSource(null);setNotice("Proposal sent. The original booking stays confirmed until the customer accepts.");
+      }}/>}
     <div className={styles.pager}><button className="sq-outline" type="button" disabled={!loaded||offset===0} onClick={()=>onPageChange(Math.max(0,offset-100))}>Previous intervals</button><small>Page {Math.floor(offset/100)+1} · capacity filter applies to this page</small><button className="sq-outline" type="button" disabled={!loaded||slots.length<100||offset>=5000} onClick={()=>onPageChange(offset+100)}>Next intervals</button></div>
   </section>;
 }

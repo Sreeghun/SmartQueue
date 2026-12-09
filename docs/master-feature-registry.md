@@ -117,3 +117,5 @@ Test-only business verification decisions (0045): private reason-coded approval 
 Private test reviewer workspace: opted-in local reviewers can list eligible requests and record one reason-coded outcome with explicit confirmation. Authorization remains server-side; the UI clears prior data on lost access or session change and does not retry unconfirmed writes. Production builds do not show the test workspace. No real evidence, public badge or production permission changes.
 
 Synthetic verification evidence (0046): private fixture owner intake and reviewer read; new test approvals require a saved reference. The loopback UI accepts a made-up registry reference only. No files, external registry validation, real documents or production changes.
+
+Calendar moves now open the existing customer-consented proposal flow from the business calendar by drag/drop or button selection. Only the same service in an available published appointment interval can be considered. The current slot remains confirmed and the target is not held. Availability is checked before sending and the backend checks again at acceptance. Native phone acceptance remains open.

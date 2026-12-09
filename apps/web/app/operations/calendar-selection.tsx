@@ -7,14 +7,14 @@ import styles from "./calendar-selection.module.css";
 
 /** Standalone preview only. The integration owner must supply server-validated candidates
  * and handle proposal submission separately; this component never writes. */
-export function CalendarSelectionPreview({source,candidates,disabled,onReview}:{
+export function CalendarSelectionPreview({source,candidates,disabled,onReview,initialCandidateId}:{
   source:CalendarSource;candidates:CalendarCandidate[];disabled:boolean;
-  onReview:(selection:CalendarSelection|null)=>void;
+  onReview:(selection:CalendarSelection|null)=>void;initialCandidateId?:string;
 }){
   const heading=useId();
   const instructions=useId();
   const localDrag=useRef<string|null>(null);
-  const [selection,setSelection]=useState<CalendarSelection|null>(null);
+  const [selection,setSelection]=useState<CalendarSelection|null>(()=>initialCandidateId?selectCalendarCandidate(source,candidates,initialCandidateId):null);
   const [reviewed,setReviewed]=useState<CalendarSelection|null>(null);
   const candidate=currentCalendarCandidate(source,candidates,selection);
   const accepted=currentCalendarCandidate(source,candidates,reviewed);

@@ -66,3 +66,5 @@ My bookings offers a five-minute QR and selectable text code for the current bus
 ## Group appointments
 
 Web booking and mobile Explore let a signed-in customer collect two to five appointments from one business and choose the attendee for each time. The review shows each service and location, estimated group finish with buffers, and any finish-by risk. Confirmation applies to the entire selection. Private receipts are available under My bookings on web and My Token on mobile. Existing appointment controls change one appointment at a time.
+
+The Appointment Calendar shows eligible confirmed customer bookings on the loaded date. Staff can drag a booking onto a compatible time or select the booking and choose a replacement using buttons. The chooser persists across loaded dates for keyboard/touch use. The target opens a separate proposal review (no change or hold); only explicit customer acceptance can move the appointment.

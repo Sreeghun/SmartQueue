@@ -67,3 +67,11 @@
 .days small{overflow-wrap:anywhere}
 @media(max-width:620px){.interval{grid-template-columns:minmax(0,1fr);gap:.5rem}.interval button{justify-self:start}.days button{min-height:4.8rem}.days small{font-size:.62rem}.calendar{padding:.75rem}}
 @media(prefers-reduced-motion:reduce){.calendar *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+.moves{border:1px solid var(--sq-line);border-radius:16px;background:var(--sq-surface);padding:1rem;display:flex;flex-wrap:wrap;gap:.6rem;margin:.85rem 0;align-items:center}
+.moves h3,.moves p{width:100%;margin:0}.moves h3{font-size:1.04rem;font-weight:700}
+.moves p{color:var(--sq-muted);font-size:.88rem}.moves button{max-width:100%;white-space:normal;text-align:left}
+.moves button[aria-pressed="true"],.interval[data-move-target="true"]{border-color:var(--sq-accent)}
+.moveSource{display:flex;align-items:center;gap:.4rem;max-width:100%}
+.moveGrip{cursor:grab;user-select:none;color:var(--sq-muted);font-size:.78rem;border:1px dashed var(--sq-line);border-radius:8px;padding:.7rem .45rem}
+.moveGrip:active{cursor:grabbing}

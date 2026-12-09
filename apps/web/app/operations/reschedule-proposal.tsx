@@ -32,9 +32,9 @@ export function RescheduleProposalAction({booking,tenant,session,disabled,onExpi
   </>;
 }
 
-function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,recovery,disabled}:{
+export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,recovery,disabled,calendarMove=false}:{
   booking:Booking;tenant:string;session:Session;onClose:()=>void;onExpired:()=>void;onSent:(proposal:Proposal)=>void;
-  recovery?:RecoveryProposalSelection|null;disabled:boolean;
+  recovery?:RecoveryProposalSelection|null;disabled:boolean;calendarMove?:boolean;
 }){
   const current=booking.slot;
   const [today]=useState(()=>localDate(new Date().toISOString(),current.timezone));
@@ -152,7 +152,7 @@ function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,recover
       <h2 id="wf-propose-heading">Propose a new time</h2>
       <p>{tokenLabel(booking.token_number)} · {current.service} · {formatTime(current.starts_at,current.timezone)}</p>
       <p>Only the customer can accept this proposal. Their current booking stays confirmed. The new time is not held and will be checked again when they accept.</p>
-      {recovery&&<p>Recovery suggestion · Review the freshly checked replacement before sending. No appointment has moved.</p>}
+      {recovery&&<p>{calendarMove?"Calendar move · Review the freshly checked replacement before sending. No appointment has moved.":"Recovery suggestion · Review the freshly checked replacement before sending. No appointment has moved."}</p>}
       {expired&&<p role="alert" className="sq-error">Recovery suggestion expired or changed. Close this proposal and check alternatives again.</p>}
       <form className="sq-form" onSubmit={event=>{event.preventDefault();void submit();}}>
         <label>New appointment date ({current.timezone})<input type="date" min={today} required value={day} disabled={busy||Boolean(recovery)||disabled}
@@ -164,7 +164,7 @@ function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,recover
         </>}
         {loaded&&!loaded.error&&loaded.slots.length===0&&<p>{recovery?"The suggested replacement is no longer available. Close and check alternatives again.":"No available times for this service on that date. Choose another date."}</p>}
         {loaded&&loaded.slots.length>0&&<CalendarSelectionPreview key={JSON.stringify([day,revision])}
-          source={source} candidates={candidates} disabled={busy||disabled||expired} onReview={next=>{setSelection(next);setError("");}}/>}
+          source={source} candidates={candidates} initialCandidateId={calendarMove?recovery?.slotId:undefined} disabled={busy||disabled||expired} onReview={next=>{setSelection(next);setError("");}}/>}
         {error&&<p role="alert" className="sq-error">{error}</p>}
         <button type="submit" className="sq-primary" disabled={busy||disabled||expired||!selected}>{busy?"Sending...":"Send proposal to customer"}</button>
         <button type="button" className="sq-outline" disabled={busy} onClick={onClose}>Cancel proposal</button>

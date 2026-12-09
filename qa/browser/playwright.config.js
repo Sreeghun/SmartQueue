@@ -5,6 +5,7 @@ const host = '127.0.0.1';
 const port = 3198;
 const baseURL = `http://${host}:${port}`;
 const galleryUi = process.env.SMARTQUEUE_TEST_GALLERY_UI === '1';
+const purgeUi = process.env.SMARTQUEUE_TEST_PURGE_UI === '1';
 const webDirectory = process.env.SMARTQUEUE_WEB_DIRECTORY
   ?? fileURLToPath(new URL('../../apps/web', import.meta.url));
 
@@ -19,8 +20,11 @@ export default defineConfig({
       ? { launchOptions: { slowMo: 1100 } } : {}),
   },
   webServer: {
-    command: `npm run ${galleryUi ? "dev" : "start"} -- --hostname ${host} --port ${port}`,
-    ...(galleryUi ? { env: { NEXT_PUBLIC_SMARTQUEUE_ENABLE_TEST_MEDIA_GALLERY: "true" } } : {}),
+    command: `npm run ${galleryUi || purgeUi ? "dev" : "start"} -- --hostname ${host} --port ${port}`,
+    env: {
+      ...(galleryUi ? { NEXT_PUBLIC_SMARTQUEUE_ENABLE_TEST_MEDIA_GALLERY: "true" } : {}),
+      ...(purgeUi ? { NEXT_PUBLIC_SMARTQUEUE_ENABLE_TEST_MEDIA_PURGE: "true" } : {}),
+    },
     cwd: webDirectory,
     url: baseURL,
     timeout: 60_000,

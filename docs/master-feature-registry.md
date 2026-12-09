@@ -128,3 +128,9 @@ Withdrawn-photo byte purge (0049, local POSIX test only): exact verified origina
 and derivative can be deleted after explicit owner confirmation. Durable
 intent and completion support safe retry and preserved review/audit history.
 Production lifecycle and quota accounting remain open.
+
+The local owner UI now confirms test purge and shows the durable completion
+receipt again after navigation or refresh. A storage failure requires checking
+status before an explicit retry. The browser flow is verified with synthetic
+fixtures; the real destructive operation remains confined to disposable POSIX
+backend tests.

@@ -48,3 +48,7 @@ with `NEXT_PUBLIC_SMARTQUEUE_ENABLE_TEST_MEDIA_GALLERY=true`,
 `SMARTQUEUE_TEST_GALLERY_API_ORIGIN=http://127.0.0.1:8188` (match the API's loopback
 port). The opt-in development proxy forwards only public profile, catalog and gallery
 routes; it is not a production or owner-management proxy.
+
+Owner test purge UI fixtures: `SMARTQUEUE_TEST_PURGE_UI=1 npx playwright test test-media-purge.spec.js`.
+The UI requires an explicit development opt-in, a loopback site and API, and
+a successful owner-only status request from the POSIX disposable backend.

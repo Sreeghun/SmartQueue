@@ -36,6 +36,11 @@ class Confirmation(ApiSchema):
         return value
 
 
+class PurgeStatus(ApiSchema):
+    status: Literal["ready", "pending", "complete"]
+    completed_at: datetime | None
+
+
 class PurgeView(ApiSchema):
     media_id: UUID
     completed_at: datetime
@@ -124,15 +129,37 @@ def install_test_purge_route(app: FastAPI) -> None:
         ) if receipt else None
         return original, output
 
-    @app.post("/api/v1/business-media/{media_id}/test-purge", include_in_schema=False)
-    def purge(media_id: UUID, payload: Confirmation, response: Response, user_id: Principal,
-              db: Database, tenant_id: TenantSelector) -> PurgeView:
+    def guard(db: Session) -> None:
         bind = db.get_bind()
         if (os.name != "posix" or os.environ.get("SMARTQUEUE_ENV") != "test"
                 or os.environ.get("SMARTQUEUE_ENABLE_TEST_MEDIA_PURGE") != "true"
                 or not isinstance(bind, Engine) or bind.url.drivername != "postgresql+psycopg"
                 or bind.url.host != "127.0.0.1" or bind.url.database != "smartqueue_test" or bind.url.query):
             raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+
+    @app.get("/api/v1/business-media/{media_id}/test-purge", include_in_schema=False)
+    def status(media_id: UUID, response: Response, user_id: Principal, db: Database,
+               tenant_id: TenantSelector) -> PurgeStatus:
+        guard(db)
+        if service_role(db, tenant_id, user_id) != "owner":
+            raise ApiError(403, "PERMISSION_DENIED", "Only a business owner can view test purge status.")
+        row = db.scalar(select(BusinessMedia.status).where(
+            BusinessMedia.id == media_id, BusinessMedia.tenant_id == tenant_id,
+        ))
+        if row is None:
+            raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        if row != "withdrawn":
+            raise ApiError(409, "MEDIA_PURGE_CONFLICT", "Withdraw the photo before purging it.")
+        receipt = db.get(BusinessTestMediaPurge, (tenant_id, media_id))
+        response.headers["Cache-Control"] = "private, no-store"
+        if receipt is None:
+            return PurgeStatus(status="ready", completed_at=None)
+        return PurgeStatus(status="complete" if receipt.completed_at else "pending", completed_at=receipt.completed_at)
+
+    @app.post("/api/v1/business-media/{media_id}/test-purge", include_in_schema=False)
+    def purge(media_id: UUID, payload: Confirmation, response: Response, user_id: Principal,
+              db: Database, tenant_id: TenantSelector) -> PurgeView:
+        guard(db)
         if not limit.acquire(blocking=False):
             raise ApiError(429, "MEDIA_PURGE_BUSY", "Private test storage is busy. Try again later.", 5)
         try:

@@ -213,3 +213,8 @@ Customer business gallery (local test): published, sanitized synthetic images ap
 Withdrawn-photo purge: owner-confirmed test API removes the verified original and
 sanitized derivative from private POSIX storage, retaining auditable receipts.
 No Windows/production purge, quota reclamation, or backup deletion is enabled.
+
+The owner sees persisted test purge status on a withdrawn photo, must explicitly
+confirm file deletion, and can recover from a partially completed purge after
+refreshing status. The development UI sends no request for managers or when
+unopted; no hosted or native application change.

@@ -222,3 +222,9 @@ regression: 24 passed, one real ClamAV integration skip. Ruff/mypy passed.
 Coverage includes an interrupted unlink sequence, wrong-root retry refusal,
 symlink and digest rejection, concurrent duplicate requests, and owner and
 production flag denial. No real records were purged and no deployment occurred.
+
+Owner test purge controls: 2 Chromium fixture cases passed (confirm/cancel,
+interrupted retry, persistent completion, role and disabled-API handling).
+Four focused disposable PostgreSQL API tests passed with the new read-only
+status route, plus backend Ruff/mypy and web lint, types and production build.
+No real file deletion, device test or deployment.

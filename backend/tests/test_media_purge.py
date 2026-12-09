@@ -59,9 +59,12 @@ def test_purge_is_owner_confirmed_and_repeatable_with_one_audit_receipt(
     other, _ = setup(c)
     endpoint = _path(mid) + "/test-purge"
     assert c.post(endpoint, headers=owner, json={"confirmed": True}).status_code == 409
+    assert c.get(endpoint, headers=owner).status_code == 409
     _withdraw(c, owner, mid)
+    assert c.get(endpoint, headers=owner).json() == {"status": "ready", "completed_at": None}
     for headers, status in (({}, 401), (manager, 403), (other, 404)):
         assert c.post(endpoint, headers=headers, json={"confirmed": True}).status_code == status
+        assert c.get(endpoint, headers=headers).status_code == status
     for value in (False, "true", 1):
         assert c.post(endpoint, headers=owner, json={"confirmed": value}).status_code == 422
     monkeypatch.delenv("SMARTQUEUE_ENABLE_TEST_MEDIA_PURGE")
@@ -81,6 +84,7 @@ def test_purge_is_owner_confirmed_and_repeatable_with_one_audit_receipt(
     with ThreadPoolExecutor(max_workers=2) as pool:
         first, second = pool.map(purge, range(2))
     assert first == second and first["media_id"] == str(mid)
+    assert c.get(endpoint, headers=owner).json() == {"status": "complete", "completed_at": first["completed_at"]}
     assert not source.exists() and not derivative.exists()
     with Session(c.app.state.engine) as db:
         row, processing = db.get(BusinessMedia, mid), db.get(BusinessMediaProcessing, mid)
@@ -109,6 +113,7 @@ def test_partial_failure_resumes_only_on_original_storage(
         scoped.setattr(media_purge_api, "_remove", fail_source)
         assert c.post(endpoint, headers=owner, json={"confirmed": True}).status_code == 503
     assert source.exists() and not derivative.exists()
+    assert c.get(endpoint, headers=owner).json() == {"status": "pending", "completed_at": None}
     with Session(c.app.state.engine) as db:
         receipt = db.get(BusinessTestMediaPurge, (UUID(owner["X-Tenant-ID"]), mid))
         assert receipt and receipt.completed_at is None

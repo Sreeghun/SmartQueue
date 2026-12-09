@@ -5,6 +5,7 @@ import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
 import {boundedPng} from "../../lib/media-response";
 import {TestCoverPublication} from "./test-cover-publication";
 import {TestGalleryPublication} from "./test-gallery-publication";
+import {TestMediaPurge} from "./test-media-purge";
 import styles from "./private-business-media.module.css";
 
 const endpoint="/business-media";
@@ -175,6 +176,7 @@ function PrivatePanel(props:WorkingProps&{role:string}){
 
             {withdrawEnabled&&row.status==="quarantined"&&<button type="button" className="sq-outline" disabled={busy}
               aria-label={`Withdraw ${row.purpose} photo ${index+1}`} onClick={()=>void withdraw(row)}>Withdraw photo</button>}
+            {row.status==="withdrawn"&&<TestMediaPurge id={row.id} {...props}/>}
           </li>)}
         </ul>}
       </div>

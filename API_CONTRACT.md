@@ -191,3 +191,6 @@ Withdrawn-photo purge (local test only): owner-authorized
 successful requests return the same receipt. A withdrawn source and derivative
 can be removed only from private anchored POSIX storage on the opted-in loopback
 test database. Audit records, review references, and quota charges remain intact.
+
+Owner-only `GET` on the same test purge path reports `ready`, `pending`, or
+`complete` and a nullable completion timestamp; it does not touch the filesystem.

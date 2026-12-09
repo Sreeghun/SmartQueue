@@ -191,3 +191,7 @@ Reception can explicitly close a missed walk-in ticket without rejoining or issu
 Missed-call acceptance follow-up: both real Chrome/FastAPI/PostgreSQL shift tests passed. The invited receptionist closed the right ticket; an anonymous browser saw the same reference move from Missed call to Cancelled, the next waiter stayed in place, and the original appointment remained confirmed in its original slot. No application code or schema changed.
 
 Local test photo withdrawal now gives an owner a confirmed, audited action to block further private previews and test-cover serving. 17 focused PostgreSQL media tests passed; real ClamAV case skipped. Three Chrome fixture tests passed; web lint and TypeScript, Ruff, mypy, migration and drift passed. Production, physical deletion and public gallery remain open.
+
+## GitHub CI setup repair
+
+At the `b374471` baseline, the contract and mobile jobs passed; backend collection and web typecheck stopped before their full test steps. The repair uses the existing locked `httpx2.Response` type and runs `next typegen` before web TypeScript. No dependency, application behavior, schema or workflow permission changed. Hosted CI remains open until a new development-branch run completes.

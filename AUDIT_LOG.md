@@ -384,3 +384,6 @@ Reused exact price parsing and formatting across Expo and Next.js, without depen
 
 ## 2026-12-09: Independent numeric rating moderation (local only)
 Added a local opt-in reviewer list, separate grants, reasoned reversible decisions, aggregate visibility and a private decision audit. Ran migration 0057 round-trip and drift check on disposable PostgreSQL; six focused tests passed including own/affiliated denial, stale and concurrent decisions, and hidden edits. Headed Chrome verified reason, cancel, hide and restore using synthetic API responses. Strict web lint and production build passed; reviewer UI was served in explicit local development mode only. No live moderation, grants, migration or deployment.
+
+## 2026-12-09: Single-branch recovery scope
+Added an advisory branch-specific option without changing the business-wide closure policy. Disposable PostgreSQL covered same-day alternate capacity, rejection after branch archive, and customer-only acceptance with the original unchanged until consent. Nine focused tests, Ruff, mypy and Alembic drift passed. Headed Chrome used sample appointments and confirmed zero writes from the preview. Strict web lint and production build passed; no migration, push or external delivery.

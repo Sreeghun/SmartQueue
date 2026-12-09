@@ -308,3 +308,6 @@ Mobile Explore displays informational INR prices and carries the optional inclus
 
 ## Phase 1: Local independent rating moderation
 A separately granted test reviewer can hide or restore a numeric rating on the isolated stack. The public average excludes hidden ratings; authors keep their private score and cannot restore visibility by editing it. Verified: six PostgreSQL/API tests, migration round-trip/no drift, Ruff and mypy, strict web lint, production Webpack/TypeScript build and one headed Chrome fixture test. Production moderator provisioning, disputes and real browser-to-API moderation acceptance remain open.
+
+## Phase 1: Recovery for a single closed branch
+The Reservations recovery dialog can search other active branches for the same service, including same-day slots. No original branch means a manual availability check is required. The proposal rejects a branch or resource that became unavailable after preview. Nine PostgreSQL/API cases and one headed Chrome fixture test passed, along with schema drift, lint, types and the production web build. No durable branch-closure calendar or notifications added.

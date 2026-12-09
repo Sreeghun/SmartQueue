@@ -1598,7 +1598,8 @@ def install_schedule_routes(app: FastAPI) -> None:
             if existing.slot_id != replacement.id:
                 raise error(409, "PROPOSAL_ALREADY_PENDING", "An appointment change is already pending.")
             return proposal_view(db, existing, original)
-        if not slot_view(db, replacement).available:
+        if (not assignment_active(db, tenant_id, replacement.branch_id, replacement.resource_id)
+                or not slot_view(db, replacement).available):
             raise error(409, "SLOT_UNAVAILABLE", "This slot is no longer available.")
         if original.deadline is not None and original.deadline <= replacement.starts_at:
             raise error(422, "INVALID_DEADLINE", "Choose a replacement that starts before the original deadline.")

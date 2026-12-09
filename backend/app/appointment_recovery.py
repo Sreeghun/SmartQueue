@@ -19,7 +19,7 @@ from .models import BusinessBranch, BusinessResource, Professional, ScheduleBook
 from .schemas import ApiSchema, UtcTimestamp
 from .scheduling import ForecastItem, deadline_risk, forecast
 
-RecoveryCause = Literal["delay", "staff_absence", "equipment_failure", "closure"]
+RecoveryCause = Literal["delay", "staff_absence", "equipment_failure", "closure", "branch_closure"]
 ACTIVE = ("confirmed", "checked_in", "serving")
 RELEASED = ("cancelled", "no_show", "skipped")
 MAX_CANDIDATES = 80
@@ -53,7 +53,7 @@ def find_recovery_options(
 
     if not 1 <= limit <= 10:
         raise ValueError("Choose between 1 and 10 recovery options.")
-    if cause not in {"delay", "staff_absence", "equipment_failure", "closure"}:
+    if cause not in {"delay", "staff_absence", "equipment_failure", "closure", "branch_closure"}:
         raise ValueError("Unknown recovery cause.")
     now = now or datetime.now(UTC)
     if now.utcoffset() is None:
@@ -72,6 +72,9 @@ def find_recovery_options(
         raise ApiError(409, "RESCHEDULE_NOT_ALLOWED", "Only an upcoming customer appointment can receive a proposal.")
     if cause == "equipment_failure" and current.resource_id is None:
         raise ApiError(422, "RESOURCE_NOT_ASSIGNED", "The original appointment has no assigned equipment.")
+
+    if cause == "branch_closure" and current.branch_id is None:
+        raise ApiError(422, "BRANCH_NOT_ASSIGNED", "The original appointment has no assigned branch.")
 
     reserved = aliased(ScheduleBooking)
     customer_slot = aliased(ScheduleSlot)
@@ -117,6 +120,9 @@ def find_recovery_options(
         start = datetime.combine(first, time.min, zone).astimezone(UTC)
         end = datetime.combine(last + timedelta(days=1), time.min, zone).astimezone(UTC)
         query = query.where(or_(ScheduleSlot.ends_at <= start, ScheduleSlot.starts_at >= end))
+    if cause == "branch_closure":
+        # Unknown locations are not proof of usable capacity at another branch.
+        query = query.where(ScheduleSlot.branch_id.is_not(None), ScheduleSlot.branch_id != current.branch_id)
     if cause == "staff_absence":
         query = query.where(ScheduleSlot.professional_id != current.professional_id)
     if current.resource_id is not None:

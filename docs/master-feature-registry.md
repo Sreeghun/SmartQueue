@@ -193,3 +193,5 @@ One-shot queue capacity: an owner or manager approves a window and the server ad
 Staff security: test-only exact-action MFA is now wired to staff removal and verified under rollback and concurrent use. Regular production behavior and login remain unchanged; production enrollment/recovery, UI and broader action coverage are open.
 
 The staff screen now handles the test-only staff-removal step-up end to end in the browser UI, without saving temporary codes or grants. Other actions, general login enforcement and production activation remain open.
+
+- Single-branch recovery now offers explicitly assigned alternatives at other active branches of the same business, without changing or holding a booking. The local API consent flow and Chrome fixture passed; incident tracking and broader disruption policies remain open.

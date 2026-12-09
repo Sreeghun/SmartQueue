@@ -11,7 +11,8 @@ const causes={
   delay:"Service delay",
   staff_absence:"Professional unavailable",
   equipment_failure:"Equipment failure",
-  closure:"Appointment closure",
+  closure:"Business-wide closure",
+  branch_closure:"One branch closed",
 } as const;
 type Cause=keyof typeof causes;
 const explanation:Record<Cause,string>={
@@ -19,6 +20,7 @@ const explanation:Record<Cause,string>={
   staff_absence:"Only other active professionals are considered for the same service.",
   equipment_failure:"Only other active equipment of the assigned kind is considered.",
   closure:"Avoids the original business-local date and recorded closures. Confirm actual operating conditions with staff.",
+  branch_closure:"Looks for the same service at another active branch, including same-day openings. Check that the alternate branch can receive the customer.",
 };
 type Option={
   slot_id:string;professional:string;branch:string|null;starts_at:string;
@@ -111,6 +113,7 @@ function RecoveryDialog({booking,tenant,timezone,session,onExpired,onClose,onRev
         if(e.status===403||e.status===404)setError("Recovery options are unavailable to this staff session. Refresh access or the reservation.");
         else if(e.status===409)setError("This reservation changed or cannot receive a proposal. Refresh the workspace.");
         else if(e.code==="RESOURCE_NOT_ASSIGNED")setError("No equipment is assigned to the original appointment. Check the assignment manually; no action was taken.");
+        else if(e.code==="BRANCH_NOT_ASSIGNED")setError("No branch is assigned to the original appointment. Check availability manually; nothing has changed.");
         else if(e.code==="RECOVERY_FORECAST_LIMIT")setError("Too many active reservations to estimate safely. Use manual scheduling or retry later.");
         else setError("Could not load recovery options. Try again.");
       }else setError("Could not load recovery options. Try again.");

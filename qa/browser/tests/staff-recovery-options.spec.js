@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test';
 
-test('staff can review ranked recovery suggestions without mutating a reservation',async({page})=>{
+test('staff can review ranked recovery suggestions without mutating a reservation',async({page},info)=>{
   await page.emulateMedia({reducedMotion:'reduce'});
   const tenant={id:'recovery-tenant',name:'Recovery Studio',role:'receptionist',timezone:'UTC',status:'active'};
   const session={session_id:'staff-recovery-session',user_id:'staff-user',
@@ -37,6 +37,7 @@ test('staff can review ranked recovery suggestions without mutating a reservatio
       expect(url.searchParams.get('limit')).toBe('5');
       const cause=url.searchParams.get('cause');
       reads.push(cause);
+      if(cause==='branch_closure')return route.fulfill({json:{booking_id:booked.id,expected_version:3,options:[alternatives[0]]}});
       if(cause==='equipment_failure')return route.fulfill({status:503,json:{
         code:'RECOVERY_FORECAST_LIMIT',message:'Too many active reservations. Use manual scheduling or retry later.',
       }});
@@ -74,8 +75,13 @@ test('staff can review ranked recovery suggestions without mutating a reservatio
   await modal.getByRole('button',{name:'Check alternatives'}).click();
   await expect(modal.getByRole('status')).toContainText('No eligible options found');
   await expect(modal.getByText(/Avoids the original business-local date/)).toBeVisible();
+  await modal.getByLabel('Reason for recovery').selectOption('branch_closure');
+  await modal.getByRole('button',{name:'Check alternatives'}).click();
+  await expect(ranked.getByRole('listitem')).toContainText('Central Branch');
+  await expect(modal.getByText(/same service at another active branch/)).toBeVisible();
+  await modal.screenshot({path:info.outputPath('branch-recovery.png'),animations:'disabled'});
   await modal.getByRole('button',{name:'Close recovery options'}).click();
   await expect(modal).toHaveCount(0);
-  expect(reads).toEqual(['delay','staff_absence','equipment_failure','closure']);
+  expect(reads).toEqual(['delay','staff_absence','equipment_failure','closure','branch_closure']);
   expect(writes).toEqual([]);
 });

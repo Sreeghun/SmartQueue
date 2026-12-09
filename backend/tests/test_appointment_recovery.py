@@ -201,3 +201,58 @@ def test_reported_closure_avoids_original_business_day_without_writing(schedule_
         assert db.scalar(select(RescheduleProposal.id).where(RescheduleProposal.booking_id == booking)) is None
         row = db.get(ScheduleBooking, booking)
         assert row is not None and row.slot_id == original and row.version == 1
+
+
+def test_one_branch_closure_keeps_same_day_choices_and_requires_consent(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    customer = login(c)
+    other_customer = login(c)
+    closed = _branch(c, owner, "Temporarily closed branch")
+    unsafe = _branch(c, owner, "Unavailable alternate")
+    open_branch = _branch(c, owner, "Open alternate")
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+
+    def interval(offset: int, branch: dict | None) -> UUID:
+        return _slot(c, owner, fields | ({"branch_id": branch["id"]} if branch else {}),
+                     start + timedelta(hours=offset))
+
+    original = interval(0, closed)
+    interval(1, closed)
+    unspecified = interval(2, None)
+    unavailable = interval(3, unsafe)
+    alternate = interval(4, open_branch)
+    booking = _booking(c, customer, original)
+    no_branch_booking = _booking(c, other_customer, unspecified)
+    path = f"{SCHEDULE}/reception-bookings/{booking}"
+    absent = c.get(f"{SCHEDULE}/reception-bookings/{no_branch_booking}/recovery-options",
+                   headers=owner, params={"cause": "branch_closure"})
+    assert absent.status_code == 422 and absent.json()["code"] == "BRANCH_NOT_ASSIGNED"
+    choices = c.get(f"{path}/recovery-options", headers=owner, params={"cause": "branch_closure"})
+    assert choices.status_code == 200, choices.text
+    assert [(row["slot_id"], row["branch"]) for row in choices.json()["options"]] == [
+        (str(unavailable), unsafe["name"]), (str(alternate), open_branch["name"]),
+    ]
+    assert c.get(f"{SCHEDULE}/reschedule-proposals", headers=customer).json() == []
+
+    archive = c.patch("/api/v1/branches/" + unsafe["id"], headers=owner,
+                      json={"expected_version": 1, "active": False})
+    assert archive.status_code == 200, archive.text
+    refreshed = c.get(f"{path}/recovery-options", headers=owner, params={"cause": "branch_closure"}).json()
+    assert [row["slot_id"] for row in refreshed["options"]] == [str(alternate)]
+    refused = c.post(f"{path}/proposals", headers=owner,
+                     json={"slot_id": str(unavailable), "expected_version": 1})
+    assert refused.status_code == 409 and refused.json()["code"] == "SLOT_UNAVAILABLE"
+    sent = c.post(f"{path}/proposals", headers=owner, json={"slot_id": str(alternate), "expected_version": 1})
+    assert sent.status_code == 201, sent.text
+    assert sent.json()["current"]["branch_name"] == closed["name"]
+    assert sent.json()["replacement"]["branch_name"] == open_branch["name"]
+    before = c.get(f"{SCHEDULE}/bookings", headers=customer).json()
+    assert len(before) == 1 and before[0]["status"] == "confirmed" and before[0]["slot"]["id"] == str(original)
+
+    accept = f"{SCHEDULE}/reschedule-proposals/{sent.json()['id']}/accept"
+    outsider = c.post(accept, headers=other_customer | {"Idempotency-Key": uuid4().hex}, json={})
+    assert outsider.status_code == 404
+    accepted = c.post(accept, headers=customer | {"Idempotency-Key": uuid4().hex}, json={})
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["slot"]["id"] == str(alternate)

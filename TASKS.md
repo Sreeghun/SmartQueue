@@ -384,3 +384,8 @@ Exact staff references now resolve beyond the latest 100 reservations using the 
 
 The generated API keeps the documented 422 description independently of Python's standard-library wording. Test-only media purge and status now serialize the same UTC completion timestamp on initial success, retry and refresh, even with a non-UTC PostgreSQL session. No routes, media permissions, deletion protections, or production activation changed.
 Verification: standard disposable PostgreSQL suite (Asia/Kolkata session) 302 passed, 29 skipped, 0 failed. Separate clusters passed 22 staff security/verification checks and one waitlist startup test that were skipped in the standard suite. Six media scanner/image cases remain unrun here. Ruff, mypy and schema drift check passed.
+
+## Phase 1: Appointment-day QR available before the visit
+
+Web and native customers can obtain a QR from an eligible confirmed future appointment. Reception cannot preview or redeem it until the business-local date, and the same controls still govern role, tenant, start time, capacity, rotation and one-time use. The UI does not persist the plaintext credential in app storage. The prior five-minute same-day flow remains the default. The customer explicitly requests the QR; none is sent externally.
+Verification: 16 focused scheduling/queue/PostgreSQL checks, real Chromium/API/PostgreSQL with QR pixels and refusal before the appointment date, cloud production web build, 44 web tests before receipt hardening, mobile lint/types and 51 unit tests, and Android/iOS/web Expo exports passed. No physical-device check in this run.

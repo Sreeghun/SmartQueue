@@ -2,15 +2,17 @@ import {useTheme} from "@react-navigation/native";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {AppState,Pressable,StyleSheet,Text,useWindowDimensions,View} from "react-native";
 import {ApiFailure,request} from "../../packages/schedule-client/index";
-import {activeCredential,qrRuns} from "./lib/appointment-check-in";
-import type {Credential} from "./lib/appointment-check-in";
+import {qrRuns} from "./lib/appointment-check-in";
+import {validAppointmentQr} from "../../packages/schedule-client/appointment-qr";
+import type {AppointmentQrCredential,AppointmentQrMode} from "../../packages/schedule-client/appointment-qr";
+import {safeAppointmentTime} from "../../packages/schedule-client/appointment-history";
 
-export function AppointmentCheckIn({bookingId,base,token,onExpired}:{
-  bookingId:string;base:string;token:string;onExpired:()=>void;
+export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,timezone}:{
+  bookingId:string;base:string;token:string;onExpired:()=>void;mode:AppointmentQrMode;timezone:string;
 }){
   const {colors}=useTheme();
   const {width}=useWindowDimensions();
-  const [credential,setCredential]=useState<Credential|null>(null);
+  const [credential,setCredential]=useState<AppointmentQrCredential|null>(null);
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
   const pending=useRef<AbortController|null>(null);
@@ -30,10 +32,14 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired}:{
   },[]);
   useEffect(()=>{
     if(!credential)return;
-    const timer=setTimeout(()=>{
+    let timer:ReturnType<typeof setTimeout>;
+    const expire=()=>{
+      const remaining=Date.parse(credential.expires_at)-Date.now();
+      if(remaining>0){timer=setTimeout(expire,Math.min(remaining,2_147_483_647));return;}
       setCredential(null);
-      setNotice("This code expired. Generate a new one at reception.");
-    },Math.max(0,Date.parse(credential.expires_at)-Date.now()));
+      setNotice("This code expired. Generate a new one if the visit is still eligible.");
+    };
+    expire();
     return ()=>clearTimeout(timer);
   },[credential]);
   async function issue(){
@@ -43,10 +49,10 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired}:{
     setNotice("");
     setBusy(true);
     try{
-      const result=await request<Credential>(base,`/schedule/bookings/${encodeURIComponent(bookingId)}/check-in-code`,
+      const result=await request<AppointmentQrCredential>(base,`/schedule/bookings/${encodeURIComponent(bookingId)}/check-in-code${mode==="appointment-day"?"?appointment_day=true":""}`,
         {method:"POST",token,signal:controller.signal});
       if(controller.signal.aborted)return;
-      if(!activeCredential(result,Date.now()))throw new Error("The check-in code is unavailable. Try again at reception.");
+      if(!validAppointmentQr(result,Date.now(),mode))throw new Error("The check-in code is unavailable. Try again at reception.");
       setCredential(result);
     }catch(error){
       if(controller.signal.aborted)return;
@@ -65,10 +71,12 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired}:{
       {qr.runs.map(run=><View key={run.row*qr.size+run.column} accessible={false} pointerEvents="none"
         style={[styles.ink,{left:run.column*cell,top:run.row*cell,width:run.length*cell,height:cell}]}/>)}
     </View>}
-    {qr&&<Text style={{color:colors.text}}>Show reception this one-time code. It expires in five minutes.</Text>}
+    {fresh&&qr&&<Text style={{color:colors.text}}>{mode==="appointment-day"
+      ?`Show this one-time code at reception on your appointment day. It starts working ${safeAppointmentTime(fresh.valid_from,timezone)??"on that day"} (${timezone}). Getting another code replaces this one.`
+      :"Show reception this one-time code. It expires in five minutes."}</Text>}
     <Pressable accessibilityRole="button" accessibilityState={{disabled:busy}} disabled={busy}
       onPress={()=>qr?setCredential(null):void issue()} style={[styles.button,{borderColor:colors.border,opacity:busy?.55:1}]}>
-      <Text style={{color:colors.text,fontWeight:"600"}}>{qr?"Hide check-in QR":busy?"Generating code…":"Show check-in QR"}</Text>
+      <Text style={{color:colors.text,fontWeight:"600"}}>{qr?"Hide check-in QR":busy?"Generating code…":mode==="appointment-day"?"Get QR for appointment day":"Show check-in QR"}</Text>
     </Pressable>
     {notice!==""&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{notice}</Text>}
   </View>;

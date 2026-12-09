@@ -225,3 +225,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Favorites on web: signed-in customers can save a dedicated public business profile, view it from Account and reopen it without starting a booking. Signed-out browsing makes no private favorites request. Verified in Chromium fixtures; no new backend or deployment.
 
 - Reception historical lookup: exact booking reference now checks the full selected business history through the staff API. Older results remain read-only. PostgreSQL verifies a booking beyond the recent page and colliding references in separate businesses. No customer names, public lookup or changes to reservation state.
+
+- Advance appointment QR: web My bookings and native My Token offer a one-time appointment-day code after a future visit is confirmed. Early and wrong-business scans cannot alter the booking. The browser/API/PostgreSQL flow and dedicated appointment-day service tests verify the boundary. Native package exports do not imply a physical phone scan.

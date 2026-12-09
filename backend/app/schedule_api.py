@@ -260,6 +260,7 @@ class AppointmentCheckInRedemption(AppointmentCheckInCode):
 
 class AppointmentCheckInCredential(AppointmentCheckInCode):
     expires_at: UtcTimestamp
+    valid_from: UtcTimestamp | None = None
 
 
 class AppointmentCheckInPreview(ApiSchema):
@@ -1980,15 +1981,18 @@ def install_schedule_routes(app: FastAPI) -> None:
     def check_in_unavailable() -> ApiError:
         return error(409, "CHECK_IN_UNAVAILABLE", "Appointment code unavailable. Ask for a new code or use manual check-in.")
 
+    def check_in_ready(booking: ScheduleBooking, slot: ScheduleSlot) -> bool:
+        return (booking.customer_id is not None and booking.status == "confirmed" and booking.counter_id is None
+                and slot.allocation == "appointment")
+
     def check_in_eligible(booking: ScheduleBooking, slot: ScheduleSlot, tenant: Tenant, now: datetime) -> bool:
         zone = ZoneInfo(tenant.timezone)
-        return (booking.customer_id is not None and booking.status == "confirmed" and booking.counter_id is None
-                and slot.allocation == "appointment" and slot.starts_at.astimezone(zone).date()
-                == now.astimezone(zone).date())
+        return check_in_ready(booking, slot) and slot.starts_at.astimezone(zone).date() == now.astimezone(zone).date()
 
-    @app.post("/api/v1/schedule/bookings/{booking_id}/check-in-code", responses=SERVICE_ERRORS)
+    @app.post("/api/v1/schedule/bookings/{booking_id}/check-in-code", responses=SERVICE_ERRORS,
+              response_model_exclude_none=True)
     def issue_check_in_code(booking_id: UUID, request: Request, user_id: Principal,
-                            db: Database) -> AppointmentCheckInCredential:
+                            db: Database, appointment_day: bool = False) -> AppointmentCheckInCredential:
         owned = select(ScheduleBooking).where(ScheduleBooking.id == booking_id, ScheduleBooking.customer_id == user_id)
         tenant_id = db.scalar(owned.with_only_columns(ScheduleBooking.tenant_id))
         if tenant_id is None:
@@ -1999,15 +2003,25 @@ def install_schedule_routes(app: FastAPI) -> None:
             raise check_in_unavailable()
         slot = get_slot(db, booking.slot_id, tenant_id)
         now = datetime.now(UTC)
-        if not check_in_eligible(booking, slot, tenant, now):
-            raise check_in_unavailable()
+        valid_from = None
+        if appointment_day:
+            zone = ZoneInfo(tenant.timezone)
+            booking_day = slot.starts_at.astimezone(zone).date()
+            days_ahead = (booking_day - now.astimezone(zone).date()).days
+            if not check_in_ready(booking, slot) or not 1 <= days_ahead <= 366 or booking_day == date.max:
+                raise check_in_unavailable()
+            valid_from = datetime.combine(booking_day, time.min, zone).astimezone(UTC)
+            expires_at = datetime.combine(booking_day + timedelta(days=1), time.min, zone).astimezone(UTC)
+        else:
+            if not check_in_eligible(booking, slot, tenant, now):
+                raise check_in_unavailable()
+            expires_at = now + timedelta(minutes=5)
         code = f"Appointment {token_urlsafe(32)}"
-        expires_at = now + timedelta(minutes=5)
         booking.check_in_digest = digest(request, "appointment-check-in-v1", code)
         booking.check_in_expires_at = expires_at
         booking.check_in_version = booking.version
         db.commit()
-        return AppointmentCheckInCredential(code=code, expires_at=expires_at)
+        return AppointmentCheckInCredential(code=code, expires_at=expires_at, valid_from=valid_from)
 
     def resolve_check_in(payload: AppointmentCheckInCode, request: Request, user_id: UUID, db: Session,
                          tenant_id: UUID) -> tuple[ScheduleBooking, ScheduleSlot, Tenant]:

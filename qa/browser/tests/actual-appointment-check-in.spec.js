@@ -39,7 +39,8 @@ test('customer QR decodes to a reception code and starts the appointment through
       for(const name of ['content-type','x-winterfell-session','x-tenant-id','idempotency-key']){
         if(observed[name])headers[name]=observed[name];
       }
-      if(url.pathname.includes('check-in'))expect(url.search).toBe('');
+      if(url.pathname.includes('appointment-check-in'))expect(url.search).toBe('');
+      if(url.pathname.endsWith('/check-in-code')&&url.search)expect(url.search).toBe('?appointment_day=true');
       const data=req.postDataBuffer();
       const res=await api.fetch(backend+url.pathname+url.search,{method:req.method(),headers,
         ...(data?{data}:{}),maxRedirects:0});
@@ -143,6 +144,24 @@ test('customer QR decodes to a reception code and starts the appointment through
     await expect(reservations.getByText('1 matching booking.')).toBeVisible();
     await expect(reservations.locator('#reservation-'+booking.id)).toBeVisible();
     expect(await bookingStatus()).toBe('serving');
+
+    const futureSlot=await call(owner.api,'/schedule/slots','POST',scoped,
+      {service_id:service.id,professional_id:professional.id,starts_at:new Date(Date.now()+2*86400000).toISOString(),
+        allocation:'appointment',published:true,buffer_min:0},201);
+    const future=await call(customer.api,'/schedule/bookings','POST',{...customer.auth,'Idempotency-Key':randomUUID()},
+      {slot_id:futureSlot.id},201);
+    await customerPage.goto('/book#my-bookings');
+    await customerPage.getByRole('button',{name:'Get QR for appointment day',exact:true}).click();
+    const figure=customerPage.locator('figure').filter({hasText:'on your appointment day'});
+    await expect(figure.getByRole('img',{name:'Appointment check-in QR code'})).toBeVisible();
+    const futureCode=await figure.getByRole('textbox',{name:'Appointment code'}).inputValue();
+    expect(futureCode).toMatch(/^Appointment [A-Za-z0-9_-]{43}$/);
+    await reception.goto('/operations?tab=reception');
+    await field.fill(futureCode);
+    await reception.getByRole('button',{name:'Review appointment'}).click();
+    await expect(reception.getByRole('alert').filter({hasText:'Appointment code unavailable'})).toBeVisible();
+    const refreshed=(await call(customer.api,'/schedule/bookings','GET',customer.auth)).find(row=>row.id===future.id);
+    expect(refreshed).toMatchObject({status:'confirmed',version:future.version});
   }finally{
     await Promise.all(contexts.map(context=>context.close()));
     await Promise.all(clients.map(api=>api.dispose()));

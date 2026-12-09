@@ -203,3 +203,47 @@ def test_qr_start_preserves_early_and_busy_bookings_then_starts_exactly_once(
             WorkspaceAudit.action == "appointment_qr_started",
         )))
         assert len(events) == 1
+
+
+def test_advance_code_can_be_saved_but_only_redeemed_on_the_business_day(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    staff, ids = setup(c, timezone="Asia/Kolkata")
+    foreign_staff, _ = setup(c)
+    customer, outsider = login(c), login(c)
+    starts = (datetime.now(UTC) + timedelta(days=2)).replace(hour=11, minute=0, second=0, microsecond=0)
+    booking = book(c, customer, slot(c, staff, ids, starts))
+    path = f"{SCHEDULE}/bookings/{booking['id']}/check-in-code"
+    early = {"appointment_day": "true"}
+    assert c.post(path, headers=customer).status_code == 409
+    assert c.post(path, params=early, headers=outsider).status_code == 404
+    first = c.post(path, params=early, headers=customer)
+    second = c.post(path, params=early, headers=customer)
+    assert first.status_code == second.status_code == 200, second.text
+    assert second.headers["cache-control"] == "no-store"
+    assert set(second.json()) == {"code", "valid_from", "expires_at"}
+    assert first.json()["code"] != second.json()["code"]
+    assert datetime.fromisoformat(second.json()["valid_from"]) == starts.replace(hour=0) - timedelta(hours=5, minutes=30)
+    assert datetime.fromisoformat(second.json()["expires_at"]) - datetime.fromisoformat(second.json()["valid_from"]) == timedelta(days=1)
+    body = {"code": second.json()["code"]}
+    assert c.post(f"{REDEEM}/preview", headers=staff, json=body).status_code == 409
+    assert c.post(REDEEM, headers=staff, json=body | {"start_service": True}).status_code == 409
+    assert c.get(f"{SCHEDULE}/bookings", headers=customer).json()[0]["version"] == booking["version"]
+
+    class VisitClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return starts if tz is None else starts.astimezone(tz)
+
+    with monkeypatch.context() as clock:
+        clock.setattr(schedule_api, "datetime", VisitClock)
+        assert c.post(f"{REDEEM}/preview", headers=foreign_staff, json=body).status_code == 409
+        assert c.post(REDEEM, headers=staff, json={"code": first.json()["code"]}).status_code == 409
+        preview = c.post(f"{REDEEM}/preview", headers=staff, json=body)
+        assert preview.status_code == 200
+        assert c.get(f"{SCHEDULE}/bookings", headers=customer).json()[0]["status"] == "confirmed"
+        redemption = c.post(REDEEM, headers=staff, json=body | {"start_service": True})
+        assert redemption.status_code == 200, redemption.text
+        assert redemption.json()["status"] == "serving"
+        assert c.post(REDEEM, headers=staff, json=body).status_code == 409

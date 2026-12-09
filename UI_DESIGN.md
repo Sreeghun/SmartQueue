@@ -83,3 +83,5 @@ My bookings puts in-progress and overdue active appointments first, then upcomin
 In Business Workspace → Reservations, look up an exact booking reference (such as WF-0001) or its numeric form. The selected business can find older records beyond the recent list; those records are read-only from the lookup. Distinguish a missing record from a temporary failure. Clear the lookup on a business change. No customer-name, contact-detail or cross-business lookup.
 
 Customers can save or unsave an available business directly from its public profile while signed in. Account → Saved businesses links back to the public profile and leaves appointment selection separate. Signed-out profile visitors see only public details.
+
+For a confirmed future visit, the customer can choose **Get QR for appointment day** in My bookings on web or My Token in the app. The QR explains when it starts working in the business timezone and that getting a replacement invalidates the earlier code. Same-day customers still see **Show check-in QR** for a five-minute code. The QR is not itself a check-in or start action.

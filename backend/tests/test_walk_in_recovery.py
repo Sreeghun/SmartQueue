@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 
-from app import schedule_api
+from app import live_queue_api, schedule_api
 from app.models import LiveQueueToken
 
 from test_schedule_api import login, schedule_client as booking_fixture, setup
@@ -86,6 +86,33 @@ def test_shift_competing_counters_customer_booking_and_missed_call(schedule_clie
     listing = c.get(path+"/skipped-tokens", headers=owner).json()
     assert [t["id"] for t in listing] == [first["id"]]
     rejoin_path = path+f"/tokens/{first['id']}/rejoin"
+    assert listing[0]["rejoin_block"] is None
+    policy_path = base+"/walk-in-rejoin-policy"
+    assert c.get(policy_path, headers=staff[loser]).status_code == 403
+    assert c.get(policy_path, headers=owner).json() == {"window_minutes": None, "version": 1}
+    for invalid in (1, "15", True, 121):
+        assert c.put(policy_path, headers=owner, json={"window_minutes": invalid, "expected_version": 1}).status_code == 422
+    saved_policy = c.put(policy_path, headers=owner, json={"window_minutes": 5, "expected_version": 1})
+    assert saved_policy.json() == {"window_minutes": 5, "version": 2}
+    assert c.put(policy_path, headers=owner, json={"window_minutes": 0, "expected_version": 1}).status_code == 409
+
+    class RejoinClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (now + timedelta(minutes=7)).astimezone(tz)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(live_queue_api, "datetime", RejoinClock)
+        missed_rows = c.get(path+"/skipped-tokens", headers=owner).json()
+        assert missed_rows[0]["rejoin_block"] == "window_expired"
+        late = c.patch(rejoin_path, headers=owner, json={"expected_version": listing[0]["version"]})
+        assert (late.status_code, late.json()["code"]) == (409, "REJOIN_WINDOW_CLOSED")
+        assert [t["id"] for t in c.get(path+"/tokens", headers=owner).json()] == [second["id"]]
+    assert c.put(policy_path, headers=owner, json={"window_minutes": 0, "expected_version": 2}).status_code == 200
+    disabled = c.patch(rejoin_path, headers=owner, json={"expected_version": listing[0]["version"]})
+    assert (disabled.status_code, disabled.json()["code"]) == (409, "REJOIN_DISABLED")
+    assert c.get(path+"/skipped-tokens", headers=owner).json()[0]["rejoin_block"] == "disabled"
+    assert c.put(policy_path, headers=owner, json={"window_minutes": 5, "expected_version": 3}).status_code == 200
     assert c.patch(rejoin_path, headers=owner, json={"expected_version": 1}).status_code == 409
     joined = c.patch(rejoin_path, headers=owner, json={"expected_version": listing[0]["version"]})
     assert joined.status_code == 200, joined.text
@@ -118,6 +145,7 @@ def test_shift_competing_counters_customer_booking_and_missed_call(schedule_clie
                        json={"action": "complete", "expected_version": 2}).status_code == 200
     assert c.patch(change, headers=staff[loser], json=skip | {"expected_version": 3}).status_code == 200
     assert c.patch(rejoin_path, headers=owner, json={"expected_version": 6}).status_code == 409
+    assert c.get(path+"/skipped-tokens", headers=owner).json()[0]["rejoin_block"] == "already_rejoined"
     close = path+f"/tokens/{first['id']}/close-missed"
     assert c.patch(close, headers=staff[loser], json={"expected_version": 6}).status_code == 403
     reference = c.post(path+f"/tokens/{first['id']}/reference", headers=owner)
@@ -175,3 +203,16 @@ def test_close_missed_call_and_rejoin_are_mutually_exclusive(schedule_client: Te
     assert remaining[0]["id"] == next_in_line["id"]
     assert len(remaining) == (1 if closed.is_success else 2)
     assert c.get(f"{path}/skipped-tokens", headers=owner).json() == []
+
+
+def test_rejoin_cutoff_is_exclusive_and_legacy_timestamps_are_not_invented() -> None:
+    missed = datetime(2030, 1, 1, 10, tzinfo=UTC)
+    token = LiveQueueToken(token_number=42, queue_order=42, skipped_at=missed)
+    policy = live_queue_api.RejoinPolicyView(window_minutes=5)
+    assert live_queue_api.rejoin_block(token, policy, missed + timedelta(minutes=5), active=True) == "window_expired"
+    almost = missed + timedelta(minutes=5, microseconds=-1)
+    assert live_queue_api.rejoin_block(token, policy, almost, active=True) is None
+    assert live_queue_api.rejoin_block(token, policy, almost, active=False) == "inactive_queue"
+    token.skipped_at = None
+    assert live_queue_api.rejoin_block(token, policy, almost, active=True) == "unknown_missed_time"
+    assert live_queue_api.rejoin_block(token, live_queue_api.RejoinPolicyView(), almost, active=True) is None

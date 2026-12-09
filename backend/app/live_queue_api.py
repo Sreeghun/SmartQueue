@@ -1,15 +1,15 @@
 """Manager-controlled service queue sessions, independent of appointment mutations."""
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Header
-from pydantic import Field
+from fastapi import FastAPI, Header, Response
+from pydantic import Field, field_validator
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
-from .models import LiveQueueSession, LiveQueueToken, ScheduleBooking, Service, Tenant
+from .models import LiveQueueSession, LiveQueueToken, ScheduleBooking, Service, Tenant, WalkInRejoinPolicy
 from .schemas import ApiSchema
 from .staff_api import audit
 
@@ -50,6 +50,51 @@ class WaitingTokenView(ApiSchema):
     token_number: int
     status: str
     version: int
+
+
+class RejoinPolicyView(ApiSchema):
+    window_minutes: int | None = None
+    version: int = 1
+
+
+class ChangeRejoinPolicy(ApiSchema):
+    window_minutes: Annotated[int, Field(strict=True, ge=0, le=120)] | None
+    expected_version: int = Field(strict=True, ge=1, le=2_147_483_647)
+
+    @field_validator("window_minutes")
+    @classmethod
+    def valid_window(cls, value: int | None) -> int | None:
+        if value is not None and 0 < value < 5:
+            raise ValueError("Choose a window of at least five minutes, same-day, or disabled.")
+        return value
+
+
+RejoinBlock = Literal["already_rejoined", "disabled", "window_expired", "unknown_missed_time", "inactive_queue"]
+
+
+class MissedTokenView(WaitingTokenView):
+    rejoin_block: RejoinBlock | None
+
+
+def rejoin_block(row: LiveQueueToken, policy: RejoinPolicyView, now: datetime, *, active: bool) -> RejoinBlock | None:
+    if not active:
+        return "inactive_queue"
+    if row.queue_order != row.token_number:
+        return "already_rejoined"
+    if policy.window_minutes is None:
+        return None
+    if policy.window_minutes == 0:
+        return "disabled"
+    if row.skipped_at is None or row.skipped_at > now:
+        return "unknown_missed_time"
+    if now >= row.skipped_at + timedelta(minutes=policy.window_minutes):
+        return "window_expired"
+    return None
+
+
+def current_rejoin_policy(db: Session, tenant_id: UUID) -> RejoinPolicyView:
+    row = db.get(WalkInRejoinPolicy, tenant_id)
+    return RejoinPolicyView(window_minutes=row.window_minutes, version=row.version) if row else RejoinPolicyView()
 
 
 def require_queue_service(db: Session, tenant_id: UUID, service_id: UUID) -> None:
@@ -117,6 +162,36 @@ def install_live_queue_routes(app: FastAPI) -> None:
     def view(row: LiveQueueSession) -> QueueSessionView:
         return QueueSessionView(id=row.id, service_id=row.service_id, business_date=row.business_date,
                                 status=row.status, version=row.version)
+
+    @app.get("/api/v1/queue/walk-in-rejoin-policy", responses=SERVICE_ERRORS)
+    def read_rejoin_policy(user_id: Principal, db: Database, tenant_id: TenantSelector,
+                           response: Response) -> RejoinPolicyView:
+        authorize(db, tenant_id, user_id, write=True)
+        response.headers["Cache-Control"] = "no-store, private"
+        return current_rejoin_policy(db, tenant_id)
+
+    @app.put("/api/v1/queue/walk-in-rejoin-policy", responses=SERVICE_ERRORS)
+    def save_rejoin_policy(payload: ChangeRejoinPolicy, user_id: Principal, db: Database,
+                           tenant_id: TenantSelector, response: Response) -> RejoinPolicyView:
+        # Same tenant-first lock held by skipping, rejoining and queue dispatch.
+        authorize(db, tenant_id, user_id, write=True)
+        response.headers["Cache-Control"] = "no-store, private"
+        current = current_rejoin_policy(db, tenant_id)
+        if current.version != payload.expected_version:
+            raise ApiError(409, "STALE_VERSION", "Reload the rejoin policy before saving.")
+        if current.window_minutes == payload.window_minutes:
+            return current
+        setting = db.get(WalkInRejoinPolicy, tenant_id)
+        next_policy = RejoinPolicyView(window_minutes=payload.window_minutes, version=current.version + 1)
+        if setting is None:
+            db.add(WalkInRejoinPolicy(tenant_id=tenant_id, **next_policy.model_dump()))
+        else:
+            setting.version = next_policy.version
+            setting.window_minutes = next_policy.window_minutes
+        audit(db, tenant_id, user_id, "walk_in_rejoin_policy_updated", tenant_id,
+              {"before": current.model_dump(), "after": next_policy.model_dump()})
+        db.commit()
+        return next_policy
 
     @app.get("/api/v1/queue/sessions", responses=SERVICE_ERRORS)
     def list_queue_sessions(user_id: Principal, db: Database, tenant_id: TenantSelector) -> list[QueueSessionView]:
@@ -211,14 +286,22 @@ def install_live_queue_routes(app: FastAPI) -> None:
 
     @app.get("/api/v1/queue/sessions/{session_id}/skipped-tokens", responses=SERVICE_ERRORS)
     def skipped_walk_ins(session_id: UUID, user_id: Principal, db: Database,
-                         tenant_id: TenantSelector) -> list[WaitingTokenView]:
+                         tenant_id: TenantSelector, response: Response) -> list[MissedTokenView]:
         authorize(db, tenant_id, user_id, write=False)
-        session_for_token(db, tenant_id, session_id)
+        lane = session_for_token(db, tenant_id, session_id)
+        tenant = db.get(Tenant, tenant_id)
+        if tenant is None:
+            raise unavailable()
+        response.headers["Cache-Control"] = "no-store, private"
+        now = datetime.now(UTC)
+        active = lane.status in ACTIVE_STATES and lane.business_date == now.astimezone(ZoneInfo(tenant.timezone)).date()
+        policy = current_rejoin_policy(db, tenant_id)
         rows = db.scalars(select(LiveQueueToken).where(LiveQueueToken.tenant_id == tenant_id,
-            LiveQueueToken.session_id == session_id, LiveQueueToken.status == "skipped",
-            LiveQueueToken.queue_order == LiveQueueToken.token_number
+            LiveQueueToken.session_id == session_id, LiveQueueToken.status == "skipped"
         ).order_by(LiveQueueToken.token_number).limit(100))
-        return [token_view(row) for row in rows]
+        return [MissedTokenView(**token_view(row).model_dump(), rejoin_block=rejoin_block(
+            row, policy, now, active=active,
+        )) for row in rows]
 
     @app.patch("/api/v1/queue/sessions/{session_id}/tokens/{token_id}/rejoin", responses=SERVICE_ERRORS)
     def rejoin_walk_in(session_id: UUID, token_id: UUID, payload: ChangeWaitingToken,
@@ -231,14 +314,18 @@ def install_live_queue_routes(app: FastAPI) -> None:
         if row is None or tenant is None:
             raise unavailable()
         require_queue_service(db, tenant_id, lane.service_id)
-        if lane.status not in ACTIVE_STATES or lane.business_date != datetime.now(UTC).astimezone(
-            ZoneInfo(tenant.timezone)
-        ).date():
+        now = datetime.now(UTC)
+        if lane.status not in ACTIVE_STATES or lane.business_date != now.astimezone(ZoneInfo(tenant.timezone)).date():
             raise ApiError(409, "QUEUE_NOT_REJOINABLE", "Rejoin is only available in today's active queue.")
         if row.status != "skipped" or row.version != payload.expected_version:
             raise ApiError(409, "TOKEN_CHANGED", "This skipped token has changed. Refresh before retrying.")
-        if row.queue_order != row.token_number:
+        block = rejoin_block(row, current_rejoin_policy(db, tenant_id), now, active=True)
+        if block == "already_rejoined":
             raise ApiError(409, "REJOIN_LIMIT", "This token has already rejoined once.")
+        if block == "disabled":
+            raise ApiError(409, "REJOIN_DISABLED", "This business does not allow missed tickets to rejoin.")
+        if block in ("window_expired", "unknown_missed_time"):
+            raise ApiError(409, "REJOIN_WINDOW_CLOSED", "This missed ticket is outside the confirmed rejoin window.")
         waiting = db.scalar(select(func.count()).select_from(LiveQueueToken).where(
             LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == session_id,
             LiveQueueToken.status == "waiting")) or 0

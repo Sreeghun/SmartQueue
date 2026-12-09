@@ -119,3 +119,5 @@ Private test reviewer workspace: opted-in local reviewers can list eligible requ
 Synthetic verification evidence (0046): private fixture owner intake and reviewer read; new test approvals require a saved reference. The loopback UI accepts a made-up registry reference only. No files, external registry validation, real documents or production changes.
 
 Calendar moves now open the existing customer-consented proposal flow from the business calendar by drag/drop or button selection. Only the same service in an available published appointment interval can be considered. The current slot remains confirmed and the target is not held. Availability is checked before sending and the backend checks again at acceptance. Native phone acceptance remains open.
+
+Same-day missed-ticket recovery is now tenant-configurable with a bounded window or disabled setting. A second miss or elapsed window stays visible for staff closure. Rejoining always puts the existing ticket at the back, protects appointment capacity and uses no new public number. Cross-day recovery remains disabled.

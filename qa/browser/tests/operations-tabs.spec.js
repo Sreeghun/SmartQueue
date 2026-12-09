@@ -188,3 +188,40 @@ test('owner closes and reopens a date explicitly in Configuration',async({page})
   await expect(page.getByText('Date reopened for new appointments.',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Reopen '+day,exact:true})).toHaveCount(0);
 });
+
+test("owner can set a bounded walk-in rejoin window",async({page},testInfo)=>{
+  const endpoint="/queue/walk-in-rejoin-policy";
+  let policy={window_minutes:null,version:1};
+  await page.setViewportSize({width:430,height:920});
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname.replace("/api/v1","");
+    if(path==="/auth/web/session")return route.fulfill({json:{
+      session_id:"rejoin-owner",expires_at:"2099-01-01T00:00:00Z",can_use_operations:true}});
+    if(path==="/tenants")return route.fulfill({json:{items:[{
+      id:"rejoin-business",name:"Sample rejoin studio",status:"active",role:"owner",timezone:"Asia/Kolkata"}]}});
+    if(path===endpoint){
+      expect(req.headers()["x-tenant-id"]).toBe("rejoin-business");
+      expect(req.headers()["x-winterfell-session"]).toBe("rejoin-owner");
+      if(req.method()==="PUT"){
+        expect(req.postDataJSON()).toEqual({window_minutes:15,expected_version:1});
+        policy={window_minutes:15,version:2};
+      }
+      return route.fulfill({json:policy});
+    }
+    if(path==="/services")return route.fulfill({json:{items:[]}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/operations?tab=configuration");
+  const settings=page.locator("details").filter({hasText:"Missed walk-in rejoin"});
+  await settings.locator("summary").click();
+  await settings.getByLabel("Allow missed tickets to rejoin").selectOption("window");
+  const minutes=settings.getByLabel("Minutes after missed call");
+  const save=settings.getByRole("button",{name:"Save rejoin policy"});
+  await minutes.fill("3");
+  await expect(save).toBeDisabled();
+  await minutes.fill("15");
+  await save.click();
+  await expect(settings.getByRole("status")).toHaveText("Walk-in rejoin policy saved.");
+  await settings.screenshot({path:testInfo.outputPath("missed-ticket-window.png"),animations:"disabled"});
+  await expect(save).toBeDisabled();
+});

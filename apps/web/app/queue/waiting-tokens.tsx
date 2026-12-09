@@ -7,6 +7,14 @@ import type { Session, Tenant } from "../../lib/schedule-api";
 import { TicketPreview } from "./ticket-preview";
 
 type Token = { id:string; token_number:number; status:string; version:number };
+const rejoinReasons:Record<string,string>={
+  already_rejoined:"Already rejoined once",
+  disabled:"Rejoin is disabled for this business",
+  window_expired:"The rejoin window ended",
+  unknown_missed_time:"The original missed-call time is unknown",
+  inactive_queue:"Only today’s open or paused queue can recover tickets",
+};
+type MissedToken = Token & {rejoin_block?:string|null};
 type Options = { counters:{id:string;name:string}[]; slots:{id:string;professional:string;starts_at:string}[]; timezone:string };
 
 export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,dispatchAllowed,disabled,onExpired,onDispatched}:{
@@ -16,7 +24,7 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
   const path=`/queue/sessions/${encodeURIComponent(laneId)}/tokens`;
   const [open,setOpen]=useState(false);
   const [options,setOptions]=useState<Options|null>(null);
-  const [parked,setParked]=useState<Token[]|null>(null);
+  const [parked,setParked]=useState<MissedToken[]|null>(null);
   const callAttempt=useRef<{command:string;key:string}|null>(null);
   const lanePath=`/queue/sessions/${encodeURIComponent(laneId)}`;
   const [tokens,setTokens]=useState<Token[]|null>(null);
@@ -95,8 +103,8 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
       setError(detail);
     }finally{working.current=false;setBusy(false);}
   }
-  async function recover(token?:Token,close=false){
-    if(disabled||working.current)return;
+  async function recover(token?:MissedToken,close=false){
+    if(disabled||working.current||(token&&(close?token.rejoin_block==="inactive_queue":Boolean(token.rejoin_block))))return;
     if(token&&close&&!window.confirm(`Close missed ticket ${tokenLabel(token.token_number)}? It cannot rejoin afterward.`))return;
     working.current=true;invalidate();setBusy(true);setError("");setNotice("");
     const scope={sessionRef:session.session_id,tenant:tenant.id};
@@ -108,7 +116,7 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
         setNotice(close?`Missed ticket ${tokenLabel(token.token_number)} closed.`:`${tokenLabel(token.token_number)} rejoined at the back of the queue.`);
         await refresh();
       }
-      setParked(await request<Token[]>(apiBase,`${lanePath}/skipped-tokens`,scope));
+      setParked(await request<MissedToken[]>(apiBase,`${lanePath}/skipped-tokens`,scope));
     }catch(e){
       setParked(null);
       setError(e instanceof Error?e.message:"Skipped tokens are unavailable.");
@@ -182,11 +190,12 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
     </div>
     <div className="sq-actions"><button type="button" className="sq-outline" disabled={disabled||busy}
       onClick={()=>void recover()}>Find missed calls</button></div>
-    {parked&&(!parked.length?<p>No missed calls eligible to rejoin.</p>:<ul>{parked.map(token=><li key={token.id}>
+    {parked&&(!parked.length?<p>No missed tickets.</p>:<ul>{parked.map(token=><li key={token.id}>
       <strong>{tokenLabel(token.token_number)}</strong>{" "}
-      <button type="button" className="sq-outline" disabled={disabled||busy}
+      {token.rejoin_block&&<p>{rejoinReasons[token.rejoin_block]??"This ticket can’t rejoin"}</p>}
+      <button type="button" className="sq-outline" disabled={disabled||busy||Boolean(token.rejoin_block)}
         onClick={()=>void recover(token)}>Rejoin {tokenLabel(token.token_number)} at back</button>{" "}
-      <button type="button" className="sq-outline" disabled={disabled||busy}
+      <button type="button" className="sq-outline" disabled={disabled||busy||token.rejoin_block==="inactive_queue"}
         onClick={()=>void recover(token,true)}>Close missed ticket {tokenLabel(token.token_number)}</button>
     </li>)}</ul>)}
     {dispatchAllowed&&!!tokens?.length&&<>

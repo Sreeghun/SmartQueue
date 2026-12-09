@@ -576,6 +576,19 @@ class KioskReceipt(Base):
     token_number: Mapped[int] = mapped_column(BigInteger)
 
 
+class WalkInRejoinPolicy(Base):
+    __tablename__ = "walk_in_rejoin_policies"
+    __table_args__ = (
+        CheckConstraint("window_minutes IS NULL OR window_minutes = 0 OR window_minutes BETWEEN 5 AND 120",
+                        name="ck_walk_in_rejoin_window"),
+        CheckConstraint("version >= 1", name="ck_walk_in_rejoin_version"),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True)
+    window_minutes: Mapped[int | None] = mapped_column()
+    version: Mapped[int] = mapped_column()
+
+
 class LiveQueueToken(CreatedAt, Base):
     __tablename__ = "live_queue_tokens"
     __table_args__ = (
@@ -603,6 +616,7 @@ class LiveQueueToken(CreatedAt, Base):
     status: Mapped[str] = mapped_column(String(16), server_default="waiting")
     version: Mapped[int] = mapped_column(server_default="1")
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    skipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class BusinessMedia(CreatedAt, Base):

@@ -51,6 +51,11 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
     const tenant=await post('/tenants',account.headers,{name:'Maple Studio (test shift)',
       slug:'qa-'+randomUUID(),category:'salon',timezone:now.getUTCHours()<20?'UTC':'Pacific/Honolulu'});
     const scope={...account.headers,'X-Tenant-ID':tenant.id};
+    if(!ticketScenario){
+      const window_minutes=closeScenario?0:15;
+      const policy=await call('/queue/walk-in-rejoin-policy','PUT',scope,{window_minutes,expected_version:1});
+      expect(policy).toEqual({window_minutes,version:2});
+    }
     let deskCookie=account.cookie;
     let reception;
     if(closeScenario){
@@ -122,7 +127,8 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
     }
     page.once('dialog',dialog=>dialog.accept());
     await page.getByRole('button',{name:'Mark not present'}).click();
-    await expect.poll(async()=> (await call(lanePath+'/skipped-tokens','GET',scope)).map(row=>row.id)).toEqual([first.id]);
+    await expect.poll(async()=> (await call(lanePath+'/skipped-tokens','GET',scope)).map(row=>[row.id,row.rejoin_block]))
+      .toEqual([[first.id,closeScenario?'disabled':null]]);
     if(closeScenario){
       publicContext=await browser.newContext();
       const statusPage=await publicContext.newPage();
@@ -183,7 +189,11 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
     expect(bookings.find(row=>row.id===saved.id)?.status).toBe('confirmed');
     if(visibleDemo)await new Promise(resolve=>setTimeout(resolve,45000));
   } finally {
-    await publicContext?.close();
+    await page.unrouteAll({behavior:'wait'});
+    if(publicContext){
+      await Promise.all(publicContext.pages().map(tab=>tab.unrouteAll({behavior:'wait'})));
+      await publicContext.close();
+    }
     await api.dispose();
   }
 });

@@ -470,7 +470,7 @@ test('reception puts a missed caller at the back without issuing a new number', 
   const lane={id:'recovery-lane',service_id:service.id,status:'open',version:1,business_date:'2026-12-07'};
   const path='/queue/sessions/'+lane.id;
   const waiting=[{id:'next-ticket',token_number:82,status:'waiting',version:1}];
-  const parked=[{id:'missed',token_number:81,status:'skipped',version:3},{id:'second-missed',token_number:83,status:'skipped',version:4}];
+  const parked=[{id:'missed',token_number:81,status:'skipped',version:3},{id:'second-missed',token_number:83,status:'skipped',version:4,rejoin_block:'window_expired'}];
   let closeWrites=0;
   await page.route('**/api/v1/**',route=>{
     const req=route.request();
@@ -510,6 +510,8 @@ test('reception puts a missed caller at the back without issuing a new number', 
   await expect(page.getByRole('button',{name:'Cancel WF-0082'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Cancel WF-0081'})).toBeVisible();
 
+  await expect(page.getByText('The rejoin window ended')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Rejoin WF-0083 at back'})).toBeDisabled();
   const close=page.getByRole('button',{name:'Close missed ticket WF-0083'});
   await expect(close).toBeVisible();
   if(process.env.SMARTQUEUE_MISSED_CLOSE_SCREENSHOT){
@@ -525,5 +527,5 @@ test('reception puts a missed caller at the back without issuing a new number', 
   await expect(page.getByText('Missed ticket WF-0083 closed.')).toBeVisible();
   expect(closeWrites).toBe(1);
   await expect(page.getByRole('button',{name:'Cancel WF-0083'})).toHaveCount(0);
-  await expect(page.getByText('No missed calls eligible to rejoin.')).toBeVisible();
+  await expect(page.getByText('No missed tickets.')).toBeVisible();
 });

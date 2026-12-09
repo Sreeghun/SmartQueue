@@ -203,3 +203,5 @@ Private test reviewer workspace: `/platform-verification` provides a pending lis
 Synthetic verification evidence (0046): an opted-in owner can record one private test reference, and an authorized reviewer can inspect it before confirming a test approval. Real evidence handling, scanner/storage, production reviewer grants and public badge release remain open.
 
 Calendar-to-proposal integration: drag or select an eligible confirmed customer appointment, choose a compatible published slot from the calendar, and explicitly review before sending. Fresh availability and the existing booking version/tenant checks run before a proposal; conflicts and customer acceptance still use the existing server workflow. No direct calendar mutation or production rollout.
+
+Missed walk-in recovery: owners/managers can choose same-day, a 5–120 minute window, or no rejoin. Reception sees why a skipped ticket cannot rejoin and can close it when the queue is active. Rejoining still preserves the ticket number, goes to the back, and is capped at once.

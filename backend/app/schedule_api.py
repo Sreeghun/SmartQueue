@@ -1651,6 +1651,7 @@ def install_schedule_routes(app: FastAPI) -> None:
             if token is None or token.status != "called":
                 raise error(409, "TOKEN_CHANGED", "This token has changed. Refresh before retrying.")
             b.status = token.status = "skipped"
+            token.skipped_at = now
             token.version += 1
             audit(db, selected_tenant, user_id, "waiting_token_skipped", token.id,
                   {"counter_id": str(b.counter_id), "slot_id": str(slot.id), "reason": payload.skip_reason,

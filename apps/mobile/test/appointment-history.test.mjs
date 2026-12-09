@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {appointmentSections,appointmentStatus,deadlineLabel,finishLabel,safeAppointmentTime} from '../lib/appointment-history.ts';
+import {appointmentSections,appointmentStatus,deadlineLabel,finishLabel,safeAppointmentTime} from '../../../packages/schedule-client/appointment-history.ts';
 const now=Date.parse('2026-12-08T12:00:00Z');
 const booking=(id,status,starts_at)=>({id,status,slot:{starts_at,timezone:'Asia/Kolkata',estimated_finish:'2026-12-08T13:30:00Z',upper_finish:'2026-12-08T13:45:00Z'},deadline:'2026-12-08T13:40:00Z',risk:'tight'});
 test('active overdue is not silently moved into completed history, upcoming chronological and terminal newest first',()=>{

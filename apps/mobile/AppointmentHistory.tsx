@@ -3,7 +3,7 @@ import {useState} from "react";
 import type {ReactNode} from "react";
 import {Pressable, StyleSheet, Text, View} from "react-native";
 import type {Booking} from "../../packages/schedule-client/index";
-import {appointmentSections} from "./lib/appointment-history";
+import {appointmentSections} from "../../packages/schedule-client/appointment-history";
 
 export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,renderBooking}:{
   bookings:Booking[];now:number;loading:boolean;ready:boolean;failed:boolean;onRefresh:()=>void;renderBooking:(booking:Booking)=>ReactNode;

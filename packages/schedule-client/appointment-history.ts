@@ -1,4 +1,4 @@
-import type {Booking} from "../../../packages/schedule-client/index";
+import type {Booking} from "./index";
 
 export const activeAppointment=(status:string)=>["confirmed","checked_in","serving"].includes(status);
 const terminal=new Set(["completed","cancelled","no_show","skipped"]);

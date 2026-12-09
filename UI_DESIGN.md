@@ -75,3 +75,7 @@ Inside a business’s appointment picker, customers can filter the loaded visit 
 
 ### Reception QR panel
 Use an explicit Scan → Review → Confirm sequence. Staff can open a live, rear-facing camera when supported, or scan into the keyboard field and paste a code. Show the service, token and scheduled time before presenting Start appointment and Check in only with separate descriptions. On success, show the resulting state, Open Reservations and Scan next. Denied camera access leaves manual entry available.
+
+### Customer booking history
+
+My bookings puts in-progress and overdue active appointments first, then upcoming visits in chronological order. Past visits are collapsed by default. A completed visit shows the recorded finish if available; a cancelled visit does not show an estimate. Unavailable data and an empty booking history are separate states. Existing reschedule, QR, cancellation, rating and group receipt controls retain their existing eligibility rules.

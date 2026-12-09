@@ -17,7 +17,7 @@ import { BrandIntro } from "./BrandIntro";
 import { TestBusinessGallery } from "./TestBusinessGallery";
 import { AccountSessions } from "./AccountSessions";
 import { AppointmentHistory } from "./AppointmentHistory";
-import { appointmentStatus, deadlineLabel, finishLabel, safeAppointmentTime } from "./lib/appointment-history";
+import { appointmentStatus, deadlineLabel, finishLabel, safeAppointmentTime } from "../../packages/schedule-client/appointment-history";
 import { GroupBooking, GroupReceipts } from "./GroupBooking";
 import { AppointmentWaitlist } from "./AppointmentWaitlist";
 import { AppointmentOffers } from "./AppointmentOffers";

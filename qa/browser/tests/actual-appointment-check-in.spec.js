@@ -130,6 +130,19 @@ test('customer QR decodes to a reception code and starts the appointment through
     await field.fill(scanned);
     await reception.getByRole('button',{name:'Review appointment'}).click();
     await expect(reception.getByRole('alert').filter({hasText:'Appointment code unavailable'})).toBeVisible();
+    await reception.getByRole('navigation',{name:'Operations sections'}).getByRole('link',{name:'Reservations',exact:true}).click();
+    const reservations=reception.locator('#ops-bookings');
+    await reservations.getByRole('searchbox',{name:'Booking reference'}).fill('WF-'+String(booking.token_number).padStart(4,'0'));
+    const [lookup]=await Promise.all([
+      reception.waitForResponse(response=>new URL(response.url()).searchParams.get('token_number')===String(booking.token_number)
+        &&new URL(response.url()).pathname.endsWith('/schedule/reception-bookings')),
+      reservations.getByRole('button',{name:'Find booking'}).click(),
+    ]);
+    expect(lookup.status()).toBe(200);
+    expect(lookup.headers()['cache-control']).toBe('no-store');
+    await expect(reservations.getByText('1 matching booking.')).toBeVisible();
+    await expect(reservations.locator('#reservation-'+booking.id)).toBeVisible();
+    expect(await bookingStatus()).toBe('serving');
   }finally{
     await Promise.all(contexts.map(context=>context.close()));
     await Promise.all(clients.map(api=>api.dispose()));

@@ -1831,10 +1831,17 @@ def install_schedule_routes(app: FastAPI) -> None:
             ScheduleBooking.customer_id == user_id).order_by(ScheduleBooking.created_at.desc()).limit(100))]
 
     @app.get("/api/v1/schedule/reception-bookings", responses=SERVICE_ERRORS)
-    def reception_bookings(user_id: Principal, db: Database, tenant_id: TenantSelector) -> list[BookingView]:
+    def reception_bookings(user_id: Principal, db: Database, tenant_id: TenantSelector, response: Response,
+                           token_number: Annotated[int | None, Query(ge=1, le=9_007_199_254_740_991)] = None,
+                           ) -> list[BookingView]:
         staff(db, tenant_id, user_id, operators)
-        return [booking_view(db, b) for b in db.scalars(select(ScheduleBooking).where(
-            ScheduleBooking.tenant_id == tenant_id).order_by(ScheduleBooking.created_at.desc()).limit(100))]
+        response.headers["Cache-Control"] = "no-store"
+        query = select(ScheduleBooking).where(ScheduleBooking.tenant_id == tenant_id)
+        if token_number is not None:
+            booking = db.scalar(query.where(ScheduleBooking.token_number == token_number))
+            return [booking_view(db, booking)] if booking is not None else []
+        return [booking_view(db, b) for b in db.scalars(
+            query.order_by(ScheduleBooking.created_at.desc()).limit(100))]
 
     def update_booking(booking_id: UUID, payload: BookingAction, user_id: UUID, db: Session,
                        tenant_id: UUID | None, receipt: ScheduleCallReceipt | None = None, *,

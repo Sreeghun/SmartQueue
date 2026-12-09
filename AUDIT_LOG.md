@@ -453,3 +453,5 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 - Cloud Phase 1 reservations reference filter passed strict web lint, production build and seven Chromium fixture tests. No new backend route or mutation. Local cloud commit only; laptop integration deferred.
 
 - Cloud Phase 1 favorites round-trip verified via 42 web unit and 15 Chromium fixture tests; lint and Next.js production build passed. Existing routes reused. Saved in the cloud without push or laptop sync.
+
+- Historical staff reference lookup was verified on disposable PostgreSQL 17.6 and cloud Chromium, including real QR reception → lookup. Web lint, Next.js/TypeScript, unit tests and migration drift check passed. The first broader regression reported two unrelated failures, addressed separately. No new schema migration or deployment.

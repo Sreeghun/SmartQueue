@@ -1,44 +1,70 @@
-import {useId, useState} from "react";
+import {useEffect, useId, useRef, useState} from "react";
 import type {ReactNode} from "react";
+import {apiBase, request} from "../../lib/schedule-api";
 import type {Booking} from "../../lib/schedule-api";
 
 function positiveReference(value:string):number|null{
-  const match=/^(?:WF-)?([0-9]{1,10})$/i.exec(value.trim());
+  const match=/^(?:WF-)?([0-9]{1,16})$/i.exec(value.trim());
   if(!match)return null;
   const reference=Number(match[1]);
-  return reference>0?reference:null;
+  return reference>0&&Number.isSafeInteger(reference)?reference:null;
 }
 
-export function ReservationLookup({bookings,renderBooking}:{bookings:Booking[];renderBooking:(row:Booking)=>ReactNode}){
+type Lookup = {phase:"idle"|"loading"|"failed"}|{phase:"ready";booking:Booking|null};
+
+export function ReservationLookup({bookings,renderBooking,tenant,sessionRef}:{
+  bookings:Booking[];renderBooking:(row:Booking,readOnly:boolean)=>ReactNode;tenant:string;sessionRef?:string;
+}){
   const help=useId();
   const [draft,setDraft]=useState("");
-  const [reference,setReference]=useState<number|null>(null);
+  const [lookup,setLookup]=useState<Lookup>({phase:"idle"});
   const [invalid,setInvalid]=useState(false);
-  const visible=reference===null?bookings:bookings.filter(booking=>booking.token_number===reference);
+  const activeRequest=useRef<AbortController|null>(null);
+  useEffect(()=>()=>activeRequest.current?.abort(),[]);
+  const found=lookup.phase==="ready"?lookup.booking:null;
+  const current=found?bookings.find(row=>row.id===found.id&&row.version>=found.version):undefined;
+  const visible=lookup.phase==="idle"?bookings:found?[current??found]:[];
+
+  async function find(){
+    const number=positiveReference(draft);
+    setInvalid(number===null);
+    if(number===null||!sessionRef||!tenant)return;
+    activeRequest.current?.abort();
+    const controller=new AbortController();
+    const {signal}=controller;
+    activeRequest.current=controller;
+    setLookup({phase:"loading"});
+    try{
+      const rows=await request<Booking[]>(apiBase,`/schedule/reception-bookings?token_number=${number}`,{sessionRef,tenant,signal});
+      if(signal.aborted)return;
+      if(!Array.isArray(rows)||rows.length>1||rows.some(row=>row?.slot?.tenant_id!==tenant||row.token_number!==number))
+        throw new Error("Invalid lookup response");
+      setLookup({phase:"ready",booking:rows[0]??null});
+    }catch{
+      if(!signal.aborted)setLookup({phase:"failed"});
+    }
+  }
+
   return <>
-    <form className="sq-form" onSubmit={event=>{
-      event.preventDefault();
-      const next=positiveReference(draft);
-      setInvalid(next===null);
-      if(next!==null)setReference(next);
-    }}>
+    <form className="sq-form" onSubmit={event=>{event.preventDefault();void find();}}>
       <label>Booking reference
-        <input type="search" value={draft} maxLength={15} placeholder="WF-0001"
+        <input type="search" value={draft} maxLength={21} placeholder="WF-0001"
           aria-describedby={help} aria-invalid={invalid} onChange={event=>{setDraft(event.target.value);setInvalid(false);}}/>
       </label>
-      <small id={help}>Find a reference in the reservations currently loaded for this business.</small>
+      <small id={help}>Find an exact reference, including older bookings for the selected business.</small>
       <div className="sq-actions">
-        <button className="sq-outline" type="submit">Find booking</button>
-        {reference!==null&&<button className="sq-outline" type="button" onClick={()=>{
-          setDraft("");setReference(null);setInvalid(false);
+        <button className="sq-outline" type="submit" disabled={!sessionRef||!tenant}>Find booking</button>
+        {lookup.phase!=="idle"&&<button className="sq-outline" type="button" onClick={()=>{
+          activeRequest.current?.abort();setDraft("");setLookup({phase:"idle"});setInvalid(false);
         }}>Clear lookup</button>}
       </div>
       {invalid&&<p role="alert" className="sq-error">Enter a booking reference such as WF-0001 or 1.</p>}
     </form>
-    {reference!==null&&<p role="status">{visible.length
-      ?`${visible.length} matching ${visible.length===1?"booking":"bookings"}.`
-      :"No matching reference in the loaded reservations."}</p>}
-    {reference===null&&!bookings.length&&<p>No appointments recorded.</p>}
-    <div className="sq-list">{visible.map(renderBooking)}</div>
+    {lookup.phase==="loading"&&<p role="status">Looking up the booking…</p>}
+    {lookup.phase==="failed"&&<p role="alert" className="sq-error">Could not look up this booking. Try again.</p>}
+    {lookup.phase==="ready"&&<p role="status">{lookup.booking?"1 matching booking.":"No matching reference for this business."}</p>}
+    {lookup.phase==="idle"&&!bookings.length&&<p>No appointments recorded.</p>}
+    {found&&!current&&<p>This older result is read-only. No service actions are available here.</p>}
+    <div className="sq-list">{visible.map(row=>renderBooking(row,Boolean(found&&!current)))}</div>
   </>;
 }

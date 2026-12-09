@@ -375,3 +375,7 @@ Verification: strict web lint, production Next.js/TypeScript build and seven clo
 ## Phase 1: Saved business profile round-trip
 
 Signed-in customers can save an available public profile, open it from Account → Saved businesses, and remove it explicitly. This reuses the existing private favorites API; public availability requests remain anonymous. Verification: strict web lint, production Next.js/TypeScript, 42 web unit tests and 15 cloud Chromium fixture checks passed. No database or native-device recheck for this web-only change.
+
+## Phase 1: Historical staff booking lookup
+
+Exact staff references now resolve beyond the latest 100 reservations using the existing authorized business scope. Older records are read-only in the lookup, and no customer contact fields or booking changes are exposed. Chromium verified the QR-to-lookup flow with the real API and disposable PostgreSQL; PostgreSQL verified the older-than-page case and repeated references in different tenants. Strict web lint, build, 42 unit tests and the Workspace Chromium fixtures passed.

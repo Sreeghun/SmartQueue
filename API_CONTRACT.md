@@ -279,3 +279,7 @@ The staff waiting-list response includes `priority_wait_guard` on a protected ne
 
 ### Test-only rating disputes
 Owners and managers may list recent visible candidate ratings via `GET /api/v1/staff/rating-disputes/ratings`, view their tenant’s reports via `GET /api/v1/staff/rating-disputes`, or file via `PUT /api/v1/staff/rating-disputes/{review_ref}` with `rating_version` and a structured reason. Filing is idempotent for the same rating version and reason. Independent reviewers list pending reports at `GET /api/v1/platform/rating-disputes` and resolve with `PUT /api/v1/platform/rating-disputes/{review_ref}/decision` and `rating_version`, `decision: dismiss|hide`. Changed versions cannot be hidden by the old report. Responses never contain the customer or booking identifier. All routes share the existing disposable-test gate.
+
+### Exact staff booking reference lookup
+
+The existing `GET /api/v1/schedule/reception-bookings` still returns up to 100 recent records without a query. With optional `token_number` (positive safe integer), it returns zero or one booking for the authorized, selected business, even outside the recent page. The route keeps the same staff authorization and staff-safe response fields. Successful reads are `Cache-Control: no-store`. It does not search another business, change a reservation or issue a new reference.

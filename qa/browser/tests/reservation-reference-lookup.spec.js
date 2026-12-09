@@ -13,7 +13,7 @@ test('reference lookup uses the active business only and never changes a reserva
   });
   const reads=[],writes=[];
   await page.route('**/api/v1/**',async route=>{
-    const req=route.request(),path=new URL(req.url()).pathname;
+    const req=route.request(),url=new URL(req.url()),path=url.pathname;
     if(req.method()!=='GET')writes.push(path);
     if(path.endsWith('/auth/web/session'))return route.fulfill({json:{session_id:'reference-session',user_id:'reference-user',
       expires_at:day1,can_use_operations:true,can_use_queue:true}});
@@ -22,7 +22,11 @@ test('reference lookup uses the active business only and never changes a reserva
       const tenant=req.headers()['x-tenant-id'];
       reads.push(tenant);
       expect(req.headers()['x-winterfell-session']).toBe('reference-session');
-      return route.fulfill({json:tenant==='sample-east'?[row(tenant,'East haircut',1),row(tenant,'East colour',10)]:[row(tenant,'West haircut',1)]});
+      const recent=tenant==='sample-east'?[row(tenant,'East haircut',1),row(tenant,'East colour',10)]:[row(tenant,'West haircut',1)];
+      const token=url.searchParams.get('token_number');
+      if(token==='888')return route.fulfill({status:503,json:{}});
+      const history=tenant==='sample-east'?[...recent,row(tenant,'Older East visit',77)]:recent;
+      return route.fulfill({json:token?history.filter(record=>String(record.token_number)===token):recent});
     }
     return route.fulfill({json:path.endsWith('/services')?{items:[]}:[]});
   });
@@ -43,11 +47,18 @@ test('reference lookup uses the active business only and never changes a reserva
   await expect(reservations.getByRole('alert')).toContainText('Enter a booking reference');
   await input.fill('222');
   await find.click();
-  await expect(reservations.getByText('No matching reference in the loaded reservations.')).toBeVisible();
+  await expect(reservations.getByText('No matching reference for this business.')).toBeVisible();
   await reservations.getByRole('button',{name:'Clear lookup'}).click();
   await expect(reservations.getByText(/East colour/)).toBeVisible();
-  await input.fill('1');
+  await input.fill('WF-0077');
   await find.click();
+  await expect(reservations.getByText(/Older East visit/)).toBeVisible();
+  await expect(reservations.getByText(/This older result is read-only/)).toBeVisible();
+  await expect(reservations.getByRole('button',{name:'cancel',exact:true})).toHaveCount(0);
+  await input.fill('888');
+  await find.click();
+  await expect(reservations.getByRole('alert')).toContainText('Could not look up this booking.');
+  await expect(reservations.getByText(/Older East visit/)).toHaveCount(0);
   await active.selectOption('sample-west');
   await expect(input).toHaveValue('');
   await expect(reservations.getByText(/West haircut/)).toBeVisible();

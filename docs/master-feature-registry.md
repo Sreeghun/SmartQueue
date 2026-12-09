@@ -211,3 +211,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Queue capacity: a manager-approved, limited window can create an unpublished reserve as part of an assigned counter’s Call Next. It preserves the current head and existing appointments, creates nothing when an ordinary reserve is available, and has no unattended worker.
 
 - Long-wait protection: the next waiting walk-in cannot be passed over by a new priority action after 30 minutes of measured current wait, or when a legacy rejoin makes the wait unknown. Queue Command shows the reason. Already-approved priority, existing appointments and normal dispatch are unchanged.
+
+- Waitlist delivery: active offers are discoverable on the signed-in web booking page while it is visible, including those arriving after page load. The alert expires locally and only opens the existing manual review. No email, SMS, WhatsApp, push or background-tab delivery.

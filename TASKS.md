@@ -339,3 +339,7 @@ Verification: 10 PostgreSQL tests, 4 headed Chrome checks (one real API/database
 ## Phase 1: Protect long-waiting walk-ins
 Queue Command shows why an aged next ticket cannot be passed over. The server repeats the check at mutation time, so an earlier open review cannot bypass the protection. No schema change, queue reordering, or appointment writes.
 Verification: 7 focused backend and 4 headed Chrome fixture checks passed. Strict lint/build, Ruff, mypy and Alembic drift passed.
+
+## Phase 1: Foreground web waitlist offer alert
+The signed-in booking page surfaces active offers and drops them at their expiry. A new banner opens the existing offer review without taking any booking action. External delivery and native foreground alert parity remain open.
+Verification: strict lint/build and two Chrome checks passed, including the real local API/PostgreSQL offer handoff and explicit checkout.

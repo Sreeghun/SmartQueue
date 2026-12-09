@@ -188,3 +188,6 @@ A manager approves a bounded working window, not blanket access to appointment t
 
 ### Long-wait guard on manual priority
 Protect the next waiting ticket from another ticket being moved ahead after 30 minutes. Compute current wait from issuance or the recorded rejoin time; missing legacy rejoin data is protected conservatively. This does not assign priority based on age, override appointments, or promise a maximum wait without eligible capacity.
+
+### Foreground web waitlist alert
+Show active private offers on the signed-in booking page before the customer expands the details. Poll every 20 seconds only while visible, recheck when returning, honor rate-limit retry delays, and do not book or send anything based on a read. The customer still reviews and confirms. Native parity and out-of-app delivery are separate.

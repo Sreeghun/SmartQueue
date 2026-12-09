@@ -421,3 +421,8 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 - Verified the exact 30-minute boundary, fresh versus unknown rejoin age, and server rejection of a stale priority attempt without changing either token. The protected head was still called normally.
 - Seven focused backend checks against disposable PostgreSQL and four headed Chrome fixture checks passed, plus Ruff, mypy, strict lint, production web build and Alembic drift.
 - No schema, appointment, capacity or already-approved priority changes. No push or deployment.
+
+### Web foreground waitlist alert
+- Strict web lint, Next.js production build and type checks passed.
+- Chrome verified arrival after page load and expiry without an automatic booking. Real local Chrome/API/PostgreSQL verified alert discovery, explicit review and confirmation, an idempotent retry, and the authorized staff status response.
+- No API/schema changes, development migration, outside delivery, push, or deployment.

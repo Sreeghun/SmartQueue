@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/schedule-api";
 import type { Booking, Session } from "../../lib/schedule-api";
 
@@ -13,6 +13,7 @@ type Offer = {
 type Props = {session: Session; onExpired: () => void; onAccepted: (booking: Booking) => void};
 type Attempt = {offer: Offer; key: string};
 const endpoint = "/appointment-waitlist/offers";
+const POLL_MS = 20_000;
 const statuses: Record<Status, string> = {
   offered: "Available to accept", accepted: "Accepted", declined: "Declined", revoked: "Withdrawn", expired: "Expired",
 };
@@ -22,6 +23,8 @@ const hasTime = (offer: Offer, now: number) => Date.parse(offer.expires_at) > no
 function Offers({session, onExpired, onAccepted}: Props) {
   const [items, setItems] = useState<Offer[] | null>(null);
   const [opened, setOpened] = useState(false);
+  const details = useRef<HTMLDetailsElement>(null);
+  const summary = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [reviewing, setReviewing] = useState("");
   const [uncertain, setUncertain] = useState<Attempt | null>(null);
@@ -30,18 +33,84 @@ function Offers({session, onExpired, onAccepted}: Props) {
   const [error, setError] = useState("");
   const operation = useRef<AbortController | null>(null);
   const retry = useRef<Attempt | null>(null);
+  const background = useRef<AbortController | null>(null);
+  const expire = useEffectEvent(() => onExpired());
 
   useEffect(() => () => operation.current?.abort(), []);
+  const active = items?.filter(offer => offer.status === "offered" && hasTime(offer, now)) ?? [];
+  const nearestExpiry = Math.min(...active.map(offer => Date.parse(offer.expires_at)));
   useEffect(() => {
-    if (!opened || !items?.some(item => item.status === "offered")) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [opened, items]);
+    if (!Number.isFinite(nearestExpiry)) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(1, nearestExpiry-Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [nearestExpiry]);
 
-  async function load(signal: AbortSignal) {
+  const load = useCallback(async (signal: AbortSignal) => {
     const response = await request<{items: Offer[]}>(apiBase, endpoint, {sessionRef: session.session_id, signal});
-    if (!signal.aborted) {setNow(Date.now()); setItems(response.items);}
-  }
+    if (!signal.aborted) {
+      setNow(Date.now());
+      setItems(response.items);
+      setReviewing(previous => response.items.some(item => item.status === "offered" &&
+        signature(item) === previous) ? previous : "");
+    }
+  }, [session.session_id]);
+
+  useEffect(() => {
+    let timer: number | undefined;
+    let stopped = false;
+    let notBefore = 0;
+    const schedule = (delay: number) => {
+      window.clearTimeout(timer);
+      if (!stopped && !document.hidden) timer = window.setTimeout(() => void poll(), delay);
+    };
+    async function poll() {
+      if (stopped || document.hidden) return;
+      if (Date.now() < notBefore) {schedule(notBefore-Date.now());return;}
+      if (operation.current || background.current) {schedule(POLL_MS);return;}
+      const controller = new AbortController();
+      background.current = controller;
+      let timedOut = false;
+      const timeout = window.setTimeout(() => {timedOut = true;controller.abort();}, 8000);
+      let delay = POLL_MS;
+      try {
+        await load(controller.signal);
+      } catch (cause) {
+        if (!stopped && background.current === controller && !operation.current &&
+            (!controller.signal.aborted || timedOut)) {
+          // The banner should not advertise a stale offer after a failed refresh.
+          setItems(null);
+          setReviewing("");
+          if (cause instanceof ApiFailure && cause.status === 401) {stopped = true;expire();}
+          else if (cause instanceof ApiFailure && cause.status === 429) {
+            delay = Math.max(POLL_MS, (cause.retryAfter ?? 20)*1000);
+            notBefore = Date.now()+delay;
+          }
+        }
+      } finally {
+        window.clearTimeout(timeout);
+        if (background.current === controller) {background.current = null;schedule(delay);}
+      }
+    }
+    function resume() {
+      if (document.hidden) {
+        window.clearTimeout(timer);
+        background.current?.abort();
+        background.current = null;
+      } else {
+        setNow(Date.now());
+        schedule(Math.max(0,notBefore-Date.now()));
+      }
+    }
+    document.addEventListener("visibilitychange",resume);
+    resume();
+    return () => {
+      stopped = true;
+      document.removeEventListener("visibilitychange",resume);
+      window.clearTimeout(timer);
+      background.current?.abort();
+      background.current = null;
+    };
+  }, [load]);
 
   function report(cause: unknown) {
     if (cause instanceof ApiFailure && cause.status === 401) {
@@ -53,6 +122,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
 
   async function run(task: (signal: AbortSignal) => Promise<void>) {
     if (operation.current) return;
+    background.current?.abort();
     const controller = new AbortController();
     operation.current = controller;
     setBusy(true);
@@ -144,10 +214,20 @@ function Offers({session, onExpired, onAccepted}: Props) {
     });
   }
 
-  return <details className="sq-panel" onToggle={event => {
-    if (event.currentTarget.open && !opened) {setOpened(true); void reload();}
+  return <section className="sq-section" aria-label="Waitlist offers">
+    {active.length > 0 && !uncertain && <div className="sq-panel sq-list">
+      <p className="sq-positive" role="status">{active.length === 1
+        ? "You have an appointment offer." : `You have ${active.length} appointment offers.`}<br/>
+        Nothing is booked until you confirm.</p>
+      <button type="button" className="sq-outline" onClick={() => {
+        if (details.current) details.current.open = true;
+        summary.current?.focus();
+      }}>See appointment offers</button>
+    </div>}
+  <details ref={details} className="sq-panel" onToggle={event => {
+    if (event.currentTarget.open && !opened) {setOpened(true); if (!items) void reload();}
   }}>
-    <summary>Appointment offers</summary>
+    <summary ref={summary}>Appointment offers</summary>
     <p>An offer is not a booking. To book, review its time and confirm before it expires.</p>
     <div className="sq-actions">
       <button type="button" className="sq-outline" disabled={busy} onClick={() => void reload()}>Refresh offers</button>
@@ -191,7 +271,8 @@ function Offers({session, onExpired, onAccepted}: Props) {
         </article>;
       })}
     </div>}
-  </details>;
+  </details>
+  </section>;
 }
 
 export function AppointmentOffers(props: Props) {

@@ -6,7 +6,7 @@ const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 const waitlist='/appointment-waitlist';
 const offers=waitlist+'/offers';
 
-test('real declined offer can be reviewed and reassigned before the next customer explicitly books',async({page,browser,baseURL,playwright})=>{
+test('real declined offer can be reviewed and reassigned before the next customer explicitly books',async({page,browser,baseURL,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   const demo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
   test.setTimeout(demo?120000:60000);
@@ -52,7 +52,6 @@ test('real declined offer can be reviewed and reassigned before the next custome
       await route.fulfill({status:response.status(),contentType:'application/json',body:await response.body()});
     });
   }
-  const dwell=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   try{
     const publicApi=await playwright.request.newContext();
     apiContexts.push(publicApi);
@@ -110,7 +109,6 @@ test('real declined offer can be reviewed and reassigned before the next custome
     expect((await catalog()).map(entry=>entry.id)).not.toContain(slot.id);
     expect((await call(other.api,offers,'GET',other.auth)).items).toEqual([]);
     expect(await call(customer.api,'/schedule/bookings','GET',customer.auth)).toEqual([]);
-    if(demo)await dwell(7500);
 
     const original=(await call(firstCustomer.api,offers,'GET',firstCustomer.auth)).items;
     expect(original).toEqual([expect.objectContaining({id:offer.id,status:'offered'})]);
@@ -128,6 +126,19 @@ test('real declined offer can be reviewed and reassigned before the next custome
     await expect(reissue).toBeEnabled();
     expect((await call(customer.api,offers,'GET',customer.auth)).items).toEqual([]);
     expect((await catalog()).map(entry=>entry.id)).toContain(slot.id);
+    const customerContext=await browser.newContext({baseURL});
+    browserContexts.push(customerContext);
+    const customerPage=await customerContext.newPage();
+    customerPage.setDefaultTimeout(actionTimeout);
+    customerPage.setDefaultNavigationTimeout(actionTimeout);
+    await relay(customerPage,customer,publicApi);
+    await customerPage.bringToFront();
+    const firstOfferRead=customerPage.waitForResponse(response=>new URL(response.url()).pathname==='/api/v1'+offers
+      && response.request().method()==='GET', {timeout:actionTimeout});
+    await customerPage.goto('/book');
+    await firstOfferRead;
+    await expect(customerPage.getByText(/You have an appointment offer/)).toHaveCount(0);
+    await page.bringToFront();
     const [reissued]=await Promise.all([
       page.waitForResponse(response=>response.request().method()==='POST'&&
         new URL(response.url()).pathname==='/api/v1'+waitlist+'/staff/offers',{timeout:actionTimeout}),
@@ -146,15 +157,12 @@ test('real declined offer can be reviewed and reassigned before the next custome
     expect((await call(other.api,offers,'GET',other.auth)).items).toEqual([]);
     expect((await catalog()).map(entry=>entry.id)).not.toContain(slot.id);
 
-    const customerContext=await browser.newContext({baseURL});
-    browserContexts.push(customerContext);
-    const customerPage=await customerContext.newPage();
-    customerPage.setDefaultTimeout(actionTimeout);
-    customerPage.setDefaultNavigationTimeout(actionTimeout);
-    await relay(customerPage,customer,publicApi);
-    await customerPage.goto('/book');
-    if(demo)await customerPage.bringToFront();
-    await customerPage.getByText('Appointment offers',{exact:true}).click();
+    await customerPage.bringToFront();
+    await expect(customerPage.getByText(/You have an appointment offer/)).toBeVisible({timeout:30000});
+    await customerPage.getByRole('region',{name:'Waitlist offers'}).screenshot({
+      path:testInfo.outputPath('waitlist-offer-alert.png'),animations:'disabled',
+    });
+    await customerPage.getByRole('button',{name:'See appointment offers'}).click();
     const card=customerPage.locator('article').filter({
       has:customerPage.getByRole('heading',{name:tenantName+' / '+serviceName,exact:true}),
     });
@@ -165,7 +173,6 @@ test('real declined offer can be reviewed and reassigned before the next custome
     await card.getByRole('button',{name:'Review offer'}).click();
     await expect(card.getByRole('button',{name:'Confirm and book'})).toBeVisible();
     expect(await call(customer.api,'/schedule/bookings','GET',customer.auth)).toEqual([]);
-    if(demo)await dwell(7500);
 
     const [accepted]=await Promise.all([
       customerPage.waitForResponse(response=>response.request().method()==='POST'&&
@@ -184,14 +191,12 @@ test('real declined offer can be reviewed and reassigned before the next custome
     expect(replay.id).toBe(booking.id);
     await expect(customerPage.getByText(/Appointment booked\. Your booking reference is WF-/)).toBeVisible();
     await expect(card.getByText('Accepted',{exact:true})).toBeVisible();
-    await page.bringToFront();
-    await staff.getByRole('button',{name:'Refresh offer status',exact:true}).click();
-    await expect(staff.getByText('Offer status: accepted.',{exact:true})).toBeVisible();
+    const finalStatus=await call(owner.api,waitlist+'/staff/offers/'+activeOffer.id+'/status','GET',scope);
+    expect(finalStatus).toEqual({status:'accepted'});
     expect(await call(customer.api,'/schedule/bookings','GET',customer.auth)).toEqual([
       expect.objectContaining({id:booking.id,status:'confirmed',slot:expect.objectContaining({id:slot.id})}),
     ]);
     expect((await catalog()).map(entry=>entry.id)).not.toContain(slot.id);
-    if(demo)await dwell(7500);
   }finally{
     await Promise.all(browserContexts.map(context=>context.close()));
     await Promise.all(apiContexts.map(context=>context.dispose()));

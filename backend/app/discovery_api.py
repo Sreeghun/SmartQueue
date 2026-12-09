@@ -61,7 +61,7 @@ def install_discovery_routes(app: FastAPI) -> None:
             raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
         data = db.get(BusinessProfile, business_id)
         average, count = db.execute(select(func.avg(VerifiedRating.stars), func.count()).where(
-            VerifiedRating.tenant_id == business_id)).one()
+            VerifiedRating.tenant_id == business_id, ~VerifiedRating.hidden)).one()
         return PublicProfile(id=tenant.id, name=tenant.name, category=tenant.category, timezone=tenant.timezone,
                              description=data.description if data else "", locality=data.locality if data else "",
                              rating=round(float(average), 1) if count else None, rating_count=count)
@@ -151,6 +151,10 @@ def install_discovery_routes(app: FastAPI) -> None:
         db.commit()
         return payload
 
+    from .rating_moderation import install_rating_moderation_routes
+
+    install_rating_moderation_routes(app)
+
     @app.get("/api/v1/account/ratings/{booking_id}", responses=SERVICE_ERRORS)
     def my_rating(booking_id: UUID, user_id: Principal, db: Database) -> dict[str, int | None]:
         booking = db.scalar(select(ScheduleBooking.id).where(ScheduleBooking.id == booking_id,
@@ -177,7 +181,8 @@ def install_discovery_routes(app: FastAPI) -> None:
         row = db.get(VerifiedRating, booking_id)
         if row is None:
             db.add(VerifiedRating(booking_id=booking_id, tenant_id=booking.tenant_id, stars=payload.stars))
-        else:
+        elif row.stars != payload.stars:
             row.stars = payload.stars
+            row.review_version += 1
         db.commit()
         return payload

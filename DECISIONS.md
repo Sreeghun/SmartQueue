@@ -170,3 +170,6 @@ Enable the staff-revocation step-up experiment only on a literal loopback test d
 
 ## Phase 1 discovery pricing
 Use an optional INR price in integer paise, consistent with India's initial scope. An unpriced service is not a zero-price service, and will not pass a user's budget filter. Publish the current price with the eligible slot only, not as a booking quote or payment total. Keep the version independent of service mode. Do not add payment processing, currency conversion, price estimates, or bookable-price snapshots here.
+
+## Numeric rating moderation
+Preserve the original verified score and allow reversible exclusion from public aggregates. Keep the reviewer grant separate from verification and tenant staff roles. Do not expose customer or booking references or allow authors and actively affiliated staff to moderate. Keep the test surface local and opt-in; production moderator provisioning, dispute intake, and policy rollout require separate work.

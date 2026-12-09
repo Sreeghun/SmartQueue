@@ -305,3 +305,6 @@ Owners and managers can set or clear an informational INR service price in Busin
 
 ## Phase 1: Mobile budget discovery
 Mobile Explore displays informational INR prices and carries the optional inclusive budget across availability dates. Clearing it within a business preserves the Explore search. Verified: 49 mobile unit tests, strict lint and typecheck, all three Expo exports, and two headed Expo-web Chrome fixture cases; one opt-in real group-booking scenario skipped. Web: 42 unit tests and production Webpack build. Physical-device and live end-to-end price checks remain open.
+
+## Phase 1: Local independent rating moderation
+A separately granted test reviewer can hide or restore a numeric rating on the isolated stack. The public average excludes hidden ratings; authors keep their private score and cannot restore visibility by editing it. Verified: six PostgreSQL/API tests, migration round-trip/no drift, Ruff and mypy, strict web lint, production Webpack/TypeScript build and one headed Chrome fixture test. Production moderator provisioning, disputes and real browser-to-API moderation acceptance remain open.

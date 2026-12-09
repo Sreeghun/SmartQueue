@@ -149,3 +149,6 @@ Revision 0055_live_queue_priority adds default-false priority flags to live queu
 
 ## Revision 0056: Informational service prices
 Adds nullable `services.price_minor` (INR paise, 0 through 100,000,000) and independent `price_version` starting at 1. No backfill: existing services stay unpriced. Downgrade refuses to discard a price or edited pricing state. No payment or booking snapshot columns are introduced.
+
+## Revision 0057: Test-only rating moderation
+Adds `review_ref` (opaque server-generated unique UUID), `hidden` (default false) and `review_version` (default 1) to existing verified ratings. The revision adds isolated reviewer grants and private append-only moderation records, keyed by review reference and resulting version. Downgrade refuses to discard moderation history, grants or hidden state. Existing ratings stay publicly counted unless explicitly moderated in the test stack.

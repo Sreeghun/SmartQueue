@@ -540,10 +540,29 @@ class VerifiedRating(CreatedAt, Base):
     __table_args__ = (
         CheckConstraint("stars BETWEEN 1 AND 5", name="ck_verified_rating_stars"),
         Index("ix_verified_rating_tenant", "tenant_id"),
+        UniqueConstraint("review_ref", name="uq_verified_rating_review_ref"),
+        CheckConstraint("review_version > 0", name="ck_verified_rating_version"),
     )
     booking_id: Mapped[UUID] = mapped_column(ForeignKey("schedule_bookings.id"), primary_key=True)
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
     stars: Mapped[int] = mapped_column()
+    review_ref: Mapped[UUID] = mapped_column(server_default=func.gen_random_uuid())
+    hidden: Mapped[bool] = mapped_column(server_default=false())
+    review_version: Mapped[int] = mapped_column(BigInteger, server_default="1")
+
+
+class RatingTestReviewer(Base):
+    __tablename__ = "rating_test_reviewers"
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+
+
+class RatingModerationEvent(CreatedAt, Base):
+    __tablename__ = "rating_test_moderation_events"
+    review_ref: Mapped[UUID] = mapped_column(ForeignKey("verified_ratings.review_ref"), primary_key=True)
+    version: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    hidden: Mapped[bool] = mapped_column()
+    reason: Mapped[str] = mapped_column(String(32))
 
 
 class ServiceCounter(CreatedAt, Base):

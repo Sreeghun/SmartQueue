@@ -381,3 +381,6 @@ Implemented tenant-authorized versioned edits, an audit record for changed price
 
 ## 2026-12-09: Mobile pricing and budget parity (local only)
 Reused exact price parsing and formatting across Expo and Next.js, without dependencies, schema changes, or payment/booking writes. The first isolated Expo export failed resolving the entry point through a dependency junction; a local copy of locked installed dependencies fixed it. Offline Expo web, Android and iOS exports then passed. Mobile lint/typecheck and 49 unit tests passed; Expo web in headed Chrome returned two passes and one opt-in skip. Web production build and 42 unit tests passed. No physical device, live deployment, or actual booking was used for the price flow.
+
+## 2026-12-09: Independent numeric rating moderation (local only)
+Added a local opt-in reviewer list, separate grants, reasoned reversible decisions, aggregate visibility and a private decision audit. Ran migration 0057 round-trip and drift check on disposable PostgreSQL; six focused tests passed including own/affiliated denial, stale and concurrent decisions, and hidden edits. Headed Chrome verified reason, cancel, hide and restore using synthetic API responses. Strict web lint and production build passed; reviewer UI was served in explicit local development mode only. No live moderation, grants, migration or deployment.

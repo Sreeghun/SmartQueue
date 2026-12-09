@@ -77,6 +77,86 @@ function VerificationTestResult({ tenant, sessionRef, onExpired }: {
   </div>;
 }
 
+const evidenceEndpoint = "/business-verification/test-evidence";
+const sampleReference = /^TEST-[A-Z0-9]{8}$/;
+
+function VerificationTestEvidence({ tenant, sessionRef, onExpired }: {
+  tenant: string; sessionRef: string; onExpired: () => void;
+}) {
+  const [reference, setReference] = useState("");
+  const [saved, setSaved] = useState<string | undefined>();
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const write = useRef<AbortController | null>(null);
+  const expire = useEffectEvent(onExpired);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<{ evidence: { registry_reference: string } | null }>(apiBase, evidenceEndpoint,
+      { tenant, sessionRef, signal: controller.signal },
+    ).then(result => {
+      if (controller.signal.aborted) return;
+      const found = result?.evidence?.registry_reference;
+      if (result?.evidence === null) setSaved("");
+      else if (typeof found === "string" && sampleReference.test(found)) setSaved(found);
+      else setError("Could not confirm the saved reference.");
+    }).catch((failure: unknown) => {
+      if (controller.signal.aborted) return;
+      if (failure instanceof ApiFailure && failure.status === 401) expire();
+      else setError("Could not load the synthetic evidence.");
+    });
+    return () => controller.abort();
+  }, [tenant, sessionRef, attempt]);
+  useEffect(() => () => write.current?.abort(), []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!sampleReference.test(reference) || saved !== "" || busy || write.current || !isLocalTestResult()) return;
+    const controller = new AbortController();
+    write.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await request<{ registry_reference: string }>(apiBase, evidenceEndpoint, {
+        tenant, sessionRef, method: "POST", signal: controller.signal, body: { registry_reference: reference },
+      });
+      if (controller.signal.aborted) return;
+      if (result?.registry_reference !== reference) throw new Error("Reference not confirmed");
+      setSaved(reference);
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      if (failure instanceof ApiFailure && failure.status === 401) onExpired();
+      else {
+        setSaved(undefined);
+        setError(failure instanceof ApiFailure && failure.code === "ALREADY_DECIDED"
+          ? "This request has already been decided."
+          : "Could not confirm the submission. Reload the reference before trying again.");
+      }
+    } finally {
+      if (write.current === controller) write.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  return <div role="group" aria-label="Synthetic verification evidence">
+    <p>Test only. Use a made-up registry reference, never a real registration number or document.</p>
+    {error && <p className="sq-error" role="alert">{error}</p>}
+    {saved ? <p role="status">Reference recorded: {saved}</p>
+      : saved === "" ? <form className="sq-form" onSubmit={event => void submit(event)}>
+        <label>Synthetic registry reference
+          <input value={reference} placeholder="TEST-ABC12345" maxLength={13} disabled={busy}
+            autoComplete="off" onChange={event => setReference(event.target.value)}/>
+        </label>
+        <button type="submit" className="sq-primary" disabled={busy || !sampleReference.test(reference)}>
+          {busy ? "Recording…" : "Record test reference"}
+        </button>
+      </form> : error ? <button type="button" className="sq-outline" onClick={() => {
+        setError(""); setAttempt(value => value + 1);
+      }}>Reload test reference</button> : <p role="status">Checking synthetic evidence…</p>}
+  </div>;
+}
+
 export function BusinessVerificationRequest({ tenant, sessionRef, onExpired }: {
   tenant: string; sessionRef: string; onExpired: () => void;
 }) {
@@ -139,7 +219,12 @@ export function BusinessVerificationRequest({ tenant, sessionRef, onExpired }: {
       : <p role="status">Checking verification request…</p>)}
     {status?.status === "requested" && <p role="status">Request received. Your business is not verified.</p>}
     {status?.status === "requested" && showTestResult
-      && <VerificationTestResult key={tenant + ":" + sessionRef} tenant={tenant} sessionRef={sessionRef} onExpired={onExpired}/>}
+      && <>
+        <VerificationTestEvidence key={"evidence:" + tenant + ":" + sessionRef}
+          tenant={tenant} sessionRef={sessionRef} onExpired={onExpired}/>
+        <VerificationTestResult key={"outcome:" + tenant + ":" + sessionRef}
+          tenant={tenant} sessionRef={sessionRef} onExpired={onExpired}/>
+      </>}
     {status?.status === "not_requested" && <form className="sq-form" onSubmit={event => void submit(event)}>
       <label className="sq-check">
         <input type="checkbox" checked={attested} disabled={busy} onChange={event => setAttested(event.target.checked)}/>

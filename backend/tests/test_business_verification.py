@@ -173,6 +173,8 @@ def test_decisions_are_private_scoped_and_final(monkeypatch: pytest.MonkeyPatch)
 
     platform = "/api/v1/platform/business-verification"
     result_path = "/api/v1/business-verification/test-result"
+    evidence_path = "/api/v1/business-verification/test-evidence"
+    synthetic = {"registry_reference": "TEST-ABC12345"}
     approve = {"decision": "approved", "reason": "details_confirmed"}
     reject = {"decision": "rejected", "reason": "insufficient_evidence"}
     engine = sa.create_engine(url, hide_parameters=True)
@@ -215,6 +217,7 @@ def test_decisions_are_private_scoped_and_final(monkeypatch: pytest.MonkeyPatch)
             suspended, _ = business(owner)
             assert client.post(route(tenant), headers=reader_one, json=approve).status_code == 404
             assert client.get(result_path, headers=scoped_owner).status_code == 404
+            assert client.post(evidence_path, headers=scoped_owner, json=synthetic).status_code == 404
             monkeypatch.setenv("SMARTQUEUE_ENABLE_BUSINESS_REVIEW_TEST", "true")
             assert client.post(route(tenant), json=approve).status_code == 401
             assert client.post(route(tenant), headers=reader_one, json=approve).status_code == 403
@@ -246,6 +249,30 @@ def test_decisions_are_private_scoped_and_final(monkeypatch: pytest.MonkeyPatch)
             for invalid in ({**approve, "notes": "not allowed"}, {**approve, "reason": "insufficient_evidence"}):
                 assert client.post(route(tenant), headers=reader_one, json=invalid).status_code == 422
 
+            reviewer_evidence = f"{platform}/requests/{tenant}/evidence"
+            assert client.get(reviewer_evidence, headers=unrelated).status_code == 403
+            assert client.get(reviewer_evidence, headers=member).status_code == 404
+            assert client.get(reviewer_evidence, headers=owner).status_code == 404
+            assert client.get(reviewer_evidence, headers=reader_one).json() == {"evidence": None}
+            unavailable_owner = {**owner, "X-Tenant-ID": unsubmitted}
+            assert client.post(evidence_path, headers=unavailable_owner, json=synthetic).status_code == 404
+            assert client.post(evidence_path, headers={**member, "X-Tenant-ID": tenant}, json=synthetic).status_code == 403
+            assert client.post(evidence_path, headers={**unrelated, "X-Tenant-ID": tenant}, json=synthetic).status_code == 404
+            for invalid in ({"registry_reference": "https://x.invalid"}, {**synthetic, "file": "not allowed"}):
+                assert client.post(evidence_path, headers=scoped_owner, json=invalid).status_code == 422
+            no_evidence = client.post(route(tenant), headers=reader_one, json=approve)
+            assert (no_evidence.status_code, no_evidence.json()["code"]) == (409, "EVIDENCE_REQUIRED")
+            evidence = client.post(evidence_path, headers=scoped_owner, json=synthetic)
+            assert evidence.status_code == 200 and "no-store" in evidence.headers["Cache-Control"]
+            proof = evidence.json()
+            assert set(proof) == {"registry_reference", "submitted_at"}
+            assert client.post(evidence_path, headers=scoped_owner, json=synthetic).json() == proof
+            different = client.post(evidence_path, headers=scoped_owner, json={"registry_reference": "TEST-DIFF1234"})
+            assert (different.status_code, different.json()["code"]) == (409, "EVIDENCE_ALREADY_SUBMITTED")
+            assert client.get(evidence_path, headers=scoped_owner).json() == {"evidence": proof}
+            assert client.get(reviewer_evidence, headers=reader_one).json() == {"evidence": proof}
+            other_evidence = client.post(evidence_path, headers=other_owner, json=synthetic).json()
+
             pending = client.get(f"{platform}/pending", headers=reader_one)
             assert tenant in {row["tenant_id"] for row in pending.json()}
             gate = Barrier(2)
@@ -269,7 +296,10 @@ def test_decisions_are_private_scoped_and_final(monkeypatch: pytest.MonkeyPatch)
             assert owner_result.json() == {"result": receipt}
             assert "no-store" in owner_result.headers["Cache-Control"]
             assert client.get(result_path, headers=other_owner).json() == {"result": None}
+            assert client.get(evidence_path, headers=other_owner).json() == {"evidence": other_evidence}
             assert tenant not in {row["tenant_id"] for row in client.get(f"{platform}/pending", headers=reader_one).json()}
+            assert client.get(reviewer_evidence, headers=reader_one).status_code == 404
+            assert client.post(evidence_path, headers=scoped_owner, json=synthetic).json() == proof
             # Exercise the other outcome too, irrespective of who won the race.
             second = client.post(route(other_tenant), headers=reader_one, json=reject if payload == approve else approve)
             assert second.status_code == 200
@@ -287,5 +317,7 @@ def test_decisions_are_private_scoped_and_final(monkeypatch: pytest.MonkeyPatch)
             monkeypatch.setenv("SMARTQUEUE_ENV", "production")
             assert client.post(route(tenant), headers=winner, json=payload).status_code == 404
             assert client.get(result_path, headers=scoped_owner).status_code == 404
+            assert client.get(evidence_path, headers=scoped_owner).status_code == 404
+            assert client.get(reviewer_evidence, headers=reader_one).status_code == 404
     finally:
         engine.dispose()

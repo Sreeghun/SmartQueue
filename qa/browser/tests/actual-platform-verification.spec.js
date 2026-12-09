@@ -61,6 +61,7 @@ engine.dispose()
       {...owner.headers,"Idempotency-Key":randomUUID()},201);
     const ownerScope={...owner.headers,"X-Tenant-ID":(await tenant.json()).id};
     await post("/business-verification/request",{attested:true},ownerScope,200);
+    await post("/business-verification/test-evidence",{registry_reference:"TEST-ABC12345"},ownerScope,200);
     await page.route("**/api/v1/**",async route=>{
       const req=route.request(),source=await req.allHeaders(),url=new URL(req.url());
       const headers={...web,Cookie:reviewer.cookie};

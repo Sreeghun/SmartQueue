@@ -115,3 +115,5 @@ Secure media withdrawal (0044, local test only): an owner can explicitly withdra
 Test-only business verification decisions (0045): private reason-coded approval or rejection, one final decision under competing reviews, exact same-reviewer retry, and a scoped owner result. Decided items leave the pending test queue. No production verification, real evidence review, reviewer UI or public badge is included.
 
 Private test reviewer workspace: opted-in local reviewers can list eligible requests and record one reason-coded outcome with explicit confirmation. Authorization remains server-side; the UI clears prior data on lost access or session change and does not retry unconfirmed writes. Production builds do not show the test workspace. No real evidence, public badge or production permission changes.
+
+Synthetic verification evidence (0046): private fixture owner intake and reviewer read; new test approvals require a saved reference. The loopback UI accepts a made-up registry reference only. No files, external registry validation, real documents or production changes.

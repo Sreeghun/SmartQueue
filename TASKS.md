@@ -199,3 +199,5 @@ At the `b374471` baseline, the contract and mobile jobs passed; backend collecti
 Test-only business verification decisions (0045): scoped reviewers can issue one private approval or rejection; authorized owners can read the outcome through the private API and opt-in local view. Production decisions, public badges, reviewer UI and real evidence intake are still open.
 
 Private test reviewer workspace: `/platform-verification` provides a pending list, explicit reason and confirmation for approval/rejection, access-denied handling, and refresh after a competing decision. It requires the existing test API, reviewer fixture grant, Next.js development mode, explicit frontend flag and a loopback origin. Production reviewer provisioning, real evidence and public badges remain open.
+
+Synthetic verification evidence (0046): an opted-in owner can record one private test reference, and an authorized reviewer can inspect it before confirming a test approval. Real evidence handling, scanner/storage, production reviewer grants and public badge release remain open.

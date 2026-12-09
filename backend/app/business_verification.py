@@ -39,3 +39,14 @@ verification_test_decisions = sa.Table(
         name="ck_test_business_review_outcome",
     ),
 )
+
+# Accept synthetic, structured references only. Production documents and
+# uploads deliberately have no representation in this table.
+verification_test_evidence = sa.Table(
+    "business_verification_test_evidence", Base.metadata,
+    sa.Column("tenant_id", sa.Uuid(), sa.ForeignKey("business_verification_requests.tenant_id"), primary_key=True),
+    sa.Column("submitted_by", sa.Uuid(), sa.ForeignKey("users.id"), nullable=False),
+    sa.Column("registry_reference", sa.String(13), nullable=False),
+    sa.Column("submitted_at", sa.DateTime(timezone=True), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+    sa.CheckConstraint("registry_reference ~ '^TEST-[A-Z0-9]{8}$'", name="ck_test_business_evidence_reference"),
+)

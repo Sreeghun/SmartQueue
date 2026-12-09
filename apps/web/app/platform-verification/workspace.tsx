@@ -67,6 +67,7 @@ function ReviewQueue({ sessionRef, onExpired }: { sessionRef: string; onExpired:
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<Selection | null>(null);
   const [reason, setReason] = useState<Reason | "">("");
+  const [evidence, setEvidence] = useState<string | null | undefined>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -95,6 +96,29 @@ function ReviewQueue({ sessionRef, onExpired }: { sessionRef: string; onExpired:
 
   useEffect(() => () => write.current?.abort(), []);
   useEffect(() => { if (selected) confirm.current?.focus(); }, [selected]);
+  useEffect(() => {
+    if (!selected) return;
+    const controller = new AbortController();
+    void request<{ evidence: { registry_reference: string } | null }>(apiBase,
+      endpoint + "/requests/" + selected.row.tenant_id + "/evidence", { sessionRef, signal: controller.signal },
+    ).then(data => {
+      if (controller.signal.aborted) return;
+      if (data?.evidence === null) setEvidence("");
+      else if (typeof data?.evidence?.registry_reference === "string"
+        && /^TEST-[A-Z0-9]{8}$/.test(data.evidence.registry_reference)) {
+        setEvidence(data.evidence.registry_reference);
+      } else setEvidence(null);
+    }).catch((failure: unknown) => {
+      if (controller.signal.aborted) return;
+      if (failure instanceof ApiFailure && failure.status === 401) onExpired(sessionRef);
+      else if (failure instanceof ApiFailure && failure.status === 403) {
+        setSelected(null);
+        setState({ phase: "denied" });
+      } else setEvidence(null);
+    });
+    return () => controller.abort();
+  }, [onExpired, selected, sessionRef]);
+
 
   function loadAgain() {
     setState({ phase: "loading" });
@@ -105,6 +129,7 @@ function ReviewQueue({ sessionRef, onExpired }: { sessionRef: string; onExpired:
 
   function choose(row: Row, decision: Decision, source: HTMLButtonElement) {
     trigger.current = source;
+    setEvidence(undefined);
     setError("");
     setNotice("");
     setReason("");
@@ -113,6 +138,7 @@ function ReviewQueue({ sessionRef, onExpired }: { sessionRef: string; onExpired:
 
   async function submit() {
     if (!selected || !reason || write.current || !localStack()
+        || (selected.decision === "approved" && !evidence)
         || (selected.decision === "approved") !== (reason === "details_confirmed")) return;
     const controller = new AbortController();
     write.current = controller;
@@ -137,7 +163,9 @@ function ReviewQueue({ sessionRef, onExpired }: { sessionRef: string; onExpired:
         setReason("");
         setState({ phase: "denied" });
       } else {
-        setError(failure instanceof ApiFailure && failure.status === 409
+        setError(failure instanceof ApiFailure && failure.code === "EVIDENCE_REQUIRED"
+          ? "The owner hasn’t submitted a test registry reference. This request was not approved."
+          : failure instanceof ApiFailure && failure.status === 409
           ? "Another reviewer already decided this request. The queue was refreshed."
           : failure instanceof ApiFailure && failure.status === 404
           ? "This request is no longer available. The queue was refreshed."
@@ -183,6 +211,10 @@ function ReviewQueue({ sessionRef, onExpired }: { sessionRef: string; onExpired:
     {selected && <section className={styles.confirm} aria-labelledby="decision-confirmation">
       <h3 id="decision-confirmation" tabIndex={-1} ref={confirm}>Confirm test {selected.decision === "approved" ? "approval" : "rejection"}</h3>
       <p>{selected.row.business_name}. This records one final decision in the test queue.</p>
+      <p role="status">{evidence === undefined ? "Checking synthetic evidence…"
+        : evidence === null ? "Could not confirm the submitted evidence."
+        : evidence === "" ? "No synthetic evidence submitted."
+        : "Synthetic registry reference: " + evidence}</p>
       <form className="sq-form" onSubmit={event => { event.preventDefault(); void submit(); }}>
         <label>Decision reason
           <select value={reason} disabled={busy} onChange={event => {
@@ -200,7 +232,7 @@ function ReviewQueue({ sessionRef, onExpired }: { sessionRef: string; onExpired:
             setReason("");
             requestAnimationFrame(() => old?.focus());
           }}>Back to queue</button>
-          <button type="submit" className="sq-primary" disabled={busy || !reason}>{busy ? "Recording…" : "Record test decision"}</button>
+          <button type="submit" className="sq-primary" disabled={busy || !reason || (selected.decision === "approved" && !evidence)}>{busy ? "Recording…" : "Record test decision"}</button>
         </div>
       </form>
     </section>}

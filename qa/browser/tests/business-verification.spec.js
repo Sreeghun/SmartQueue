@@ -48,7 +48,7 @@ for(const role of ["owner","manager"]){
 
 test("owner sees only valid local test outcomes and can refresh", async ({page}, testInfo) => {
   test.skip(process.env.SMARTQUEUE_VERIFY_LOCAL_BUSINESS_RESULT !== "1", "Requires the opt-in local development build.");
-  let result = null;
+  let result = null, evidence = null;
   await page.route("**/api/v1/**", async route => {
     const req = route.request(), path = new URL(req.url()).pathname.replace("/api/v1", "");
     if (path === "/auth/web/session") return route.fulfill({json:{
@@ -58,6 +58,16 @@ test("owner sees only valid local test outcomes and can refresh", async ({page},
       id:"synthetic-studio", name:"Synthetic studio", role:"owner", timezone:"UTC", status:"active",
     }]}});
     if (path === "/business-verification/request") return route.fulfill({json:{status:"requested",submitted_at:null}});
+    if (path === "/business-verification/test-evidence") {
+      expect(req.headers()["x-winterfell-session"]).toBe("synthetic-session");
+      expect(req.headers()["x-tenant-id"]).toBe("synthetic-studio");
+      if (req.method() === "POST") {
+        expect(req.postDataJSON()).toEqual({registry_reference:"TEST-ABC12345"});
+        evidence = {registry_reference:"TEST-ABC12345"};
+        return route.fulfill({json:evidence});
+      }
+      return route.fulfill({json:{evidence}});
+    }
     if (path === "/business-verification/test-result") {
       expect(req.method()).toBe("GET");
       expect(req.headers()["x-winterfell-session"]).toBe("synthetic-session");
@@ -68,6 +78,13 @@ test("owner sees only valid local test outcomes and can refresh", async ({page},
     return route.fulfill({json:[]});
   });
   await page.goto("/operations?tab=business-profile");
+  const form = page.getByRole("group", {name:"Synthetic verification evidence"});
+  const record = form.getByRole("button", {name:"Record test reference"});
+  await expect(record).toBeDisabled();
+  await form.getByLabel("Synthetic registry reference").fill("TEST-ABC12345");
+  await record.click();
+  await expect(form.getByRole("status")).toHaveText("Reference recorded: TEST-ABC12345");
+  await form.screenshot({path:testInfo.outputPath("test-evidence-receipt.png"),animations:"disabled"});
   const group = page.getByRole("group", {name:"Local verification test result"});
   await expect(group.getByRole("status")).toHaveText("No test decision recorded.");
   result = {decision:"approved",reason:"details_mismatch"};

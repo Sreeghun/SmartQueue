@@ -33,6 +33,9 @@ test.describe("local business reviewer workspace",()=>{
         return denied ? route.fulfill({status:403,json:{code:"PERMISSION_DENIED",message:"No grant."}})
           : route.fulfill({json:rows});
       }
+      if(path.startsWith(endpoint+"/requests/")&&path.endsWith("/evidence")){
+        return route.fulfill({json:{evidence:{registry_reference:"TEST-ABC12345"}}});
+      }
       const match=path.match(new RegExp("^"+endpoint+"/requests/(.+)/decision$"));
       if(match&&req.method()==="POST"){
         const body=req.postDataJSON();
@@ -62,6 +65,7 @@ test.describe("local business reviewer workspace",()=>{
     await expect(studioCard.getByRole("button",{name:"Review for approval"})).toBeFocused();
     await studioCard.getByRole("button",{name:"Review for approval"}).click();
     await confirm.getByLabel("Decision reason").selectOption("details_confirmed");
+    await expect(confirm.getByText("Synthetic registry reference: TEST-ABC12345")).toBeVisible();
     await page.locator("#wf-main").screenshot({path:testInfo.outputPath("verification-review-confirmation.png"),animations:"disabled"});
     await record.click();
     await expect(page.getByText("Test decision recorded for Synthetic Studio.")).toBeVisible();

@@ -297,3 +297,5 @@ Queue reserve setup can preview a non-overlapping opening within a staff-supplie
 Owner/manager can now add the earliest safe walk-in reserve in a confirmed working window, with queue need, role and overlap rechecked under lock. Reception retains manual controls. No background allocator is enabled.
 
 Verified test-only mandatory TOTP step-up for staff revocation, including exactly one concurrent removal, counter cleanup, and rollback of both approval and removal on errors. Browser integration, other staff mutations, and production staff MFA remain open.
+
+Staff Access now opens an authenticator prompt only when the server requires it for removal. The UI clears the entered code immediately, sends an approval only to the exact scoped removal, and abandons the flow if staff leave before approval returns. Test-only enforcement remains separately configured and off in production.

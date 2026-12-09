@@ -191,3 +191,5 @@ Manual gap finding: staff can preview the earliest fit including buffer, without
 One-shot queue capacity: an owner or manager approves a window and the server adds at most one walk-in reserve only when needed. Existing bookings and queue order are untouched. Continuous unattended capacity allocation is not enabled.
 
 Staff security: test-only exact-action MFA is now wired to staff removal and verified under rollback and concurrent use. Regular production behavior and login remain unchanged; production enrollment/recovery, UI and broader action coverage are open.
+
+The staff screen now handles the test-only staff-removal step-up end to end in the browser UI, without saving temporary codes or grants. Other actions, general login enforcement and production activation remain open.

@@ -1,6 +1,7 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import { apiBase, formatTime, request } from "../../lib/schedule-api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { apiBase, ApiFailure, formatTime, request } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
 
 type Invitation = { id: string; business: string; role: string; expires_at: string };
@@ -15,6 +16,32 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [approval, setApproval] = useState<Member|null>(null);
+  const approvalRequest = useRef<AbortController|null>(null);
+  const approvalInput = useRef<HTMLInputElement>(null);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    const clear = () => {
+      if (approvalInput.current) approvalInput.current.value = "";
+      if (approvalRequest.current) {
+        approvalRequest.current.abort();
+        approvalRequest.current = null;
+        setBusy(false);
+      }
+      setApproval(null);
+    };
+    const hide = () => { if (document.hidden) clear(); };
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", clear);
+    return () => {
+      live.current = false;
+      approvalRequest.current?.abort();
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", clear);
+    };
+  }, []);
+  useEffect(() => { if (approval) approvalInput.current?.focus(); }, [approval]);
   const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
       const opts = { sessionRef: session.session_id, tenant: tenant.id, signal };
@@ -36,14 +63,66 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
     const poll = setInterval(() => void refresh(c.signal), 30000);
     return () => { clearTimeout(timer); clearInterval(poll); c.abort(); };
   }, [refresh]);
-  async function change(path: string, body?: unknown) {
-    if (busy || !loaded) return false;
+  async function change(path: string, body?: unknown, target?: Member) {
+    if (busy || !loaded || approval) return false;
     setBusy(true); setError(""); setNotice("");
     try {
       await request(apiBase, path, { sessionRef: session.session_id, tenant: tenant.id, method: "POST", body });
       await refresh(); setNotice("Access change saved."); return true;
-    } catch (e) { setError(e instanceof Error ? e.message : "Access change failed."); return false; }
+    } catch (e) {
+      if (target && live.current && !document.hidden && e instanceof ApiFailure &&
+          e.status === 403 && e.code === "STAFF_STEP_UP_REQUIRED") {
+        setApproval(target);
+        return false;
+      }
+      setError(e instanceof Error ? e.message : "Access change failed."); return false;
+    }
     finally { setBusy(false); }
+  }
+  async function approveRevocation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!approval || !loaded || busy || approvalRequest.current || !approvalInput.current) return;
+    const code = approvalInput.current.value;
+    approvalInput.current.value = "";
+    if (!/^[0-9]{6}$/.test(code)) { setError("Enter a fresh six-digit authenticator code."); return; }
+    const target = approval.user_id;
+    const controller = new AbortController();
+    approvalRequest.current = controller;
+    const options = { sessionRef: session.session_id, tenant: tenant.id, method: "POST", signal: controller.signal };
+    const path = "/staff/members/" + encodeURIComponent(target);
+    let sendingRemoval = false;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const proof = await request<{grant: string; expires_at: string}>(apiBase, path + "/revoke-step-up",
+        {...options, body: {code}});
+      if (controller.signal.aborted) return;
+      const expiry = Date.parse(proof?.expires_at);
+      if (!/^[A-Za-z0-9_-]{43}$/.test(proof?.grant ?? "") || !Number.isFinite(expiry) || expiry <= Date.now()) {
+        setError("The approval was invalid or expired. Enter a fresh code.");
+        return;
+      }
+      sendingRemoval = true;
+      await request(apiBase, path + "/revoke", {...options, staffApproval: proof.grant});
+      if (controller.signal.aborted) return;
+      setApproval(null);
+      await refresh(controller.signal);
+      if (!controller.signal.aborted) setNotice("Staff access removed.");
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      if (sendingRemoval) {
+        setApproval(null);
+        await refresh(controller.signal);
+        if (!controller.signal.aborted) setError("Removal could not be confirmed. Check Active staff before trying again.");
+      } else if (e instanceof ApiFailure && e.status === 401) {
+        setApproval(null); setError("Your session ended. Sign in again before removing staff.");
+      } else {
+        setError(e instanceof ApiFailure && e.status === 403
+          ? "Approval was denied. Check the authenticator or wait before trying a fresh code."
+          : "Authenticator approval is unavailable. No removal was submitted.");
+      }
+    } finally {
+      if (approvalRequest.current === controller) { approvalRequest.current = null; setBusy(false); }
+    }
   }
   return <section className="sq-section" id="staff-access"><div className="sq-section-head"><div><p className="sq-kicker">People / permissions</p><h2>Staff access</h2></div><button className="sq-outline" disabled={busy} onClick={() => void refresh()}>Refresh staff</button></div>
     <div className="sq-ops-grid"><section className="sq-panel"><h3>Invite verified staff</h3><p>Invitations expire after seven days. The recipient must sign in with the exact invited email or phone and accept from Account. No external message is sent.</p>
@@ -51,10 +130,21 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
         <label>Identity channel<select name="channel"><option value="email">Email</option><option value="sms">Phone</option></select></label>
         <label>Staff identity<input name="identifier" required maxLength={254} placeholder="Email or +91…" autoComplete="off"/></label>
         <label>Staff role<select name="role"><option value="receptionist">Receptionist</option><option value="counter_staff">Counter operator</option><option value="manager">Manager</option></select></label>
-        <button className="sq-primary" disabled={busy || !loaded}>Create invitation</button>
+        <button className="sq-primary" disabled={busy || !loaded || Boolean(approval)}>Create invitation</button>
       </form>
       <p>Managers manage availability and services. Receptionists handle queues and bookings. Counter operators only see their assigned stations and must be assigned separately. Ownership cannot be delegated here.</p>
-    </section><section className="sq-panel"><h3>Active staff</h3><div className="sq-list">{members.map(m => <article key={m.user_id}><div><strong>{m.role} {m.user_id===session.user_id?"· You":""}</strong><p>Member {m.user_id.slice(0,8)}</p></div>{m.role!=="owner"&&<button className="sq-outline" disabled={busy||!loaded} onClick={()=>{if(window.confirm("Remove this member's access to this business?"))void change(`/staff/members/${m.user_id}/revoke`);}}>Revoke access</button>}</article>)}</div>
+    </section><section className="sq-panel"><h3>Active staff</h3><div className="sq-list">{members.map(m => <article key={m.user_id}><div><strong>{m.role} {m.user_id===session.user_id?"· You":""}</strong><p>Member {m.user_id.slice(0,8)}</p></div>{m.role!=="owner"&&<button className="sq-outline" disabled={busy||!loaded||Boolean(approval)} onClick={()=>{if(window.confirm("Remove "+m.role+" "+m.user_id.slice(0,8)+" from "+tenant.name+"?"))void change("/staff/members/"+encodeURIComponent(m.user_id)+"/revoke",undefined,m);}}>Revoke access</button>}</article>)}</div>
+      {approval&&<form className="sq-panel sq-form" aria-label="Approve staff removal" onSubmit={approveRevocation}>
+        <h4>Confirm staff removal with your authenticator</h4>
+        <p>{tenant.name} / {approval.role} / Member {approval.user_id.slice(0,8)}</p>
+        <label>Authenticator code<input ref={approvalInput} type="password" inputMode="numeric"
+          pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" required disabled={busy}/></label>
+        <button className="sq-primary" disabled={busy}>{busy?"Verifying.":"Verify and remove staff access"}</button>
+        <button type="button" className="sq-outline" disabled={busy} onClick={()=>{
+          if(approvalInput.current) approvalInput.current.value="";
+          setApproval(null); setError("");
+        }}>Cancel removal</button>
+      </form>}
       <h3>Pending invitations</h3><div className="sq-list">{invites.map(i=><article key={i.id}><div><strong>{i.role}</strong><p>Ref {i.id.slice(0,8)} · Expires {formatTime(i.expires_at,tenant.timezone)}</p></div><button className="sq-outline" disabled={busy||!loaded} onClick={()=>{if(window.confirm("Revoke this invitation?"))void change(`/staff/invitations/${i.id}/revoke`);}}>Revoke</button></article>)}</div>{loaded&&!invites.length&&<p>No pending invitations.</p>}
     </section></div><details className="sq-panel wf-config-card"><summary>Recent access and schedule audit</summary><div className="sq-list">{history.map(h=><article key={h.id}><div><strong>{h.action.replaceAll("_"," ")}</strong><p>{formatTime(h.created_at,tenant.timezone)} · Actor {h.actor_id.slice(0,8)} · Ref {h.subject_id.slice(0,8)}</p></div></article>)}</div><small>Most recent 100 events; no raw identity information is displayed.</small></details>
     {error&&<p role="alert" className="sq-error">{error}</p>}{notice&&<p role="status">{notice}</p>}

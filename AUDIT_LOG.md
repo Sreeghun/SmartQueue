@@ -370,3 +370,8 @@ Queue dispatch eligibility: Codex CLI returned no diff because its Windows sandb
 - Reviewed the design in the read-only Codex CLI without sending source, credentials or records. The review identified rollback after approval consumption; that case is covered in the real PostgreSQL route test.
 - 27 focused checks passed, plus a final focused rerun with a second authenticated session. The wrong member or session, missing or reused approval, and an invalid opt-in environment were denied. A simulated transaction failure preserved membership, assignment and approval. Concurrent attempts yielded exactly one removal and one use audit. Ruff, targeted mypy and Alembic drift passed.
 - No schema changes, live activation, new providers, UI, push or deployment.
+
+### Staff-removal authenticator prompt
+- Strict web lint, production build and seven headed Chrome fixtures passed across runs. One initial assertion matched Next.js’s global route announcer as well as the staff message; the staff-scoped assertion passed on rerun.
+- Invalid code clears the field and does not issue a removal. The approved retry sends one short-lived grant only in the selected member’s removal request. Leaving the staff tab before approval returns prevents the removal request. No grant or code is persisted.
+- Test-only policy remains unchanged; no live activation, production identity provider, deployment or push.

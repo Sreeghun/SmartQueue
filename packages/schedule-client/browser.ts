@@ -11,6 +11,7 @@ export type BrowserOptions = {
   sessionRef?: string;
   tenant?: string;
   key?: string;
+  staffApproval?: string;
   method?: string;
   body?: unknown;
   signal?: AbortSignal;
@@ -20,6 +21,14 @@ export async function browserRequest<T>(base: string, path: string, options: Bro
   if (options.sessionRef) headers["X-Winterfell-Session"] = options.sessionRef;
   if (options.tenant) headers["X-Tenant-ID"] = options.tenant;
   if (options.key) headers["Idempotency-Key"] = options.key;
+  if (options.staffApproval !== undefined) {
+    if (options.method !== "POST" || !options.sessionRef || !options.tenant ||
+        !/^\/staff\/members\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/revoke$/i.test(path) ||
+        !/^[A-Za-z0-9_-]{43}$/.test(options.staffApproval)) {
+      throw new TypeError("Staff approval requires its exact removal request.");
+    }
+    headers["X-Winterfell-Staff-Approval"] = options.staffApproval;
+  }
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   // Do not attach the browser cookie to public catalog/OTP challenge requests.
   const privateRequest = Boolean(options.sessionRef) || path.startsWith("/auth/web/");

@@ -121,9 +121,9 @@ test('real group checkout keeps parallel attendees private and tracks individual
     expect(moved.items.map(item => item.slot.id)).toEqual([first.id, replacement.id]);
     expect(moved.items[1].dependent).toEqual(dependent);
 
-    page.once('dialog', confirmation => confirmation.accept());
-    await reservations.filter({ has: page.getByRole('heading', { name: firstService.name, exact: true }) })
-      .getByRole('button', { name: 'Cancel booking' }).click();
+    const firstVisit=reservations.filter({ has: page.getByRole('heading', { name: firstService.name, exact: true }) });
+    await firstVisit.getByRole('button', { name: 'Cancel booking' }).click();
+    await firstVisit.getByRole('button', { name: 'Confirm cancellation' }).click();
     await expect(groups.getByText(/WF-0001 · cancelled/)).toBeVisible();
     const [cancelled] = await call(customer.api, groupPath, { headers: customer.headers });
     expect(cancelled.items.map(item => item.status)).toEqual(['cancelled', 'confirmed']);

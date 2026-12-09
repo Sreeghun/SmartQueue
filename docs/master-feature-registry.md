@@ -227,3 +227,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Reception historical lookup: exact booking reference now checks the full selected business history through the staff API. Older results remain read-only. PostgreSQL verifies a booking beyond the recent page and colliding references in separate businesses. No customer names, public lookup or changes to reservation state.
 
 - Advance appointment QR: web My bookings and native My Token offer a one-time appointment-day code after a future visit is confirmed. Early and wrong-business scans cannot alter the booking. The browser/API/PostgreSQL flow and dedicated appointment-day service tests verify the boundary. Native package exports do not imply a physical phone scan.
+
+- Customer cancellation: the web card now explicitly reviews the visit and keeps unrelated group appointments unchanged. Confirmed in a real browser with the disposable scheduler database.

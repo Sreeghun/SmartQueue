@@ -393,3 +393,7 @@ Verification: 16 focused scheduling/queue/PostgreSQL checks, real Chromium/API/P
 ## Phase 1: Isolate group-receipt failures from appointment history
 
 Web and Expo now validate the bounded receipt payload. A broken private receipt list shows a local retry and no stale group actions; the separately loaded appointment cards stay usable. Verification: 45 web and 51 mobile unit tests, strict lint/types, production Next.js and Android/iOS/web Expo exports, web and Expo-web browser recovery fixtures, and both real browser group flows against disposable PostgreSQL passed. The physical app and live ClamAV acceptance remain separate.
+
+## Phase 1: Clear individual appointment cancellation
+
+Web My bookings reviews the exact appointment before cancellation and keeps error and retry handling in its card. A confirmed cancellation moves to Past appointments. No backend contract changed. Verified: 45 web unit tests, strict lint and production Next.js/TypeScript, four Chromium fixtures, and the real Chromium/API/PostgreSQL group scenario in which only the chosen appointment was cancelled.

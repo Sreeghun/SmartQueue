@@ -85,3 +85,5 @@ In Business Workspace → Reservations, look up an exact booking reference (such
 Customers can save or unsave an available business directly from its public profile while signed in. Account → Saved businesses links back to the public profile and leaves appointment selection separate. Signed-out profile visitors see only public details.
 
 For a confirmed future visit, the customer can choose **Get QR for appointment day** in My bookings on web or My Token in the app. The QR explains when it starts working in the business timezone and that getting a replacement invalidates the earlier code. Same-day customers still see **Show check-in QR** for a five-minute code. The QR is not itself a check-in or start action.
+
+An individual visit cancellation opens a review in its card with the service, reference, business-local start time, and attendee when applicable. Focus moves to Keep appointment. No write is sent until Confirm cancellation. An uncertain or stale result requires a fresh appointment snapshot before retry. Group appointments outside the selected card are unchanged.

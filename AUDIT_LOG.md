@@ -320,3 +320,5 @@ Real Chrome/API/PostgreSQL reassignment passed: a first customer declined, openi
 Finish-by consent: 17 PostgreSQL tests passed with Asia/Kolkata database session timezone, covering booking, customer reschedule, timestamp round trips and staff proposals. Ruff and targeted mypy passed. No schema, UI or production changes.
 
 Finish-by end-to-end: 1 headed Chrome test passed with actual API and fresh disposable PostgreSQL; Alembic drift check passed. Browser in Asia/Kolkata, database in UTC. No application behavior, migration, dependencies or production data changed.
+
+Mobile finish-by consent review: all 45 mobile unit tests, strict ESLint and TypeScript passed. Verified the displayed estimate and attendee scope with a model test. Android/iOS device behavior was not tested.

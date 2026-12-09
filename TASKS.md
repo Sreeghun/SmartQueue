@@ -273,3 +273,5 @@ Professional verification now includes private test decisions by an independent 
 Finish-by consent validation is aligned across booking, reception and customer reschedule. The PostgreSQL regression verified that malformed consent leaves reservations unchanged and a valid retry still works.
 
 Verified customer finish-by risk in real Chrome/API/PostgreSQL: a 30-minute service plus 10-minute buffer stayed unbooked until the customer reconfirmed explicit consent after editing the deadline; only one reservation persisted.
+
+Mobile single-booking review now clears stale deadline acceptance when the displayed estimate or attendee changes. A synchronous submit guard blocks duplicate local actions. The backend remains authoritative; physical device acceptance remains open.

@@ -1,5 +1,5 @@
-import {ApiFailure, request} from "../../../packages/schedule-client/index.ts";
-import type {Dependent} from "../../../packages/schedule-client/index.ts";
+import {ApiFailure, request, riskFor} from "../../../packages/schedule-client/index.ts";
+import type {Dependent, Slot} from "../../../packages/schedule-client/index.ts";
 
 const endpoint="/account/dependents";
 
@@ -24,6 +24,16 @@ export async function archiveDependent(base:string,token:string,id:string,signal
   const detail=await response.json().catch(()=>null);
   throw new ApiFailure(response.status,typeof detail?.code==="string"?detail.code:"HTTP_ERROR",
     typeof detail?.message==="string"?detail.message:"Could not archive this profile.");
+}
+
+export function appointmentRiskReview(
+  slot:Slot,deadline:string,account:string|undefined,dependentId?:string,
+):string|null{
+  if(!account||!slot.available||!deadline||!Number.isFinite(Date.parse(deadline)))return null;
+  const risk=riskFor(slot,deadline);
+  if(risk!=="tight"&&risk!=="at_risk")return null;
+  return JSON.stringify([account,slot.id,slot.starts_at,slot.estimated_start,slot.estimated_finish,
+    slot.upper_finish,deadline,dependentId??null]);
 }
 
 export function appointmentInput(slotId:string,deadline:string,acceptRisk:boolean,dependentId?:string){

@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {archiveDependent, appointmentInput, createDependent, listDependents} from "../lib/dependents-api.ts";
+import {archiveDependent, appointmentInput, appointmentRiskReview, createDependent, listDependents} from "../lib/dependents-api.ts";
 
 test("booking payload defaults to self and includes a dependent only when selected",()=>{
   const self={slot_id:"slot",deadline:null,accept_risk:false};
@@ -33,4 +33,19 @@ test("private mobile profile calls use bearer auth, explicit consent, and handle
 test("archive failure remains a failure and preserves API error code",async t=>{
   t.mock.method(globalThis,"fetch",async ()=>Response.json({code:"RESOURCE_NOT_FOUND",message:"Resource unavailable."},{status:404}));
   await assert.rejects(archiveDependent("http://example.invalid","account-token","missing"),{status:404,code:"RESOURCE_NOT_FOUND"});
+});
+
+test("deadline risk review is specific to the attendee, deadline and displayed estimate",()=>{
+  const original={id:"slot",available:true,starts_at:"2026-12-08T08:00:00Z",estimated_start:"2026-12-08T08:00:00Z",
+    estimated_finish:"2026-12-08T08:30:00Z",upper_finish:"2026-12-08T08:40:00Z"};
+  const deadline="2026-12-08T14:05:00+05:30";
+  const review=appointmentRiskReview(original,deadline,"customer");
+  assert.ok(review);
+  assert.equal(appointmentRiskReview({...original},deadline,"customer"),review);
+  assert.notEqual(appointmentRiskReview({...original,upper_finish:"2026-12-08T08:45:00Z"},deadline,"customer"),review);
+  assert.notEqual(appointmentRiskReview(original,deadline,"customer","dependent"),review);
+  assert.notEqual(appointmentRiskReview(original,deadline,"other-customer"),review);
+  assert.notEqual(appointmentRiskReview(original,"2026-12-08T14:06:00+05:30","customer"),review);
+  assert.equal(appointmentRiskReview(original,"2026-12-08T14:15:00+05:30","customer"),null);
+  assert.equal(appointmentRiskReview({...original,available:false},deadline,"customer"),null);
 });

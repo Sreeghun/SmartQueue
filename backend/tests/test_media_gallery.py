@@ -1,0 +1,179 @@
+"""PostgreSQL tests for explicit publication of a test-only sanitized gallery."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.media_processing import PNG_SIGNATURE
+from app.models import BusinessMediaProcessing, WorkspaceAudit
+
+from test_media_cover import _approved, _public_path
+from test_media_review import _path, _worker
+from test_media_review import review_stores as private_review_stores
+from test_media_review import stores as review_dirs_fixture
+from test_schedule_api import schedule_client as booking_fixture, setup
+from test_service_modes import _member
+
+schedule_client = booking_fixture
+stores = review_dirs_fixture
+review_stores = private_review_stores
+_FLAG = "SMARTQUEUE_ENABLE_TEST_MEDIA_GALLERY"
+_OWNER = "/api/v1/test-business-gallery"
+_SOURCE = b"\xff\xd8\xffsynthetic-only raster for unit adapters"
+
+
+@pytest.fixture
+def gallery_stores(review_stores: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    monkeypatch.setenv(_FLAG, "true")
+    return review_stores
+
+
+def _upload(c: TestClient, actor: dict[str, str], purpose: str = "gallery") -> UUID:
+    r = c.post(f"/api/v1/business-media?purpose={purpose}", headers=actor | {"Content-Type": "image/jpeg"},
+               content=_SOURCE)
+    assert r.status_code == 201, r.text
+    return UUID(r.json()["id"])
+
+
+def _payload(*media: UUID, version: int = 0) -> dict:
+    return {"expected_version": version, "media_ids": [str(mid) for mid in media]}
+
+
+def _gallery(c: TestClient, actor: dict[str, str]) -> str:
+    return _public_path(c, actor).removesuffix("/cover") + "/test-gallery"
+
+
+def test_gallery_is_private_until_owner_explicitly_releases_approved_tenant_photos(
+    schedule_client: TestClient, gallery_stores: tuple[Path, Path],
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    outsider, _ = setup(c)
+    manager = _member(c, owner, "manager")
+    public = _gallery(c, owner)
+    first, second, cover = (_upload(c, owner), _upload(c, owner), _upload(c, owner, "cover"))
+    outside = _upload(c, outsider)
+    assert _worker(c, owner, gallery_stores).drain(max_jobs=3)["ready"] == 3
+    assert _worker(c, outsider, gallery_stores).drain()["ready"] == 1
+    assert c.put(_OWNER, headers=owner, json=_payload(first)).status_code == 409
+    png = _approved(c, owner, first)
+    _approved(c, owner, second)
+    _approved(c, owner, cover)
+    _approved(c, outsider, outside)
+    assert c.get(public).json() == []
+    assert c.get(f"{public}/{first}").status_code == 404
+    assert c.get(_OWNER).status_code == 401
+    assert c.get(_OWNER, headers=manager).status_code == 403
+    assert c.put(_OWNER, headers=manager, json=_payload(first)).status_code == 403
+    assert c.put(_OWNER, headers=owner, json=_payload(cover)).status_code == 409
+    assert c.put(_OWNER, headers=owner, json=_payload(first, outside)).status_code == 409
+    assert c.put(_OWNER, headers=outsider, json=_payload(first)).status_code == 409
+    assert c.put(_OWNER, headers=owner, json=_payload(first, first)).status_code == 422
+    assert c.put(_OWNER, headers=owner, json=_payload(first, second, cover, outside, first, second, cover)
+                 ).status_code == 422
+    selected = [{"media_id": str(mid), "approval_current": True} for mid in (second, first)]
+    r = c.put(_OWNER, headers=owner, json=_payload(second, first))
+    assert r.status_code == 200, r.text
+    assert r.json()["version"] == 1 and r.json()["selected"] == selected
+    assert set(r.json()["approved_candidates"]) == {str(first), str(second)}
+    listing = c.get(public)
+    assert listing.json() == [{"media_id": str(second)}, {"media_id": str(first)}]
+    assert listing.headers["cache-control"] == "no-store"
+    assert c.get(_gallery(c, outsider)).json() == []
+    assert c.get(f"{_gallery(c, outsider)}/{first}").status_code == 404
+    image = c.get(f"{public}/{first}")
+    assert image.status_code == 200 and image.content == png and image.content.startswith(PNG_SIGNATURE)
+    assert _SOURCE not in image.content
+    assert image.headers["content-type"] == "image/png"
+    assert image.headers["cache-control"] == "no-store"
+    assert image.headers["x-content-type-options"] == "nosniff"
+    assert image.headers["x-robots-tag"] == "noindex, nofollow, noarchive"
+
+
+def test_versioned_replacement_serializes_and_supports_explicit_unpublish(
+    schedule_client: TestClient, gallery_stores: tuple[Path, Path],
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    photos = [_upload(c, owner) for _ in range(6)]
+    worker = _worker(c, owner, gallery_stores)
+    assert worker.drain(max_jobs=5)["ready"] == 5
+    assert worker.drain()["ready"] == 1
+    for photo in photos:
+        _approved(c, owner, photo)
+
+    def save(order: list[UUID]) -> int:
+        return c.put(_OWNER, headers=owner, json=_payload(*order)).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(save, [photos, photos[::-1]])) == [200, 409]
+    public = _gallery(c, owner)
+    actual = c.get(public).json()
+    assert [x["media_id"] for x in actual] in [list(map(str, order)) for order in (photos, photos[::-1])]
+    assert c.put(_OWNER, headers=owner, json=_payload()).status_code == 409
+    current = c.get(_OWNER, headers=owner).json()
+    assert current["version"] == 1 and len(current["selected"]) == 6
+    same = c.put(_OWNER, headers=owner, json=_payload(
+        *(UUID(item["media_id"]) for item in actual), version=1)).json()
+    assert same["version"] == 1
+    reordered = c.put(_OWNER, headers=owner, json=_payload(
+        *(UUID(item["media_id"]) for item in reversed(actual)), version=1))
+    assert reordered.status_code == 200 and reordered.json()["version"] == 2
+    assert c.get(public).json() == list(reversed(actual))
+    removed = c.put(_OWNER, headers=owner, json=_payload(version=2))
+    assert removed.status_code == 200 and removed.json()["version"] == 3
+    assert c.get(public).json() == []
+    assert c.get(f"{public}/{photos[0]}").status_code == 404
+    with Session(c.app.state.engine) as db:
+        actions = db.scalars(select(WorkspaceAudit.action).where(
+            WorkspaceAudit.tenant_id == UUID(owner["X-Tenant-ID"]),
+            WorkspaceAudit.action == "test_business_gallery_updated",
+        )).all()
+        assert len(actions) == 3
+
+
+def test_gallery_fails_closed_on_flag_environment_storage_and_review_changes(
+    schedule_client: TestClient, gallery_stores: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    public = _gallery(c, owner)
+    revoked, withdrawn = (_upload(c, owner), _upload(c, owner))
+    assert _worker(c, owner, gallery_stores).drain(max_jobs=2)["ready"] == 2
+    for photo in (revoked, withdrawn):
+        _approved(c, owner, photo)
+    assert c.put(_OWNER, headers=owner, json=_payload(revoked, withdrawn)).status_code == 200
+    monkeypatch.delenv(_FLAG)
+    assert c.get(public).status_code == 404 and c.get(_OWNER, headers=owner).status_code == 404
+    monkeypatch.setenv(_FLAG, "true")
+    monkeypatch.setenv("SMARTQUEUE_ENV", "production")
+    assert c.get(public).status_code == 404 and c.get(f"{public}/{revoked}").status_code == 404
+    monkeypatch.setenv("SMARTQUEUE_ENV", "test")
+    with Session(c.app.state.engine) as db:
+        artifact = db.get(BusinessMediaProcessing, revoked)
+        assert artifact is not None
+        path = gallery_stores[1] / artifact.artifact_object_id
+    png = path.read_bytes()
+    path.write_bytes(png[:-1] + bytes([png[-1] ^ 1]))
+    assert c.get(f"{public}/{revoked}").status_code == 404
+    path.write_bytes(png)
+    r = c.post(f"{_path(revoked)}/review", headers=owner, json={"expected_revision": 1, "decision": "revoke"})
+    assert r.status_code == 200, r.text
+    assert c.get(public).json() == [{"media_id": str(withdrawn)}]
+    assert c.get(f"{public}/{revoked}").status_code == 404
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_TEST_MEDIA_WITHDRAWAL", "true")
+    r = c.post(f"{_path(withdrawn)}/withdraw", headers=owner, json={"confirmed": True})
+    assert r.status_code == 200, r.text
+    assert c.get(public).json() == []
+    assert c.get(f"{public}/{withdrawn}").status_code == 404
+    state = c.get(_OWNER, headers=owner).json()
+    assert state["approved_candidates"] == []
+    assert state["selected"] == [
+        {"media_id": str(mid), "approval_current": False} for mid in (revoked, withdrawn)
+    ]
+    assert c.put(_OWNER, headers=owner, json=_payload(revoked, withdrawn, version=1)).status_code == 409
+    assert c.put(_OWNER, headers=owner, json=_payload(version=1)).status_code == 200

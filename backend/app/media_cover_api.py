@@ -1,7 +1,7 @@
 """Explicitly opted-in local test serving of one approved sanitized cover per tenant."""
 import os
 from threading import BoundedSemaphore
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import FastAPI, Path, Response
@@ -44,9 +44,9 @@ class CoverPublicationView(ApiSchema):
     approval_current: bool
 
 
-def _eligible() -> Select[tuple[BusinessMediaProcessing]]:
+def approved_media_receipts(purpose: Literal["cover", "gallery"]) -> Select[tuple[BusinessMediaProcessing]]:
     successor = aliased(BusinessMediaReview)
-    return select(BusinessMediaProcessing).join(BusinessMedia, and_(
+    return select(BusinessMediaProcessing).select_from(BusinessMediaProcessing).join(BusinessMedia, and_(
         BusinessMedia.tenant_id == BusinessMediaProcessing.tenant_id,
         BusinessMedia.id == BusinessMediaProcessing.media_id,
     )).join(BusinessMediaReview, and_(
@@ -55,7 +55,7 @@ def _eligible() -> Select[tuple[BusinessMediaProcessing]]:
         BusinessMediaReview.claim_id == BusinessMediaProcessing.claim_id,
         BusinessMediaReview.artifact_sha256 == BusinessMediaProcessing.artifact_sha256,
     )).where(
-        BusinessMedia.purpose == "cover", BusinessMedia.status == "quarantined",
+        BusinessMedia.purpose == purpose, BusinessMedia.status == "quarantined",
         BusinessMediaProcessing.state == "ready",
         BusinessMediaReview.revision == 1, BusinessMediaReview.decision == "approve",
         ~exists(select(successor.revision).where(
@@ -100,7 +100,7 @@ def install_media_cover_routes(app: FastAPI) -> None:
             raise ApiError(409, "MEDIA_PUBLICATION_CONFLICT", "The cover publication has changed.")
 
     def approved(db: Session, tenant: UUID, media: UUID) -> BusinessMediaProcessing | None:
-        return db.scalar(_eligible().where(BusinessMedia.tenant_id == tenant, BusinessMedia.id == media))
+        return db.scalar(approved_media_receipts("cover").where(BusinessMedia.tenant_id == tenant, BusinessMedia.id == media))
 
     def bytes_for(receipt: BusinessMediaProcessing) -> bytes:
         try:
@@ -169,7 +169,7 @@ def install_media_cover_routes(app: FastAPI) -> None:
             raise ApiError(429, "MEDIA_PUBLICATION_BUSY", "Cover serving is busy. Try again shortly.", 5)
         try:
             # Resolve active tenant, selected publication and exact review as one statement.
-            receipt = db.scalar(_eligible().join(BusinessCoverPublication, and_(
+            receipt = db.scalar(approved_media_receipts("cover").join(BusinessCoverPublication, and_(
                 BusinessCoverPublication.tenant_id == BusinessMediaReview.tenant_id,
                 BusinessCoverPublication.media_id == BusinessMediaReview.media_id,
                 BusinessCoverPublication.review_revision == BusinessMediaReview.revision,

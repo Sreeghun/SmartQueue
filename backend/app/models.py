@@ -743,3 +743,29 @@ class BusinessCoverPublication(Base):
     version: Mapped[int] = mapped_column()
     media_id: Mapped[UUID | None] = mapped_column()
     review_revision: Mapped[int | None] = mapped_column()
+
+
+class BusinessTestGallery(Base):
+    __tablename__ = "business_test_galleries"
+    __table_args__ = (CheckConstraint("version > 0", name="ck_business_test_gallery_version"),)
+
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
+    version: Mapped[int] = mapped_column()
+
+
+class BusinessTestGalleryItem(Base):
+    __tablename__ = "business_test_gallery_items"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "media_id", "review_revision"],
+            ["business_media_reviews.tenant_id", "business_media_reviews.media_id", "business_media_reviews.revision"],
+            name="fk_test_gallery_item_review",
+        ),
+        UniqueConstraint("tenant_id", "media_id", name="uq_test_gallery_media"),
+        CheckConstraint("position BETWEEN 0 AND 5 AND review_revision = 1", name="ck_test_gallery_item"),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("business_test_galleries.tenant_id"), primary_key=True)
+    position: Mapped[int] = mapped_column(primary_key=True)
+    media_id: Mapped[UUID] = mapped_column()
+    review_revision: Mapped[int] = mapped_column()

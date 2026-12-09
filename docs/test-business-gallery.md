@@ -1,0 +1,10 @@
+# Test-only business gallery
+
+This workflow is for synthetic photos on an isolated local test stack. Routes are disabled by default. They require `SMARTQUEUE_ENV=test`, `SMARTQUEUE_ENABLE_TEST_MEDIA_GALLERY=true`, PostgreSQL+psycopg at `127.0.0.1/smartqueue_test` with no URL overrides, and a functioning private intake, worker and review setup. Never enable the test stack on a public listener or use real photos.
+
+1. Upload a synthetic photo with `purpose=gallery`, process it through the private worker, and approve the sanitized PNG in private review. Approval alone never publishes it. Cover photos cannot appear in the gallery.
+2. As an active owner, use `GET /api/v1/test-business-gallery` with authentication and `X-Tenant-ID` to see the current version, ordered selection and recent eligible IDs. `PUT` the same route with `{"expected_version": 0, "media_ids": ["<approved-gallery-media-uuid>"]}` for a first publication. Select at most six unique photos from the same business. Use the version from GET; a conflict requires reloading. Saving an unchanged valid list does not increment the version. Submit an empty list to unpublish all photos.
+3. Anonymous `GET /api/v1/public/businesses/{slug}/test-gallery` returns only ordered media IDs with current approvals. `GET /api/v1/public/businesses/{slug}/test-gallery/{media_id}` serves only the exact verified sanitized PNG, not the source image. An ID in a list is not a guarantee that its file still exists: the image read rechecks tenant status, selection, current review, file structure and digest. Responses prohibit caching and indexing.
+4. Withdrawing a photo or revoking its review blocks future public reads, without deleting private bytes. An already completed or in-flight authorized read cannot be recalled. Owners can remove unavailable selections without restoring them.
+
+Migration `0048` stores an ordered, tenant-bound list and version. Owner writes are audited and serialized against other tenant writes. These endpoints do not change cover behavior or enable any production gallery, media deletion, CDN, real-provider scan, or business-profile UI.

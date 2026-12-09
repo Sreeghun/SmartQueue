@@ -343,3 +343,7 @@ Verification: 7 focused backend and 4 headed Chrome fixture checks passed. Stric
 ## Phase 1: Foreground web waitlist offer alert
 The signed-in booking page surfaces active offers and drops them at their expiry. A new banner opens the existing offer review without taking any booking action. External delivery and native foreground alert parity remain open.
 Verification: strict lint/build and two Chrome checks passed, including the real local API/PostgreSQL offer handoff and explicit checkout.
+
+## Phase 1: Mobile foreground waitlist offer alert
+Signed-in Explore shows new active offers without waitlist expansion or pull-to-refresh. Opening the alert does not book; offer expiry removes fresh confirmation, but an ambiguous acceptance can still be checked using its original request. Physical native acceptance and out-of-app delivery remain open.
+Verification: 51 mobile unit tests and two mobile-sized Chrome fixtures passed, with lint/types and Android/iOS/web exports. Physical native behavior is not yet verified.

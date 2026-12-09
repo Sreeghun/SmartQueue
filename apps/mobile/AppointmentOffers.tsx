@@ -1,6 +1,6 @@
-import {useTheme} from "@react-navigation/native";
+import {useIsFocused, useTheme} from "@react-navigation/native";
 import {useCallback, useEffect, useRef, useState} from "react";
-import {Pressable, StyleSheet, Text, View} from "react-native";
+import {AppState, Platform, Pressable, StyleSheet, Text, View} from "react-native";
 import {ApiFailure, request} from "../../packages/schedule-client/index";
 import type {Booking} from "../../packages/schedule-client/index";
 
@@ -10,9 +10,11 @@ type Offer = {
   branch_name?: string | null;
   starts_at: string; timezone: string; expires_at: string; status: Status; version: number;
 };
-type Props = {base: string; token: string; onBooked?: (booking: Booking) => void};
+type Props = {base: string; token: string; expanded: boolean; onOpen: () => void; onBooked?: (booking: Booking) => void};
 type Review = {id: string; version: number};
 const endpoint = "/appointment-waitlist/offers";
+const POLL_MS = 20_000;
+const available = (offer: Offer, now: number) => offer.status === "offered" && Date.parse(offer.expires_at) > now;
 const labels: Record<Status, string> = {
   offered: "Available to accept", accepted: "Accepted", declined: "Declined",
   expired: "Expired", revoked: "Withdrawn",
@@ -39,33 +41,34 @@ function OfferButton({label, onPress, disabled = false, primary = false}: {
   </Pressable>;
 }
 
-export function AppointmentOffers({base, token, onBooked}: Props) {
+export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Props) {
   const {colors} = useTheme();
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [review, setReview] = useState<Review | null>(null);
-  const [uncertain, setUncertain] = useState<Review | null>(null);
+  const [uncertain, setUncertain] = useState<Offer | null>(null);
+  const [now, setNow] = useState(0);
+  const focused = useIsFocused();
   const pending = useRef<AbortController | null>(null);
+  const background = useRef<AbortController | null>(null);
   const replay = useRef<{id: string; version: number; key: string} | null>(null);
 
   const load = useCallback(async (signal: AbortSignal) => {
     const data = await request<{items: Offer[]}>(base, endpoint, {token, signal});
     if (signal.aborted) return;
+    const received = Date.now();
+    setNow(received);
     setOffers(data.items);
-    const retained = replay.current;
-    if (retained && !data.items.some(offer => offer.id === retained.id && offer.status === "offered" &&
-        offer.version === retained.version)) {
-      setUncertain(null);
-      replay.current = null;
-    }
+    // An offer snapshot is not proof that a previous booking write did or did not commit.
     setReview(previous => previous && data.items.some(item => item.id === previous.id &&
-      item.version === previous.version && item.status === "offered") ? previous : null);
+      item.version === previous.version && available(item, received)) ? previous : null);
   }, [base, token]);
 
   const run = useCallback(async (job: (signal: AbortSignal) => Promise<void>) => {
     if (pending.current) return;
+    background.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
@@ -88,20 +91,80 @@ export function AppointmentOffers({base, token, onBooked}: Props) {
     }
   }, []);
 
+  useEffect(() => () => pending.current?.abort(), []);
+
+  const active = offers?.filter(offer => available(offer, now)) ?? [];
+  const nearestExpiry = Math.min(...active.map(offer => Date.parse(offer.expires_at)));
   useEffect(() => {
-    const timer = setTimeout(() => void run(load), 0);
-    return () => {
+    if (!focused || !Number.isFinite(nearestExpiry)) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(1, nearestExpiry-Date.now()));
+    return () => clearTimeout(timer);
+  }, [focused, nearestExpiry]);
+
+  useEffect(() => {
+    if (!focused) return;
+    const isWeb = Platform.OS === "web" && typeof document !== "undefined";
+    const visible = () => isWeb ? !document.hidden : AppState.currentState === "active";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    let notBefore = 0;
+    function schedule(delay: number) {
       clearTimeout(timer);
-      pending.current?.abort();
-      pending.current = null;
-      replay.current = null;
+      if (!stopped && visible()) timer = setTimeout(() => void poll(), delay);
+    }
+    async function poll() {
+      if (stopped || !visible()) return;
+      if (Date.now()<notBefore) {schedule(notBefore-Date.now());return;}
+      if (pending.current || background.current) {schedule(POLL_MS);return;}
+      const controller = new AbortController();
+      background.current = controller;
+      let timedOut = false;
+      const timeout = setTimeout(() => {timedOut = true;controller.abort();}, 8000);
+      let delay = POLL_MS;
+      try {await load(controller.signal);}
+      catch (cause) {
+        if (!stopped && background.current===controller && !pending.current && (!controller.signal.aborted||timedOut)) {
+          setOffers(null);
+          setReview(null);
+          if (cause instanceof ApiFailure && cause.status===401) {
+            stopped=true;
+            setError("Your sign-in ended. Sign in again to view your offers.");
+          } else if (cause instanceof ApiFailure && cause.status===429) {
+            delay=Math.max(POLL_MS,(cause.retryAfter??20)*1000);
+            notBefore=Date.now()+delay;
+          }
+        }
+      } finally {
+        clearTimeout(timeout);
+        if (background.current===controller) {background.current=null;schedule(delay);}
+      }
+    }
+    function syncVisibility() {
+      if (!visible()) {
+        clearTimeout(timer);
+        background.current?.abort();
+        background.current=null;
+        setReview(null);
+      } else {setNow(Date.now());schedule(Math.max(0,notBefore-Date.now()));}
+    }
+    if (isWeb) document.addEventListener("visibilitychange",syncVisibility);
+    const listener = isWeb ? undefined : AppState.addEventListener("change",syncVisibility);
+    // Defer the initial read just like resuming the existing visible screen.
+    schedule(0);
+    return () => {
+      stopped=true;
+      clearTimeout(timer);
+      if (isWeb) document.removeEventListener("visibilitychange",syncVisibility);
+      listener?.remove();
+      background.current?.abort();
+      background.current=null;
     };
-  }, [load, run]);
+  }, [focused, load]);
 
   function accept(offer: Offer) {
     const reviewing = review?.id === offer.id && review.version === offer.version;
     const retrying = uncertain?.id === offer.id && uncertain.version === offer.version;
-    if ((!reviewing && !retrying) || offer.status !== "offered") return;
+    if (!focused || (retrying ? !replay.current : (!reviewing || uncertain || !available(offer, Date.now())))) return;
     void run(async signal => {
       let attempt = replay.current;
       if (!attempt || attempt.id !== offer.id || attempt.version !== offer.version) {
@@ -129,8 +192,8 @@ export function AppointmentOffers({base, token, onBooked}: Props) {
               "The offer could not be accepted. Review the latest status before trying again.");
           try { await load(signal); } catch { /* the definitive acceptance error remains visible */ }
         } else {
-          setUncertain({id: offer.id, version: offer.version});
-          setError("Could not confirm the result. Retry this same acceptance or refresh before making another booking.");
+          setUncertain(offer);
+          setError("Could not confirm the result. Check this same acceptance before taking another offer.");
         }
         return;
       }
@@ -146,7 +209,7 @@ export function AppointmentOffers({base, token, onBooked}: Props) {
   }
 
   function decline(offer: Offer) {
-    if (offer.status !== "offered" || uncertain?.id === offer.id) return;
+    if (!focused || !available(offer, Date.now()) || uncertain) return;
     void run(async signal => {
       try {
         const result = await request<Offer>(base, offerPath(offer.id, "decline"), {
@@ -165,7 +228,19 @@ export function AppointmentOffers({base, token, onBooked}: Props) {
   }
 
   const copy = {color: colors.text};
+  if (!focused || (!expanded && !active.length && !uncertain)) return null;
   return <View style={styles.section}>
+    {active.length>0&&!expanded&&!uncertain&&<View style={[styles.card,{borderColor:colors.border}]}>
+      <Text accessibilityLiveRegion="polite" style={[copy,styles.label]}>{active.length===1
+        ? "You have an appointment offer." : `You have ${active.length} appointment offers.`}</Text>
+      <Text style={copy}>Nothing is booked until you confirm.</Text>
+      <OfferButton label="See appointment offers" onPress={onOpen}/>
+    </View>}
+    {uncertain&&<View style={[styles.card,{borderColor:colors.border}]}>
+      <Text style={copy}>The acceptance for {uncertain.service} still needs verification.</Text>
+      <OfferButton label="Check acceptance" primary disabled={busy} onPress={()=>{onOpen();accept(uncertain);}}/>
+    </View>}
+    {expanded&&<>
     <Text accessibilityRole="header" style={[copy, styles.heading]}>Appointment slot offers</Text>
     <Text style={copy}>If a slot is offered to you, review the exact time and deadline. No appointment is booked until you confirm acceptance.</Text>
     {error ? <Text accessibilityRole="alert" style={copy}>{error}</Text> : null}
@@ -174,17 +249,15 @@ export function AppointmentOffers({base, token, onBooked}: Props) {
     <OfferButton label="Refresh appointment offers" disabled={busy} onPress={() => void run(load)}/>
     {offers?.length === 0 && <Text style={copy}>You have no appointment offers yet.</Text>}
     {offers?.map(offer => {
+      const isActive = available(offer,now);
       const reviewing = review?.id === offer.id && review.version === offer.version;
-      const retrying = uncertain?.id === offer.id && uncertain.version === offer.version;
       return <View key={offer.id} style={[styles.card, {borderColor: colors.border}]}>
         <Text style={[copy, styles.label]}>{offer.business} / {offer.service}</Text>
         {offer.branch_name && <Text style={copy}>{offer.branch_name}</Text>}
         <Text style={copy}>Appointment: {exactTime(offer.starts_at, offer.timezone)}</Text>
         <Text style={copy}>Accept by: {exactTime(offer.expires_at, offer.timezone)} ({offer.timezone})</Text>
-        <Text style={copy}>{labels[offer.status]}</Text>
-        {offer.status === "offered" && (retrying ? <OfferButton primary disabled={busy}
-          label={"Retry acceptance for " + offer.service} onPress={() => accept(offer)}/>
-          : reviewing ? <>
+        <Text style={copy}>{offer.status==="offered"&&!isActive?"Expired":labels[offer.status]}</Text>
+        {isActive && (reviewing ? <>
             <Text style={copy}>Confirming reserves this exact appointment and ends your waitlist entry.</Text>
             <OfferButton primary disabled={busy || !!uncertain} label={"Confirm appointment for " + offer.service}
               onPress={() => accept(offer)}/>
@@ -196,6 +269,7 @@ export function AppointmentOffers({base, token, onBooked}: Props) {
           </>)}
       </View>;
     })}
+    </>}
   </View>;
 }
 

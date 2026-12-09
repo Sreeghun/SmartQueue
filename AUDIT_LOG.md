@@ -426,3 +426,8 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 - Strict web lint, Next.js production build and type checks passed.
 - Chrome verified arrival after page load and expiry without an automatic booking. Real local Chrome/API/PostgreSQL verified alert discovery, explicit review and confirmation, an idempotent retry, and the authorized staff status response.
 - No API/schema changes, development migration, outside delivery, push, or deployment.
+
+### Mobile foreground waitlist alert
+- Strict mobile lint and TypeScript passed; all 51 mobile unit tests passed. Android, iOS, and web Expo exports succeeded using installed dependencies.
+- Two phone-sized Chrome fixture checks verified focus-gated status reads, notice arrival, local expiry without a write, and a stable idempotency key for checking an interrupted acceptance after expiry.
+- No API/schema change, physical phone claim, outside message, push, or deployment.

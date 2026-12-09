@@ -2,7 +2,6 @@ import {useTheme} from "@react-navigation/native";
 import {useCallback, useEffect, useRef, useState} from "react";
 import {Pressable, ScrollView, StyleSheet, Text, View} from "react-native";
 import {ApiFailure, request} from "../../packages/schedule-client/index";
-import {AppointmentOffers} from "./AppointmentOffers";
 import {waitlistPath, waitlistPageSize, waitlistOptionsPath, waitlistCancelPath, waitlistDays} from "./lib/appointment-waitlist";
 
 type Option = {service_id: string; business: string; service: string; timezone: string};
@@ -125,7 +124,6 @@ export function AppointmentWaitlist({base, token}: Props) {
     {note && <Text accessibilityLiveRegion="polite" style={copy}>{note}</Text>}
     {busy && <Text accessibilityLiveRegion="polite" style={copy}>Working on the waitlist…</Text>}
     {!!error && <Action label="Reload waitlist" disabled={busy} onPress={() => void reload()}/>}
-    <AppointmentOffers base={base} token={token} onBooked={() => void reload()}/>
     {ready && <View style={styles.section}>
       <Text accessibilityRole="header" style={copy}>Choose a service</Text>
       {!options.length && <Text style={copy}>No services are accepting waitlist entries right now.</Text>}

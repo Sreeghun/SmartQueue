@@ -191,3 +191,6 @@ Protect the next waiting ticket from another ticket being moved ahead after 30 m
 
 ### Foreground web waitlist alert
 Show active private offers on the signed-in booking page before the customer expands the details. Poll every 20 seconds only while visible, recheck when returning, honor rate-limit retry delays, and do not book or send anything based on a read. The customer still reviews and confirms. Native parity and out-of-app delivery are separate.
+
+### Foreground mobile waitlist alerts
+Show active private offers at the top of signed-in Explore. Refresh only while the screen is focused and the app is in the foreground; keep the existing explicit confirmation. An uncertain booking outcome is not inferred from the listing; the mobile user may check the exact same acceptance with its original idempotency key.

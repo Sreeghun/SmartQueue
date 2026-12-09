@@ -35,6 +35,9 @@ from .slot_assignment import SlotAssignment, active_catalog_assignment, assignme
 from .staff_api import audit
 from .walk_in_dispatch_policy import ACTIVE, RELEASED, available_walk_in_reserves, dispatch_guidance
 from .walk_in_gaps import ReserveWalkInGap, WalkInGapRequest, WalkInGapView, first_walk_in_gap
+from .auto_walk_in import (ApproveAutoWalkIn, AutoWalkInPolicy, AutoWalkInView, StopAutoWalkIn,
+                           auto_policy_active, auto_policy_view)
+from .schedule_disruptions import ScheduleDisruption
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
@@ -167,9 +170,10 @@ class CallNext(ApiSchema):
 
 class DispatchWalkIn(ApiSchema):
     counter_id: UUID
-    slot_id: UUID
+    slot_id: UUID | None = None
     expected_token_id: UUID
     expected_version: int = Field(ge=1, strict=True)
+    auto_reserve_version: int | None = Field(default=None, ge=1, strict=True)
 
 
 class DispatchCounterView(ApiSchema):
@@ -187,6 +191,7 @@ class DispatchOptions(ApiSchema):
     counters: list[DispatchCounterView]
     slots: list[DispatchSlotView]
     timezone: str
+    auto_reserve_version: int | None = None
 
 
 class BookingView(ApiSchema):
@@ -731,7 +736,8 @@ def install_schedule_routes(app: FastAPI) -> None:
         return tenant, service
 
     def calculate_walk_in_gap(db: Session, tenant: Tenant, service: Service,
-                              payload: WalkInGapRequest, now: datetime) -> WalkInGapView:
+                              payload: WalkInGapRequest, now: datetime, *,
+                              respect_disruptions: bool = False) -> WalkInGapView:
         tenant_id = tenant.id
         start = payload.window_start.astimezone(UTC)
         end = payload.window_end.astimezone(UTC)
@@ -754,11 +760,126 @@ def install_schedule_routes(app: FastAPI) -> None:
             .order_by(ScheduleSlot.starts_at, ScheduleSlot.ends_at).limit(201)).tuples().all()
         if len(conflicts) > 200:
             return WalkInGapView(state="unavailable")
+        if respect_disruptions:
+            incident = ScheduleDisruption
+            subject = (incident.cause == "staff_absence") & (incident.professional_id == payload.professional_id)
+            if payload.branch_id is not None:
+                subject = subject | ((incident.cause == "branch_closure") & (incident.branch_id == payload.branch_id))
+            if payload.resource_id is not None:
+                subject = subject | ((incident.cause == "equipment_failure") & (incident.branch_id == payload.branch_id)
+                                     & (incident.resource_id == payload.resource_id))
+            blocks = db.execute(select(incident.start_at, incident.end_at).where(
+                incident.tenant_id == tenant_id, incident.blocks_appointments, incident.resolved_at.is_(None),
+                incident.start_at < end, incident.end_at > start, subject,
+            ).limit(201)).tuples().all()
+            if len(conflicts) + len(blocks) > 200:
+                return WalkInGapView(state="unavailable")
+            conflicts = sorted([*conflicts, *blocks])
         duration = timedelta(minutes=service.duration_min + payload.buffer_min)
         result = first_walk_in_gap(start, end, duration, conflicts)
         if result is None:
             return WalkInGapView(state="no_fit")
         return WalkInGapView(state="candidate", starts_at=result, ends_at=result + duration)
+
+    AUTO_WALK_IN_ROUTE = "/api/v1/queue/sessions/{session_id}/auto-walk-in"
+
+    def auto_lane(db: Session, tenant_id: UUID, session_id: UUID) -> LiveQueueSession:
+        lane = db.scalar(select(LiveQueueSession).where(LiveQueueSession.tenant_id == tenant_id,
+                                                        LiveQueueSession.id == session_id))
+        if lane is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        return lane
+
+    @app.get(AUTO_WALK_IN_ROUTE, responses=SERVICE_ERRORS)
+    def read_auto_walk_in(session_id: UUID, user_id: Principal, db: Database,
+                          tenant_id: TenantSelector, response: Response) -> AutoWalkInView | None:
+        if service_role(db, tenant_id, user_id, lock=False) not in {"owner", "manager"}:
+            raise error(403, "PERMISSION_DENIED", "Only managers and owners may review this policy.")
+        response.headers["Cache-Control"] = "private, no-store"
+        auto_lane(db, tenant_id, session_id)
+        policy = db.get(AutoWalkInPolicy, (tenant_id, session_id))
+        return auto_policy_view(policy) if policy is not None else None
+
+    @app.put(AUTO_WALK_IN_ROUTE, responses=SERVICE_ERRORS)
+    def approve_auto_walk_in(session_id: UUID, payload: ApproveAutoWalkIn, user_id: Principal,
+                             db: Database, tenant_id: TenantSelector) -> AutoWalkInView:
+        staff(db, tenant_id, user_id, {"owner", "manager"})
+        lane = auto_lane(db, tenant_id, session_id)
+        policy = db.get(AutoWalkInPolicy, (tenant_id, session_id))
+        version = policy.version if policy is not None else 0
+        if version != payload.expected_version:
+            raise error(409, "STALE_VERSION", "Refresh the approved window before saving.")
+        gap_input = WalkInGapRequest(service_id=lane.service_id, **payload.model_dump(exclude={"budget","expected_version"}))
+        tenant, _ = walk_in_gap_context(db, tenant_id, gap_input)
+        now = datetime.now(UTC)
+        zone = ZoneInfo(tenant.timezone)
+        start, end = payload.window_start.astimezone(UTC), payload.window_end.astimezone(UTC)
+        today = now.astimezone(zone).date()
+        if (lane.status != "open" or lane.business_date != today or not start < end or end <= now
+                or end-start > timedelta(hours=8) or start.astimezone(zone).date() != today
+                or (end-timedelta(microseconds=1)).astimezone(zone).date() != today):
+            raise error(422, "INVALID_GAP_WINDOW", "Choose a current or upcoming window in today's open queue.")
+        fields = payload.model_dump(exclude={"expected_version"})
+        if policy is None:
+            policy = AutoWalkInPolicy(tenant_id=tenant_id, session_id=session_id)
+            db.add(policy)
+        for name, value in fields.items():
+            setattr(policy, name, value)
+        policy.approved_by, policy.version, policy.used, policy.enabled = user_id, version + 1, 0, True
+        audit(db, tenant_id, user_id, "auto_walk_in_approved", session_id,
+              {"version": policy.version, "budget": policy.budget})
+        result = auto_policy_view(policy)
+        db.commit()
+        return result
+
+    @app.patch(AUTO_WALK_IN_ROUTE + "/stop", responses=SERVICE_ERRORS)
+    def stop_auto_walk_in(session_id: UUID, payload: StopAutoWalkIn, user_id: Principal,
+                          db: Database, tenant_id: TenantSelector) -> AutoWalkInView:
+        staff(db, tenant_id, user_id, {"owner", "manager"})
+        auto_lane(db, tenant_id, session_id)
+        policy = db.get(AutoWalkInPolicy, (tenant_id, session_id))
+        if policy is None:
+            raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        if policy.version != payload.expected_version:
+            raise error(409, "STALE_VERSION", "Refresh the approved window before stopping it.")
+        if policy.enabled:
+            policy.enabled = False
+            policy.version += 1
+            audit(db, tenant_id, user_id, "auto_walk_in_stopped", session_id, {"version": policy.version})
+        result = auto_policy_view(policy)
+        db.commit()
+        return result
+
+    def acquire_auto_reserve(db: Session, tenant: Tenant, lane: LiveQueueSession, user_id: UUID,
+                             version: int, now: datetime) -> ScheduleSlot:
+        tenant_id = tenant.id
+        policy = db.get(AutoWalkInPolicy, (tenant_id, lane.id))
+        if policy is None or policy.version != version or not auto_policy_active(policy, now):
+            raise error(409, "AUTO_WALK_IN_UNAVAILABLE", "Refresh the queue. No approved automatic capacity is available.")
+        day_end = datetime.combine(lane.business_date + timedelta(days=1), time.min, ZoneInfo(tenant.timezone))
+        if db.execute(available_walk_in_reserves(tenant_id, lane.service_id, now, day_end).limit(1)).first():
+            raise error(409, "WALK_IN_RESERVE_REQUIRED", "A reserve is already available. Refresh to select it.")
+        start = now + timedelta(seconds=15)
+        if start >= policy.window_end:
+            raise error(409, "NO_SAFE_WALK_IN_GAP", "The approved window is ending.")
+        payload = WalkInGapRequest(professional_id=policy.professional_id, service_id=lane.service_id,
+                                   branch_id=policy.branch_id, resource_id=policy.resource_id,
+                                   window_start=start, window_end=policy.window_end, buffer_min=policy.buffer_min)
+        _, service = walk_in_gap_context(db, tenant_id, payload)
+        gap = calculate_walk_in_gap(db, tenant, service, payload, now, respect_disruptions=True)
+        if (gap.starts_at is None or gap.ends_at is None or gap.state != "candidate"
+                or gap.starts_at > now + timedelta(minutes=15)):
+            raise error(409, "NO_SAFE_WALK_IN_GAP", "No safe opening starts within the next 15 minutes.")
+        row = ScheduleSlot(id=uuid4(), tenant_id=tenant_id, professional_id=policy.professional_id,
+                           service_id=lane.service_id, branch_id=policy.branch_id, resource_id=policy.resource_id,
+                           starts_at=gap.starts_at, ends_at=gap.ends_at, duration_min=service.duration_min,
+                           buffer_min=policy.buffer_min, allocation="walk_in", published=False)
+        policy.used += 1
+        db.add(row)
+        db.flush()
+        audit(db, tenant_id, user_id, "auto_walk_in_reserved", row.id,
+              {"session_id": str(lane.id), "policy_version": policy.version, "approved_by": str(policy.approved_by)})
+        return row
 
     @app.post("/api/v1/schedule/walk-in-gap-preview", responses=SERVICE_ERRORS)
     def walk_in_gap_preview(payload: WalkInGapRequest, user_id: Principal, db: Database,
@@ -1124,6 +1245,10 @@ def install_schedule_routes(app: FastAPI) -> None:
         slots = available_walk_in_reserves(tenant_id, lane.service_id, now, day_end).limit(100)
         result.slots = [DispatchSlotView(id=slot, professional=name, starts_at=start)
                         for slot, name, start in db.execute(slots)]
+        if not result.slots:
+            policy = db.get(AutoWalkInPolicy, (tenant_id, lane.id))
+            if policy is not None and auto_policy_active(policy, now):
+                result.auto_reserve_version = policy.version
         return result
 
     @app.post("/api/v1/queue/sessions/{session_id}/call-next", status_code=201, responses=SERVICE_ERRORS)
@@ -1139,8 +1264,10 @@ def install_schedule_routes(app: FastAPI) -> None:
         if lane is None or counter is None or lane.service_id != counter.service_id:
             raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
         assigned_counter(db, tenant_id, user_id, counter.id)
+        if (payload.slot_id is None) == (payload.auto_reserve_version is None):
+            raise error(422, "INVALID_DISPATCH_CAPACITY", "Choose a reserve or the approved automatic window.")
         fingerprint = hashlib.sha256(
-            f"counter-dispatch:{session_id}:{payload.model_dump_json()}".encode()
+            f"counter-dispatch:{session_id}:{payload.model_dump_json(exclude_none=True)}".encode()
         ).hexdigest()
         recorded = db.get(ScheduleCallReceipt, (tenant_id, user_id, key))
         if recorded is not None:
@@ -1163,7 +1290,11 @@ def install_schedule_routes(app: FastAPI) -> None:
                       LiveQueueToken.token_number).limit(1))
         if token is None or token.id != payload.expected_token_id or token.version != payload.expected_version:
             raise error(409, "QUEUE_CHANGED", "Refresh the waiting list before calling the next token.")
-        slot = get_slot(db, payload.slot_id, tenant_id)
+        if payload.slot_id is None:
+            assert payload.auto_reserve_version is not None
+            slot = acquire_auto_reserve(db, tenant, lane, user_id, payload.auto_reserve_version, now)
+        else:
+            slot = get_slot(db, payload.slot_id, tenant_id)
         if (slot.allocation != "walk_in" or slot.service_id != lane.service_id
                 or slot.starts_at.astimezone(zone).date() != lane.business_date):
             raise error(409, "WALK_IN_RESERVE_REQUIRED", "Choose today's walk-in reserve for this service.")

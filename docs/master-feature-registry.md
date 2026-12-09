@@ -207,3 +207,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Disruption tracking: private, audited branch closure, professional absence, and equipment failure records with an affected-appointment preview. Recording or resolving is advisory only. No automatic availability blocking or appointment moves; the existing explicit consent workflow still applies.
 
 - Disruption scheduling: owner/manager opt-in blocking is wired into new appointment availability, checkout and waitlist offers. Existing incident records default to advisory, and existing bookings and walk-in capacity remain intact. Automatic recovery and live notifications remain open.
+
+- Queue capacity: a manager-approved, limited window can create an unpublished reserve as part of an assigned counter’s Call Next. It preserves the current head and existing appointments, creates nothing when an ordinary reserve is available, and has no unattended worker.

@@ -411,3 +411,8 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 - 35 focused PostgreSQL regressions passed, plus the separate group rollback case. Ruff, mypy, strict web lint and production build/type checks passed.
 - Two headed Chrome fixture checks and one real Chrome/local API/PostgreSQL scenario passed. An existing confirmed appointment survived the block; a separate affected slot disappeared, rejected a new booking, and reappeared on resolution.
 - Existing records are advisory by default. No speculative tuning, notification, deployment, or changes to existing booking or walk-in records.
+
+### Bounded automatic walk-in capacity
+- Verified upgrade/downgrade/upgrade for empty revision 0060 and no Alembic drift on isolated PostgreSQL. Ten backend tests passed, including cross-tenant and wrong-role denials, unavailable gaps, disruption awareness, exact concurrent replay, and unchanged appointment and queue order.
+- Strict web lint, Next.js production build/types, three headed queue fixture tests, and one real Chrome/API/PostgreSQL workflow passed. The real call consumed one approved use, left the next ticket waiting, and preserved the booked appointment.
+- The policy is off until explicitly configured. No hosted deployment, development database migration, schedule or unattended task was started.

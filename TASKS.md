@@ -331,3 +331,7 @@ Verification: 18 PostgreSQL tests, two headed Chrome fixtures, one real Chrome/A
 ## Phase 1: Opt-in disruption appointment blocking
 New incidents can optionally prevent overlapping appointments from appearing or being booked. After resolution, existing eligibility checks determine whether a slot becomes available again. Existing appointments and walk-ins are not changed. Automated recovery and live customer notifications remain separate.
 Verification: 36 PostgreSQL checks and three headed Chrome checks (one real API/database), strict web lint/build, and migration drift checks passed.
+
+## Phase 1: Approved automatic walk-in capacity
+Queue Command lets managers approve or stop a bounded window. Reception and Counter Workspace can use a safe gap on Call Next when no existing reserve is available. Unattended background creation and broader starvation prevention are not part of this increment.
+Verification: 10 PostgreSQL tests, 4 headed Chrome checks (one real API/database), strict web lint/build and migration drift passed.

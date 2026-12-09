@@ -11,7 +11,7 @@ type Station = {
   waiting:number;next_token:Ticket|null;
   active:(Ticket & {status:"checked_in"|"serving";starts_at:string})|null;
 };
-type Available = {counters:{id:string}[];slots:{id:string;professional:string;starts_at:string}[];timezone:string};
+type Available = {counters:{id:string}[];slots:{id:string;professional:string;starts_at:string}[];timezone:string;auto_reserve_version?:number|null};
 
 type Review = {station:string;session:string;token:string;version:number;data:Available|null};
 
@@ -93,9 +93,10 @@ export function CounterWorkspace({session,tenant,onExpired}:{
     event.preventDefault();
     const reserve=new FormData(event.currentTarget).get("reserve");
     if(reading.current||updating.current||!choices?.data||!matchesReview(choices,row)||!choices.data.counters.some(counter=>counter.id===row.id)||
-      !choices.data.slots.some(slot=>slot.id===reserve))return;
+      (choices.data.slots.length?!choices.data.slots.some(slot=>slot.id===reserve):!choices.data.auto_reserve_version))return;
     const path=route(choices.session)+"/call-next";
-    const body={counter_id:choices.station,slot_id:reserve,expected_token_id:choices.token,expected_version:choices.version};
+    const body={counter_id:choices.station,expected_token_id:choices.token,expected_version:choices.version,
+      ...(choices.data.slots.length?{slot_id:reserve}:{auto_reserve_version:choices.data.auto_reserve_version})};
     const command=JSON.stringify({path,body});
     if(key.current?.command!==command)key.current={command,value:crypto.randomUUID()};
     const idempotency=key.current.value;
@@ -145,15 +146,15 @@ export function CounterWorkspace({session,tenant,onExpired}:{
           </div></>:row.session_status==="open"&&row.next_token&&<>
             <p>Next: <strong>{tokenLabel(row.next_token.number)}</strong></p>
             <button className="sq-outline" disabled={busy||refreshing} onClick={()=>find(row)}>Find walk-in reserves</button>
-            {configured&&(!configured.counters.some(c=>c.id===row.id)||!configured.slots.length
+            {configured&&(!configured.counters.some(c=>c.id===row.id)||(!configured.slots.length&&!configured.auto_reserve_version)
               ?<p>No eligible walk-in reserve for this counter right now.</p>
               :<form className="sq-form" onSubmit={event=>call(event,row)}>
-                <label>Walk-in reserve <select name="reserve" required disabled={busy||refreshing}>
+                {configured.slots.length?<label>Walk-in reserve <select name="reserve" required disabled={busy||refreshing}>
                   <option value="">Choose a reserve</option>
                   {configured.slots.map(slot=><option key={slot.id} value={slot.id}>
                     {slot.professional} / {formatTime(slot.starts_at,configured.timezone)}
                   </option>)}
-                </select></label>
+                </select></label>:<p>Use an approved safe gap if one opens within 15 minutes.</p>}
                 <button className="sq-primary" disabled={busy||refreshing}>Call {tokenLabel(row.next_token.number)}</button>
               </form>)}
           </>}

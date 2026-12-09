@@ -157,3 +157,5 @@ Adds `review_ref` (opaque server-generated unique UUID), `hidden` (default false
 `schedule_disruptions` is keyed by tenant and incident UUID. Composite foreign keys scope branch, professional and branch-resource assignment. Database constraints require the appropriate subject and a positive interval no longer than 168 hours. Resolution and recording use the existing workspace audit and retain the history; downgrade refuses to discard populated records.
 
 Disruption migration `0059` defaults `blocks_appointments` to false for all existing rows and indexes active blocks by tenant/time. The existing tenant lock serializes recording/resolving with new bookings. Downgrade refuses to discard active or historical blocking intent.
+
+Migration `0060_auto_walk_in_policy` adds the tenant/queue-scoped approval, assignment, window, and remaining-use budget. Reserve creation, consumption and the call receipt commit in one tenant-locked transaction. The policy is absent by default; downgrade refuses to discard configured policies.

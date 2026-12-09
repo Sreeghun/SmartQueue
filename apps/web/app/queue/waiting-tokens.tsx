@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
 import { TicketPreview } from "./ticket-preview";
+import { AutoWalkInWindow } from "./auto-walk-in-window";
 
 type Token = { id:string; token_number:number; status:string; version:number; priority_pending?:boolean; priority_bypassed?:boolean };
 type PriorityReview = {head:Token; target:Token};
@@ -16,7 +17,7 @@ const rejoinReasons:Record<string,string>={
   inactive_queue:"Only today’s open or paused queue can recover tickets",
 };
 type MissedToken = Token & {rejoin_block?:string|null};
-type Options = { counters:{id:string;name:string}[]; slots:{id:string;professional:string;starts_at:string}[]; timezone:string };
+type Options = { counters:{id:string;name:string}[]; slots:{id:string;professional:string;starts_at:string}[]; timezone:string; auto_reserve_version?:number|null };
 
 export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,dispatchAllowed,disabled,onExpired,onDispatched}:{
   session:Session; tenant:Tenant; laneId:string; businessDate:string; serviceName:string; dispatchAllowed:boolean; disabled:boolean;
@@ -177,8 +178,10 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
     const form=new FormData(event.currentTarget);
     const counter=options.counters.find(row=>row.id===form.get("counter"));
     const slot=options.slots.find(row=>row.id===form.get("reserve"));
-    if(!counter||!slot)return;
-    const body={counter_id:counter.id,slot_id:slot.id,expected_token_id:token.id,expected_version:token.version};
+    const autoVersion=!options.slots.length?options.auto_reserve_version:null;
+    if(!counter||(!slot&&!autoVersion))return;
+    const body={counter_id:counter.id,expected_token_id:token.id,expected_version:token.version,
+      ...(slot?{slot_id:slot.id}:{auto_reserve_version:autoVersion})};
     const command=JSON.stringify(body);
     if(callAttempt.current?.command!==command)callAttempt.current={command,key:crypto.randomUUID()};
     working.current=true;invalidate();setBusy(true);setError("");setNotice("");
@@ -249,23 +252,25 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
       <button type="button" className="sq-outline" disabled={disabled||busy||token.rejoin_block==="inactive_queue"}
         onClick={()=>void recover(token,true)}>Close missed ticket {tokenLabel(token.token_number)}</button>
     </li>)}</ul>)}
+    {(tenant.role==="owner"||tenant.role==="manager")&&<AutoWalkInWindow session={session} tenant={tenant}
+      laneId={laneId} canApprove={dispatchAllowed&&!disabled} onExpired={onExpired} onChanged={()=>setOptions(null)}/>}
     {dispatchAllowed&&!!tokens?.length&&<>
       <button type="button" className="sq-outline" disabled={disabled||busy} onClick={()=>void loadDispatch()}>
         Find available counters
       </button>
       {options&&(!options.counters.length?<p>No free counter assigned to you for this service.</p>
-        :!options.slots.length?<p>No available walk-in reserves for this service today. Appointment slots stay protected.</p>
+        :!options.slots.length&&!options.auto_reserve_version?<p>No available walk-in reserves for this service today. Appointment slots stay protected.</p>
         :<form className="sq-form" onSubmit={call}>
           <label>Assigned counter <select name="counter" required disabled={disabled||busy}>
             <option value="">Choose a counter</option>
             {options.counters.map(counter=><option key={counter.id} value={counter.id}>{counter.name}</option>)}
           </select></label>
-          <label>Walk-in reserve <select name="reserve" required disabled={disabled||busy}>
+          {options.slots.length?<label>Walk-in reserve <select name="reserve" required disabled={disabled||busy}>
             <option value="">Choose a walk-in reserve</option>
             {options.slots.map(slot=><option key={slot.id} value={slot.id}>
               {slot.professional} / {formatTime(slot.starts_at,options.timezone)}
             </option>)}
-          </select></label>
+          </select></label>:<p>Use an approved safe gap if one opens within 15 minutes.</p>}
           <button className="sq-primary" disabled={disabled||busy}>Call next: {tokenLabel(tokens[0].token_number)}</button>
         </form>)}
     </>}

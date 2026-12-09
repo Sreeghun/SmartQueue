@@ -182,3 +182,6 @@ A disruption record is not a live availability closure. It identifies affected c
 
 ### Disruption blocking is explicit and appointment-only
 Existing records remain advisory. Owner/manager can opt in when recording a new incident; discovery, offers and authoritative checkout share the time-and-assignment predicate. Staff do not move or cancel existing bookings automatically. Walk-in capacity and schedule definitions are unchanged; a published appointment stays invisible/unbookable while an applicable block exists.
+
+### Automatic capacity runs on Call Next
+A manager approves a bounded working window, not blanket access to appointment time. There is no background run. The assigned counter can create one unpublished reserve and call the next eligible ticket within the same transaction, only when there is no existing reserve and a matching near-term gap. Future bookings and active disruptions are respected, and no change is made to existing reservations or priority.

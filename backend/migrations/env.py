@@ -10,6 +10,7 @@ from app import privileged_mfa_backup_store, privileged_mfa_challenges, privileg
 from app import privileged_mfa_recovery_proofs  # noqa: F401  # Register test recovery proof table.
 from app import business_verification  # noqa: F401  # Register private verification intake.
 from app import schedule_disruptions  # noqa: F401  # Register private disruption records.
+from app import auto_walk_in  # noqa: F401  # Register automatic walk-in policies.
 from app.models import Base
 
 value = os.environ.get("DATABASE_URL", "")

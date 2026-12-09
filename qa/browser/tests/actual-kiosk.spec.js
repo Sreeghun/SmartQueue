@@ -9,6 +9,7 @@ test('real kiosk recovers one ticket after a lost response and stops when revoke
   const demo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
   test.setTimeout(demo?120000:60000);
   const api=await playwright.request.newContext();
+  const publicApi=await playwright.request.newContext();
 
   async function call(path,method='GET',headers={},data,expected=200){
     const response=await api.fetch(backend+'/api/v1'+path,{method,headers,
@@ -59,7 +60,7 @@ test('real kiosk recovers one ticket after a lost response and stops when revoke
         if(observed[name])headers[name]=observed[name];
       }
       const data=req.postDataBuffer();
-      const result=await api.fetch(backend+url.pathname+url.search,
+      const result=await (publicKiosk?publicApi:api).fetch(backend+url.pathname+url.search,
         {method:req.method(),headers,...(data?{data}:{}),maxRedirects:0});
       if(issuing){
         expect(data?.toString()).toBe('{}');
@@ -87,7 +88,7 @@ test('real kiosk recovers one ticket after a lost response and stops when revoke
     await expect(screen.getByRole('heading',{name:'Walk-in check-in'})).toBeVisible();
     await screen.getByRole('button',{name:'Get a walk-in ticket'}).click();
     await screen.getByRole('button',{name:'Try again'}).click();
-    expect(attempts.map(entry=>entry.status)).toEqual([201,201]);
+    await expect.poll(()=>attempts.map(entry=>entry.status)).toEqual([201,201]);
     expect(attempts[1].key).toBe(attempts[0].key);
     expect(attempts[1].body).toEqual(attempts[0].body);
     const number=attempts[0].body.token_number;
@@ -109,5 +110,8 @@ test('real kiosk recovers one ticket after a lost response and stops when revoke
     expect(attempts[2].key).not.toBe(attempts[0].key);
     expect((await call(lanePath+'/tokens','GET',tenantHeaders)).map(row=>row.token_number)).toEqual([number]);
     if(demo)await new Promise(resolve=>setTimeout(resolve,10000));
-  }finally{await api.dispose();}
+  }finally{
+    await context.unrouteAll({behavior:'wait'});
+    await Promise.all([publicApi.dispose(),api.dispose()]);
+  }
 });

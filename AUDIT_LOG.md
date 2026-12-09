@@ -324,3 +324,5 @@ Finish-by end-to-end: 1 headed Chrome test passed with actual API and fresh disp
 Mobile finish-by consent review: all 45 mobile unit tests, strict ESLint and TypeScript passed. Verified the displayed estimate and attendee scope with a model test. Android/iOS device behavior was not tested.
 
 Fresh disposable database standard regression: 268 passed, 33 skipped. Chrome initial: 72 passed, 43 skipped, 1 test timeout between observing the proposal dialog and checking its detached button. Corrected test: 10 focused passed, followed by 6 passed expiry repeats. No application, authorization, schema or deployment changes.
+
+- Follow-up at d0aebbd: standard Chrome 73 passed, 43 opt-in skips, 0 failed. Android, iOS and mobile web exports passed. Selected real-stack run had a kiosk retry assertion racing its second response and four test-setup HTTP 429s from sharing one OTP rate budget. Waited for the response and isolated anonymous kiosk API requests from staff cookies; no application or rate limit changes. Fresh disposable API/database rerun of five affected scenarios passed, including one ticket after a lost response and denial after revocation.

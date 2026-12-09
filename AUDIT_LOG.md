@@ -203,3 +203,5 @@ Standard regression on the same isolated Linux checkout: 237 backend tests passe
 Test business verification decisions: Python 3.13, Ruff, mypy and PostgreSQL 17.12 migration downgrade/re-upgrade and drift checks passed. The focused backend suite passed 25; full backend regression with both isolated databases passed 259 and skipped six (real ClamAV and optional Pillow), with no failures. Web lint, typecheck and 40 unit tests passed. No production or user-local database changes.
 
 Opt-in local web acceptance: three Chromium fixture cases passed, including owner submission, manager exclusion and a private owner panel that displays both outcomes and rejects malformed data. No physical phone or production reviewer access was tested.
+
+Private reviewer workspace verification: web lint, TypeScript and 40 unit tests passed. Chromium development verification passed all seven enabled cases, including one signed-browser-session flow through FastAPI and disposable PostgreSQL that recorded a decision visible to the owner. The production build passed, and a separate Chromium check confirmed HTTP 404 for the reviewer page. No deployment or real database changes.

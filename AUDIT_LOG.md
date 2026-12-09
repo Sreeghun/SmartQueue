@@ -335,3 +335,8 @@ Queue dispatch eligibility: Codex CLI returned no diff because its Windows sandb
 - Disposable PostgreSQL in Asia/Kolkata: 0054 upgrade/downgrade/re-upgrade, Alembic drift clean; six targeted tests passed again with deterministic timestamps. Ruff and targeted mypy passed.
 - Strict web lint, Webpack production build and one headed Chrome fixture passed. The first Turbopack attempt could not resolve the existing dependency junction from the isolated worktree; no dependency or configuration change.
 - No queue order or capacity changes, production migration, deployment, physical-device or integrated full-suite claim.
+
+### Queue guidance and reserve eligibility
+- PostgreSQL in Asia/Kolkata: 9 passed across queue fairness, counter dispatch/workspace, recovery and service modes. Alembic check, Ruff and targeted mypy passed.
+- Web lint, Webpack production build and two headed Chrome fixtures passed. The synthetic live preview also passed.
+- No schema, allocation or dispatch-write changes. No live data or deployment.

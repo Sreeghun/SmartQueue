@@ -283,3 +283,5 @@ Queue fairness visibility: the staff dashboard can read a bounded, manual queue 
 Busy-shift dispatch now ignores archived capacity. Regression verified that two walk-ins retained FIFO positions while no usable reserve existed, then the oldest received the newly available reserve without changing the confirmed appointment. General starvation prevention remains open.
 
 The queue monitor can distinguish total ticket age from waiting since an actual rejoin. Legacy wait stays unknown. This improves observation; automatic starvation prevention, broader dispatch policy and physical acceptance remain open.
+
+Staff queue guidance now distinguishes absent assigned/free counters from absent walk-in reserves and reports the earliest eligible time. This helps staff act using the existing reserve workflow. No automatic reprioritization, cross-queue capacity allocation or starvation-prevention claim.

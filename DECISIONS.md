@@ -159,3 +159,5 @@ Keep synthetic professional evidence separate from the attested snapshot and the
 Professional synthetic results are not credential verification. Reviewer writes use grant, tenant and professional lock order, bind to the exact synthetic reference and current attestation, and keep the reviewer actor private from the owner result. Production credential intake, revision and publication remain separate.
 
 Queue wait monitoring uses a server-recorded rejoin timestamp, not issuance age or time of a later refresh. Keep legacy rejoin age unknown rather than estimating it; retain the existing FIFO order and appointment protection.
+
+Use the same explicit walk-in reserve eligibility in dispatch options and queue guidance so the monitor cannot recommend an appointment or archived equipment. Staff advice is observational; automatic priority or converting appointment capacity remains out of scope for this increment.

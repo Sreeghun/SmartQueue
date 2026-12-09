@@ -1,6 +1,6 @@
 """Tenant-scoped, observational queue aging. Never changes dispatch order."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .models import LiveQueueSession, LiveQueueToken, Tenant
 from .schemas import ApiSchema, UtcTimestamp
+from .walk_in_dispatch_policy import DispatchGuidance, dispatch_guidance
 
 
 class QueueFairness(ApiSchema):
@@ -20,6 +21,7 @@ class QueueFairness(ApiSchema):
     oldest_issued_minutes: int | None
     fifo_head_wait_minutes: int | None
     fifo_head_rejoined: bool
+    dispatch_guidance: DispatchGuidance
 
 
 def queue_fairness(db: Session, tenant_id: UUID, session_id: UUID) -> QueueFairness:
@@ -33,7 +35,7 @@ def queue_fairness(db: Session, tenant_id: UUID, session_id: UUID) -> QueueFairn
         token.tenant_id == lane.tenant_id, token.session_id == lane.id, token.status == "waiting",
     ).order_by(token.queue_order, token.token_number).limit(101).correlate(lane).lateral()
     rows = db.execute(select(
-        lane.business_date, lane.status, Tenant.timezone,
+        lane.business_date, lane.status, Tenant.timezone, lane.service_id,
         waiting.c.created_at, waiting.c.queue_order, waiting.c.token_number, waiting.c.rejoined_at,
     ).select_from(lane).join(Tenant, Tenant.id == lane.tenant_id).outerjoin(waiting, true()).where(
         lane.id == session_id, lane.tenant_id == tenant_id, Tenant.status == "active",
@@ -41,8 +43,9 @@ def queue_fairness(db: Session, tenant_id: UUID, session_id: UUID) -> QueueFairn
     if not rows:
         raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
     now = datetime.now(UTC)
-    business_date, status, zone, head_issued, head_order, head_number, head_rejoined_at = rows[0]
-    if business_date != now.astimezone(ZoneInfo(zone)).date():
+    business_date, status, zone, service_id, head_issued, head_order, head_number, head_rejoined_at = rows[0]
+    tz = ZoneInfo(zone)
+    if business_date != now.astimezone(tz).date():
         raise ApiError(409, "QUEUE_DAY_CHANGED", "Queue aging is only available for today's business date.")
     if len(rows) > 100:
         raise ApiError(409, "QUEUE_METRICS_UNAVAILABLE", "Queue aging is unavailable for this session.")
@@ -54,6 +57,8 @@ def queue_fairness(db: Session, tenant_id: UUID, session_id: UUID) -> QueueFairn
     # Older rejoined tokens lack a trustworthy timestamp. Never substitute issuance age.
     wait_started_at = head_rejoined_at if head_rejoined else head_issued
     issued = [row.created_at for row in rows if row.created_at is not None]
+    guidance = dispatch_guidance(db, tenant_id, service_id, queue_status=status, has_waiting=bool(issued),
+                                 now=now, day_end=datetime.combine(business_date + timedelta(days=1), time.min, tz))
     return QueueFairness.model_validate({
         "business_date": business_date,
         "status": status,
@@ -62,4 +67,5 @@ def queue_fairness(db: Session, tenant_id: UUID, session_id: UUID) -> QueueFairn
         "oldest_issued_minutes": minutes_since(min(issued)) if issued else None,
         "fifo_head_wait_minutes": minutes_since(wait_started_at) if wait_started_at is not None else None,
         "fifo_head_rejoined": head_rejoined,
+        "dispatch_guidance": guidance,
     })

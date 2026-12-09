@@ -6,7 +6,22 @@ import type {Session,Tenant} from "../../lib/schedule-api";
 
 type Lane={id:string;service_id:string;business_date:string;status:"open"|"paused"|"closed"};
 type Snapshot=Omit<Lane,"id"|"service_id">&{as_of:string;waiting_count:number;oldest_issued_minutes:number|null;
-  fifo_head_wait_minutes:number|null;fifo_head_rejoined:boolean};
+  fifo_head_wait_minutes:number|null;fifo_head_rejoined:boolean;dispatch_guidance?:Guidance};
+const guidanceText={
+  queue_not_open:"Queue must be open before calling the next ticket.",
+  no_waiting:"No walk-ins are waiting.",
+  service_unavailable:"Walk-in dispatch is not enabled for this service.",
+  no_free_staffed_counter:"No staffed counter is free. Finish the active call or check counter assignments.",
+  no_eligible_reserve:"No eligible walk-in reserve today. Check your walk-in schedule. Appointment slots stay protected.",
+  reserve_available:"Earliest eligible walk-in reserve",
+} as const;
+type Guidance={state:keyof typeof guidanceText;earliest_reserve_at:string|null};
+function validGuidance(value:unknown):value is Guidance{
+  if(!value||typeof value!=="object"||!("state" in value)||typeof value.state!=="string"||
+    !Object.hasOwn(guidanceText,value.state)||!("earliest_reserve_at" in value))return false;
+  return value.state==="reserve_available"?typeof value.earliest_reserve_at==="string"&&
+    Number.isFinite(Date.parse(value.earliest_reserve_at)):value.earliest_reserve_at===null;
+}
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const status=(value:unknown)=>value==="open"||value==="paused"||value==="closed";
 const age=(value:unknown)=>value===null||(typeof value==="number"&&Number.isSafeInteger(value)&&value>=0);
@@ -80,7 +95,8 @@ export function QueueFairnessMonitor({tenant,session,onExpired}:{tenant:Tenant;s
       if(c.signal.aborted)return;
       if(!row||row.business_date!==day||!status(row.status)||!Number.isFinite(Date.parse(row.as_of))||
         !Number.isInteger(row.waiting_count)||row.waiting_count<0||row.waiting_count>100||
-        !age(row.oldest_issued_minutes)||!age(row.fifo_head_wait_minutes)||typeof row.fifo_head_rejoined!=="boolean")throw new Error("Invalid queue snapshot");
+        !age(row.oldest_issued_minutes)||!age(row.fifo_head_wait_minutes)||typeof row.fifo_head_rejoined!=="boolean"||
+        (row.dispatch_guidance!==undefined&&!validGuidance(row.dispatch_guidance)))throw new Error("Invalid queue snapshot");
       setSnapshot(row);
     }catch(e){failure(e,c);}
     finally{finish(c);}
@@ -108,6 +124,14 @@ export function QueueFairnessMonitor({tenant,session,onExpired}:{tenant:Tenant;s
         {snapshot.fifo_head_wait_minutes!==null?
           <p>Next ticket has waited {snapshot.fifo_head_wait_minutes} min{snapshot.fifo_head_rejoined?" since rejoining":""}.</p>:
           snapshot.fifo_head_rejoined&&<p>Next ticket rejoined. Its current wait is not recorded.</p>}
+        {snapshot.dispatch_guidance&&<p>
+          {guidanceText[snapshot.dispatch_guidance.state]}
+          {snapshot.dispatch_guidance.earliest_reserve_at&&<>
+            {": "}{new Date(snapshot.dispatch_guidance.earliest_reserve_at).toLocaleTimeString("en-IN",{
+              timeZone:tenant.timezone,hour:"numeric",minute:"2-digit",
+            })}. Confirm availability before calling.
+          </>}
+        </p>}
         <p>Snapshot: {new Date(snapshot.as_of).toLocaleTimeString("en-IN",{timeZone:tenant.timezone})} ({tenant.timezone}).</p>
       </div>:<p role="status">Wait information is out of date. Refresh wait times.</p>)}
     </section>

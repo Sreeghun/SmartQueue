@@ -28,6 +28,7 @@ def test_queue_aging_is_scoped_read_only_and_honest_after_rejoin(schedule_client
     zero = c.get(metrics, headers=reception)
     assert zero.status_code == 200 and zero.json()["waiting_count"] == 0
     assert "no-store" in zero.headers["Cache-Control"]
+    assert zero.json()["dispatch_guidance"]["state"] == "no_waiting"
     tokens = [c.post(url + "/tokens", headers=owner | {"Idempotency-Key": uuid4().hex}) for _ in range(2)]
     assert all(row.status_code == 201 for row in tokens)
     first, second = [row.json() for row in tokens]
@@ -46,7 +47,8 @@ def test_queue_aging_is_scoped_read_only_and_honest_after_rejoin(schedule_client
     assert body["fifo_head_wait_minutes"] == 22
     assert body["fifo_head_rejoined"] is False
     assert set(body) == {"business_date", "status", "as_of", "waiting_count", "oldest_issued_minutes",
-                         "fifo_head_wait_minutes", "fifo_head_rejoined"}
+                         "fifo_head_wait_minutes", "fifo_head_rejoined", "dispatch_guidance"}
+    assert body["dispatch_guidance"] == {"state": "no_free_staffed_counter", "earliest_reserve_at": None}
     assert [row["id"] for row in c.get(url + "/tokens", headers=owner).json()] == ids_in_order
     with Session(c.app.state.engine) as db, db.begin():
         a = db.get(LiveQueueToken, UUID(first["id"]))
@@ -61,6 +63,7 @@ def test_queue_aging_is_scoped_read_only_and_honest_after_rejoin(schedule_client
     assert paused.status_code == 200, paused.text
     body = c.get(metrics, headers=reception).json()
     assert body["status"] == "paused" and body["waiting_count"] == 1
+    assert body["dispatch_guidance"]["state"] == "queue_not_open"
     assert body["fifo_head_wait_minutes"] is None and body["fifo_head_rejoined"] is True
     with Session(c.app.state.engine) as db, db.begin():
         session = db.get(LiveQueueSession, UUID(lane.json()["id"]))

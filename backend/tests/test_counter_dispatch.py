@@ -168,14 +168,24 @@ def test_walk_ins_wait_for_working_capacity_without_taking_appointments(schedule
         response = c.post(lane_url + "/call-next", headers=owner | {"Idempotency-Key": uuid4().hex},
                           json=body | {"slot_id": slot_id})
         assert response.status_code == 409 and response.json()["code"] == code
+    def guidance() -> dict:
+        response = c.get(lane_url + "/fairness", headers=owner)
+        assert response.status_code == 200, response.text
+        return response.json()["dispatch_guidance"]
+
     assert options() == []
+    assert guidance() == {"state": "no_eligible_reserve", "earliest_reserve_at": None}
     assert waiting() == [first["id"], second["id"]]
 
     active = create("/api/v1/schedule/slots", ids | {
         "starts_at": (now + timedelta(minutes=100)).isoformat(), "buffer_min": 0, "allocation": "walk_in",
     })
-    assert [row["id"] for row in options()] == [active["id"]]
+    offered = options()
+    assert [row["id"] for row in offered] == [active["id"]]
+    assert guidance() == {"state": "reserve_available", "earliest_reserve_at": offered[0]["starts_at"]}
+    assert waiting() == [first["id"], second["id"]]
     called = create(lane_url + "/call-next", body | {"slot_id": active["id"]})
     assert called["token_number"] == first["token_number"]
     assert waiting() == [second["id"]]
+    assert guidance() == {"state": "no_free_staffed_counter", "earliest_reserve_at": None}
     assert c.get("/api/v1/schedule/bookings", headers=customer).json() == [reserved]

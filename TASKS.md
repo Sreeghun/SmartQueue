@@ -320,3 +320,6 @@ Web and Expo discovery filter by the unrounded average of visible completed-visi
 
 ## Phase 1: Cross-business visit-date discovery
 The web and Expo discovery pages can narrow businesses to those with a published appointment on the chosen business-local date, and open availability on that date. Six PostgreSQL/API tests and four headed Chrome fixture checks passed. Strict app lint/types, the production web build, mobile unit tests and Expo Android/iOS/web exports also passed. Physical-phone checks remain open.
+
+## Phase 1: Public discovery skips archived inventory
+Public availability omits archived branches and equipment before selecting the earliest business result. Unassigned and reactivated capacity still appears when eligible. Existing confirmed reservations remain intact. Verified with 21 PostgreSQL/API tests, Ruff, mypy, schema drift, and headed Chrome connected to the actual local API/database. No UI or schema change.

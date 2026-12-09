@@ -261,3 +261,6 @@ Optional `min_rating` (whole stars, 1 through 5) excludes businesses with no vis
 
 ## Search for appointments on a visit date
 Optional `visit_day=YYYY-MM-DD` finds upcoming published starts on the named calendar date in each business’s timezone. It composes with the service, locality, price and rating filters and applies before one-per-business selection and the result limit. It uses the same 366-day business-local booking horizon as the single-business calendar. It cannot be combined with `day`, `from_time` or `until_time`. No reservations or holds are created.
+
+## Catalog eligibility after inventory changes
+Public catalog results omit appointment intervals whose assigned branch or equipment is inactive. The inventory checks are tenant- and branch-scoped and run before one-per-business grouping and the requested limit. Intervals with no branch and no equipment remain eligible. Archiving inventory does not cancel or change an existing reservation; checkout still revalidates the chosen interval.

@@ -37,10 +37,16 @@ test('real service discovery finds the matching published time and keeps it in t
     const slot=(id,hour)=>create('/schedule/slots',{service_id:id,professional_id:stylist.id,
       starts_at:day+'T'+hour+':00:00.000Z',buffer_min:0,allocation:'appointment',published:true},scope);
     const earlier=await slot(trim.id,'10');
+    const oldBranch=await create('/branches',{name:'Former branch',timezone:'UTC'},scope);
+    const old=await create('/schedule/slots',{service_id:colour.id,professional_id:stylist.id,
+      starts_at:day+'T10:30:00.000Z',buffer_min:0,allocation:'appointment',published:true,branch_id:oldBranch.id},scope);
     const matching=await slot(colour.id,'11');
     const params='/schedule/catalog?one_per_business=true&tenant_id='+tenant.id;
     expect((await call(guest,params)).map(row=>row.id)).toEqual([earlier.id]);
-    expect((await call(guest,params+'&service='+encodeURIComponent(service.toUpperCase()))).map(row=>row.id)).toEqual([matching.id]);
+    const serviceParams=params+'&service='+encodeURIComponent(service.toUpperCase());
+    expect((await call(guest,serviceParams)).map(row=>row.id)).toEqual([old.id]);
+    await call(owner,'/branches/'+oldBranch.id,'PATCH',scope,{expected_version:1,active:false});
+    expect((await call(guest,serviceParams)).map(row=>row.id)).toEqual([matching.id]);
 
     await page.route('**/api/v1/**',async route=>{
       const url=new URL(route.request().url());
@@ -61,6 +67,7 @@ test('real service discovery finds the matching published time and keeps it in t
     const dialog=page.getByRole('dialog',{name:'Book your visit'});
     await expect(dialog.getByRole('button',{name:new RegExp('Maple Stylist.*'+service)})).toBeVisible();
     await expect(dialog.getByRole('button',{name:/Maple Stylist.*Trim/})).toHaveCount(0);
+    await expect(dialog.getByText('Former branch',{exact:true})).toHaveCount(0);
     await dialog.getByRole('button',{name:'Show all services here'}).click();
     await expect(dialog.getByRole('button',{name:/Maple Stylist.*Trim/})).toBeVisible();
     if(visible){

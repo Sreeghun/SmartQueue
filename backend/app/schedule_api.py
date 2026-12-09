@@ -31,7 +31,7 @@ from .models import (
 from .recurring import NewRecurring, RecurringPolicy, RecurringView, ReviseRecurring, materialize
 from .schemas import MAX_SERVICE_PRICE_MINOR, ApiSchema, UtcTimestamp
 from .scheduling import Forecast, ForecastItem, deadline_risk, forecast, generate_intervals, overlaps
-from .slot_assignment import SlotAssignment, assignment_active, occupied_slots, same_slot
+from .slot_assignment import SlotAssignment, active_catalog_assignment, assignment_active, occupied_slots, same_slot
 from .staff_api import audit
 from .walk_in_dispatch_policy import ACTIVE, RELEASED, available_walk_in_reserves, dispatch_guidance
 from .walk_in_gaps import ReserveWalkInGap, WalkInGapRequest, WalkInGapView, first_walk_in_gap
@@ -450,7 +450,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                            .where(ScheduleSlot.published, ScheduleSlot.allocation == "appointment",
                                   ScheduleSlot.starts_at > now, Tenant.status == "active",
                                   Service.active, Service.mode != "queue_only", Professional.active,
-                                  ~live_offer_for_slot(now), ~closure_for_slot(),
+                                  active_catalog_assignment(), ~live_offer_for_slot(now), ~closure_for_slot(),
                                   ~exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
                                                   ScheduleBooking.status.not_in(RELEASED))))
         if tenant_id is not None:

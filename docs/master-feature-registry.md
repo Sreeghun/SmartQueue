@@ -201,3 +201,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Web and Expo discovery support an optional minimum verified business rating. Visible ratings are averaged before choosing the available result per business; unrated businesses remain visible without the filter. PostgreSQL and browser fixture checks passed.
 
 - Discovery supports filtering across businesses by the customer’s selected visit date, in each business’s local timezone, before the result limit. Web and Expo carry matching results into the existing business-local appointment picker. Verified with PostgreSQL and headed Chrome fixtures.
+
+- Public appointment discovery now skips slots tied to archived branches or equipment before ranking and pagination, while preserving existing reservations. Verified against PostgreSQL and the real local Chrome/API workflow.

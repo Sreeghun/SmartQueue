@@ -396,3 +396,6 @@ Verified that hidden and unrated businesses cannot satisfy a threshold and eligi
 
 ## 2026-12-09 UTC: Visit-date discovery
 Verified a previous-UTC-day appointment correctly matches the next business-local date in Asia/Kolkata, while a UTC business and an unpublished appointment do not match. The first assertion had a tied synthetic start time, made deterministic before the clean six-test PostgreSQL pass. Four browser fixtures passed on web and Expo, with no writes. No schema change, live data, deployment or device install.
+
+## 2026-12-09 UTC: Catalog availability matches active inventory
+Added tenant-scoped branch/equipment checks to the bounded public availability query. The PostgreSQL regression verifies archive, restoration, day filters, grouping, and unchanged customer reservations. The actual Chrome service-discovery scenario now archives an earlier branch slot and proves only the active matching slot reaches the customer picker. Reused the previous unchanged web build; no push, production data or benchmark claim.

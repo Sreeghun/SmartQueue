@@ -277,3 +277,5 @@ Verified customer finish-by risk in real Chrome/API/PostgreSQL: a 30-minute serv
 Mobile single-booking review now clears stale deadline acceptance when the displayed estimate or attendee changes. A synchronous submit guard blocks duplicate local actions. The backend remains authoritative; physical device acceptance remains open.
 
 The combined regression found one flaky staff recovery expiry assertion. Fixed the browser test without changing the zero-write requirement. Dedicated media/MFA, opt-in Chrome, physical mobile and production acceptance remain distinct from the standard pass.
+
+Queue fairness visibility: the staff dashboard can read a bounded, manual queue snapshot with oldest issuance and FIFO-head waiting time kept distinct. Automatic fairness intervention and production acceptance remain open.

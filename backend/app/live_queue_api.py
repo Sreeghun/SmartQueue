@@ -10,6 +10,7 @@ from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
 from .models import LiveQueueSession, LiveQueueToken, ScheduleBooking, Service, Tenant, WalkInRejoinPolicy
+from .queue_fairness import QueueFairness, queue_fairness
 from .schemas import ApiSchema
 from .staff_api import audit
 
@@ -274,6 +275,14 @@ def install_live_queue_routes(app: FastAPI) -> None:
         if row is None:
             raise unavailable()
         return row
+
+    @app.get("/api/v1/queue/sessions/{session_id}/fairness", responses=SERVICE_ERRORS)
+    def fairness(session_id: UUID, user_id: Principal, db: Database, tenant_id: TenantSelector,
+                 response: Response) -> QueueFairness:
+        response.headers["Cache-Control"] = "private, no-store"
+        if service_role(db, tenant_id, user_id, lock=False) not in {"owner", "manager", "receptionist"}:
+            raise ApiError(403, "PERMISSION_DENIED", "Only authorized staff can view queue aging.")
+        return queue_fairness(db, tenant_id, session_id)
 
     @app.get("/api/v1/queue/sessions/{session_id}/tokens", responses=SERVICE_ERRORS)
     def waiting_tokens(session_id: UUID, user_id: Principal, db: Database,

@@ -9,6 +9,7 @@ import { WorkspaceGate } from "../workspace-gate";
 import { SignIn } from "../book/auth";
 import { WalkInIntake } from "./walk-in";
 import { LiveQueueSessions } from "./sessions";
+import { QueueFairnessMonitor } from "./fairness-monitor";
 import { CounterWorkspace } from "./counter-workspace";
 
 const roles = new Set(["owner", "manager", "receptionist", "counter_staff"]);
@@ -89,6 +90,7 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
     {error&&<div className="wf-alert" role="alert">{error}</div>}
     {loaded&&stale&&<p role="status">Showing the last successful update. Queue actions are paused until refresh succeeds.</p>}
     <LiveQueueSessions session={session} tenant={tenant} onExpired={onExpired} onDispatched={()=>void refresh()}/>
+    <QueueFairnessMonitor key={tenant.id+":"+session.session_id} tenant={tenant} session={session} onExpired={onExpired}/>
     <WalkInIntake session={session} tenant={tenant} disabled={pending} onIssued={()=>void refresh()} onExpired={onExpired}/>
     <section className="wf-floor"><div className="wf-floor-head"><div><p className="sq-kicker">Live service floor</p><h2>Reservations & tokens</h2><p>Business timezone: {tenant.timezone} · up to 100 records · refreshes every 10 seconds.</p></div><Link className="sq-outline" href="/operations">Scheduling studio <ArrowUpRight size={16}/></Link></div>
       <div className="wf-queue-filters">

@@ -173,3 +173,5 @@ Scheduling: single-booking and reschedule acceptance now require a JSON boolean 
 Scheduling acceptance: verified single-customer finish-by estimate, consent reset after deadline change, and exactly one persisted booking in real Chrome, local API and disposable PostgreSQL. This does not cover native or production acceptance.
 
 Mobile single-booking finish-by review binds consent to the displayed estimate, slot, attendee and deadline. Unit/lint/type checks passed; physical mobile acceptance remains open.
+
+Queue fairness: staff can observe read-only waiting counts and queue aging. Rejoined tokens do not imply continuous waiting; dispatch ordering and capacity are unchanged. Starvation prevention remains open.

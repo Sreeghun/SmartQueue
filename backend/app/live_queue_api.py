@@ -344,6 +344,7 @@ def install_live_queue_routes(app: FastAPI) -> None:
         row.queue_order = db.execute(update(Tenant).where(Tenant.id == tenant_id)
             .values(last_booking_token=Tenant.last_booking_token + 1).returning(Tenant.last_booking_token)).scalar_one()
         row.status = "waiting"
+        row.rejoined_at = now
         row.version += 1
         audit(db, tenant_id, user_id, "waiting_token_rejoined", row.id, {"session_id": str(session_id),
               "position": "back_of_queue", "version": row.version})

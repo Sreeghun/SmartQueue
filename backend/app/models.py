@@ -674,6 +674,7 @@ class LiveQueueToken(CreatedAt, Base):
     version: Mapped[int] = mapped_column(server_default="1")
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     skipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rejoined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class BusinessMedia(CreatedAt, Base):

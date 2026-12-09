@@ -6,8 +6,9 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import update
+from sqlalchemy.orm import Session
 
-from app import live_queue_api, schedule_api
+from app import live_queue_api, queue_fairness, schedule_api
 from app.models import LiveQueueToken
 
 from test_schedule_api import login, schedule_client as booking_fixture, setup
@@ -57,6 +58,9 @@ def test_shift_competing_counters_customer_booking_and_missed_call(schedule_clie
     lane = created(base+"/sessions", {"service_id": ids["service_id"]})
     path = base+f"/sessions/{lane['id']}"
     first, second = [created(path+"/tokens", {}) for _ in range(2)]
+    with Session(c.app.state.engine) as db, db.begin():
+        db.execute(update(LiveQueueToken).where(LiveQueueToken.id == UUID(first["id"]))
+                   .values(created_at=now-timedelta(minutes=10)))
 
     def command(index: int, token: dict, slot: str):
         return post(path+"/call-next", {"counter_id": counters[index], "slot_id": slot,
@@ -114,13 +118,33 @@ def test_shift_competing_counters_customer_booking_and_missed_call(schedule_clie
     assert c.get(path+"/skipped-tokens", headers=owner).json()[0]["rejoin_block"] == "disabled"
     assert c.put(policy_path, headers=owner, json={"window_minutes": 5, "expected_version": 3}).status_code == 200
     assert c.patch(rejoin_path, headers=owner, json={"expected_version": 1}).status_code == 409
-    joined = c.patch(rejoin_path, headers=owner, json={"expected_version": listing[0]["version"]})
+    class MeasuredRejoinClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (now + timedelta(seconds=20)).astimezone(tz)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(live_queue_api, "datetime", MeasuredRejoinClock)
+        joined = c.patch(rejoin_path, headers=owner, json={"expected_version": listing[0]["version"]})
     assert joined.status_code == 200, joined.text
     assert joined.json()["token_number"] == first["token_number"]
     assert [t["id"] for t in c.get(path+"/tokens", headers=owner).json()] == [second["id"], first["id"]]
     assert command(loser, joined.json(), reserves[2]).status_code == 409
     following = command(winner, second, reserves[0])
     assert following.status_code == 201, following.text
+    class MetricsClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (now + timedelta(minutes=4, seconds=10)).astimezone(tz)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(queue_fairness, "datetime", MetricsClock)
+        metrics = c.get(path+"/fairness", headers=owner)
+        assert metrics.status_code == 200, metrics.text
+        assert metrics.json()["waiting_count"] == 1
+        assert metrics.json()["fifo_head_rejoined"] is True
+        assert metrics.json()["fifo_head_wait_minutes"] == 3
+        assert metrics.json()["oldest_issued_minutes"] == 14
     recalled = command(loser, joined.json(), reserves[2])
     assert recalled.status_code == 201, recalled.text
     assert (recalled.json()["id"], recalled.json()["token_number"]) == (called["id"], first["token_number"])

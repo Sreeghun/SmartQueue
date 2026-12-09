@@ -330,3 +330,8 @@ Fresh disposable database standard regression: 268 passed, 33 skipped. Chrome in
 - Queue wait monitor: three PostgreSQL tests passed with Asia/Kolkata database timezone, schema drift check clean, Ruff and targeted mypy passed. Production web lint and build passed. Chrome monitor and counter retry passed; final display-only label correction passed its headed Chrome rerun. Zero booking writes in the monitor fixture. No migrations, dispatch, credentials or production deployment changes.
 
 Queue dispatch eligibility: Codex CLI returned no diff because its Windows sandbox failed to start. Direct isolated implementation passed 8 disposable PostgreSQL tests with Asia/Kolkata session timezone, Ruff, mypy and migration drift checks. The opt-in real Chrome/API/PostgreSQL missed-call/rejoin shift also passed. No rate-limit, capacity policy, schema or deployment changes.
+
+### Queue monitor: measured wait since rejoin
+- Disposable PostgreSQL in Asia/Kolkata: 0054 upgrade/downgrade/re-upgrade, Alembic drift clean; six targeted tests passed again with deterministic timestamps. Ruff and targeted mypy passed.
+- Strict web lint, Webpack production build and one headed Chrome fixture passed. The first Turbopack attempt could not resolve the existing dependency junction from the isolated worktree; no dependency or configuration change.
+- No queue order or capacity changes, production migration, deployment, physical-device or integrated full-suite claim.

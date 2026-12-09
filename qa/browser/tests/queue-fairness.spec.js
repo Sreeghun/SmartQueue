@@ -23,8 +23,8 @@ test('staff sees queue ages without implying continuous wait after rejoin',async
       expect(req.headers()['x-tenant-id']).toBe('monitor-tenant');
       expect(req.headers()['x-winterfell-session']).toBe('monitor-session');
       return mode==='denied'?route.fulfill({status:403,json:{code:'PERMISSION_DENIED'}}):
-        route.fulfill({json:{as_of:new Date().toISOString(),business_date:day,status:mode,waiting_count:2,
-          oldest_issued_minutes:22,fifo_head_wait_minutes:mode==='open'?8:null,fifo_head_rejoined:mode==='paused'}});
+        route.fulfill({json:{as_of:new Date().toISOString(),business_date:day,status:mode==='rejoined'?'open':mode,waiting_count:2,
+          oldest_issued_minutes:22,fifo_head_wait_minutes:mode==='open'?8:mode==='rejoined'?3:null,fifo_head_rejoined:mode!=='open'}});
     }
     return route.fulfill({json:[]});
   });
@@ -43,11 +43,15 @@ test('staff sees queue ages without implying continuous wait after rejoin',async
   await expect(panel.getByText('Paused · 2 waiting',{exact:true})).toBeVisible();
   await expect(panel.getByText('Next ticket rejoined. Its current wait is not recorded.')).toBeVisible();
   await expect(panel.getByText('Next ticket has waited 8 min.')).toHaveCount(0);
+  mode='rejoined';
+  await refresh.click();
+  await expect(panel.getByText('Next ticket has waited 3 min since rejoining.')).toBeVisible();
+  await expect(panel.getByText('Next ticket rejoined. Its current wait is not recorded.')).toHaveCount(0);
   await panel.screenshot({path:info.outputPath('queue-wait-monitor.png'),animations:'disabled'});
   mode='denied';
   await refresh.click();
   await expect(panel.getByText('Queue wait information is no longer available to this session.')).toBeVisible();
   await expect(panel.getByText(/Oldest ticket/)).toHaveCount(0);
-  expect(reads).toBe(3);
+  expect(reads).toBe(4);
   expect(writes).toEqual([]);
 });

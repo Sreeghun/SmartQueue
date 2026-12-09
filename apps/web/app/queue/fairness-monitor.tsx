@@ -80,8 +80,7 @@ export function QueueFairnessMonitor({tenant,session,onExpired}:{tenant:Tenant;s
       if(c.signal.aborted)return;
       if(!row||row.business_date!==day||!status(row.status)||!Number.isFinite(Date.parse(row.as_of))||
         !Number.isInteger(row.waiting_count)||row.waiting_count<0||row.waiting_count>100||
-        !age(row.oldest_issued_minutes)||!age(row.fifo_head_wait_minutes)||typeof row.fifo_head_rejoined!=="boolean"||
-        (row.fifo_head_rejoined&&row.fifo_head_wait_minutes!==null))throw new Error("Invalid queue snapshot");
+        !age(row.oldest_issued_minutes)||!age(row.fifo_head_wait_minutes)||typeof row.fifo_head_rejoined!=="boolean")throw new Error("Invalid queue snapshot");
       setSnapshot(row);
     }catch(e){failure(e,c);}
     finally{finish(c);}
@@ -106,8 +105,9 @@ export function QueueFairnessMonitor({tenant,session,onExpired}:{tenant:Tenant;s
       {snapshot&&(!stale?<div role="status" className="sq-panel">
         <p><strong>{snapshot.status[0].toUpperCase()+snapshot.status.slice(1)} · {snapshot.waiting_count} waiting</strong></p>
         {snapshot.oldest_issued_minutes!==null&&<p>Oldest ticket issued {snapshot.oldest_issued_minutes} min ago (not continuous wait).</p>}
-        {snapshot.fifo_head_rejoined?<p>Next ticket rejoined. Its current wait is not recorded.</p>:
-          snapshot.fifo_head_wait_minutes!==null&&<p>Next ticket has waited {snapshot.fifo_head_wait_minutes} min.</p>}
+        {snapshot.fifo_head_wait_minutes!==null?
+          <p>Next ticket has waited {snapshot.fifo_head_wait_minutes} min{snapshot.fifo_head_rejoined?" since rejoining":""}.</p>:
+          snapshot.fifo_head_rejoined&&<p>Next ticket rejoined. Its current wait is not recorded.</p>}
         <p>Snapshot: {new Date(snapshot.as_of).toLocaleTimeString("en-IN",{timeZone:tenant.timezone})} ({tenant.timezone}).</p>
       </div>:<p role="status">Wait information is out of date. Refresh wait times.</p>)}
     </section>

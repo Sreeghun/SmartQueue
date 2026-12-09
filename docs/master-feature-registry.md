@@ -235,3 +235,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Mobile opening-hours parity: Explore reads listed hours only when requested, without credentials or booking writes. Expo web and the real PostgreSQL-backed API verified the explicit hours, error recovery and unchanged time-picker access. Android/iOS bundle export passed; no physical device or branch-specific verification.
 
 - Mobile finish-by booking UX: single appointments accept a plain business-local time on the appointment date or the next day, keep the original appointment start separate, and require fresh explicit risk consent after edits. Booking API, server-side risk enforcement and idempotency are unchanged.
+
+- Mobile group finish-by booking UX: the group reservation can use a readable local date and time rather than an ISO timestamp. The latest appointment anchors the timezone and the lower bound. Staff permissions, transactional checkout, dependent privacy and exact retry behavior are unchanged. Group rescheduling and physical devices are separate surfaces.

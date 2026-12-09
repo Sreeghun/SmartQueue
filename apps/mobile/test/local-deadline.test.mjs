@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {localDeadline} from '../lib/local-deadline.ts';
+import {latestDeadlineAnchor,localDeadline} from '../lib/local-deadline.ts';
 
 const custom=(clock,nextDay=false)=>({kind:'custom',clock,nextDay});
 const start='2026-12-10T04:30:00Z'; // 10:00 in Asia/Kolkata
@@ -24,4 +24,15 @@ test('flexible and quick choices retain their prior wire semantics',()=>{
   assert.deepEqual(localDeadline(start,'Asia/Kolkata',null),{ok:true,value:''});
   assert.deepEqual(localDeadline(start,'Asia/Kolkata',{kind:'relative',minutes:60}),
     {ok:true,value:'2026-12-10T05:30:00.000Z'});
+});
+
+test('a group deadline is independently dated and must follow its latest appointment start',()=>{
+  const first={starts_at:start,timezone:'Asia/Kolkata'}, last={starts_at:'2026-12-11T04:30:00Z',timezone:'Asia/Kolkata'};
+  assert.equal(latestDeadlineAnchor([last,first]),last);
+  assert.equal(latestDeadlineAnchor([first,last]),last);
+  assert.equal(latestDeadlineAnchor([{...first,starts_at:'bad-date'},last]),null);
+  assert.equal(localDeadline(last.starts_at,last.timezone,{...custom('12:45'),date:'2026-12-10'}).ok,false);
+  assert.equal(localDeadline(last.starts_at,last.timezone,{...custom('12:45'),date:'2026-02-30'}).ok,false);
+  assert.deepEqual(localDeadline(last.starts_at,last.timezone,{...custom('12:45'),date:'2026-12-14'}),
+    {ok:true,value:'2026-12-14T07:15:00.000Z'});
 });

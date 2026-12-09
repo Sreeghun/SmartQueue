@@ -476,3 +476,7 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 ### Mobile local-time finish-by preference
 - Node 24: 56 mobile unit tests, lint, types and Expo exports for Android, iOS and web passed. Four Chromium tests passed on the final run, including a real API and disposable PostgreSQL booking that persisted one precise business-local deadline only after renewed consent. The initial browser run exposed a test selector collision between two concurrently seeded businesses; the rerun scoped discovery to the intended fixture. No application or test assertion was relaxed.
 - No API or database schema change, production access or physical-device verification.
+
+### Mobile group local finish-by date and time
+- 57 mobile unit tests, ESLint, TypeScript and all three Expo exports passed. Three Chromium flows passed: real single appointment and group booking on isolated PostgreSQL, and a fixture demonstrating an unchanged confirmation body and idempotency key after a lost response. The group receipt stored the selected business-local time as the expected instant, and changing/cancelling one appointment retained the other.
+- No API, schema, access-control, production or physical-device changes.

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 
 const loopbackApi = 'http://127.0.0.1:8199/api/v1';
 
-test('Expo web checks out a real group, reopens its private receipt and manages each appointment', async ({ page, playwright }) => {
+test('Expo web checks out a real group, reopens its private receipt and manages each appointment', async ({ page, playwright }, testInfo) => {
   test.skip(process.env.SMARTQUEUE_ACTUAL_GROUP_BOOKING !== '1', 'Requires the isolated loopback group booking test API.');
   test.setTimeout(60_000);
   const api = await playwright.request.newContext();
@@ -29,7 +29,7 @@ test('Expo web checks out a real group, reopens its private receipt and manages 
       return call(path, 'POST', data, { ...headers, 'Idempotency-Key': randomUUID() }, 201);
     }
     const tenant = await create('/tenants', {
-      name: 'Mobile Group Studio ' + suffix, slug: 'qa-mobile-group-' + suffix, category: 'salon', timezone: 'UTC',
+      name: 'Mobile Group Studio ' + suffix, slug: 'qa-mobile-group-' + suffix, category: 'salon', timezone: 'Asia/Kolkata',
     });
     const scoped = { ...owner.headers, 'X-Tenant-ID': tenant.id };
     const day = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
@@ -85,14 +85,21 @@ test('Expo web checks out a real group, reopens its private receipt and manages 
     await page.getByRole('button', { name: /Mobile Second · Mobile Follow-up/ }).first().click();
     await page.getByRole('radio', { name: dependent.name }).click();
     await page.getByRole('button', { name: 'Add Mobile Follow-up to group' }).click();
+    await page.getByRole('button', { name: 'Set group finish-by time' }).click();
+    await expect(page.getByLabel('Group finish-by date')).toHaveValue(day);
+    await page.getByLabel('Group finish-by time').fill('15:30');
     await page.getByRole('button', { name: 'Review group availability' }).click();
     await expect(page.getByText(/Estimated group finish/)).toBeVisible();
+    await expect(page.getByText(/Finish by .*3:30 pm/)).toBeVisible();
+    await page.getByLabel('Group finish-by time').scrollIntoViewIfNeeded();
+    await page.screenshot({path:testInfo.outputPath('mobile-group-finish-by.png'),animations:'disabled'});
     await page.getByRole('button', { name: 'Confirm all appointments' }).click();
     await expect(page.getByRole('heading', { name: 'Group booking confirmed' })).toBeVisible();
 
     const [receipt] = await call('/schedule/booking-groups', 'GET', undefined, customerHeaders);
     expect(receipt.items.map(item => item.slot.id)).toEqual([first.id, second.id]);
     expect(receipt.items[1].dependent).toEqual(dependent);
+    expect(Date.parse(receipt.deadline)).toBe(Date.parse(day+'T10:00:00Z'));
     const token = 'WF-' + String(receipt.items[0].token_number).padStart(4, '0');
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.getByRole('tab', { name: 'My Token' }).click();

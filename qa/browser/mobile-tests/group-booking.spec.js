@@ -107,7 +107,11 @@ test('Expo web reviews two attendees and recovers a private receipt after a mock
   await page.getByRole('button', { name: /Second professional · Follow-up/ }).click();
   await page.getByRole('radio', { name: dependent.name }).click();
   await page.getByRole('button', { name: 'Add Follow-up to group' }).click();
-  await page.getByLabel('Group deadline', { exact: true }).fill(preview.deadline);
+  await page.getByRole('button', { name: 'Set group finish-by time' }).click();
+  await expect(page.getByLabel('Group finish-by date')).toHaveValue(day);
+  await page.getByLabel('Group finish-by time').fill('07:59');
+  await expect(page.getByRole('button', { name: 'Review group availability' })).toBeDisabled();
+  await page.getByLabel('Group finish-by time').fill('08:27');
   await page.getByRole('button', { name: 'Review group availability' }).click();
   await expect(page.getByText(/Estimated group finish/)).toBeVisible();
   expect(reviewed).toMatchObject({

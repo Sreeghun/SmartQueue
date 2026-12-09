@@ -71,6 +71,12 @@ def _anchor(variable: str) -> Iterator[tuple[int, str]]:
 def _snapshot(directory: int, target: Target, *, retry: bool) -> os.stat_result | None:
     if re.fullmatch(r"[a-f0-9]{48}", target.name) is None:
         raise QuarantineError("Invalid private object identifier.")
+    # Both flags are required. Never fall back to an unprotected open.
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    nonblock = getattr(os, "O_NONBLOCK", 0)
+    if not nofollow or not nonblock:
+        raise QuarantineError("Safe private file open is unavailable.")
+    flags = os.O_RDONLY | nofollow | nonblock
     try:
         before = os.stat(target.name, dir_fd=directory, follow_symlinks=False)
     except FileNotFoundError:
@@ -80,7 +86,6 @@ def _snapshot(directory: int, target: Target, *, retry: bool) -> os.stat_result 
     if (not _plain_file(before) or target.digest is None or not 0 < target.length <= target.ceiling
             or before.st_size != target.length):
         raise QuarantineError("Private file does not match the recorded object.")
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     with os.fdopen(os.open(target.name, flags, dir_fd=directory), "rb") as source:
         opened = os.fstat(source.fileno())
         if not _plain_file(opened) or not os.path.samestat(before, opened):

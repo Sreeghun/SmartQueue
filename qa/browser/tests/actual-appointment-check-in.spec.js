@@ -83,13 +83,38 @@ test('customer QR decodes to a reception code and starts the appointment through
     expect(Boolean(scanned&&/^Appointment [A-Za-z0-9_-]{43}$/.test(scanned))).toBe(true);
 
     const reception=await screen(owner);
+    await reception.setViewportSize({width:390,height:844});
+    await reception.addInitScript(pixels=>{
+      let attempts=0;
+      Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async options=>{
+        if(options.audio!==false)throw Error('Do not request audio');
+        if(++attempts===1)throw new DOMException('Test denied','NotAllowedError');
+        const canvas=document.createElement('canvas');
+        canvas.width=296;canvas.height=296;
+        const ctx=canvas.getContext('2d');
+        const paint=()=>ctx.putImageData(new ImageData(Uint8ClampedArray.from(pixels),296,296),0,0);
+        paint();
+        const stream=canvas.captureStream(8);
+        window.receptionQrTestTrack=stream.getVideoTracks()[0];
+        const timer=window.setInterval(()=>{
+          if(window.receptionQrTestTrack.readyState==='ended')window.clearInterval(timer);
+          else paint();
+        },100);
+        return stream;
+      }});
+    },raster);
     await reception.goto('/operations?tab=reception');
+    const panel=reception.getByRole('region',{name:'Appointment QR at reception'});
+    await panel.getByRole('button',{name:'Open camera'}).click();
+    await expect(panel.getByRole('status').filter({hasText:'Camera permission was denied'})).toBeVisible();
     const field=reception.getByRole('textbox',{name:'Scan or paste the appointment code'});
-    await field.fill(scanned);
-    await field.press('Enter');
+    await expect(field).toBeVisible();
+    await panel.getByRole('button',{name:'Open camera'}).click();
     const confirm=reception.getByRole('button',{name:'Start appointment',exact:true});
     await expect(confirm).toBeVisible();
     expect(await bookingStatus()).toBe('confirmed');
+    await expect.poll(()=>reception.evaluate(()=>window.receptionQrTestTrack?.readyState)).toBe('ended');
+    await expect(panel.getByRole('heading',{name:'Synthetic visit'})).toBeFocused();
     await expect(reception.getByRole('button',{name:'Check in only'})).toBeVisible();
     await expect.poll(()=>Date.now(),{timeout:30000,intervals:[250,500,1000]}).toBeGreaterThanOrEqual(Date.parse(slot.starts_at));
     await confirm.click();
@@ -100,6 +125,8 @@ test('customer QR decodes to a reception code and starts the appointment through
         path:process.env.SMARTQUEUE_QR_START_RESULT_SCREENSHOT,animations:'disabled',
       });
     }
+    await panel.getByRole('button',{name:'Scan next'}).click();
+    await expect(field).toBeFocused();
     await field.fill(scanned);
     await reception.getByRole('button',{name:'Review appointment'}).click();
     await expect(reception.getByRole('alert').filter({hasText:'Appointment code unavailable'})).toBeVisible();

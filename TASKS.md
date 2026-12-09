@@ -356,3 +356,8 @@ Verification: three PostgreSQL/API tests, two headed Chrome fixtures, strict web
 ## Phase 1: Start an appointment from its reception QR
 Reception can scan or paste the customer QR, review the appointment, and start service in one confirmed operation. Existing check-in-only stays available for early arrivals. The short-lived code policy is unchanged; issuing a durable QR at booking confirmation for future visits and physical reception scanner acceptance remain open.
 Verification: 16 focused QR, queue policy and scheduling PostgreSQL tests passed. One headed Chrome test using the real local API/PostgreSQL verified start and rejected reuse. Ruff, mypy, strict web lint and production build/types passed. No schema change.
+
+
+## Phase 1: Live reception QR and clear appointment states
+Business Workspace now offers Scan → Review → Confirm with a live camera and desk scanner/paste fallback. Only the decoded appointment code leaves the device. Check-in and service start remain separate explicit actions. A confirmation links back to Reservations or resets for the next scan.
+Verification: strict web lint and production build/types passed. A 390px Chromium test against real local PostgreSQL/API denied the first camera request, then decoded QR pixels from a test stream, stopped the camera, verified that preview did not change the booking, started once, and rejected replay. The Realme loaded a USB preview using labeled demo data. The integrated camera flow was verified with a simulated camera stream; the prior standalone live scan already passed on the physical phone.

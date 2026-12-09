@@ -442,3 +442,8 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 - Sixteen focused disposable PostgreSQL cases passed across appointment QR, queue policy and scheduling, including early/busy guards, role and tenant scope, a single winning redemption, code invalidation and audit.
 - A headed Chrome production-build scenario independently decoded the customer QR, reviewed the selected visit, confirmed Start appointment, and verified serving plus refusal on reuse. Ruff, mypy, strict web lint and Next production build/types passed.
 - No schema change, production or development database writes, physical scanner claim, or deployment.
+
+
+### Reception QR polish and live scanning
+- Added the same pinned jsQR 1.4.0 dependency already locked in browser QA, lazy-loaded after explicit camera activation. No camera frames or audio are sent; stream stops at scan, close, navigation, or timeout. No server changes, schema changes, production deployment, or public site exposure.
+- Strict ESLint and Next.js production build/TypeScript passed. One Chromium test on the real loopback API/PostgreSQL passed, with a simulated camera stream, focus verification, no write on preview, and replay rejection. Private USB mobile Business Workspace preview rendered against synthetic fixtures.

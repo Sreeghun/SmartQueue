@@ -71,3 +71,7 @@ The Appointment Calendar shows eligible confirmed customer bookings on the loade
 
 ## Advisory finish-by availability filter
 Inside a business’s appointment picker, customers can filter the loaded visit date by a clock time in the business timezone. Match the later end of the estimate, not the best case. Keep the service, location and professional choices available; only filter the time choices. Clearly distinguish this filter from a booking deadline, and show a no-match state without changing availability or queue priority.
+
+
+### Reception QR panel
+Use an explicit Scan → Review → Confirm sequence. Staff can open a live, rear-facing camera when supported, or scan into the keyboard field and paste a code. Show the service, token and scheduled time before presenting Start appointment and Check in only with separate descriptions. On success, show the resulting state, Open Reservations and Scan next. Denied camera access leaves manual entry available.

@@ -19,6 +19,7 @@ test('customer sees active visits first and can open past appointments without c
     fixture('cancelled','cancelled',4,'Cancelled sample'),
   ];
   let failed=true;
+  let groupFeed={items:[]};
   const writes=[];
   await page.route('**/api/v1/**',async route=>{
     const req=route.request();
@@ -30,6 +31,7 @@ test('customer sees active visits first and can open past appointments without c
       expect(req.headers()['x-winterfell-session']).toBe('history-session');
       return failed?route.fulfill({status:503,json:{message:'Temporarily unavailable'}}):route.fulfill({json:rows});
     }
+    if(endpoint==='/schedule/booking-groups')return route.fulfill({json:groupFeed});
     if(endpoint==='/schedule/catalog')return route.fulfill({json:[]});
     return route.fulfill({json:{items:[]}});
   });
@@ -50,5 +52,12 @@ test('customer sees active visits first and can open past appointments without c
   await expect(old).toBeVisible();
   await expect(bookings.getByRole('article').filter({has:page.getByRole("heading",{name:"Completed sample"})}).getByText(/^Finished /)).toBeVisible();
   await expect(bookings.getByRole('article').filter({hasText:'Cancelled sample'}).getByText(/Estimated finish/)).toHaveCount(0);
+  const groups=bookings.getByRole('region',{name:'Private group receipts'});
+  await groups.getByRole('button',{name:'View group bookings'}).click();
+  await expect(groups.getByRole('alert')).toContainText('Could not load group bookings.');
+  await expect(upcoming.getByRole('heading',{name:'Next sample'})).toBeVisible();
+  groupFeed=[];
+  await groups.getByRole('button',{name:'Retry group bookings'}).click();
+  await expect(groups.getByText('No group appointments booked yet.')).toBeVisible();
   expect(writes).toEqual([]);
 });

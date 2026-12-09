@@ -1,5 +1,6 @@
 "use client";
 
+import {isGroupReceiptList} from "../../../../packages/schedule-client/group-receipt-list";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiBase, ApiFailure, bookingGroupsPath, formatTime, request, tokenLabel } from "../../lib/schedule-api";
 import type { GroupBookingPreview, GroupBookingReceipt, GroupBookingRequest, Session, Slot } from "../../lib/schedule-api";
@@ -160,21 +161,23 @@ export function PrivateGroupReceipts({ session, recent, revision, onExpired, onC
   useEffect(() => {
     if (!visible) return;
     const controller = new AbortController();
-    request<GroupBookingReceipt[]>(apiBase, bookingGroupsPath, { sessionRef, signal: controller.signal })
+    request<unknown>(apiBase, bookingGroupsPath, { sessionRef, signal: controller.signal })
       .then(rows => {
         if (controller.signal.aborted) return;
+        if(!isGroupReceiptList(rows))throw new Error("Invalid group receipt response.");
         setGroups(rows);
         setError("");
       })
       .catch(cause => {
         if (controller.signal.aborted) return;
+        setGroups(null);
         if (cause instanceof ApiFailure && cause.status === 401) expired();
-        else setError(cause instanceof Error ? cause.message : "Could not load group bookings.");
+        else setError("Could not load group bookings.");
       });
     return () => controller.abort();
   }, [visible, sessionRef, revision, reload, recent]);
 
-  const displayed = recent && !groups?.some(group => group.id === recent.id) ? [recent, ...(groups ?? [])] : groups;
+  const displayed = error ? null : recent && !groups?.some(group => group.id === recent.id) ? [recent, ...(groups ?? [])] : groups;
   return <section aria-label="Private group receipts" className="sq-panel sq-form">
     <h3>Group bookings</h3>
     {!visible && <button type="button" className="sq-outline" onClick={() => setOpened(true)}>View group bookings</button>}

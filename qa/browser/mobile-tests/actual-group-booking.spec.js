@@ -113,6 +113,7 @@ test('Expo web checks out a real group, reopens its private receipt and manages 
     const firstAppointment = page.getByText('Mobile Intake', { exact: true }).locator('..');
     await firstAppointment.getByRole('button', { name: 'Cancel booking' }).click();
     await firstAppointment.getByRole('button', { name: 'Confirm cancellation' }).click();
+    await page.getByRole('button', { name: /^Show past appointments/ }).click();
     await expect(firstAppointment.getByText('CANCELLED', { exact: true })).toBeVisible();
     const reopen = page.getByRole('button', { name: 'View receipt for ' + tenant.name + ' · ' + token });
     if (await reopen.isVisible()) await reopen.click();

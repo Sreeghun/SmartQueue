@@ -1,3 +1,4 @@
+import {isGroupReceiptList} from "../../packages/schedule-client/group-receipt-list";
 import { useTheme } from "@react-navigation/native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -227,14 +228,18 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
   useEffect(() => {
     if (!focused) return;
     const controller = new AbortController();
-    void request<GroupBookingReceipt[]>(base, bookingGroupsPath, { token, signal: controller.signal })
+    void request<unknown>(base, bookingGroupsPath, { token, signal: controller.signal })
       .then(rows => {
         if (controller.signal.aborted) return;
+        if(!isGroupReceiptList(rows))throw new Error("Invalid group receipt response.");
         setGroups(rows);
         setError("");
       })
       .catch(cause => {
         if (controller.signal.aborted) return;
+        setGroups(null);
+        setOpen(null);
+        setMove(null);
         if (cause instanceof ApiFailure && cause.status === 401) onExpired();
         else setError("Could not refresh private group receipts.");
       });

@@ -389,3 +389,7 @@ Verification: standard disposable PostgreSQL suite (Asia/Kolkata session) 302 pa
 
 Web and native customers can obtain a QR from an eligible confirmed future appointment. Reception cannot preview or redeem it until the business-local date, and the same controls still govern role, tenant, start time, capacity, rotation and one-time use. The UI does not persist the plaintext credential in app storage. The prior five-minute same-day flow remains the default. The customer explicitly requests the QR; none is sent externally.
 Verification: 16 focused scheduling/queue/PostgreSQL checks, real Chromium/API/PostgreSQL with QR pixels and refusal before the appointment date, cloud production web build, 44 web tests before receipt hardening, mobile lint/types and 51 unit tests, and Android/iOS/web Expo exports passed. No physical-device check in this run.
+
+## Phase 1: Isolate group-receipt failures from appointment history
+
+Web and Expo now validate the bounded receipt payload. A broken private receipt list shows a local retry and no stale group actions; the separately loaded appointment cards stay usable. Verification: 45 web and 51 mobile unit tests, strict lint/types, production Next.js and Android/iOS/web Expo exports, web and Expo-web browser recovery fixtures, and both real browser group flows against disposable PostgreSQL passed. The physical app and live ClamAV acceptance remain separate.

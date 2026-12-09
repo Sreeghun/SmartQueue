@@ -147,3 +147,6 @@ Business Workspace shows server-confirmed status for the issued receipt, with sc
 
 
 Staff can review the same slot after a server-confirmed closed offer, with fresh availability and eligibility checks before any explicit reissue. This does not automate offer reallocation.
+
+
+Automatic waitlist reallocation is partial: the internal one-off replacement transaction is implemented and verified on PostgreSQL, including concurrent replay, tenant scoping, decline, expiry and revocation. Tenant opt-in and a background trigger are still open; no automatic delivery or booking occurs.

@@ -137,3 +137,7 @@ Staff can refresh manually. Failed reads display unconfirmed status.
 The authoritative scheduling checkout is reserved for ZUKO. API documentation
 and verification evidence accompany the candidate worktree for review before
 integration.
+
+
+### Automatic waitlist reoffer transaction boundary
+An automatic reoffer starts in a fresh transaction with current owner or manager authority, takes the existing tenant lock first and acquires at most one customer lock. It may follow only the latest declined or expired offer for the same tenant and slot; explicit revocation is not a trigger. The deterministic predecessor key uses a separate hash namespace. The transaction creates only a hold and never accepts it. Do not wire a runner until tenant opt-in, bounded retry and cancellation are defined.

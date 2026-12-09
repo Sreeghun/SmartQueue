@@ -198,3 +198,6 @@ test database. Audit records, review references, and quota charges remain intact
 
 Owner-only `GET` on the same test purge path reports `ready`, `pending`, or
 `complete` and a nullable completion timestamp; it does not touch the filesystem.
+
+
+The existing staff issuance POST may return `409 WAITLIST_ELIGIBILITY_CHANGED` if the next eligible entry changes while the transaction acquires its customer lock. Refresh eligibility and retry. No hold is issued for that attempt. The internal replacement transaction does not add a public API.

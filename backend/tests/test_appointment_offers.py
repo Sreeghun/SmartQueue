@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import appointment_offers
+from app.main import ApiError, session_user
 from app.models import AppointmentOffer, ScheduleSlot
 
 from test_locations import _branch, _resource
@@ -219,3 +220,67 @@ def test_staff_offer_status_is_private_read_only_and_uses_server_time(
     assert booked.status_code == 201, booked.text
     Clock.stamp = expiry + timedelta(seconds=1)
     assert c.get(path, headers=owner).json() == {"status": "accepted"}
+
+
+@pytest.mark.parametrize("outcome", ["declined", "expired", "revoked"])
+def test_worker_reoffer_is_scoped_and_replay_safe(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch, outcome: str,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    foreign, _ = setup(c, timezone="UTC")
+    reception = _member(c, owner, "receptionist")
+    first, second, third = (login(c) for _ in range(3))
+    start = datetime.now(UTC) + timedelta(days=1)
+    slot = _slot(c, owner, ids, start)
+    for customer in (first, second, third):
+        _join(c, customer, ids, start)
+    issued = _issue(c, owner, slot)
+    assert issued.status_code == 201, issued.text
+    offer = issued.json()
+    prior_id = UUID(offer["id"])
+
+    def run(staff: dict) -> UUID | None:
+        with Session(c.app.state.engine) as db, db.begin():
+            actor = session_user(db, c.app.state.secret, staff["Authorization"].removeprefix("Bearer "))
+            assert actor is not None
+            return appointment_offers.stage_appointment_reoffer(db, UUID(staff["X-Tenant-ID"]), actor, prior_id)
+
+    assert run(foreign) is None
+    with pytest.raises(ApiError) as denied:
+        run(reception)
+    assert denied.value.status == 403
+    assert run(owner) is None
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromisoformat(offer["expires_at"]).astimezone(tz)
+
+    if outcome == "declined":
+        declined = c.patch(f"{OFFERS}/{prior_id}/decline", headers=first, json={"expected_version": 1})
+        assert declined.status_code == 200, declined.text
+    elif outcome == "expired":
+        monkeypatch.setattr(appointment_offers, "datetime", Clock)
+    else:
+        with Session(c.app.state.engine) as db, db.begin():
+            row = db.get(AppointmentOffer, prior_id)
+            assert row is not None
+            row.status = "revoked"
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(run, [owner] * 3))
+    if outcome == "revoked":
+        assert results == [None] * 3
+        assert c.get(OFFERS, headers=second).json() == {"items": []}
+        return
+
+    assert results[0] is not None and results == [results[0]] * 3
+    replacement, = c.get(OFFERS, headers=second).json()["items"]
+    assert replacement["id"] == str(results[0])
+    assert replacement["slot_id"] == slot and replacement["status"] == "offered"
+    original, = c.get(OFFERS, headers=first).json()["items"]
+    assert original["id"] == str(prior_id) and original["status"] == outcome
+    assert c.get(OFFERS, headers=third).json() == {"items": []}
+    assert c.get("/api/v1/schedule/bookings", headers=second).json() == []
+    assert _issue(c, owner, slot).json()["code"] == "SLOT_UNAVAILABLE"

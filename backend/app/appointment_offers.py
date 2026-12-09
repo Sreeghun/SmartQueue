@@ -20,6 +20,7 @@ from .schemas import ApiSchema
 from .staff_api import audit
 
 OFFER_MINUTES = 15
+ISSUING_ROLES = {"owner", "manager", "receptionist"}
 OfferStatus = Literal["offered", "accepted", "declined", "revoked", "expired"]
 IssueKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
 
@@ -160,6 +161,85 @@ def next_eligible_entry(db: Session, tenant_id: UUID, slot: ScheduleSlot, tenant
     ).order_by(AppointmentWaitlist.created_at, AppointmentWaitlist.id).limit(1))
 
 
+def _stage_next_offer(db: Session, tenant: Tenant, slot: ScheduleSlot, service: Service,
+                      actor_id: UUID, request_digest: str) -> AppointmentOffer:
+    """Stage an offer under the caller's tenant lock; only the caller commits."""
+    from .main import ApiError
+
+    def unavailable() -> ApiError:
+        return ApiError(409, "SLOT_UNAVAILABLE", "This appointment slot is not available for an offer.")
+
+    now = datetime.now(UTC)
+    if not offer_slot_available(db, tenant.id, slot, tenant, service, now):
+        raise unavailable()
+    candidate = next_eligible_entry(db, tenant.id, slot, tenant, service, now)
+    if candidate is None:
+        raise ApiError(409, "WAITLIST_NO_ELIGIBLE_ENTRY", "No eligible waitlist entry remains for this slot.")
+    lock_offer_customer(db, candidate.customer_id)
+    now = datetime.now(UTC)
+    if not offer_slot_available(db, tenant.id, slot, tenant, service, now):
+        raise unavailable()
+    current = next_eligible_entry(db, tenant.id, slot, tenant, service, now)
+    if current is None or current.id != candidate.id:
+        # Do not acquire a second customer lock in this transaction. A retry
+        # will select again in FIFO order with a fresh eligibility snapshot.
+        raise ApiError(409, "WAITLIST_ELIGIBILITY_CHANGED", "Waitlist eligibility changed. Try again.")
+    db.execute(update(AppointmentOffer).where(AppointmentOffer.tenant_id == tenant.id,
+        (AppointmentOffer.slot_id == slot.id) | (AppointmentOffer.waitlist_id == candidate.id),
+        AppointmentOffer.status == "offered", AppointmentOffer.expires_at <= now
+    ).values(status="expired", version=AppointmentOffer.version + 1))
+    row = AppointmentOffer(id=uuid4(), tenant_id=tenant.id, slot_id=slot.id, service_id=service.id,
+                           waitlist_id=candidate.id, customer_id=candidate.customer_id, created_by=actor_id,
+                           request_digest=request_digest, status="offered", version=1,
+                           created_at=now, expires_at=min(slot.starts_at, now + timedelta(minutes=OFFER_MINUTES)))
+    db.add(row)
+    audit(db, tenant.id, actor_id, "appointment_offer_issued", row.id, {"slot_id": str(slot.id)})
+    return row
+
+
+def stage_appointment_reoffer(db: Session, tenant_id: UUID, actor_id: UUID,
+                              prior_id: UUID) -> UUID | None:
+    """One authorized worker attempt in a fresh transaction; no booking or delivery.
+
+    The caller must supply the actor and predecessor from an authorized job.
+    This does not enqueue jobs and is not exposed through HTTP.
+    """
+    from .main import ApiError, service_role
+
+    if service_role(db, tenant_id, actor_id, lock=True) not in {"owner", "manager"}:
+        raise ApiError(403, "PERMISSION_DENIED", "Only appointment managers may authorize automatic reoffers.")
+    prior = db.scalar(select(AppointmentOffer).where(
+        AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.id == prior_id))
+    if prior is None:
+        return None
+    digest = hashlib.sha256(b"winterfell:appointment-auto-reoffer:v1:" + prior.id.bytes).hexdigest()
+    existing = db.scalar(select(AppointmentOffer.id).where(
+        AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.request_digest == digest))
+    if existing is not None:
+        return existing
+    if effective_offer_status(prior.status, prior.expires_at, datetime.now(UTC)) not in {"declined", "expired"}:
+        return None
+    latest = db.scalar(select(AppointmentOffer.id).where(
+        AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.slot_id == prior.slot_id
+    ).order_by(AppointmentOffer.created_at.desc(), AppointmentOffer.id.desc()).limit(1))
+    if latest != prior_id:
+        return None
+    tenant = db.get(Tenant, tenant_id)
+    slot = db.scalar(select(ScheduleSlot).where(
+        ScheduleSlot.tenant_id == tenant_id, ScheduleSlot.id == prior.slot_id,
+        ScheduleSlot.service_id == prior.service_id))
+    service = db.scalar(select(Service).where(
+        Service.tenant_id == tenant_id, Service.id == prior.service_id))
+    if tenant is None or slot is None or service is None:
+        return None
+    try:
+        return _stage_next_offer(db, tenant, slot, service, actor_id, digest).id
+    except ApiError as error:
+        if error.code in {"SLOT_UNAVAILABLE", "WAITLIST_NO_ELIGIBLE_ENTRY"}:
+            return None
+        raise
+
+
 def install_appointment_offer_routes(app: FastAPI) -> None:
     from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, service_role
     from .appointment_offer_preview import install_offer_preview_route
@@ -174,9 +254,6 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
     def hidden() -> ApiError:
         return ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
 
-    def unavailable() -> ApiError:
-        return ApiError(409, "SLOT_UNAVAILABLE", "This appointment slot is not available for an offer.")
-
     def slot_for(db: Session, tenant_id: UUID, slot_id: UUID) -> ScheduleSlot:
         row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.id == slot_id, ScheduleSlot.tenant_id == tenant_id))
         if row is None:
@@ -186,7 +263,7 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
     @app.get(PATH + "/staff/offers/{offer_id}/status", responses=SERVICE_ERRORS)
     def staff_appointment_offer_status(offer_id: UUID, user_id: Principal,
                                        db: Database, tenant_id: TenantSelector) -> StaffOfferStatus:
-        if service_role(db, tenant_id, user_id, lock=False) not in {"owner", "manager", "receptionist"}:
+        if service_role(db, tenant_id, user_id, lock=False) not in ISSUING_ROLES:
             raise ApiError(403, "PERMISSION_DENIED", "Only appointment staff may read offer status.")
         row = db.execute(select(AppointmentOffer.status, AppointmentOffer.expires_at).where(
             AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.id == offer_id,
@@ -198,7 +275,7 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
     @app.post(PATH + "/staff/offers", status_code=201, responses=SERVICE_ERRORS)
     def issue_appointment_offer(payload: IssueOffer, key: IssueKey, user_id: Principal,
                                 db: Database, tenant_id: TenantSelector) -> OfferView:
-        if service_role(db, tenant_id, user_id, lock=True) not in {"owner", "manager", "receptionist"}:
+        if service_role(db, tenant_id, user_id, lock=True) not in ISSUING_ROLES:
             raise ApiError(403, "PERMISSION_DENIED", "Only appointment staff may issue an offer.")
         # Bound to the issuing actor and tenant, without storing the raw header.
         request_digest = hashlib.sha256(b"winterfell:appointment-offer:v1:" + key.encode()).hexdigest()
@@ -214,26 +291,7 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
         now = datetime.now(UTC)
         if previous is not None:
             return offer_view(db, previous, slot, tenant, service, now)
-        if not offer_slot_available(db, tenant_id, slot, tenant, service, now):
-            raise unavailable()
-        candidate = next_eligible_entry(db, tenant_id, slot, tenant, service, now)
-        if candidate is None:
-            raise ApiError(409, "WAITLIST_NO_ELIGIBLE_ENTRY", "No eligible waitlist entry remains for this slot.")
-        lock_offer_customer(db, candidate.customer_id)
-        now = datetime.now(UTC)
-        if slot.starts_at <= now:
-            raise unavailable()
-        # Partial uniqueness persists past expiry until we retire the relevant stale rows.
-        db.execute(update(AppointmentOffer).where(AppointmentOffer.tenant_id == tenant_id,
-            (AppointmentOffer.slot_id == slot.id) | (AppointmentOffer.waitlist_id == candidate.id),
-            AppointmentOffer.status == "offered", AppointmentOffer.expires_at <= now
-        ).values(status="expired", version=AppointmentOffer.version + 1))
-        row = AppointmentOffer(id=uuid4(), tenant_id=tenant_id, slot_id=slot.id, service_id=service.id,
-                               waitlist_id=candidate.id, customer_id=candidate.customer_id, created_by=user_id,
-                               request_digest=request_digest, status="offered", version=1,
-                               created_at=now, expires_at=min(slot.starts_at, now + timedelta(minutes=OFFER_MINUTES)))
-        db.add(row)
-        audit(db, tenant_id, user_id, "appointment_offer_issued", row.id, {"slot_id": str(slot.id)})
+        row = _stage_next_offer(db, tenant, slot, service, user_id, request_digest)
         result = offer_view(db, row, slot, tenant, service, now)
         db.commit()
         return result

@@ -239,3 +239,7 @@ Staff can reload the previous slot from a server-confirmed declined, expired, or
 
 
 Real Chrome/API/PostgreSQL reassignment passed: a first customer declined, opening the slot again; review and preview sent no offer; explicit staff issuance reached the next eligible customer, who confirmed the only booking. The third waitlisted customer received no offer. Test cluster was stopped; no development database, booking logic, or remote branch changed.
+
+
+### Automatic waitlist reoffer groundwork
+The internal transaction can stage one replacement hold following a decline or expiry. It rechecks manager authority, slot availability and FIFO eligibility and deduplicates concurrent attempts by predecessor. Eleven focused PostgreSQL tests passed. No runner, tenant opt-in or automatic customer delivery is connected yet.

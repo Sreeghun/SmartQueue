@@ -294,3 +294,6 @@ No production or laptop migration, frontend change, or performance tuning.
 
 
 Real Chrome/API/PostgreSQL reassignment passed: a first customer declined, opening the slot again; review and preview sent no offer; explicit staff issuance reached the next eligible customer, who confirmed the only booking. The third waitlisted customer received no offer. Test cluster was stopped; no development database, booking logic, or remote branch changed.
+
+
+- Phase 1 waitlist: shared the existing manual issue path with a guarded internal reoffer transaction. Targeted Ruff and 11 PostgreSQL offer, booking, FIFO and preview checks passed on a newly migrated local test database; the server was stopped. No deployment, background runner, outbound communication or development database changes.

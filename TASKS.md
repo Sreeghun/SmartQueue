@@ -195,3 +195,5 @@ Local test photo withdrawal now gives an owner a confirmed, audited action to bl
 ## GitHub CI setup repair
 
 At the `b374471` baseline, the contract and mobile jobs passed; backend collection and web typecheck stopped before their full test steps. The repair uses the existing locked `httpx2.Response` type and runs `next typegen` before web TypeScript. No dependency, application behavior, schema or workflow permission changed. Hosted CI remains open until a new development-branch run completes.
+
+Test-only business verification decisions (0045): scoped reviewers can issue one private approval or rejection; authorized owners can read the outcome through the private API and opt-in local view. Production decisions, public badges, reviewer UI and real evidence intake are still open.

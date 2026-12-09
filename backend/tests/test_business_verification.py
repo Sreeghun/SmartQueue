@@ -3,13 +3,14 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from app.business_verification import verification_requests, verification_reviewers
+from app.business_verification import verification_requests, verification_reviewers, verification_test_decisions
 from app.main import app
 from app.models import Membership, Tenant, WorkspaceAudit
 
@@ -150,5 +151,141 @@ def test_verification_is_owner_scoped_and_does_not_approve(
             monkeypatch.setenv("SMARTQUEUE_ENV", "production")
             assert client.get(review_path, headers=reviewer).status_code == 404
 
+    finally:
+        engine.dispose()
+
+
+def test_decisions_are_private_scoped_and_final(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = os.environ.get("MFA_TEST_DATABASE_URL")
+    if not raw:
+        pytest.skip("Requires the isolated local security PostgreSQL test database")
+    url = sa.engine.make_url(raw)
+    assert url.drivername == "postgresql+psycopg"
+    assert url.host == "127.0.0.1" and url.port == 55463 and not url.query
+    assert url.database == "winterfell_privileged_mfa_test"
+    for key, value in {
+        "DATABASE_URL": raw, "SMARTQUEUE_ENV": "test",
+        "SMARTQUEUE_SECRET": "synthetic_test_key_not_for_application_usage",
+        "SMARTQUEUE_ENABLE_MOCK_OTP": "true", "SMARTQUEUE_MOCK_OTP_CODE": "654123",
+        "SMARTQUEUE_ENABLE_BUSINESS_REVIEW_TEST": "false",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    platform = "/api/v1/platform/business-verification"
+    result_path = "/api/v1/business-verification/test-result"
+    approve = {"decision": "approved", "reason": "details_confirmed"}
+    reject = {"decision": "rejected", "reason": "insufficient_evidence"}
+    engine = sa.create_engine(url, hide_parameters=True)
+    try:
+        with TestClient(app, base_url="https://winterfell.test") as client:
+            def auth() -> tuple[dict[str, str], str]:
+                challenge = client.post("/api/v1/auth/register", json={
+                    "channel": "email", "identifier": f"decision-{uuid4()}@example.com",
+                })
+                assert challenge.status_code == 202
+                login = client.post("/api/v1/auth/verify-otp", json={
+                    "challenge_id": challenge.json()["challenge_id"], "code": "654123",
+                })
+                assert login.status_code == 200
+                info = login.json()
+                return {"Authorization": "Bearer " + info["access_token"]}, info["user_id"]
+
+            def business(owner: dict[str, str], *, submit: bool = True) -> tuple[str, dict[str, str]]:
+                created = client.post("/api/v1/tenants", headers={**owner, "Idempotency-Key": str(uuid4())}, json={
+                    "slug": f"qa-{uuid4()}", "name": "Synthetic test decision", "category": "salon", "timezone": "UTC",
+                })
+                assert created.status_code == 201
+                tenant_id = created.json()["id"]
+                scoped = {**owner, "X-Tenant-ID": tenant_id}
+                if submit:
+                    assert client.post(PATH, headers=scoped, json={"attested": True}).status_code == 200
+                return tenant_id, scoped
+
+            def route(tenant_id: str) -> str:
+                return f"{platform}/requests/{tenant_id}/decision"
+
+            owner, owner_id = auth()
+            unrelated, _ = auth()
+            member, member_id = auth()
+            reader_one, reader_one_id = auth()
+            reader_two, reader_two_id = auth()
+            tenant, scoped_owner = business(owner)
+            other_tenant, other_owner = business(unrelated)
+            unsubmitted, _ = business(owner, submit=False)
+            suspended, _ = business(owner)
+            assert client.post(route(tenant), headers=reader_one, json=approve).status_code == 404
+            assert client.get(result_path, headers=scoped_owner).status_code == 404
+            monkeypatch.setenv("SMARTQUEUE_ENABLE_BUSINESS_REVIEW_TEST", "true")
+            assert client.post(route(tenant), json=approve).status_code == 401
+            assert client.post(route(tenant), headers=reader_one, json=approve).status_code == 403
+            assert client.get(result_path, headers=scoped_owner).json() == {"result": None}
+            assert client.get(result_path, headers={**unrelated, "X-Tenant-ID": tenant}).status_code == 404
+            with engine.begin() as conn:
+                conn.execute(sa.insert(verification_reviewers), [
+                    {"user_id": reviewer_id} for reviewer_id in (reader_one_id, reader_two_id, owner_id, member_id)
+                ])
+                conn.execute(sa.insert(Membership).values(
+                    tenant_id=tenant, user_id=member_id, role="manager", status="active",
+                ))
+                conn.execute(sa.update(Tenant).where(Tenant.id == suspended).values(status="suspended"))
+
+            assert client.post(route(tenant), headers=member, json=approve).status_code == 404
+            assert client.get(result_path, headers={**member, "X-Tenant-ID": tenant}).status_code == 403
+            assert client.post(route(tenant), headers=owner, json=approve).status_code == 404
+            with engine.begin() as conn:
+                conn.execute(sa.update(Membership).where(
+                    Membership.tenant_id == tenant, Membership.user_id == owner_id,
+                ).values(status="inactive"))
+            assert client.post(route(tenant), headers=owner, json=approve).status_code == 404
+            with engine.begin() as conn:
+                conn.execute(sa.update(Membership).where(
+                    Membership.tenant_id == tenant, Membership.user_id == owner_id,
+                ).values(status="active"))
+            for unavailable in (unsubmitted, suspended, str(uuid4())):
+                assert client.post(route(unavailable), headers=reader_one, json=approve).status_code == 404
+            for invalid in ({**approve, "notes": "not allowed"}, {**approve, "reason": "insufficient_evidence"}):
+                assert client.post(route(tenant), headers=reader_one, json=invalid).status_code == 422
+
+            pending = client.get(f"{platform}/pending", headers=reader_one)
+            assert tenant in {row["tenant_id"] for row in pending.json()}
+            gate = Barrier(2)
+
+            def decide(pair: tuple[dict[str, str], dict[str, str]]) -> tuple[dict[str, str], dict[str, str], int, dict]:
+                reviewer, payload = pair
+                gate.wait(timeout=10)
+                res = client.post(route(tenant), headers=reviewer, json=payload)
+                if res.status_code == 200:
+                    assert "no-store" in res.headers["Cache-Control"]
+                return reviewer, payload, res.status_code, res.json()
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                responses = list(pool.map(decide, ((reader_one, approve), (reader_two, reject))))
+            assert sorted(row[2] for row in responses) == [200, 409]
+            winner, payload, _, receipt = next(row for row in responses if row[2] == 200)
+            assert set(receipt) == {"decision", "reason", "decided_at"}
+            assert client.post(route(tenant), headers=winner, json=payload).json() == receipt
+            assert client.post(route(tenant), headers=winner, json=reject if payload == approve else approve).status_code == 409
+            owner_result = client.get(result_path, headers=scoped_owner)
+            assert owner_result.json() == {"result": receipt}
+            assert "no-store" in owner_result.headers["Cache-Control"]
+            assert client.get(result_path, headers=other_owner).json() == {"result": None}
+            assert tenant not in {row["tenant_id"] for row in client.get(f"{platform}/pending", headers=reader_one).json()}
+            # Exercise the other outcome too, irrespective of who won the race.
+            second = client.post(route(other_tenant), headers=reader_one, json=reject if payload == approve else approve)
+            assert second.status_code == 200
+            assert client.get(result_path, headers=other_owner).json() == {"result": second.json()}
+            assert client.get(PATH, headers=scoped_owner).json()["status"] == "requested"
+            with engine.begin() as conn:
+                assert conn.scalar(sa.select(Tenant.status).where(Tenant.id == tenant)) == "active"
+                assert conn.scalar(sa.select(sa.func.count()).select_from(verification_test_decisions).where(
+                    verification_test_decisions.c.tenant_id == tenant,
+                )) == 1
+                conn.execute(sa.delete(verification_reviewers).where(
+                    verification_reviewers.c.user_id.in_([reader_one_id, reader_two_id]),
+                ))
+            assert client.post(route(tenant), headers=winner, json=payload).status_code == 403
+            monkeypatch.setenv("SMARTQUEUE_ENV", "production")
+            assert client.post(route(tenant), headers=winner, json=payload).status_code == 404
+            assert client.get(result_path, headers=scoped_owner).status_code == 404
     finally:
         engine.dispose()

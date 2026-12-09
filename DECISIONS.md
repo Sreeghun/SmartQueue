@@ -109,3 +109,5 @@ Keep platform verification reviewer authority separate from tenant roles. This i
 Missed walk-in close is a separate, explicit versioned staff action, not an automatic transition or a new booking state. Preserve the skipped dispatch in booking history while setting its anonymous queue ticket to the existing terminal cancelled state. Keep the existing daily and role bounds.
 
 Photo withdrawal is distinct from physical deletion. An explicit owner-only local test action makes the row ineligible before a worker can finalize or a cover can be fetched again. Files and quota charges remain until a separately designed and verified retention/purge workflow.
+
+Test verification decisions are isolated from production business status and public profiles. The reviewer grant is locked through commit; the active tenant row serializes writes alongside existing membership changes. No free-text evidence or production reviewer grants are accepted. An opt-in owner display is loopback development only. Real evidence intake, production roles and reviewers' UI remain separate work.

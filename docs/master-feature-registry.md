@@ -111,3 +111,5 @@ Missed walk-in closure: authorized reception staff can close a skipped ticket fr
 Real missed-call acceptance: both opt-in Chrome/FastAPI/PostgreSQL shift tests passed. Receptionist closure updated the original anonymous QR, kept FIFO and preserved a confirmed booking; the original rejoin workflow still passed. Production, physical devices and Phase 1-wide acceptance were not tested by this increment.
 
 Secure media withdrawal (0044, local test only): an owner can explicitly withdraw a photo. Later preview and test-cover reads fail closed; a worker cannot finalize an already-withdrawn photo. Retains private bytes and storage charges. 17 focused PostgreSQL tests and three Chrome fixture cases passed; live ClamAV was skipped. Production rollout, physical deletion and gallery remain open.
+
+Test-only business verification decisions (0045): private reason-coded approval or rejection, one final decision under competing reviews, exact same-reviewer retry, and a scoped owner result. Decided items leave the pending test queue. No production verification, real evidence review, reviewer UI or public badge is included.

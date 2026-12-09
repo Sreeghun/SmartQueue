@@ -23,3 +23,19 @@ sa.Index(
     "ix_business_verification_submitted",
     verification_requests.c.submitted_at, verification_requests.c.tenant_id,
 )
+
+# Separate append-only outcome for the fixture-only workflow. Never used for
+# public profile badges or for granting/revoking business access.
+verification_test_decisions = sa.Table(
+    "business_verification_test_decisions", Base.metadata,
+    sa.Column("tenant_id", sa.Uuid(), sa.ForeignKey("business_verification_requests.tenant_id"), primary_key=True),
+    sa.Column("reviewed_by", sa.Uuid(), sa.ForeignKey("users.id"), nullable=False),
+    sa.Column("decision", sa.String(8), nullable=False),
+    sa.Column("reason", sa.String(24), nullable=False),
+    sa.Column("decided_at", sa.DateTime(timezone=True), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+    sa.CheckConstraint(
+        "(decision = 'approved' AND reason = 'details_confirmed') OR "
+        "(decision = 'rejected' AND reason IN ('details_mismatch', 'insufficient_evidence'))",
+        name="ck_test_business_review_outcome",
+    ),
+)

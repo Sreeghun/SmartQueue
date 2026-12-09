@@ -68,6 +68,14 @@ def test_protected_slots_and_booking_replay(schedule_client: TestClient) -> None
     h = customer | {"Idempotency-Key": uuid4().hex}
     risky = {"slot_id": slot_id, "deadline": deadline}
     assert c.post("/api/v1/schedule/bookings", headers=h, json=risky).status_code == 409
+    assert c.post("/api/v1/schedule/bookings", headers=h, json=risky | {"accept_risk": False}).status_code == 409
+    for invalid in ("yes", "true", 1, None):
+        rejected = c.post("/api/v1/schedule/bookings", headers=h, json=risky | {"accept_risk": invalid})
+        assert rejected.status_code == 422, rejected.text
+    reception = c.post("/api/v1/schedule/reception-bookings", headers=owner | {"Idempotency-Key": uuid4().hex},
+                       json=risky | {"accept_risk": "yes"})
+    assert reception.status_code == 422, reception.text
+    assert c.get("/api/v1/schedule/bookings", headers=customer).json() == []
     body = risky | {"accept_risk": True}
     first = c.post("/api/v1/schedule/bookings", headers=h, json=body)
     assert first.status_code == 201, first.text

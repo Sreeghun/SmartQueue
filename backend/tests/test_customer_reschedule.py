@@ -54,6 +54,9 @@ def test_reschedule_preserves_old_booking_on_conflict_and_replays_once(schedule_
     assert c.post(f"{SCHEDULE}/bookings", headers=key(outsider), json={"slot_id": old_slot}).status_code == 409
 
     headers = key(customer)
+    invalid_consent = c.post(path, headers=headers, json=body | {"accept_risk": "true"})
+    assert invalid_consent.status_code == 422, invalid_consent.text
+    assert c.get(f"{SCHEDULE}/bookings", headers=customer).json() == [original]
     moved = c.post(path, headers=headers, json=body)
     assert moved.status_code == 201, moved.text
     new = moved.json()

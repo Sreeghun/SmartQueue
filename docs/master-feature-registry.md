@@ -167,3 +167,5 @@ Professional test reviewers can now read eligible synthetic requests. A changed 
 Professional credential verification remains partial: a gated local owner can attach a synthetic reference to an unchanged attestation; the independent reviewer queue is read-only. Production evidence, independent decisions and public verification remain open.
 
 Professional credential verification remains partial. Gated local synthetic intake, evidence and independent reviewer decisions are implemented, including owner result retrieval. Real credentials, production policy and public verification remain open.
+
+Scheduling: single-booking and reschedule acceptance now require a JSON boolean for explicit finish-by risk consent. Existing deadline estimation and remaining broader acceptance are unchanged.

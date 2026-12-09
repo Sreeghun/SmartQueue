@@ -76,7 +76,7 @@ class GeneratedSlots(ApiSchema):
 class NewBooking(ApiSchema):
     slot_id: UUID
     deadline: AwareDatetime | None = None
-    accept_risk: bool = False
+    accept_risk: bool = Field(default=False, strict=True)
 
 
 class CustomerBooking(NewBooking):

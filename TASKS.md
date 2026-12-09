@@ -269,3 +269,5 @@ Professional verification also has a private read-only local reviewer queue, gat
 Local synthetic professional evidence intake is implemented: the original owner can record one bounded test reference on a current attestation. The private receipt is immutable and not publicly visible. Four targeted PostgreSQL tests passed; migration and browser evidence are recorded in AUDIT_LOG.md. Independent adjudication and production verification are still open.
 
 Professional verification now includes private test decisions by an independent reviewer and a private result for the original owner. Missing/mismatched evidence, changed attestations, denied affiliations and revoked grants do not allow decisions. Real credential verification, live reviewer operations and public badges remain open.
+
+Finish-by consent validation is aligned across booking, reception and customer reschedule. The PostgreSQL regression verified that malformed consent leaves reservations unchanged and a valid retry still works.

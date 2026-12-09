@@ -5,6 +5,7 @@ import {useEffect,useRef,useState,useSyncExternalStore} from "react";
 import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
 import {useSession} from "../session-provider";
 import styles from "../platform-verification/workspace.module.css";
+import {RatingDisputes} from "./rating-disputes";
 
 const hosts=new Set(["127.0.0.1","localhost","[::1]"]);
 const noSubscription=()=>()=>{};
@@ -48,7 +49,7 @@ export function RatingModerationWorkspace(){
       checking?<p role="status">Checking your session.</p>:
       unavailable?<p role="alert">Could not check your session. <button type="button" className="sq-outline" onClick={()=>void refreshSession()}>Retry</button></p>:
       !session?<p>Sign in with a test reviewer account on the <Link href="/account">Account page</Link>.</p>:
-      <ModerationList key={session.session_id} sessionRef={session.session_id} onExpired={expireSession}/>}
+      <div key={session.session_id}><RatingDisputes sessionRef={session.session_id} onExpired={()=>expireSession(session.session_id)}/><ModerationList sessionRef={session.session_id} onExpired={expireSession}/></div>}
   </main>;
 }
 

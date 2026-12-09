@@ -11,6 +11,7 @@ from app import privileged_mfa_recovery_proofs  # noqa: F401  # Register test re
 from app import business_verification  # noqa: F401  # Register private verification intake.
 from app import schedule_disruptions  # noqa: F401  # Register private disruption records.
 from app import auto_walk_in  # noqa: F401  # Register automatic walk-in policies.
+from app import rating_disputes  # noqa: F401  # Register test-only rating dispute records.
 from app.models import Base
 
 value = os.environ.get("DATABASE_URL", "")

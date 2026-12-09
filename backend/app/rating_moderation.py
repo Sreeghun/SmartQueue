@@ -33,23 +33,25 @@ class RatingDecision(ApiSchema):
         return self
 
 
+def require_rating_test_db(db: Session) -> None:
+    from sqlalchemy.engine import Engine
+
+    from .main import ApiError
+
+    engine = db.get_bind()
+    if not isinstance(engine, Engine):
+        engine = engine.engine
+    url = engine.url
+    if (
+        os.environ.get("SMARTQUEUE_ENV") != "test"
+        or os.environ.get("SMARTQUEUE_ENABLE_RATING_MODERATION_TEST") != "true"
+        or url.drivername != "postgresql+psycopg" or url.host not in {"127.0.0.1", "::1"}
+        or url.database != "smartqueue_test" or url.query
+    ):
+        raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+
 def install_rating_moderation_routes(app: FastAPI) -> None:
     from .main import ApiError, Database, Principal, SERVICE_ERRORS
-
-    def require_test_db(db: Session) -> None:
-        from sqlalchemy.engine import Engine
-
-        engine = db.get_bind()
-        if not isinstance(engine, Engine):
-            engine = engine.engine
-        url = engine.url
-        if (
-            os.environ.get("SMARTQUEUE_ENV") != "test"
-            or os.environ.get("SMARTQUEUE_ENABLE_RATING_MODERATION_TEST") != "true"
-            or url.drivername != "postgresql+psycopg" or url.host not in {"127.0.0.1", "::1"}
-            or url.database != "smartqueue_test" or url.query
-        ):
-            raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
 
     def eligible_rating(reviewer: UUID):
         affiliation = exists().where(Membership.tenant_id == VerifiedRating.tenant_id,
@@ -63,7 +65,7 @@ def install_rating_moderation_routes(app: FastAPI) -> None:
 
     @app.get("/api/v1/platform/rating-moderation", responses=SERVICE_ERRORS)
     def list_ratings(response: Response, reviewer: Principal, db: Database) -> list[ModerationRating]:
-        require_test_db(db)
+        require_rating_test_db(db)
         response.headers["Cache-Control"] = "no-store, private"
         # Keep the reviewer grant and its data in one statement snapshot.
         ratings = eligible_rating(reviewer).order_by(
@@ -79,7 +81,7 @@ def install_rating_moderation_routes(app: FastAPI) -> None:
     @app.post("/api/v1/platform/rating-moderation/{review_ref}/decision", responses=SERVICE_ERRORS)
     def decide(review_ref: UUID, payload: RatingDecision, response: Response,
                reviewer: Principal, db: Database) -> ModerationRating:
-        require_test_db(db)
+        require_rating_test_db(db)
         response.headers["Cache-Control"] = "no-store, private"
         if db.scalar(select(RatingTestReviewer.user_id).where(
             RatingTestReviewer.user_id == reviewer,

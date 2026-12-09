@@ -431,3 +431,8 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 - Strict mobile lint and TypeScript passed; all 51 mobile unit tests passed. Android, iOS, and web Expo exports succeeded using installed dependencies.
 - Two phone-sized Chrome fixture checks verified focus-gated status reads, notice arrival, local expiry without a write, and a stable idempotency key for checking an interrupted acceptance after expiry.
 - No API/schema change, physical phone claim, outside message, push, or deployment.
+
+### Test-only rating disputes
+- Three disposable PostgreSQL/API checks passed: isolated review, duplicate filing, no effect before a decision, stale version safeguards, and regression coverage for independent moderation and public filtering. Migration 0061 round trip and drift, Ruff and mypy passed.
+- Strict web lint and the production build passed. Two headed Chrome fixtures verified owner filing and independent review, with explicit confirmation.
+- Test-only gate is unchanged. No customer identifiers, messages, production migration, push or deployment.

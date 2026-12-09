@@ -347,3 +347,7 @@ Verification: strict lint/build and two Chrome checks passed, including the real
 ## Phase 1: Mobile foreground waitlist offer alert
 Signed-in Explore shows new active offers without waitlist expansion or pull-to-refresh. Opening the alert does not book; offer expiry removes fresh confirmation, but an ambiguous acceptance can still be checked using its original request. Physical native acceptance and out-of-app delivery remain open.
 Verification: 51 mobile unit tests and two mobile-sized Chrome fixtures passed, with lint/types and Android/iOS/web exports. Physical native behavior is not yet verified.
+
+## Phase 1: Test-only rating disputes
+Business Profile supports structured reports and report status. The independent rating moderator can review and resolve those reports; reporting does not affect the public score. The workflow uses the existing local test-only gate. Production activation and external notifications remain open.
+Verification: three PostgreSQL/API tests, two headed Chrome fixtures, strict web lint/build, Ruff/mypy and migration checks passed.

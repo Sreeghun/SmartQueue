@@ -159,3 +159,5 @@ Adds `review_ref` (opaque server-generated unique UUID), `hidden` (default false
 Disruption migration `0059` defaults `blocks_appointments` to false for all existing rows and indexes active blocks by tenant/time. The existing tenant lock serializes recording/resolving with new bookings. Downgrade refuses to discard active or historical blocking intent.
 
 Migration `0060_auto_walk_in_policy` adds the tenant/queue-scoped approval, assignment, window, and remaining-use budget. Reserve creation, consumption and the call receipt commit in one tenant-locked transaction. The policy is absent by default; downgrade refuses to discard configured policies.
+
+Migration `0061_rating_test_disputes` records one report per opaque rating reference and rating version, a numeric snapshot, structured reason, and an auditable independent decision. Downgrade refuses to erase populated report history.

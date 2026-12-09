@@ -215,3 +215,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Waitlist delivery: active offers are discoverable on the signed-in web booking page while it is visible, including those arriving after page load. The alert expires locally and only opens the existing manual review. No email, SMS, WhatsApp, push or background-tab delivery.
 
 - Mobile waitlist receipt: foreground Explore now alerts signed-in customers to new active offers and uses the existing manual review. It preserves exact acceptance retries for uncertain outcomes; no notification permission, background polling or external delivery was added.
+
+- Rating disputes: an owner/manager can flag a numeric rating version for independent test review. Reports do not change visibility; only the independent reviewer can hide the current version. No customer identifiers or production activation.

@@ -194,3 +194,6 @@ Show active private offers on the signed-in booking page before the customer exp
 
 ### Foreground mobile waitlist alerts
 Show active private offers at the top of signed-in Explore. Refresh only while the screen is focused and the app is in the foreground; keep the existing explicit confirmation. An uncertain booking outcome is not inferred from the listing; the mobile user may check the exact same acceptance with its original idempotency key.
+
+### Separate rating disputes from visibility decisions
+Businesses can report a numeric rating, but cannot hide it by reporting. Independent test reviewers can dismiss or hide the current version. If the author changes the rating, an older report may be closed but cannot hide the revised rating. No free text or customer-identifying data is returned. Production access and notification are not enabled.

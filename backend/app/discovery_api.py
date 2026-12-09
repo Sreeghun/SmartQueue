@@ -152,8 +152,10 @@ def install_discovery_routes(app: FastAPI) -> None:
         return payload
 
     from .rating_moderation import install_rating_moderation_routes
+    from .rating_disputes import install_rating_dispute_routes
 
     install_rating_moderation_routes(app)
+    install_rating_dispute_routes(app)
 
     @app.get("/api/v1/account/ratings/{booking_id}", responses=SERVICE_ERRORS)
     def my_rating(booking_id: UUID, user_id: Principal, db: Database) -> dict[str, int | None]:

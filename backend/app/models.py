@@ -262,6 +262,28 @@ class ProfessionalVerificationEvidence(CreatedAt, Base):
     professional_id: Mapped[UUID] = mapped_column(primary_key=True)
     registry_reference: Mapped[str] = mapped_column(String(13))
 
+class ProfessionalVerificationDecision(CreatedAt, Base):
+    __tablename__ = "test_professional_verification_decisions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "professional_id"],
+            ["test_professional_verification_evidence.tenant_id",
+             "test_professional_verification_evidence.professional_id"],
+            name="fk_test_prof_decision_evidence",
+        ),
+        CheckConstraint(
+            "(decision = 'approved' AND reason = 'details_confirmed') OR "
+            "(decision = 'rejected' AND reason IN ('details_mismatch', 'insufficient_evidence'))",
+            name="ck_test_prof_decision_reason",
+        ),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    professional_id: Mapped[UUID] = mapped_column(primary_key=True)
+    reviewed_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    decision: Mapped[str] = mapped_column(String(8))
+    reason: Mapped[str] = mapped_column(String(24))
+
+
 class AppointmentClosure(Base):
     __tablename__ = "appointment_closures"
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)

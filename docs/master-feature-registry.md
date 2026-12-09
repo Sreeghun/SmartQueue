@@ -165,3 +165,5 @@ Local-only professional verification intake is verified on disposable PostgreSQL
 Professional test reviewers can now read eligible synthetic requests. A changed snapshot or reviewer affiliation removes the request from visibility; Chrome confirms revoked access clears rendered rows. Production route remains disabled; independent decisions and real evidence are still open.
 
 Professional credential verification remains partial: a gated local owner can attach a synthetic reference to an unchanged attestation; the independent reviewer queue is read-only. Production evidence, independent decisions and public verification remain open.
+
+Professional credential verification remains partial. Gated local synthetic intake, evidence and independent reviewer decisions are implemented, including owner result retrieval. Real credentials, production policy and public verification remain open.

@@ -267,3 +267,5 @@ A default-off local owner panel and API record one synthetic attestation per pro
 Professional verification also has a private read-only local reviewer queue, gated to existing platform reviewers and limited to current, unaffiliated synthetic requests. PostgreSQL and Chrome checks passed and production route returns 404. Neither reviewer decisions nor production credentials are enabled.
 
 Local synthetic professional evidence intake is implemented: the original owner can record one bounded test reference on a current attestation. The private receipt is immutable and not publicly visible. Four targeted PostgreSQL tests passed; migration and browser evidence are recorded in AUDIT_LOG.md. Independent adjudication and production verification are still open.
+
+Professional verification now includes private test decisions by an independent reviewer and a private result for the original owner. Missing/mismatched evidence, changed attestations, denied affiliations and revoked grants do not allow decisions. Real credential verification, live reviewer operations and public badges remain open.

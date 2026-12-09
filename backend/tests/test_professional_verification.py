@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import insert, select
+from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
 from app.business_verification import verification_reviewers
@@ -95,7 +95,7 @@ def test_professional_reviewer_queue_hides_affiliations_and_stale_snapshots(
     receipt = rows[independent["professional_id"]]
     assert receipt["tenant_id"] == foreign["X-Tenant-ID"]
     assert set(receipt) == {"tenant_id", "professional_id", "business_name", "professional_name",
-                            "specialty", "submitted_at"}
+                            "specialty", "submitted_at", "registry_reference"}
     with Session(c.app.state.engine) as db, db.begin():
         row = db.get(Professional, UUID(independent["professional_id"]))
         assert row is not None
@@ -152,3 +152,79 @@ def test_professional_evidence_requires_current_attestation_and_is_immutable(
     assert submit(0).status_code == 409
     monkeypatch.setenv("SMARTQUEUE_ENV", "production")
     assert c.get(evidence, headers=owner).status_code == 404
+
+
+def test_professional_decision_is_bound_to_current_evidence_and_independent_grant(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    reviewer = login(c)
+    manager = _member(c, owner, "manager")
+    tenant = owner["X-Tenant-ID"]
+    prof = ids["professional_id"]
+    route = f"/api/v1/platform/professional-verification/{tenant}/{prof}/test-decision"
+    queue = "/api/v1/platform/professional-verification/test-pending"
+    base = f"/api/v1/professionals/{prof}/test-verification-"
+    payload = {"decision": "approved", "reason": "details_confirmed", "registry_reference": "TEST-DEMO0001"}
+
+    assert c.post(route, headers=reviewer, json=payload).status_code == 404
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_TEST_PROFESSIONAL_VERIFICATION", "true")
+    assert c.post(route, headers=reviewer, json=payload).status_code == 403
+
+    def grant(headers: dict[str, str]) -> UUID:
+        with Session(c.app.state.engine) as db, db.begin():
+            principal = access_session(db, c.app.state.secret, headers["Authorization"].removeprefix("Bearer "))
+            assert principal is not None
+            db.execute(insert(verification_reviewers).values(user_id=principal.user_id))
+            return principal.user_id
+
+    reviewer_id = grant(reviewer)
+    grant(owner)
+    grant(manager)
+    assert c.post(base + "request", headers=owner, json={"attested": True}).status_code == 200
+    assert c.post(route, headers=owner, json=payload).status_code == 404
+    assert c.post(route, headers=manager, json=payload).status_code == 404
+    assert c.get(base + "result", headers=owner).json() is None
+    assert c.get(base + "result", headers=manager).status_code == 403
+    assert c.post(route, headers=reviewer, json=payload).json()["code"] == "PROFESSIONAL_EVIDENCE_CHANGED"
+    ref = payload["registry_reference"]
+    assert c.post(base + "evidence", headers=owner, json={"registry_reference": ref}).status_code == 200
+    assert any(row["professional_id"] == prof and row["registry_reference"] == ref
+               for row in c.get(queue, headers=reviewer).json())
+    assert c.post(route, headers=reviewer, json=payload | {"reason": "details_mismatch"}).status_code == 422
+    assert c.post(route, headers=reviewer, json=payload | {"registry_reference": "TEST-DEMO0002"}).status_code == 409
+    with Session(c.app.state.engine) as db, db.begin():
+        row = db.get(Professional, UUID(prof))
+        assert row is not None
+        original = row.specialty
+        row.specialty = "Temporary synthetic change"
+    assert c.post(route, headers=reviewer, json=payload).json()["code"] == "PROFESSIONAL_DETAILS_CHANGED"
+    with Session(c.app.state.engine) as db, db.begin():
+        row = db.get(Professional, UUID(prof))
+        assert row is not None
+        row.specialty = original
+
+    def decide(_: int):
+        return c.post(route, headers=reviewer, json=payload)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(decide, range(3)))
+    body = results[0].json()
+    assert all(result.status_code == 200 and result.json() == body for result in results), results[0].text
+    assert set(body) == {"decision", "reason", "decided_at"}
+    assert "no-store" in results[0].headers["Cache-Control"]
+    assert c.get(base + "result", headers=owner).json() == body
+    assert all(row["professional_id"] != prof for row in c.get(queue, headers=reviewer).json())
+    alternate = {"decision": "rejected", "reason": "details_mismatch"}
+    assert c.post(route, headers=reviewer, json=payload | alternate).json()["code"] == "ALREADY_DECIDED"
+    with Session(c.app.state.engine) as db, db.begin():
+        audits = db.scalars(select(WorkspaceAudit).where(
+            WorkspaceAudit.subject_id == UUID(prof),
+            WorkspaceAudit.action == "test_professional_verification_decided",
+        )).all()
+        assert len(audits) == 1
+        db.execute(delete(verification_reviewers).where(verification_reviewers.c.user_id == reviewer_id))
+    assert decide(0).status_code == 403
+    monkeypatch.setenv("SMARTQUEUE_ENV", "production")
+    assert c.get(base + "result", headers=owner).status_code == 404

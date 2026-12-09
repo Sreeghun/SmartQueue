@@ -140,3 +140,5 @@ Revision `0050_waitlist_reoffer_opt_in` adds `appointment_offers.auto_reoffer`, 
 Revision `0051_test_prof_verification` stores an immutable synthetic professional name/specialty snapshot and owner membership reference. Composite tenant foreign keys protect professional and owner scope; the tenant/professional pair is unique. Downgrade refuses to discard existing requests.
 
 Revision 0052_test_prof_evidence records one immutable synthetic reference per professional request, enforced by a composite tenant/professional foreign key and a database format constraint. Downgrade refuses to discard existing receipts. No credential document or verification badge is stored.
+
+Revision 0053_test_prof_decision adds one private synthetic decision per existing evidence receipt, constrained by its tenant/professional key and a valid decision/reason pair. It records the reviewer user separately from current grant membership so revocation does not discard audit history. Downgrade refuses to discard decisions.

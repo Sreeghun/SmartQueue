@@ -36,6 +36,12 @@ for(const role of ["owner","manager"]){
           registry_reference:"TEST-DEMO0001",submitted_at:"2026-12-09T06:00:00Z",
         }:null});
       }
+      if(path==="/professionals/"+id+"/test-verification-result"){
+        expect(req.headers()["x-winterfell-session"]).toBe("local-verification-session");
+        expect(req.headers()["x-tenant-id"]).toBe("local-verification-tenant");
+        expect(req.method()).toBe("GET");
+        return route.fulfill({json:{decision:"approved",reason:"details_confirmed",decided_at:"2026-12-09T06:00:00Z"}});
+      }
       if(path==="/services")return route.fulfill({json:{items:[]}});
       return route.fulfill({json:[]});
     });
@@ -67,6 +73,8 @@ for(const role of ["owner","manager"]){
     await record.click();
     await expect(panel.getByText("Test reference TEST-DEMO0001 recorded privately. No verification badge was issued.")).toBeVisible();
     expect(evidenceWrites).toBe(1);
+    await panel.getByRole("button",{name:"Check private test decision"}).click();
+    await expect(panel.getByText("Private test result: approved. No public badge was issued.")).toBeVisible();
     await panel.screenshot({path:info.outputPath("professional-test-evidence.png"),animations:"disabled"});
   });
 }
@@ -88,7 +96,7 @@ test("professional reviewer queue clears data when reviewer access is lost",asyn
       return route.fulfill({json:[{
         professional_id:"1256e68b-e3e3-4d1d-8222-221154b74126",tenant_id:"a86ac5ae-60f1-4d0e-890e-34e993bfc609",
         professional_name:"Synthetic independent professional",specialty:"Example specialty",business_name:"Synthetic other studio",
-        submitted_at:"2026-12-09T06:00:00Z",
+        submitted_at:"2026-12-09T06:00:00Z",registry_reference:null,
       }]});
     }
     return route.fulfill({status:404,json:{}});
@@ -110,4 +118,44 @@ test("professional reviewer is disabled in the production build",async({page})=>
   const response=await page.goto("/platform-professional-verification");
   expect(response.status()).toBe(404);
   await expect(page.getByRole("heading",{name:"Professional verification review"})).toHaveCount(0);
+});
+
+
+test("reviewer records a private decision for the displayed test reference",async({page},info)=>{
+  test.skip(process.env.SMARTQUEUE_TEST_PROFESSIONAL_UI!=="1","Requires isolated local test mode.");
+  const tenant="a86ac5ae-60f1-4d0e-890e-34e993bfc609";
+  const id="1256e68b-e3e3-4d1d-8222-221154b74126";
+  const row={tenant_id:tenant,professional_id:id,business_name:"Example Hanamkonda Studio",
+    professional_name:"Sample professional",specialty:"Styling",submitted_at:"2026-12-09T06:00:00Z",
+    registry_reference:"TEST-DEMO0001"};
+  let writes=0;
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname.replace("/api/v1","");
+    if(path==="/auth/web/session")return route.fulfill({json:{
+      session_id:"local-reviewer-session",expires_at:"2099-01-01T00:00:00Z",can_use_operations:false,
+    }});
+    expect(req.headers()["x-winterfell-session"]).toBe("local-reviewer-session");
+    expect(req.headers()["x-tenant-id"]).toBeUndefined();
+    if(path==="/platform/professional-verification/test-pending")
+      return route.fulfill({json:writes?[]:[row]});
+    if(path==="/platform/professional-verification/"+tenant+"/"+id+"/test-decision"){
+      expect(req.method()).toBe("POST");
+      expect(req.postDataJSON()).toEqual({
+        decision:"rejected",reason:"details_mismatch",registry_reference:"TEST-DEMO0001",
+      });
+      writes++;
+      return route.fulfill({json:{decision:"rejected",reason:"details_mismatch",decided_at:"2026-12-09T06:00:00Z"}});
+    }
+    return route.fulfill({status:404,json:{}});
+  });
+  await page.goto("/platform-professional-verification");
+  const card=page.getByRole("listitem").filter({hasText:row.business_name});
+  await expect(card).toContainText(row.registry_reference);
+  await card.getByRole("button",{name:"Review test request"}).click();
+  await card.getByLabel("Decision reason").selectOption("details_mismatch");
+  await card.screenshot({path:info.outputPath("professional-review-decision.png"),animations:"disabled"});
+  await card.getByRole("button",{name:"Record test decision"}).click();
+  await expect(page.getByText("Private test decision recorded: rejected. No badge was issued.")).toBeVisible();
+  await expect(card).toHaveCount(0);
+  expect(writes).toBe(1);
 });

@@ -27,6 +27,38 @@ function validEvidence(data:Evidence|null):data is Evidence{
     typeof data.submitted_at==="string"&&Number.isFinite(Date.parse(data.submitted_at));
 }
 
+function OwnerResult({path,tenant,sessionRef,onExpired}:Omit<Scope,"professionals">&{path:string}){
+  const [message,setMessage]=useState("");
+  const [loading,setLoading]=useState(false);
+  const read=useRef<AbortController|null>(null);
+  useEffect(()=>()=>read.current?.abort(),[]);
+  async function check(){
+    if(!localTest()||read.current)return;
+    const c=new AbortController();
+    read.current=c;setMessage("");setLoading(true);
+    try{
+      const data=await request<{decision:string;reason:string;decided_at:string}|null>(apiBase,path,{
+        tenant,sessionRef,signal:c.signal,
+      });
+      if(c.signal.aborted)return;
+      if(data===null){setMessage("No private test decision has been recorded.");return;}
+      if(!Number.isFinite(Date.parse(data?.decided_at))||
+        !(data.decision==="approved"&&data.reason==="details_confirmed")&&
+        !(data.decision==="rejected"&&["details_mismatch","insufficient_evidence"].includes(data.reason)))
+        throw new Error("Invalid test decision");
+      setMessage("Private test result: "+data.decision+". No public badge was issued.");
+    }catch(e){
+      if(c.signal.aborted)return;
+      if(e instanceof ApiFailure&&e.status===401)onExpired();
+      else setMessage("Could not confirm the private test decision.");
+    }finally{if(read.current===c){read.current=null;setLoading(false);}}
+  }
+  return <>
+    <button type="button" className="sq-outline" disabled={loading} onClick={()=>void check()}>Check private test decision</button>
+    {message&&<p role="status">{message}</p>}
+  </>;
+}
+
 function EvidencePanel({path,tenant,sessionRef,onExpired}:Omit<Scope,"professionals">&{path:string}){
   const [receipt,setReceipt]=useState<Evidence|null>(null);
   const [reference,setReference]=useState("");
@@ -72,7 +104,10 @@ function EvidencePanel({path,tenant,sessionRef,onExpired}:Omit<Scope,"profession
     {error&&<><p role="alert">{error}</p><button type="button" className="sq-outline" onClick={()=>{
       setError("");setReady(false);setReload(value=>value+1);
     }}>Check saved test evidence</button></>}
-    {ready&&(receipt?<p role="status">Test reference {receipt.registry_reference} recorded privately. No verification badge was issued.</p>:<>
+    {ready&&(receipt?<>
+      <p role="status">Test reference {receipt.registry_reference} recorded privately. No verification badge was issued.</p>
+      <OwnerResult path={path.replace(/-evidence$/,"-result")} tenant={tenant} sessionRef={sessionRef} onExpired={onExpired}/>
+    </>:<>
       <label>Synthetic registry reference<input maxLength={13} value={reference} placeholder="TEST-DEMO0001"
         disabled={busy} onChange={event=>setReference(event.target.value)}/></label>
       <button type="button" className="sq-primary" disabled={!valid||busy} onClick={()=>void submit()}>

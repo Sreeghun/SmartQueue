@@ -1,18 +1,32 @@
 """Identity-bound invitations; no public role elevation or paid delivery."""
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Header, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials
+from pydantic import SecretStr
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from .models import CounterAssignment, Membership, StaffInvitation, Tenant, User, WorkspaceAudit
-from .schemas import ApiSchema, Identity
+from .privileged_mfa_store import PostgreSQLStepUpTransaction
+from .privileged_step_up import Binding, Transaction
+from .schemas import ApiSchema, Identity, UtcTimestamp
+from .staff_step_up import staff_revoke_binding, staff_revoke_step_up_enabled, staff_revoke_test_service
 
 
 class Invite(Identity):
     role: Literal["manager", "receptionist", "counter_staff"]
+
+
+class StaffRevokeApproval(ApiSchema):
+    code: SecretStr
+
+
+class StaffRevokeGrant(ApiSchema):
+    grant: str
+    expires_at: UtcTimestamp
 
 
 class MemberView(ApiSchema):
@@ -45,7 +59,21 @@ def audit(db: Session, tenant: UUID, actor: UUID, action: str, subject: UUID,
 
 
 def install_staff_routes(app: FastAPI) -> None:
-    from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, digest, service_role
+    from .main import (
+        BEARER, ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, access_session,
+        browser_access, digest, service_role,
+    )
+
+    Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(BEARER)]
+
+    def revoke_binding(request: Request, db: Session, credentials: Credentials, user_id: UUID,
+                       tenant_id: UUID, member_id: UUID) -> Binding:
+        session = browser_access(request, db) if credentials is None else access_session(
+            db, request.app.state.secret, credentials.credentials,
+        )
+        if session is None or session.user_id != user_id:
+            raise ApiError(401, "INVALID_SESSION", "Authentication credentials are invalid or expired.")
+        return staff_revoke_binding(user_id, session.id, tenant_id, member_id)
 
     def owner(db: Session, tenant: UUID, user: UUID) -> None:
         if service_role(db, tenant, user) != "owner":
@@ -166,10 +194,23 @@ def install_staff_routes(app: FastAPI) -> None:
         db.commit()
         return {"status": "revoked"}
 
-    @app.post("/api/v1/staff/members/{member_id}/revoke", responses=SERVICE_ERRORS)
-    def revoke_member(member_id: UUID, user_id: Principal, db: Database,
-                      tenant_id: TenantSelector) -> dict[str, str]:
-        owner(db, tenant_id, user_id)
+    @app.post("/api/v1/staff/members/{member_id}/revoke-step-up", responses=SERVICE_ERRORS, include_in_schema=False)
+    def issue_revoke_approval(member_id: UUID, request: Request, response: Response, payload: StaffRevokeApproval,
+                              user_id: Principal, db: Database, tenant_id: TenantSelector,
+                              credentials: Credentials) -> StaffRevokeGrant:
+        if not staff_revoke_step_up_enabled():
+            raise unavailable()
+        response.headers["Cache-Control"] = "private, no-store"
+        engine = request.app.state.engine
+        service = staff_revoke_test_service(engine)
+        binding = revoke_binding(request, db, credentials, user_id, tenant_id, member_id)
+        db.rollback()  # Release auth read transaction before the grant transaction.
+        grant = service.issue(binding, payload.code.get_secret_value())
+        if grant is None:
+            raise ApiError(403, "STAFF_STEP_UP_DENIED", "Staff approval denied.")
+        return StaffRevokeGrant(grant=grant.token, expires_at=grant.expires_at)
+
+    def revoke_in_transaction(db: Session, tenant_id: UUID, user_id: UUID, member_id: UUID) -> None:
         row = db.get(Membership, (tenant_id, member_id))
         if row is None:
             raise unavailable()
@@ -181,7 +222,33 @@ def install_staff_routes(app: FastAPI) -> None:
             db.execute(delete(CounterAssignment).where(
                 CounterAssignment.tenant_id == tenant_id, CounterAssignment.user_id == member_id))
             audit(db, tenant_id, user_id, "staff_revoked", member_id, {"role": row.role})
-        db.commit()
+
+    @app.post("/api/v1/staff/members/{member_id}/revoke", responses=SERVICE_ERRORS)
+    def revoke_member(member_id: UUID, request: Request, response: Response, user_id: Principal, db: Database,
+                      tenant_id: TenantSelector, credentials: Credentials,
+                      grant: Annotated[str | None, Header(alias="X-Winterfell-Staff-Approval")] = None
+                      ) -> dict[str, str]:
+        if staff_revoke_step_up_enabled():
+            response.headers["Cache-Control"] = "private, no-store"
+            service = staff_revoke_test_service(request.app.state.engine)
+            if grant is None:
+                raise ApiError(403, "STAFF_STEP_UP_REQUIRED", "Fresh authenticator approval is required.")
+            binding = revoke_binding(request, db, credentials, user_id, tenant_id, member_id)
+            db.rollback()
+
+            def effect(tx: Transaction) -> None:
+                assert isinstance(tx, PostgreSQLStepUpTransaction)
+                connection, scope = tx.effect_context()
+                with Session(bind=connection, join_transaction_mode="rollback_only") as work:
+                    revoke_in_transaction(work, scope.tenant_id, scope.user_id, member_id)
+                    work.flush()
+
+            if not service.consume(binding, grant, effect):
+                raise ApiError(403, "STAFF_STEP_UP_DENIED", "Staff approval denied.")
+        else:
+            owner(db, tenant_id, user_id)
+            revoke_in_transaction(db, tenant_id, user_id, member_id)
+            db.commit()
         return {"status": "inactive"}
 
     @app.get("/api/v1/staff/audit", responses=SERVICE_ERRORS)

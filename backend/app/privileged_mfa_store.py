@@ -68,16 +68,17 @@ _OWNER_ACTIONS = frozenset({Action.MANAGE_STAFF, Action.MANAGE_VERIFICATION, Act
 
 
 class PostgreSQLStepUpStore:
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, *, exclusive_tenant: bool = False) -> None:
         if engine.dialect.name != "postgresql" or not engine.hide_parameters:
             raise ValueError("Privileged MFA needs PostgreSQL with parameter hiding enabled")
         self._engine = engine
+        self._exclusive_tenant = exclusive_tenant
 
     @contextmanager
     def atomic(self, binding: Binding) -> Iterator[Transaction]:
         with self._engine.begin() as connection:
             tx = PostgreSQLStepUpTransaction(connection, binding)
-            tx.lock_authorization()
+            tx.lock_authorization(exclusive_tenant=self._exclusive_tenant)
             yield tx
 
 
@@ -92,7 +93,7 @@ class PostgreSQLStepUpTransaction:
         self._authorized = False
         self._effect_ready = False
 
-    def lock_authorization(self) -> None:
+    def lock_authorization(self, *, exclusive_tenant: bool = False) -> None:
         # FOR SHARE blocks suspension, membership modification, and session deletion.
         # The account-factor UPDATE lock serializes checks across tenants and sessions.
         scope = self._binding
@@ -100,7 +101,7 @@ class PostgreSQLStepUpTransaction:
             return
         tenant_id = self._connection.scalar(sa.select(Tenant.id).where(
             Tenant.id == scope.tenant_id, Tenant.status == "active",
-        ).with_for_update(read=True))
+        ).with_for_update(read=not exclusive_tenant))
         if tenant_id is None:
             return
         role = self._connection.scalar(sa.select(Membership.role).where(

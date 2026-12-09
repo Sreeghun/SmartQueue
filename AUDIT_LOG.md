@@ -365,3 +365,8 @@ Queue dispatch eligibility: Codex CLI returned no diff because its Windows sandb
 - Five focused PostgreSQL tests passed. Concurrent requests produced exactly one unpublished reserve and one rejection, with one audit entry, no queue reorder, and no confirmed appointment change. Invalid confirmation, missing demand, no safe gap, and cross-tenant or receptionist writes were rejected. Ruff, targeted mypy and schema drift checks passed.
 - Web lint, production build and two headed Chrome fixtures passed. An owner had to confirm; reception retained the existing manual flow.
 - No background allocator, schema change, live data, push or deployment.
+
+### Test-only staff removal authenticator approval
+- Reviewed the design in the read-only Codex CLI without sending source, credentials or records. The review identified rollback after approval consumption; that case is covered in the real PostgreSQL route test.
+- 27 focused checks passed, plus a final focused rerun with a second authenticated session. The wrong member or session, missing or reused approval, and an invalid opt-in environment were denied. A simulated transaction failure preserved membership, assignment and approval. Concurrent attempts yielded exactly one removal and one use audit. Ruff, targeted mypy and Alembic drift passed.
+- No schema changes, live activation, new providers, UI, push or deployment.

@@ -189,3 +189,5 @@ Phase 1 functionality: published-locality discovery filters combine with service
 Manual gap finding: staff can preview the earliest fit including buffer, without reserving or shifting any appointments. Ongoing work and overlapping resources are checked conservatively. Verified local scope only; working hours are supplied by staff and automatic allocation is open.
 
 One-shot queue capacity: an owner or manager approves a window and the server adds at most one walk-in reserve only when needed. Existing bookings and queue order are untouched. Continuous unattended capacity allocation is not enabled.
+
+Staff security: test-only exact-action MFA is now wired to staff removal and verified under rollback and concurrent use. Regular production behavior and login remain unchanged; production enrollment/recovery, UI and broader action coverage are open.

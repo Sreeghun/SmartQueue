@@ -165,3 +165,5 @@ Use the same explicit walk-in reserve eligibility in dispatch options and queue 
 Queue overrides are explicit, nonclinical, audited one-shot actions by owner/manager only. The bypassed FIFO head is protected from another override, the original issuance/rejoin ordering remains intact, and human priority does not imply availability or use an appointment slot.
 
 For a first capacity intervention, prefer a single explicitly approved window over a persistent automatic rule. Re-evaluate queue need and available reserve inside the shared scheduling lock to prevent duplicates. Never repurpose appointment intervals.
+
+Enable the staff-revocation step-up experiment only on a literal loopback test database with separate synthetic keys and explicit test flags. Take the tenant write lock at the start of the step-up transaction, rather than upgrading a shared lock during removal. Do not enforce this experimental gate on real users until the browser workflow, production identity/recovery and rollout are ready.

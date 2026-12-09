@@ -295,3 +295,5 @@ Public locality discovery is implemented on web and mobile without location perm
 Queue reserve setup can preview a non-overlapping opening within a staff-supplied working window. Using a suggested time populates the form only. Staff still explicitly submit the walk-in reserve; the database rejects a stale overlapping suggestion. Automatic capacity allocation is not enabled.
 
 Owner/manager can now add the earliest safe walk-in reserve in a confirmed working window, with queue need, role and overlap rechecked under lock. Reception retains manual controls. No background allocator is enabled.
+
+Verified test-only mandatory TOTP step-up for staff revocation, including exactly one concurrent removal, counter cleanup, and rollback of both approval and removal on errors. Browser integration, other staff mutations, and production staff MFA remain open.

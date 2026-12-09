@@ -53,3 +53,31 @@
   .quickActions{grid-template-columns:1fr}
   .quickCard{min-height:70px}
 }
+
+@media (min-width:901px) {
+  .sidebarCompact .navigation {
+    width: 100%;
+    overflow-x: hidden;
+  }
+  .sidebarCompact .groupLabel {
+    display: none;
+  }
+  .sidebarCompact .extraLinks {
+    border-top: 1px solid var(--sq-line);
+    padding-top: .55rem;
+    margin-top: .2rem;
+  }
+}
+
+@media (max-width:900px) {
+  button.collapseToggle {
+    display: inline-grid;
+    place-items: center;
+    align-self: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .sidebarCompact nav.navigation {
+    display: none;
+  }
+}

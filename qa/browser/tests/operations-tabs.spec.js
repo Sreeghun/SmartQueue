@@ -250,3 +250,41 @@ test('phone overview prioritizes daily actions and keeps role-scoped setup one t
   await expect(setup).toBeHidden();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
+
+test('compact desktop navigation hides section text and keeps every shortcut usable',async({page})=>{
+  await workspaceFixture(page,'owner');
+  await page.setViewportSize({width:1280,height:900});
+  await page.goto('/operations?tab=configuration');
+  const heading=page.getByRole('heading',{name:'Configure the schedule',exact:true});
+  await expect(heading).toBeVisible();
+  const collapse=page.getByRole('button',{name:'Collapse sidebar'});
+  await collapse.click();
+  const nav=page.getByRole('navigation',{name:'Operations sections'});
+  await expect(nav.getByText('Waitlist & setup',{exact:true})).toBeHidden();
+  const setup=nav.getByRole('link',{name:'Configuration',exact:true});
+  await expect(setup).toHaveAttribute('aria-current','page');
+  expect(await setup.evaluate(link=>link.getBoundingClientRect().width)).toBeLessThanOrEqual(72);
+  expect(await setup.locator('span').evaluate(label=>label.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
+  const expand=page.getByRole('button',{name:'Expand sidebar'});
+  await expect(expand).toHaveAttribute('aria-expanded','false');
+  await expand.click();
+  await expect(nav.getByText('Waitlist & setup',{exact:true})).toBeVisible();
+  await expect(heading).toBeVisible();
+});
+
+test('phone sidebar folds all shortcuts and reopens without leaving the current tab',async({page})=>{
+  await workspaceFixture(page,'owner');
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/operations?tab=configuration');
+  const heading=page.getByRole('heading',{name:'Configure the schedule',exact:true});
+  const nav=page.getByRole('navigation',{name:'Operations sections'});
+  await expect(nav.getByRole('link',{name:'Configuration',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Collapse sidebar'}).click();
+  await expect(nav).toBeHidden();
+  await expect(heading).toBeVisible();
+  const expand=page.getByRole('button',{name:'Expand sidebar'});
+  await expect(expand).toHaveAttribute('aria-expanded','false');
+  await expand.click();
+  await expect(nav.getByRole('link',{name:'Configuration',exact:true})).toHaveAttribute('aria-current','page');
+  await expect(heading).toBeVisible();
+});

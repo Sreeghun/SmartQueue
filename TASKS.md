@@ -323,3 +323,7 @@ The web and Expo discovery pages can narrow businesses to those with a published
 
 ## Phase 1: Public discovery skips archived inventory
 Public availability omits archived branches and equipment before selecting the earliest business result. Unassigned and reactivated capacity still appears when eligible. Existing confirmed reservations remain intact. Verified with 21 PostgreSQL/API tests, Ruff, mypy, schema drift, and headed Chrome connected to the actual local API/database. No UI or schema change.
+
+## Phase 1: Schedule disruption tracking
+The Reservations tracker records and resolves branch closures, staff absences, and equipment failures and previews affected confirmed appointments. The record is private and advisory. Live capacity blocking, automatic recovery, notifications, and customer-facing activation are outside this increment.
+Verification: 18 PostgreSQL tests, two headed Chrome fixtures, one real Chrome/API/PostgreSQL flow, strict web lint and production build, Ruff, mypy and schema drift checks passed. No production or development database migration.

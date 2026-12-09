@@ -203,3 +203,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Discovery supports filtering across businesses by the customer’s selected visit date, in each business’s local timezone, before the result limit. Web and Expo carry matching results into the existing business-local appointment picker. Verified with PostgreSQL and headed Chrome fixtures.
 
 - Public appointment discovery now skips slots tied to archived branches or equipment before ranking and pagination, while preserving existing reservations. Verified against PostgreSQL and the real local Chrome/API workflow.
+
+- Disruption tracking: private, audited branch closure, professional absence, and equipment failure records with an affected-appointment preview. Recording or resolving is advisory only. No automatic availability blocking or appointment moves; the existing explicit consent workflow still applies.

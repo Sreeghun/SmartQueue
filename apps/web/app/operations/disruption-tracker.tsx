@@ -1,0 +1,216 @@
+"use client";
+
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/schedule-api";
+import type { Booking, Professional } from "../../lib/schedule-api";
+import { estimatedFinishCutoff } from "../../../../packages/schedule-client/finish-filter";
+import { activeLocations } from "./slot-assignment";
+
+const endpoint = "/schedule/disruptions";
+const reasons = {branch_closure:"Branch closure", staff_absence:"Staff absence", equipment_failure:"Equipment failure"};
+type Cause = keyof typeof reasons;
+type Location = {id:string; name:string};
+type Draft = {cause:Cause; branch_id:string|null; professional_id:string|null; resource_id:string|null;
+  start_at:string; end_at:string};
+type Incident = Draft & {id:string; subject_label:string; resolved_at:string|null};
+type Page = {items:Incident[]; has_more:boolean};
+type Impact = {appointments:{booking_id:string; starts_at:string; ends_at:string}[]; has_more:boolean};
+const pageSize = 20;
+
+export function DisruptionTracker({tenant,sessionRef,timezone,canManage,professionals,bookings,onExpired}:{
+  tenant:string; sessionRef:string; timezone:string; canManage:boolean; professionals:Professional[];
+  bookings:Booking[]; onExpired:()=>void;
+}){
+  const [open,setOpen] = useState(false);
+  const [cause,setCause] = useState<Cause>("branch_closure");
+  const [branch,setBranch] = useState("");
+  const [branches,setBranches] = useState<Location[]>([]);
+  const [resources,setResources] = useState<{branch:string;items:Location[]}|null>(null);
+  const [snapshot,setSnapshot] = useState<Page|null>(null);
+  const [includeResolved,setIncludeResolved] = useState(false);
+  const [offset,setOffset] = useState(0);
+  const [reload,setReload] = useState(0);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  const [inventoryError,setInventoryError] = useState("");
+  const [notice,setNotice] = useState("");
+  const [impact,setImpact] = useState<{id:string;offset:number;result:Impact}|null>(null);
+  const [resolve,setResolve] = useState("");
+  const action = useRef<AbortController|null>(null);
+  const draft = useRef<{signature:string;id:string}|null>(null);
+  const expire = useEffectEvent(()=>onExpired());
+  const opts = {tenant,sessionRef};
+
+  useEffect(()=>()=>action.current?.abort(),[]);
+  useEffect(()=>{
+    if(!open)return;
+    const ctrl = new AbortController();
+    void request<Page>(apiBase,endpoint+"?include_resolved="+includeResolved+"&offset="+offset+"&limit="+pageSize,
+      {tenant,sessionRef,signal:ctrl.signal}).then(result=>{
+      if(!ctrl.signal.aborted)setSnapshot(result);
+    }).catch(e=>{
+      if(ctrl.signal.aborted)return;
+      if(e instanceof ApiFailure&&e.status===401)expire();
+      else setError(e instanceof Error?e.message:"Disruptions could not be loaded.");
+    });
+    return ()=>ctrl.abort();
+  },[open,includeResolved,offset,reload,tenant,sessionRef]);
+  useEffect(()=>{
+    if(!open||!canManage)return;
+    const ctrl = new AbortController();
+    void activeLocations("/branches?limit=100",sessionRef,tenant,ctrl.signal).then(items=>{
+      if(!ctrl.signal.aborted)setBranches(items);
+    }).catch(e=>{
+      if(ctrl.signal.aborted)return;
+      if(e instanceof ApiFailure&&e.status===401)expire();
+      else setInventoryError("Branches could not be loaded.");
+    });
+    return ()=>ctrl.abort();
+  },[open,canManage,tenant,sessionRef,reload]);
+  useEffect(()=>{
+    if(!open||!canManage||cause!=="equipment_failure"||!branch)return;
+    const ctrl = new AbortController();
+    void activeLocations("/resources?limit=100&branch_id="+encodeURIComponent(branch),sessionRef,tenant,ctrl.signal)
+      .then(items=>{if(!ctrl.signal.aborted)setResources({branch,items});})
+      .catch(e=>{
+        if(ctrl.signal.aborted)return;
+        if(e instanceof ApiFailure&&e.status===401)expire();
+        else setInventoryError("Equipment could not be loaded for this branch.");
+      });
+    return ()=>ctrl.abort();
+  },[open,canManage,cause,branch,tenant,sessionRef,reload]);
+
+  function refresh(){
+    setSnapshot(null);setError("");setInventoryError("");setImpact(null);setResolve("");setReload(n=>n+1);
+  }
+  async function perform(operation:string,callback:(signal:AbortSignal)=>Promise<void>){
+    if(action.current)return;
+    const ctrl = new AbortController();
+    action.current=ctrl;setBusy(true);setError("");setNotice("");
+    try{await callback(ctrl.signal);}
+    catch(e){
+      if(ctrl.signal.aborted)return;
+      if(e instanceof ApiFailure&&e.status===401){onExpired();return;}
+      setError(e instanceof Error?e.message:operation+" failed.");
+    }finally{
+      if(action.current===ctrl)action.current=null;
+      if(!ctrl.signal.aborted)setBusy(false);
+    }
+  }
+  async function save(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(!canManage)return;
+    const form=event.currentTarget;
+    const fields=new FormData(form);
+    const toInstant=(name:string)=>{
+      const value=String(fields.get(name)??"");
+      if(value.length!==16)return null;
+      return estimatedFinishCutoff(value.slice(0,10),value.slice(11),timezone);
+    };
+    const start=toInstant("start"),end=toInstant("end");
+    if(start===null||end===null||end<=start||end-start>7*86400000){
+      setError("Choose unambiguous business-local times, in order and at most seven days apart.");return;
+    }
+    const resource=String(fields.get("resource")??"");
+    const professional=String(fields.get("professional")??"");
+    if((cause==="staff_absence"&&!professional)||(cause!=="staff_absence"&&!branch)
+      ||(cause==="equipment_failure"&&!resource))return;
+    const body:Draft={cause,branch_id:cause==="staff_absence"?null:branch,
+      professional_id:cause==="staff_absence"?professional:null,resource_id:cause==="equipment_failure"?resource:null,
+      start_at:new Date(start).toISOString(),end_at:new Date(end).toISOString()};
+    const signature=JSON.stringify(body);
+    const ref=draft.current?.signature===signature?draft.current.id:crypto.randomUUID();
+    draft.current={id:ref,signature};
+    await perform("Recording the disruption",async signal=>{
+      const item=await request<Incident>(apiBase,endpoint+"/"+ref,{...opts,method:"PUT",body,signal});
+      if(signal.aborted)return;
+      if(item.id!==ref)throw new Error("The returned disruption did not match this request.");
+      draft.current=null;form.reset();setBranch("");setCause("branch_closure");setOffset(0);refresh();
+      setNotice("Disruption recorded. No appointments or availability changed.");
+    });
+  }
+  async function showImpact(id:string,page=0){
+    setImpact(null);setResolve("");
+    await perform("Loading affected appointments",async signal=>{
+      const result=await request<Impact>(apiBase,endpoint+"/"+encodeURIComponent(id)+"/impact?offset="+page
+        +"&limit="+pageSize,{...opts,signal});
+      if(!signal.aborted)setImpact({id,offset:page,result});
+    });
+  }
+  async function complete(id:string){
+    if(!canManage||resolve!==id)return;
+    await perform("Resolving the disruption",async signal=>{
+      const item=await request<Incident>(apiBase,endpoint+"/"+encodeURIComponent(id)+"/resolve",
+        {...opts,method:"PUT",signal});
+      if(signal.aborted)return;
+      if(item.id!==id||!item.resolved_at)throw new Error("The disruption could not be confirmed as resolved.");
+      setOffset(0);refresh();setNotice("Disruption marked resolved. No appointments changed.");
+    });
+  }
+  return <details className="sq-panel wf-config-card" onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary>Disruption tracker</summary>
+    <p>Log a branch closure, staff absence, or equipment failure. This tracker does not block availability, move bookings, or notify customers.</p>
+    {open&&<>
+      {canManage&&<form className="sq-form" onSubmit={event=>void save(event)}>
+        <fieldset disabled={busy}>
+          <legend>Record a disruption · {timezone}</legend>
+          <div className="wf-form-grid">
+            <label>Disruption reason<select value={cause} onChange={event=>{
+              setCause(event.target.value as Cause);setBranch("");setInventoryError("");
+            }}>{Object.entries(reasons).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+            {cause==="staff_absence"?<label>Professional<select name="professional" required defaultValue="">
+              <option value="">Choose a professional</option>{professionals.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+            </select></label>:<label>Branch<select required value={branch} onChange={event=>{
+              setBranch(event.target.value);setInventoryError("");
+            }}><option value="">Choose a branch</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
+            {cause==="equipment_failure"&&<label>Equipment<select key={branch} name="resource" required
+              disabled={!branch||resources?.branch!==branch} defaultValue=""><option value="">Choose equipment</option>
+              {resources?.branch===branch&&resources.items.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
+            </select></label>}
+            <label>Disruption start<input name="start" type="datetime-local" required/></label>
+            <label>Disruption end<input name="end" type="datetime-local" required/></label>
+          </div>
+        </fieldset>
+        <button className="sq-primary" disabled={busy}>Record disruption</button>
+      </form>}
+      <div className="sq-section-head"><h3>Tracked disruptions</h3>
+        <button type="button" className="sq-outline" disabled={busy} onClick={refresh}>Refresh disruptions</button></div>
+      <label><input type="checkbox" checked={includeResolved} disabled={busy} onChange={event=>{
+        setIncludeResolved(event.target.checked);setOffset(0);setSnapshot(null);setImpact(null);setResolve("");
+      }}/> Include resolved disruptions</label>
+      {!snapshot&&!error&&<p role="status">Loading disruptions.</p>}
+      {snapshot?.items.length===0&&<p>No disruptions on this page.</p>}
+      {!!snapshot?.items.length&&<ul className="sq-list">{snapshot.items.map(item=><li key={item.id}>
+        <strong>{reasons[item.cause]}{item.resolved_at?" · Resolved":""}</strong>
+        <p>{item.subject_label} · {formatTime(item.start_at,timezone)} to {formatTime(item.end_at,timezone)}</p>
+        <button type="button" className="sq-outline" disabled={busy} onClick={()=>void showImpact(item.id)}>View affected appointments</button>
+        {canManage&&!item.resolved_at&&<button type="button" className="sq-outline" disabled={busy}
+          onClick={()=>{setResolve(item.id);setImpact(null);}}>Mark resolved</button>}
+        {resolve===item.id&&<div><p>Close this record without changing any appointment?</p>
+          <button type="button" className="sq-primary" disabled={busy} onClick={()=>void complete(item.id)}>Confirm resolution</button>
+          <button type="button" className="sq-outline" disabled={busy} onClick={()=>setResolve("")}>Keep open</button></div>}
+        {impact?.id===item.id&&<div aria-label="Affected appointments" role="region">
+          <p>Current confirmed appointments overlapping this incident. Review each booking separately before proposing a change.</p>
+          {!impact.result.appointments.length?<p>No confirmed appointments on this page.</p>:<ul>
+            {impact.result.appointments.map(row=>{
+              const booking=bookings.find(b=>b.id===row.booking_id);
+              return <li key={row.booking_id}>{booking?<a href={"#reservation-"+booking.id}>{tokenLabel(booking.token_number)}</a>
+                :<span>Booking {row.booking_id}</span>} · {formatTime(row.starts_at,timezone)}</li>;
+            })}
+          </ul>}
+          {impact.offset>0&&<button type="button" className="sq-outline" disabled={busy}
+            onClick={()=>void showImpact(item.id,impact.offset-pageSize)}>Previous appointments</button>}
+          {impact.result.has_more&&impact.offset<10000&&<button type="button" className="sq-outline" disabled={busy}
+            onClick={()=>void showImpact(item.id,impact.offset+pageSize)}>More appointments</button>}
+        </div>}
+      </li>)}</ul>}
+      {offset>0&&<button type="button" className="sq-outline" disabled={busy}
+        onClick={()=>{setOffset(offset-pageSize);setSnapshot(null);setImpact(null);setResolve("");}}>Previous disruptions</button>}
+      {snapshot?.has_more&&offset<10000&&<button type="button" className="sq-outline" disabled={busy}
+        onClick={()=>{setOffset(offset+pageSize);setSnapshot(null);setImpact(null);setResolve("");}}>More disruptions</button>}
+      {(error||inventoryError)&&<p role="alert" className="sq-error">{error||inventoryError}</p>}
+      {notice&&<p role="status">{notice}</p>}
+    </>}
+  </details>;
+}

@@ -6,7 +6,7 @@ import { apiBase, request } from "../../lib/schedule-api";
 type Location = { id: string; name: string; active: boolean };
 type Page = { items: Location[]; next_cursor: string | null };
 
-async function activeLocations(path: string, sessionRef: string, tenant: string, signal: AbortSignal) {
+export async function activeLocations(path: string, sessionRef: string, tenant: string, signal: AbortSignal) {
   const items: Location[] = [];
   let cursor: string | null = null;
   do {

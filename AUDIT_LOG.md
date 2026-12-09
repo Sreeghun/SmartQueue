@@ -399,3 +399,9 @@ Verified a previous-UTC-day appointment correctly matches the next business-loca
 
 ## 2026-12-09 UTC: Catalog availability matches active inventory
 Added tenant-scoped branch/equipment checks to the bounded public availability query. The PostgreSQL regression verifies archive, restoration, day filters, grouping, and unchanged customer reservations. The actual Chrome service-discovery scenario now archives an earlier branch slot and proves only the active matching slot reaches the customer picker. Reused the previous unchanged web build; no push, production data or benchmark claim.
+
+## Phase 1 advisory disruption tracker
+- Migration 0058 upgrade/downgrade/upgrade was verified on empty revision 0058 in the disposable loopback database; Alembic reported no drift. The live/development database was not migrated.
+- Ruff and mypy passed for the new backend module. PostgreSQL ran 18 disruption, recovery, closure and offer tests: 18 passed, none skipped. Verified tenant/branch constraints, exact concurrent replay and unchanged bookings.
+- Strict web lint and the Next.js production build/types passed. Two headed Chrome fixture tests and one headed Chrome/API/PostgreSQL scenario passed. The real scenario recorded an equipment incident, showed its single affected synthetic booking, and resolved without changing that booking.
+- Manual availability blocking, automated recovery, notifications, and production rollout remain open. No performance, rate-limit, or booking-lock settings were changed.

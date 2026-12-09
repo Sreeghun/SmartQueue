@@ -176,3 +176,6 @@ Preserve the original verified score and allow reversible exclusion from public 
 
 ## Finish-by filtering scope
 Filter the loaded business/day appointments client-side using the existing authoritative forecast response, rather than scanning all businesses or treating an estimate as a guarantee. Resolve the business-local cutoff only if it identifies one instant; skipped/repeated local times and invalid estimates do not qualify. Re-evaluate fresh data and clear the selected time when the filter changes; never send the search preference in a booking write. Global finish-time and wait filters remain separate.
+
+### Schedule disruption advisory tracking
+A disruption record is not a live availability closure. It identifies affected confirmed bookings so staff can decide whether to use the existing proposal and customer-consent workflow. No booking, allocation, or public catalog mutation is triggered; operational blocking and automated recovery remain separate work.

@@ -264,3 +264,8 @@ Optional `visit_day=YYYY-MM-DD` finds upcoming published starts on the named cal
 
 ## Catalog eligibility after inventory changes
 Public catalog results omit appointment intervals whose assigned branch or equipment is inactive. The inventory checks are tenant- and branch-scoped and run before one-per-business grouping and the requested limit. Intervals with no branch and no equipment remain eligible. Archiving inventory does not cancel or change an existing reservation; checkout still revalidates the chosen interval.
+
+### Private schedule disruptions
+- `GET /api/v1/schedule/disruptions` lists unresolved records by default. Owner, manager and receptionist only; optional `include_resolved`, `limit` (1–100), `offset` (0–10000); response `items`, `has_more`.
+- `PUT /api/v1/schedule/disruptions/{UUID}` records a branch closure (`branch_id`), staff absence (`professional_id`), or equipment failure (`branch_id` and `resource_id`) for an explicit offset-bearing `start_at` and `end_at`. Owner/manager only. Subject must be active and tenant-owned; interval is at most seven days. Exact replay returns the record, even if resolved; changed details under the same ID return 409.
+- `PUT /api/v1/schedule/disruptions/{UUID}/resolve` is owner/manager only and idempotent. `GET /api/v1/schedule/disruptions/{UUID}/impact` is available to the same roles as the list and uses the same pagination bounds. It previews matching confirmed appointments overlapping the interval, returning only private booking IDs and timestamps. There is no booking/availability write or notification.

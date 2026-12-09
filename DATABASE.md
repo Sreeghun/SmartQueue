@@ -152,3 +152,6 @@ Adds nullable `services.price_minor` (INR paise, 0 through 100,000,000) and inde
 
 ## Revision 0057: Test-only rating moderation
 Adds `review_ref` (opaque server-generated unique UUID), `hidden` (default false) and `review_version` (default 1) to existing verified ratings. The revision adds isolated reviewer grants and private append-only moderation records, keyed by review reference and resulting version. Downgrade refuses to discard moderation history, grants or hidden state. Existing ratings stay publicly counted unless explicitly moderated in the test stack.
+
+### Advisory disruption records (0058)
+`schedule_disruptions` is keyed by tenant and incident UUID. Composite foreign keys scope branch, professional and branch-resource assignment. Database constraints require the appropriate subject and a positive interval no longer than 168 hours. Resolution and recording use the existing workspace audit and retain the history; downgrade refuses to discard populated records.

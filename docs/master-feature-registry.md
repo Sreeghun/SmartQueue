@@ -169,3 +169,5 @@ Professional credential verification remains partial: a gated local owner can at
 Professional credential verification remains partial. Gated local synthetic intake, evidence and independent reviewer decisions are implemented, including owner result retrieval. Real credentials, production policy and public verification remain open.
 
 Scheduling: single-booking and reschedule acceptance now require a JSON boolean for explicit finish-by risk consent. Existing deadline estimation and remaining broader acceptance are unchanged.
+
+Scheduling acceptance: verified single-customer finish-by estimate, consent reset after deadline change, and exactly one persisted booking in real Chrome, local API and disposable PostgreSQL. This does not cover native or production acceptance.

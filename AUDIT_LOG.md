@@ -318,3 +318,5 @@ Real Chrome/API/PostgreSQL reassignment passed: a first customer declined, openi
 - Synthetic professional decisions (0053): disposable PostgreSQL migration round trip, drift check, five focused tests, Ruff and targeted mypy passed. Chrome: four opt-in fixture tests passed, covering the owner result, manager denial, access-loss clearing and reviewer rejection. Production Chrome 404, strict web lint and build passed. The first owner fixture run failed because a duplicate field replaced the reference with null; the corrected rerun passed without changing the application validation. No production credential processing, public badge or deployment.
 
 Finish-by consent: 17 PostgreSQL tests passed with Asia/Kolkata database session timezone, covering booking, customer reschedule, timestamp round trips and staff proposals. Ruff and targeted mypy passed. No schema, UI or production changes.
+
+Finish-by end-to-end: 1 headed Chrome test passed with actual API and fresh disposable PostgreSQL; Alembic drift check passed. Browser in Asia/Kolkata, database in UTC. No application behavior, migration, dependencies or production data changed.

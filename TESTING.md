@@ -4,7 +4,7 @@
 
 With a migrated disposable `smartqueue_test` database configured, run `python -m pytest -q tests/test_appointment_check_in.py tests/test_ticket_reference.py tests/test_customer_reschedule.py tests/test_reschedule_proposals.py tests/test_web_session_policy.py tests/test_security_headers.py` from `backend`. Use PostgreSQL's UTC session timezone for the existing scheduling tests that compare serialized timestamps.
 
-Build the web client, then run `scripts/verify-actual-shift.ps1 -Python <backend-python> -Scenario AppointmentCheckIn` from the repository root with the test database configured. Chrome forwards browser requests to the isolated HTTP API, independently decodes the rendered QR, and verifies that confirmation changes the database-backed booking exactly once.
+Build the web client, then run `scripts/verify-actual-shift.ps1 -Python <backend-python> -Scenario AppointmentCheckIn` from the repository root with the test database configured. Chrome forwards browser requests to the isolated HTTP API, independently decodes the rendered QR, and verifies that the reception Start appointment action transitions the real booking to serving exactly once. PostgreSQL regression also covers early arrival, unresolved earlier work, role and tenant checks, and concurrent attempts.
 
 ## General test coverage
 

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app import schedule_api
 from app.main import app
-from app.models import ScheduleBooking, WorkspaceAudit
+from app.models import ScheduleBooking, ScheduleEvent, WorkspaceAudit
 from test_customer_reschedule import book, key, slot
 from test_schedule_api import login, schedule_client as schedule_fixture, setup
 
@@ -142,3 +142,64 @@ def test_future_appointment_cannot_issue_code(schedule_client: TestClient) -> No
     customer = login(c)
     booking = book(c, customer, slot(c, staff, ids, datetime.now(UTC) + timedelta(days=1)))
     assert c.post(f"{SCHEDULE}/bookings/{booking['id']}/check-in-code", headers=customer).status_code == 409
+
+
+def test_qr_start_preserves_early_and_busy_bookings_then_starts_exactly_once(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, ids, customer, booking, path = appointment(c)
+    receptionist = staff_session(c, owner, "receptionist")
+    counter = staff_session(c, owner, "counter_staff")
+    foreign_owner, _ = setup(c)
+    start = datetime.fromisoformat(booking["slot"]["starts_at"])
+    earlier = book(c, login(c), slot(c, owner, ids, start - timedelta(minutes=45)))
+    manual = f"{SCHEDULE}/reception-bookings/{booking['id']}"
+    early_payload = {"code": issue(c, customer, path)["code"], "start_service": True}
+    too_early = c.post(REDEEM, headers=receptionist, json=early_payload)
+    assert too_early.status_code == 409
+    assert c.post(f"{REDEEM}/preview", headers=receptionist, json={"code": early_payload["code"]}).status_code == 200
+    assert c.get(f"{SCHEDULE}/bookings", headers=customer).json()[0]["status"] == "confirmed"
+
+    class AtStart(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return start.astimezone(tz) if tz is not None else start.replace(tzinfo=None)
+
+    monkeypatch.setattr(schedule_api, "datetime", AtStart)
+    payload = {"code": issue(c, customer, path)["code"], "start_service": True}
+    assert c.post(REDEEM, headers=foreign_owner, json=payload).status_code == 409
+    assert c.post(REDEEM, headers=counter, json=payload).status_code == 403
+    assert c.post(REDEEM, headers=receptionist, json=payload | {"start_service": "true"}).status_code == 422
+    assert c.patch(manual, headers=receptionist,
+                   json={"action": "start", "expected_version": booking["version"]}).status_code == 409
+    blocked = c.post(REDEEM, headers=receptionist, json=payload)
+    assert blocked.status_code == 409
+    assert "earlier appointment" in blocked.text
+    assert c.get(f"{SCHEDULE}/bookings", headers=customer).json()[0]["status"] == "confirmed"
+    assert c.patch(f"{SCHEDULE}/reception-bookings/{earlier['id']}", headers=receptionist,
+                   json={"action": "cancel", "expected_version": earlier["version"]}).status_code == 200
+
+    def redeem(_: int) -> int:
+        response = c.post(REDEEM, headers=receptionist, json=payload)
+        if response.status_code == 200:
+            updated = response.json()
+            assert (updated["status"], updated["version"]) == ("serving", booking["version"] + 1)
+            assert datetime.fromisoformat(updated["actual_start"]) == start
+        return response.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(redeem, range(2))) == [200, 409]
+    with Session(app.state.engine) as db:
+        booking_id = UUID(booking["id"])
+        row = db.get(ScheduleBooking, booking_id)
+        assert row is not None and row.check_in_digest is None and row.status == "serving"
+        assert row.expected_end == start + timedelta(minutes=booking["slot"]["duration_min"])
+        assert list(db.scalars(select(ScheduleEvent.action).where(
+            ScheduleEvent.booking_id == booking_id, ScheduleEvent.action == "start",
+        ))) == ["start"]
+        events = list(db.scalars(select(WorkspaceAudit).where(
+            WorkspaceAudit.tenant_id == UUID(owner["X-Tenant-ID"]),
+            WorkspaceAudit.action == "appointment_qr_started",
+        )))
+        assert len(events) == 1

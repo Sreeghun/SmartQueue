@@ -7,9 +7,9 @@ const origin={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 
 test.use({trace:'off'});
 
-test('customer QR decodes to a reception code and checks in through the real API once',async({browser,playwright,baseURL})=>{
+test('customer QR decodes to a reception code and starts the appointment through the real API once',async({browser,playwright,baseURL})=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
-  test.setTimeout(60000);
+  test.setTimeout(90000);
   const contexts=[];
   const clients=[];
   async function call(api,path,method='GET',headers={},data,expected=200){
@@ -55,7 +55,7 @@ test('customer QR decodes to a reception code and checks in through the real API
     const service=await call(owner.api,'/services','POST',scoped,{name:'Synthetic visit',duration_min:30,capacity:1},201);
     const professional=await call(owner.api,'/schedule/professionals','POST',scoped,{name:'Maple Stylist',specialty:'Visits'},201);
     const slot=await call(owner.api,'/schedule/slots','POST',scoped,{service_id:service.id,professional_id:professional.id,
-      starts_at:new Date(Date.now()+3600000).toISOString(),allocation:'appointment',published:true,buffer_min:0},201);
+      starts_at:new Date(Date.now()+22000).toISOString(),allocation:'appointment',published:true,buffer_min:0},201);
     const booking=await call(customer.api,'/schedule/bookings','POST',{...customer.auth,'Idempotency-Key':randomUUID()},
       {slot_id:slot.id},201);
     const bookingStatus=async()=>(await call(customer.api,'/schedule/bookings','GET',customer.auth))
@@ -87,14 +87,21 @@ test('customer QR decodes to a reception code and checks in through the real API
     const field=reception.getByRole('textbox',{name:'Scan or paste the appointment code'});
     await field.fill(scanned);
     await field.press('Enter');
-    const confirm=reception.getByRole('button',{name:'Confirm check-in'});
+    const confirm=reception.getByRole('button',{name:'Start appointment',exact:true});
     await expect(confirm).toBeVisible();
     expect(await bookingStatus()).toBe('confirmed');
+    await expect(reception.getByRole('button',{name:'Check in only'})).toBeVisible();
+    await expect.poll(()=>Date.now(),{timeout:30000,intervals:[250,500,1000]}).toBeGreaterThanOrEqual(Date.parse(slot.starts_at));
     await confirm.click();
-    await expect(reception.getByRole('status').filter({hasText:'checked in.'})).toBeVisible();
-    expect(await bookingStatus()).toBe('checked_in');
+    await expect(reception.getByRole('status').filter({hasText:'appointment started.'})).toBeVisible();
+    expect(await bookingStatus()).toBe('serving');
+    if(process.env.SMARTQUEUE_QR_START_RESULT_SCREENSHOT){
+      await reception.getByRole('heading',{name:'Appointment QR at reception'}).locator('..').screenshot({
+        path:process.env.SMARTQUEUE_QR_START_RESULT_SCREENSHOT,animations:'disabled',
+      });
+    }
     await field.fill(scanned);
-    await reception.getByRole('button',{name:'Review check-in'}).click();
+    await reception.getByRole('button',{name:'Review appointment'}).click();
     await expect(reception.getByRole('alert').filter({hasText:'Appointment code unavailable'})).toBeVisible();
   }finally{
     await Promise.all(contexts.map(context=>context.close()));

@@ -436,3 +436,9 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 - Three disposable PostgreSQL/API checks passed: isolated review, duplicate filing, no effect before a decision, stale version safeguards, and regression coverage for independent moderation and public filtering. Migration 0061 round trip and drift, Ruff and mypy passed.
 - Strict web lint and the production build passed. Two headed Chrome fixtures verified owner filing and independent review, with explicit confirmation.
 - Test-only gate is unchanged. No customer identifiers, messages, production migration, push or deployment.
+
+
+### Start an appointment from its reception QR
+- Sixteen focused disposable PostgreSQL cases passed across appointment QR, queue policy and scheduling, including early/busy guards, role and tenant scope, a single winning redemption, code invalidation and audit.
+- A headed Chrome production-build scenario independently decoded the customer QR, reviewed the selected visit, confirmed Start appointment, and verified serving plus refusal on reuse. Ruff, mypy, strict web lint and Next production build/types passed.
+- No schema change, production or development database writes, physical scanner claim, or deployment.

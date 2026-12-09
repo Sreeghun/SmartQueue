@@ -254,6 +254,10 @@ class AppointmentCheckInCode(ApiSchema):
                                            pattern=r"^Appointment [A-Za-z0-9_-]{43}$")]
 
 
+class AppointmentCheckInRedemption(AppointmentCheckInCode):
+    start_service: bool = Field(default=False, strict=True)
+
+
 class AppointmentCheckInCredential(AppointmentCheckInCode):
     expires_at: UtcTimestamp
 
@@ -1880,7 +1884,12 @@ def install_schedule_routes(app: FastAPI) -> None:
             if appointment_qr:
                 audit(db, selected_tenant, user_id, "appointment_qr_checked_in", b.id,
                       {"version": b.version + 1})
-        elif action == "start" and b.status == "checked_in" and now >= slot.starts_at:
+        elif action == "start" and (b.status == "checked_in" or (appointment_qr and b.status == "confirmed")):
+            if now < slot.starts_at:
+                if appointment_qr:
+                    raise error(409, "APPOINTMENT_TOO_EARLY",
+                                "The appointment time has not arrived. You can check the customer in instead.")
+                raise error(409, "INVALID_TRANSITION", "This action is not currently allowed.")
             earlier = db.scalar(select(exists().where(ScheduleBooking.slot_id == ScheduleSlot.id,
                 ScheduleSlot.tenant_id == selected_tenant, ScheduleSlot.professional_id == slot.professional_id,
                 ScheduleBooking.id != b.id, ScheduleBooking.status.in_(ACTIVE),
@@ -1898,6 +1907,9 @@ def install_schedule_routes(app: FastAPI) -> None:
             protect_counter_appointments(now + timedelta(minutes=slot.duration_min + slot.buffer_min))
             b.status, b.actual_start = "serving", now
             b.expected_end = now + timedelta(minutes=slot.duration_min)
+            if appointment_qr:
+                audit(db, selected_tenant, user_id, "appointment_qr_started", b.id,
+                      {"version": b.version + 1})
         elif action == "extend" and b.status == "serving" and payload.remaining_min is not None:
             protect_counter_appointments(now + timedelta(minutes=payload.remaining_min + slot.buffer_min))
             b.expected_end = now + timedelta(minutes=payload.remaining_min)
@@ -2018,10 +2030,11 @@ def install_schedule_routes(app: FastAPI) -> None:
                                          starts_at=slot.starts_at, timezone=tenant.timezone)
 
     @app.post("/api/v1/schedule/appointment-check-in", responses=SERVICE_ERRORS)
-    def redeem_check_in(payload: AppointmentCheckInCode, request: Request, user_id: Principal,
+    def redeem_check_in(payload: AppointmentCheckInRedemption, request: Request, user_id: Principal,
                         db: Database, tenant_id: TenantSelector) -> BookingView:
         booking, _, _ = resolve_check_in(payload, request, user_id, db, tenant_id)
-        return update_booking(booking.id, BookingAction(action="check_in", expected_version=booking.version),
+        return update_booking(booking.id, BookingAction(action="start" if payload.start_service else "check_in",
+                                                        expected_version=booking.version),
                               user_id, db, tenant_id, appointment_qr=True)
 
     @app.get("/api/v1/schedule/queue", responses=SERVICE_ERRORS)

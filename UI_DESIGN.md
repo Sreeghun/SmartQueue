@@ -61,7 +61,7 @@ When the selected day has more than one location choice, the customer availabili
 
 ## Appointment QR check-in
 
-My bookings offers a five-minute QR and selectable text code for the current business day. In Business Workspace → Reception, staff scan into the code field or paste the text, review the appointment reference, service and time, and confirm. Reservations still offers manual check-in.
+My bookings offers a five-minute QR and selectable text code for the current business day. In Business Workspace → Reception, staff scan into the code field or paste the text and review the appointment reference, service and time. Start appointment begins service when the scheduling checks allow it; Check in only handles early arrivals or a busy professional. Reservations still offers manual check-in.
 
 ## Group appointments
 

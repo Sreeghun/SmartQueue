@@ -197,3 +197,7 @@ Show active private offers at the top of signed-in Explore. Refresh only while t
 
 ### Separate rating disputes from visibility decisions
 Businesses can report a numeric rating, but cannot hide it by reporting. Independent test reviewers can dismiss or hide the current version. If the author changes the rating, an older report may be closed but cannot hide the revised rating. No free text or customer-identifying data is returned. Production access and notification are not enabled.
+
+
+### Explicit reception start after a QR scan
+Scanning only identifies the appointment. Authorized reception staff can explicitly start it if the booking is due and the professional has no blocking work, or record arrival without starting. Start uses the existing scheduling checks and commits service state, QR consumption and audit atomically. A failed start does not consume the QR. Keep the existing five-minute date-scoped credentials; issuing a QR at booking for future visits needs a separate credential lifecycle change.

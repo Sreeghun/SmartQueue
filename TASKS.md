@@ -351,3 +351,8 @@ Verification: 51 mobile unit tests and two mobile-sized Chrome fixtures passed, 
 ## Phase 1: Test-only rating disputes
 Business Profile supports structured reports and report status. The independent rating moderator can review and resolve those reports; reporting does not affect the public score. The workflow uses the existing local test-only gate. Production activation and external notifications remain open.
 Verification: three PostgreSQL/API tests, two headed Chrome fixtures, strict web lint/build, Ruff/mypy and migration checks passed.
+
+
+## Phase 1: Start an appointment from its reception QR
+Reception can scan or paste the customer QR, review the appointment, and start service in one confirmed operation. Existing check-in-only stays available for early arrivals. The short-lived code policy is unchanged; issuing a durable QR at booking confirmation for future visits and physical reception scanner acceptance remain open.
+Verification: 16 focused QR, queue policy and scheduling PostgreSQL tests passed. One headed Chrome test using the real local API/PostgreSQL verified start and rejected reuse. Ruff, mypy, strict web lint and production build/types passed. No schema change.

@@ -322,3 +322,5 @@ Finish-by consent: 17 PostgreSQL tests passed with Asia/Kolkata database session
 Finish-by end-to-end: 1 headed Chrome test passed with actual API and fresh disposable PostgreSQL; Alembic drift check passed. Browser in Asia/Kolkata, database in UTC. No application behavior, migration, dependencies or production data changed.
 
 Mobile finish-by consent review: all 45 mobile unit tests, strict ESLint and TypeScript passed. Verified the displayed estimate and attendee scope with a model test. Android/iOS device behavior was not tested.
+
+Fresh disposable database standard regression: 268 passed, 33 skipped. Chrome initial: 72 passed, 43 skipped, 1 test timeout between observing the proposal dialog and checking its detached button. Corrected test: 10 focused passed, followed by 6 passed expiry repeats. No application, authorization, schema or deployment changes.

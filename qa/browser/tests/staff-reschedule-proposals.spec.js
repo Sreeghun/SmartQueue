@@ -177,7 +177,7 @@ for(const scenario of ["success","retry","stale-version","foreign-row","unavaila
     if(scenario==="expired"){
       await page.clock.fastForward(61_000);
       // Polling may close a stale dialog; otherwise it must disable the send.
-      await expect.poll(async()=>!(await dialog.isVisible())||await send.isDisabled()).toBe(true);
+      await expect(send.and(page.locator("button:enabled"))).toHaveCount(0);
       expect(writes).toEqual([]);return;
     }
     if(scenario==="unavailable-on-send"){

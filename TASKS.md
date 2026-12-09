@@ -275,3 +275,5 @@ Finish-by consent validation is aligned across booking, reception and customer r
 Verified customer finish-by risk in real Chrome/API/PostgreSQL: a 30-minute service plus 10-minute buffer stayed unbooked until the customer reconfirmed explicit consent after editing the deadline; only one reservation persisted.
 
 Mobile single-booking review now clears stale deadline acceptance when the displayed estimate or attendee changes. A synchronous submit guard blocks duplicate local actions. The backend remains authoritative; physical device acceptance remains open.
+
+The combined regression found one flaky staff recovery expiry assertion. Fixed the browser test without changing the zero-write requirement. Dedicated media/MFA, opt-in Chrome, physical mobile and production acceptance remain distinct from the standard pass.

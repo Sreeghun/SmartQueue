@@ -134,3 +134,5 @@ original private directory identities before unlinking; a completion timestamp
 is written only after both directories have been synchronized. No image bytes,
 absolute paths, approval state, or retained quota totals are changed by migration.
 Downgrade refuses to discard existing intents or completion receipts.
+
+Revision `0050_waitlist_reoffer_opt_in` adds `appointment_offers.auto_reoffer`, non-null and defaulting to false for prior and new offers. The replacement has no opt-in and cannot authorize another replacement. This stores the decision on the original offer; it neither backfills jobs nor changes bookings.

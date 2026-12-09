@@ -297,3 +297,5 @@ Real Chrome/API/PostgreSQL reassignment passed: a first customer declined, openi
 
 
 - Phase 1 waitlist: shared the existing manual issue path with a guarded internal reoffer transaction. Targeted Ruff and 11 PostgreSQL offer, booking, FIFO and preview checks passed on a newly migrated local test database; the server was stopped. No deployment, background runner, outbound communication or development database changes.
+
+- Phase 1 waitlist opt-in: applied 0050, verified existing synthetic offers defaulted off, downgraded and upgraded again, checked Alembic drift, and ran Ruff, targeted mypy and 12 PostgreSQL tests. Only the disposable loopback database was used and stopped after testing. No integration deployment or customer contact.

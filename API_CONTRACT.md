@@ -201,3 +201,5 @@ Owner-only `GET` on the same test purge path reports `ready`, `pending`, or
 
 
 The existing staff issuance POST may return `409 WAITLIST_ELIGIBILITY_CHANGED` if the next eligible entry changes while the transaction acquires its customer lock. Refresh eligibility and retry. No hold is issued for that attempt. The internal replacement transaction does not add a public API.
+
+The staff issuance POST accepts an optional strict boolean `auto_reoffer` (default `false`). Only an owner or manager can set `true`. The request's idempotency key binds the requested slot and opt-in. The authorization applies to one replacement after decline or expiry, by the same still-authorized issuer; it does not run when an offer is revoked. Customer receipts are unchanged. A periodic runner is not enabled by this change.

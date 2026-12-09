@@ -222,7 +222,7 @@ def test_staff_offer_status_is_private_read_only_and_uses_server_time(
     assert c.get(path, headers=owner).json() == {"status": "accepted"}
 
 
-@pytest.mark.parametrize("outcome", ["declined", "expired", "revoked"])
+@pytest.mark.parametrize("outcome", ["declined", "expired", "revoked", "unopted"])
 def test_worker_reoffer_is_scoped_and_replay_safe(
     schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch, outcome: str,
 ) -> None:
@@ -230,13 +230,24 @@ def test_worker_reoffer_is_scoped_and_replay_safe(
     owner, ids = setup(c, timezone="UTC")
     foreign, _ = setup(c, timezone="UTC")
     reception = _member(c, owner, "receptionist")
+    manager = _member(c, owner, "manager")
     first, second, third = (login(c) for _ in range(3))
     start = datetime.now(UTC) + timedelta(days=1)
     slot = _slot(c, owner, ids, start)
     for customer in (first, second, third):
         _join(c, customer, ids, start)
-    issued = _issue(c, owner, slot)
+    key = uuid4().hex
+    opts = {"slot_id": slot, "auto_reoffer": True}
+    assert c.post(STAFF, headers=reception | {"Idempotency-Key": key}, json=opts).status_code == 403
+    assert c.post(STAFF, headers=owner | {"Idempotency-Key": key},
+                  json=opts | {"auto_reoffer": "true"}).status_code == 422
+    request = {"slot_id": slot} if outcome == "unopted" else opts
+    issued = c.post(STAFF, headers=owner | {"Idempotency-Key": key}, json=request)
     assert issued.status_code == 201, issued.text
+    assert c.post(STAFF, headers=owner | {"Idempotency-Key": key}, json=request).json() == issued.json()
+    conflict = c.post(STAFF, headers=owner | {"Idempotency-Key": key},
+                      json=opts | {"auto_reoffer": outcome == "unopted"})
+    assert conflict.status_code == 409 and conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
     offer = issued.json()
     prior_id = UUID(offer["id"])
 
@@ -257,7 +268,7 @@ def test_worker_reoffer_is_scoped_and_replay_safe(
         def now(cls, tz=None):
             return datetime.fromisoformat(offer["expires_at"]).astimezone(tz)
 
-    if outcome == "declined":
+    if outcome in {"declined", "unopted"}:
         declined = c.patch(f"{OFFERS}/{prior_id}/decline", headers=first, json={"expected_version": 1})
         assert declined.status_code == 200, declined.text
     elif outcome == "expired":
@@ -268,9 +279,10 @@ def test_worker_reoffer_is_scoped_and_replay_safe(
             assert row is not None
             row.status = "revoked"
 
+    assert run(manager) is None
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = list(pool.map(run, [owner] * 3))
-    if outcome == "revoked":
+    if outcome in {"revoked", "unopted"}:
         assert results == [None] * 3
         assert c.get(OFFERS, headers=second).json() == {"items": []}
         return
@@ -279,6 +291,9 @@ def test_worker_reoffer_is_scoped_and_replay_safe(
     replacement, = c.get(OFFERS, headers=second).json()["items"]
     assert replacement["id"] == str(results[0])
     assert replacement["slot_id"] == slot and replacement["status"] == "offered"
+    with Session(c.app.state.engine) as db:
+        row = db.get(AppointmentOffer, UUID(replacement["id"]))
+        assert row is not None and row.auto_reoffer is False
     original, = c.get(OFFERS, headers=first).json()["items"]
     assert original["id"] == str(prior_id) and original["status"] == outcome
     assert c.get(OFFERS, headers=third).json() == {"items": []}

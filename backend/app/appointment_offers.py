@@ -20,13 +20,15 @@ from .schemas import ApiSchema
 from .staff_api import audit
 
 OFFER_MINUTES = 15
-ISSUING_ROLES = {"owner", "manager", "receptionist"}
+REOFFER_ROLES = {"owner", "manager"}
+ISSUING_ROLES = REOFFER_ROLES | {"receptionist"}
 OfferStatus = Literal["offered", "accepted", "declined", "revoked", "expired"]
 IssueKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
 
 
 class IssueOffer(ApiSchema):
     slot_id: UUID
+    auto_reoffer: bool = Field(default=False, strict=True)
 
 
 class DeclineOffer(ApiSchema):
@@ -162,7 +164,7 @@ def next_eligible_entry(db: Session, tenant_id: UUID, slot: ScheduleSlot, tenant
 
 
 def _stage_next_offer(db: Session, tenant: Tenant, slot: ScheduleSlot, service: Service,
-                      actor_id: UUID, request_digest: str) -> AppointmentOffer:
+                      actor_id: UUID, request_digest: str, *, auto_reoffer: bool = False) -> AppointmentOffer:
     """Stage an offer under the caller's tenant lock; only the caller commits."""
     from .main import ApiError
 
@@ -190,10 +192,11 @@ def _stage_next_offer(db: Session, tenant: Tenant, slot: ScheduleSlot, service: 
     ).values(status="expired", version=AppointmentOffer.version + 1))
     row = AppointmentOffer(id=uuid4(), tenant_id=tenant.id, slot_id=slot.id, service_id=service.id,
                            waitlist_id=candidate.id, customer_id=candidate.customer_id, created_by=actor_id,
-                           request_digest=request_digest, status="offered", version=1,
+                           request_digest=request_digest, status="offered", version=1, auto_reoffer=auto_reoffer,
                            created_at=now, expires_at=min(slot.starts_at, now + timedelta(minutes=OFFER_MINUTES)))
     db.add(row)
-    audit(db, tenant.id, actor_id, "appointment_offer_issued", row.id, {"slot_id": str(slot.id)})
+    audit(db, tenant.id, actor_id, "appointment_offer_issued", row.id,
+          {"slot_id": str(slot.id), "auto_reoffer": auto_reoffer})
     return row
 
 
@@ -201,16 +204,16 @@ def stage_appointment_reoffer(db: Session, tenant_id: UUID, actor_id: UUID,
                               prior_id: UUID) -> UUID | None:
     """One authorized worker attempt in a fresh transaction; no booking or delivery.
 
-    The caller must supply the actor and predecessor from an authorized job.
+    Only the currently authorized issuer of an opted-in predecessor can run it.
     This does not enqueue jobs and is not exposed through HTTP.
     """
     from .main import ApiError, service_role
 
-    if service_role(db, tenant_id, actor_id, lock=True) not in {"owner", "manager"}:
+    if service_role(db, tenant_id, actor_id, lock=True) not in REOFFER_ROLES:
         raise ApiError(403, "PERMISSION_DENIED", "Only appointment managers may authorize automatic reoffers.")
     prior = db.scalar(select(AppointmentOffer).where(
         AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.id == prior_id))
-    if prior is None:
+    if prior is None or not prior.auto_reoffer or prior.created_by != actor_id:
         return None
     digest = hashlib.sha256(b"winterfell:appointment-auto-reoffer:v1:" + prior.id.bytes).hexdigest()
     existing = db.scalar(select(AppointmentOffer.id).where(
@@ -275,14 +278,18 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
     @app.post(PATH + "/staff/offers", status_code=201, responses=SERVICE_ERRORS)
     def issue_appointment_offer(payload: IssueOffer, key: IssueKey, user_id: Principal,
                                 db: Database, tenant_id: TenantSelector) -> OfferView:
-        if service_role(db, tenant_id, user_id, lock=True) not in ISSUING_ROLES:
+        role = service_role(db, tenant_id, user_id, lock=True)
+        if role not in ISSUING_ROLES:
             raise ApiError(403, "PERMISSION_DENIED", "Only appointment staff may issue an offer.")
+        if payload.auto_reoffer and role not in REOFFER_ROLES:
+            raise ApiError(403, "PERMISSION_DENIED", "Only appointment managers may authorize automatic reoffers.")
         # Bound to the issuing actor and tenant, without storing the raw header.
         request_digest = hashlib.sha256(b"winterfell:appointment-offer:v1:" + key.encode()).hexdigest()
         previous = db.scalar(select(AppointmentOffer).where(AppointmentOffer.tenant_id == tenant_id,
             AppointmentOffer.created_by == user_id, AppointmentOffer.request_digest == request_digest))
-        if previous is not None and previous.slot_id != payload.slot_id:
-            raise ApiError(409, "IDEMPOTENCY_CONFLICT", "This request key was already used for a different slot.")
+        if previous is not None and (previous.slot_id != payload.slot_id
+                                     or previous.auto_reoffer != payload.auto_reoffer):
+            raise ApiError(409, "IDEMPOTENCY_CONFLICT", "This request key was already used for a different offer.")
         slot = slot_for(db, tenant_id, payload.slot_id)
         tenant = db.get(Tenant, tenant_id)
         service = db.scalar(select(Service).where(Service.tenant_id == tenant_id, Service.id == slot.service_id))
@@ -291,7 +298,8 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
         now = datetime.now(UTC)
         if previous is not None:
             return offer_view(db, previous, slot, tenant, service, now)
-        row = _stage_next_offer(db, tenant, slot, service, user_id, request_digest)
+        row = _stage_next_offer(db, tenant, slot, service, user_id, request_digest,
+                                auto_reoffer=payload.auto_reoffer)
         result = offer_view(db, row, slot, tenant, service, now)
         db.commit()
         return result

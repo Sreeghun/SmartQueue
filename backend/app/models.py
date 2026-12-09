@@ -212,6 +212,7 @@ class AppointmentOffer(CreatedAt, Base):
     version: Mapped[int] = mapped_column(server_default="1")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     booking_id: Mapped[UUID | None] = mapped_column()
+    auto_reoffer: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class Professional(CreatedAt, Base):

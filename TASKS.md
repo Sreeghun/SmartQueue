@@ -243,3 +243,7 @@ Real Chrome/API/PostgreSQL reassignment passed: a first customer declined, openi
 
 ### Automatic waitlist reoffer groundwork
 The internal transaction can stage one replacement hold following a decline or expiry. It rechecks manager authority, slot availability and FIFO eligibility and deduplicates concurrent attempts by predecessor. Eleven focused PostgreSQL tests passed. No runner, tenant opt-in or automatic customer delivery is connected yet.
+
+
+### Waitlist reoffer opt-in
+Owners and managers may explicitly opt in when issuing an offer; existing and manually issued offers default off. A replacement cannot chain further. Verified the migration round trip and schema drift, plus 12 focused PostgreSQL tests. Background triggering and staff-facing controls remain open.

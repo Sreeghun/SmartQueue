@@ -150,3 +150,5 @@ Staff can review the same slot after a server-confirmed closed offer, with fresh
 
 
 Automatic waitlist reallocation is partial: the internal one-off replacement transaction is implemented and verified on PostgreSQL, including concurrent replay, tenant scoping, decline, expiry and revocation. Tenant opt-in and a background trigger are still open; no automatic delivery or booking occurs.
+
+One-time, manager-authorized reoffer opt-in is persisted and defaults off. PostgreSQL verifies older offers are unchanged, only the original authorized issuer may run a replacement and concurrent replays do not create multiple holds. Scheduler and staff UI remain pending.

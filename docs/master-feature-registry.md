@@ -140,3 +140,7 @@ models emit UTC ISO timestamps consistently, while window selection and displaye
 timezone remain business-local. New PostgreSQL regression coverage verifies a
 read-only reception QR preview and stable booking/proposal deadlines and replay.
 This is not a full audit of all API timestamps.
+
+
+### Staff offer receipt status (`00f12a0`)
+Business Workspace shows server-confirmed status for the issued receipt, with scoped manual refresh and bounded visible polling. No automatic reoffer, notification, booking change or customer details. The local Chrome/API/PostgreSQL acceptance flow passed; automatic offer reallocation remains open.

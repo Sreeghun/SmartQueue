@@ -227,3 +227,8 @@ the normalized response does not move appointments or change consent.
 ## Phase 1: Staff waitlist hold receipt
 - Completed: Business Workspace switches an issued receipt to "Hold deadline passed" when its deadline arrives, including after a background tab resumes. This is not a claim that the offer expired; the customer may have accepted. Staff are directed to reload availability.
 - Verified on Windows: production web build with TypeScript, web lint, 42 web unit tests and 2 synthetic Chrome regressions. No API, database, booking policy or automatic offer changes. Live offer status and automated reallocation remain outside this increment.
+
+
+## Phase 1: Integrated staff waitlist offer status
+- Fast-forwarded the laptop development branch to `00f12a0`. Staff can refresh an existing receipt and see the server-confirmed outcome without exposing customer data or changing bookings.
+- Integrated checks: production Next.js build and TypeScript, 42 web unit tests, 8 focused tests on a fresh local PostgreSQL test database, and the actual appointment-offer Chrome flow passed. Automatic reoffers and phase-wide acceptance remain open.

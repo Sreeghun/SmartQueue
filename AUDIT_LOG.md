@@ -281,3 +281,9 @@ No production or laptop migration, frontend change, or performance tuning.
   PostgreSQL. Staff issued a hold, the customer explicitly booked it, and staff
   refreshed the receipt to see accepted. Full backend and browser regression,
   separate session/receipt/view race scenarios, and hosted CI remain open.
+
+
+### Staff offer status integration
+- Reviewed the Codex change and fast-forwarded only `development/scheduling-increment` from `4f096b3` to `00f12a0`; the four pre-existing untracked paths stayed unchanged.
+- On the authoritative checkout, `npm --prefix apps/web run build` and `npm --prefix apps/web test` passed (42). Eight focused appointment-offer PostgreSQL tests passed on a fresh loopback test cluster, followed by `verify-actual-shift.ps1 -Scenario AppointmentOffers` in Chrome. Test PostgreSQL was stopped. No push, release, or development database changes.
+- Two additional integrated Chrome fixture checks passed, including uncertain status, tenant switching and terminal polling. Optional fixture screenshot contains only synthetic data.

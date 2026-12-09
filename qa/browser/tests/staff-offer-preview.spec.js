@@ -32,7 +32,7 @@ test('staff previews eligibility without a hold and issuance rechecks stale avai
   expect(posts).toBe(0);await issue.click();await expect(panel.getByRole('alert')).toContainText('no longer available');expect(posts).toBe(1);
 });
 
-test('synthetic staff receipt confirms status, handles failure and stops checking terminal offers',async({page})=>{
+test('synthetic staff receipt confirms status, handles failure and stops checking terminal offers',async({page},testInfo)=>{
   const now=new Date('2032-02-04T10:00:00Z');
   const deadline=new Date('2032-02-04T10:15:00Z');
   await page.clock.install({time:now});
@@ -103,6 +103,9 @@ test('synthetic staff receipt confirms status, handles failure and stops checkin
   outcome='accepted';
   await panel.getByRole('button',{name:'Refresh offer status',exact:true}).click();
   await expect(panel.getByText('Offer status: accepted.',{exact:true})).toBeVisible();
+  if(process.env.SMARTQUEUE_OFFER_RECEIPT_SCREENSHOT){
+    await panel.screenshot({path:testInfo.outputPath('waitlist-offer-accepted.png'),animations:'disabled'});
+  }
   await page.clock.fastForward(30_000);
   expect(statusChecks).toBe(4);
 

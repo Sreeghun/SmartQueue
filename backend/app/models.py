@@ -651,6 +651,21 @@ class BusinessMedia(CreatedAt, Base):
     source_sha256: Mapped[str | None] = mapped_column(String(64))
 
 
+class BusinessTestMediaPurge(Base):
+    __tablename__ = "business_test_media_purges"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "media_id"], ["business_media.tenant_id", "business_media.id"],
+            name="fk_test_media_purge_original",
+        ),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    media_id: Mapped[UUID] = mapped_column(primary_key=True)
+    source_root: Mapped[str] = mapped_column(String(90))
+    output_root: Mapped[str] = mapped_column(String(90))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class BusinessMediaRate(Base):
     __tablename__ = "business_media_rate"
     __table_args__ = (

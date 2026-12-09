@@ -128,3 +128,9 @@ Revision `0045_test_business_decisions` adds a separate fixture-only decision ta
 Revision `0046_test_business_evidence` adds a separate fixture-only, one-per-request evidence table holding the synthetic bounded reference, submitting user and server timestamp. The database enforces the reference format and request/user foreign keys. Tenant locking serializes evidence submission with review decisions. The table is not used for public discovery or production approvals.
 
 Revision `0047_walk_in_rejoin_policy` adds an optional per-tenant policy with a bounded window and optimistic version, plus `live_queue_tokens.skipped_at` for future misses. A legacy missing timestamp stays null; a configured limited window never fabricates an elapsed-time estimate. No token numbers, wait positions or bookings are rewritten.
+
+Migration 0049 adds tenant/media-bound test purge receipts. The intent binds the
+original private directory identities before unlinking; a completion timestamp
+is written only after both directories have been synchronized. No image bytes,
+absolute paths, approval state, or retained quota totals are changed by migration.
+Downgrade refuses to discard existing intents or completion receipts.

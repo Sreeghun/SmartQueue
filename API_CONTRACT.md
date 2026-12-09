@@ -184,3 +184,10 @@ and `GET /api/v1/businesses/{business_id}/test-gallery/{media_id}` are UUID-base
 aliases for the existing slug gallery. They share the same bounded, approval-bound
 read policy, active-tenant predicate, and no-store response policy. They are not
 included in the generated public application contract.
+
+Withdrawn-photo purge (local test only): owner-authorized
+`POST /api/v1/business-media/{media_id}/test-purge` requires exactly JSON
+`{"confirmed":true}`. Returns the media ID and durable completion time; repeated
+successful requests return the same receipt. A withdrawn source and derivative
+can be removed only from private anchored POSIX storage on the opted-in loopback
+test database. Audit records, review references, and quota charges remain intact.

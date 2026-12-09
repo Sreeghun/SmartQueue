@@ -115,3 +115,10 @@ Test verification decisions are isolated from production business status and pub
 The gallery management interface is owner-only and enabled solely for the explicitly opted-in development UI on loopback. It builds a local draft and publishes through the existing server-verified, versioned replacement endpoint; it never serves raw bytes or treats private approval as a publication action. Removing a gallery item leaves its private media record intact.
 
 The local customer gallery uses the profile's canonical business UUID and only the existing sanitized public projection. It does not accept server-supplied image URLs or send session cookies. The short-lived display revalidates at refresh and clears on tab visibility changes. The optional loopback proxy forwards only public profile/availability/gallery routes and is disabled outside development.
+
+Withdrawn photo deletion starts as a synthetic POSIX/loopback test operation.
+Require explicit owner confirmation, preserve review/audit records, verify the
+exact object fingerprints, and record durable intent before unlink. A retry
+may accept already-absent recorded bytes on the same anchored directories only.
+Ambiguous storage remains conservatively charged; backups and production
+retention are outside this implementation.

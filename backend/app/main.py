@@ -599,6 +599,7 @@ def configure_schedule() -> None:
     from .media_cover_api import install_media_cover_routes
     from .media_gallery_api import install_test_gallery_routes
     from .media_intake_api import install_media_intake_routes
+    from .media_purge_api import install_test_purge_route
     from .media_review_api import install_private_media_review_routes
     from .privileged_mfa_enrollment_api import install_privileged_mfa_routes
     from .business_verification_api import install_business_verification_routes
@@ -622,6 +623,7 @@ def configure_schedule() -> None:
     install_private_media_review_routes(app)
     install_media_cover_routes(app)
     install_test_gallery_routes(app)
+    install_test_purge_route(app)
     install_privileged_mfa_routes(app)
     install_appointment_queue_policy_routes(app)
     install_branch_travel_routes(app)

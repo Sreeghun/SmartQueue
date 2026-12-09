@@ -215,3 +215,10 @@ Missed walk-in rejoin policy: 0047 migration upgrade/downgrade/re-upgrade and dr
 Owner test gallery controls: 42 web unit tests, web lint, typecheck and a production build passed. Browser fixtures passed five cover/gallery cases, including an explicit save, ordering, stale version handling without retry, removing a revoked image and denial of manager or disabled access. The repository's opt-in gallery command was separately smoke-tested. Disposable PostgreSQL gallery/cover/review/worker regression: 16 passed, one real ClamAV test skipped because the isolated scanner was not running. No combined browser/PostgreSQL, native phone, production serving or real-photo upload performed in this increment.
 
 Customer gallery on the loopback test profile: 12 Chromium fixtures passed after deferring the first request to avoid React development replay, and a separate Chromium run verified no gallery requests in a production build made with the flag set. A real loopback Chromium/Next/FastAPI/PostgreSQL flow rendered one published sanitized synthetic image and zero after private review revocation. Backend media regression: 16 passed, one real ClamAV skip; Ruff/mypy, five contract checks, TypeScript/lint, 42 web units and production build passed. No migration, real photos, native app test or deployment.
+
+Test-only withdrawn-photo purge: migration 0049 applied, rolled back while no
+purges existed, reapplied, and passed drift on disposable PostgreSQL. Media
+regression: 24 passed, one real ClamAV integration skip. Ruff/mypy passed.
+Coverage includes an interrupted unlink sequence, wrong-root retry refusal,
+symlink and digest rejection, concurrent duplicate requests, and owner and
+production flag denial. No real records were purged and no deployment occurred.

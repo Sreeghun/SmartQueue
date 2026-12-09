@@ -108,10 +108,15 @@ class TenantPage(ApiSchema):
     next_cursor: str | None
 
 
+MAX_SERVICE_PRICE_MINOR = 100_000_000
+ServicePriceMinor = Annotated[int, Field(ge=0, le=MAX_SERVICE_PRICE_MINOR, strict=True)]
+
+
 class CreateService(ApiSchema):
     name: str = Field(min_length=1, max_length=160)
     duration_min: int = Field(ge=1, le=2147483647, strict=True)
     capacity: int = Field(ge=1, le=2147483647, strict=True)
+    price_minor: ServicePriceMinor | None = None
 
     @field_validator("name", mode="before")
     @classmethod
@@ -127,6 +132,7 @@ class ServiceResponse(CreateService):
     active: bool
     mode: ServiceMode
     mode_version: int
+    price_version: int
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
 

@@ -167,3 +167,6 @@ Queue overrides are explicit, nonclinical, audited one-shot actions by owner/man
 For a first capacity intervention, prefer a single explicitly approved window over a persistent automatic rule. Re-evaluate queue need and available reserve inside the shared scheduling lock to prevent duplicates. Never repurpose appointment intervals.
 
 Enable the staff-revocation step-up experiment only on a literal loopback test database with separate synthetic keys and explicit test flags. Take the tenant write lock at the start of the step-up transaction, rather than upgrading a shared lock during removal. Do not enforce this experimental gate on real users until the browser workflow, production identity/recovery and rollout are ready.
+
+## Phase 1 discovery pricing
+Use an optional INR price in integer paise, consistent with India's initial scope. An unpriced service is not a zero-price service, and will not pass a user's budget filter. Publish the current price with the eligible slot only, not as a booking quote or payment total. Keep the version independent of service mode. Do not add payment processing, currency conversion, price estimates, or bookable-price snapshots here.

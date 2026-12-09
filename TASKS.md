@@ -299,3 +299,6 @@ Owner/manager can now add the earliest safe walk-in reserve in a confirmed worki
 Verified test-only mandatory TOTP step-up for staff revocation, including exactly one concurrent removal, counter cleanup, and rollback of both approval and removal on errors. Browser integration, other staff mutations, and production staff MFA remain open.
 
 Staff Access now opens an authenticator prompt only when the server requires it for removal. The UI clears the entered code immediately, sends an approval only to the exact scoped removal, and abandons the flow if staff leave before approval returns. Test-only enforcement remains separately configured and off in production.
+
+## Phase 1: Listed prices and web budget discovery
+Owners and managers can set or clear an informational INR service price in Business Workspace → Configuration. Customers can filter eligible published appointments by maximum service price and keep that filter while browsing dates. Existing bookings, capacity and payment behavior are unchanged. Verified against disposable PostgreSQL: migration 0056 round-trip and no drift, 22 targeted tests, Ruff and targeted mypy. Web: strict lint, 42 unit tests, production Webpack/TypeScript build and nine headed Chrome fixture tests. Real browser-to-API pricing acceptance, native price controls and deployment remain open.

@@ -99,6 +99,60 @@
               "default": false,
               "title": "One Per Business"
             }
+          },
+          {
+            "name": "service",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 80,
+                  "pattern": "^[^\\x00]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Service"
+            }
+          },
+          {
+            "name": "locality",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Locality"
+            }
+          },
+          {
+            "name": "max_price_minor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 100000000,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Price Minor"
+            }
           }
         ],
         "responses": {
@@ -109,7 +163,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/SlotView"
+                    "$ref": "#/components/schemas/CatalogSlotView"
                   },
                   "title": "Response Catalog Api V1 Schedule Catalog Get"
                 }
@@ -2595,6 +2649,131 @@
           }
         }
       }
+    },
+    "/api/v1/services/{service_id}/price": {
+      "patch": {
+        "summary": "Update Service Price",
+        "operationId": "update_service_price_api_v1_services__service_id__price_patch",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "service_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Service Id"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeServicePrice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2781,6 +2960,19 @@
             "maximum": 2147483647.0,
             "minimum": 1.0,
             "title": "Capacity"
+          },
+          "price_minor": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Minor"
           }
         },
         "additionalProperties": false,
@@ -3241,6 +3433,19 @@
             "minimum": 1.0,
             "title": "Capacity"
           },
+          "price_minor": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Minor"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -3249,6 +3454,23 @@
           "active": {
             "type": "boolean",
             "title": "Active"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "hybrid",
+              "appointment_only",
+              "queue_only"
+            ],
+            "title": "Mode"
+          },
+          "mode_version": {
+            "type": "integer",
+            "title": "Mode Version"
+          },
+          "price_version": {
+            "type": "integer",
+            "title": "Price Version"
           }
         },
         "additionalProperties": false,
@@ -3258,7 +3480,10 @@
           "duration_min",
           "capacity",
           "id",
-          "active"
+          "active",
+          "mode",
+          "mode_version",
+          "price_version"
         ],
         "title": "ServiceResponse"
       },
@@ -4069,6 +4294,190 @@
           "weekdays"
         ],
         "title": "ReviseRecurring"
+      },
+      "CatalogSlotView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Tenant Id"
+          },
+          "professional_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Professional Id"
+          },
+          "service_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Service Id"
+          },
+          "business": {
+            "type": "string",
+            "title": "Business"
+          },
+          "branch_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "professional": {
+            "type": "string",
+            "title": "Professional"
+          },
+          "specialty": {
+            "type": "string",
+            "title": "Specialty"
+          },
+          "service": {
+            "type": "string",
+            "title": "Service"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "duration_min": {
+            "type": "integer",
+            "title": "Duration Min"
+          },
+          "buffer_min": {
+            "type": "integer",
+            "title": "Buffer Min"
+          },
+          "allocation": {
+            "type": "string",
+            "title": "Allocation"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "published": {
+            "type": "boolean",
+            "title": "Published"
+          },
+          "estimated_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Estimated Start"
+          },
+          "estimated_finish": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Estimated Finish"
+          },
+          "upper_finish": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Upper Finish"
+          },
+          "price_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Minor"
+          },
+          "price_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "INR"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Currency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "tenant_id",
+          "professional_id",
+          "service_id",
+          "business",
+          "category",
+          "timezone",
+          "professional",
+          "specialty",
+          "service",
+          "starts_at",
+          "ends_at",
+          "duration_min",
+          "buffer_min",
+          "allocation",
+          "available",
+          "published",
+          "estimated_start",
+          "estimated_finish",
+          "upper_finish",
+          "price_minor",
+          "price_currency"
+        ],
+        "title": "CatalogSlotView"
+      },
+      "ChangeServicePrice": {
+        "properties": {
+          "price_minor": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Minor"
+          },
+          "expected_version": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "price_minor",
+          "expected_version"
+        ],
+        "title": "ChangeServicePrice"
       }
     },
     "securitySchemes": {

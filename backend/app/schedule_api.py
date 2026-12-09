@@ -29,7 +29,7 @@ from .models import (
     ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, ServiceCounter, Tenant,
 )
 from .recurring import NewRecurring, RecurringPolicy, RecurringView, ReviseRecurring, materialize
-from .schemas import ApiSchema, UtcTimestamp
+from .schemas import MAX_SERVICE_PRICE_MINOR, ApiSchema, UtcTimestamp
 from .scheduling import Forecast, ForecastItem, deadline_risk, forecast, generate_intervals, overlaps
 from .slot_assignment import SlotAssignment, assignment_active, occupied_slots, same_slot
 from .staff_api import audit
@@ -129,6 +129,11 @@ class SlotView(ApiSchema):
     estimated_start: UtcTimestamp
     estimated_finish: UtcTimestamp
     upper_finish: UtcTimestamp
+
+
+class CatalogSlotView(SlotView):
+    price_minor: int | None
+    price_currency: Literal["INR"] | None
 
 
 class IssueRescheduleProposal(ApiSchema):
@@ -434,7 +439,8 @@ def install_schedule_routes(app: FastAPI) -> None:
                 one_per_business: bool = False,
                 service: Annotated[str | None, Query(max_length=80, pattern=r"^[^\x00]*$")] = None,
                 locality: Annotated[str | None, Query(max_length=200, pattern=r"^[^\x00]*$")] = None,
-                ) -> list[SlotView]:
+                max_price_minor: Annotated[int | None, Query(ge=0, le=MAX_SERVICE_PRICE_MINOR)] = None,
+                ) -> list[CatalogSlotView]:
         now = datetime.now(UTC)
         query = (select(ScheduleSlot).join(Tenant, Tenant.id == ScheduleSlot.tenant_id)
                            .join(Service, Service.id == ScheduleSlot.service_id)
@@ -473,12 +479,20 @@ def install_schedule_routes(app: FastAPI) -> None:
                 BusinessProfile.tenant_id == ScheduleSlot.tenant_id,
                 BusinessProfile.locality.icontains(locality_name, autoescape=True),
             ))
+        if max_price_minor is not None:
+            query = query.where(Service.price_minor <= max_price_minor)
         if one_per_business:
             # PostgreSQL DISTINCT ON: earliest matching available interval for each business.
             ids = query.with_only_columns(ScheduleSlot.id, ScheduleSlot.tenant_id).distinct(
                 ScheduleSlot.tenant_id).order_by(ScheduleSlot.tenant_id, ScheduleSlot.starts_at, ScheduleSlot.id).subquery()
-            query = select(ScheduleSlot).join(ids, ScheduleSlot.id == ids.c.id)
-        return slot_views(db, list(db.scalars(query.order_by(ScheduleSlot.starts_at, ScheduleSlot.id).limit(limit))))
+            query = (select(ScheduleSlot).join(ids, ScheduleSlot.id == ids.c.id)
+                     .join(Service, Service.id == ScheduleSlot.service_id))
+        rows = db.execute(query.add_columns(Service.price_minor)
+                          .order_by(ScheduleSlot.starts_at, ScheduleSlot.id).limit(limit)).all()
+        prices = {row[0].id: row[1] for row in rows}
+        return [CatalogSlotView(**view.model_dump(), price_minor=prices[view.id],
+                                price_currency="INR" if prices[view.id] is not None else None)
+                for view in slot_views(db, [row[0] for row in rows])]
 
     def recurring_view(rule: RecurringSchedule) -> RecurringView:
         return RecurringView.model_validate({**rule.policy, "id": rule.id,

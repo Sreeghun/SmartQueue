@@ -14,12 +14,17 @@ from .models import (
     CounterAssignment, LiveQueueSession, Membership, Professional, ScheduleBooking, ScheduleSlot, Service, ServiceCounter,
 )
 from .schedule_api import RELEASED
-from .schemas import ApiSchema, ServiceMode, ServiceResponse
+from .schemas import ApiSchema, ServiceMode, ServicePriceMinor, ServiceResponse
 from .staff_api import audit
 
 
 class ChangeServiceMode(ApiSchema):
     mode: ServiceMode
+    expected_version: int = Field(ge=1, le=2147483647, strict=True)
+
+
+class ChangeServicePrice(ApiSchema):
+    price_minor: ServicePriceMinor | None
     expected_version: int = Field(ge=1, le=2147483647, strict=True)
 
 
@@ -49,6 +54,31 @@ def _has_counter(db: Session, service: Service) -> bool:
 
 def install_service_mode_routes(app: FastAPI) -> None:
     from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, service_role
+
+    @app.patch("/api/v1/services/{service_id}/price", responses=SERVICE_ERRORS)
+    def update_service_price(service_id: UUID, payload: ChangeServicePrice, user_id: Principal,
+                             db: Database, tenant_id: TenantSelector) -> ServiceResponse:
+        if service_role(db, tenant_id, user_id) not in {"owner", "manager"}:
+            raise ApiError(403, "PERMISSION_DENIED", "Only owners and managers may change a service price.")
+        service = db.scalar(select(Service).where(Service.id == service_id, Service.tenant_id == tenant_id))
+        if service is None:
+            raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+        if service.price_version != payload.expected_version:
+            raise ApiError(409, "STALE_VERSION", "Refresh the service before retrying.")
+        if not service.active:
+            raise ApiError(409, "SERVICE_INACTIVE", "Only active services may change price.")
+        if service.price_minor == payload.price_minor:
+            return ServiceResponse.model_validate(service)
+        previous = service.price_minor
+        service.price_minor = payload.price_minor
+        service.price_version += 1
+        audit(db, tenant_id, user_id, "service_price_changed", service.id, {
+            "from_minor": previous, "to_minor": service.price_minor, "currency": "INR",
+            "version": service.price_version,
+        })
+        result = ServiceResponse.model_validate(service)
+        db.commit()
+        return result
 
     @app.patch("/api/v1/services/{service_id}/mode", responses=SERVICE_ERRORS)
     def update_service_mode(service_id: UUID, payload: ChangeServiceMode, user_id: Principal,

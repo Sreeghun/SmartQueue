@@ -760,7 +760,7 @@ function NavIcon({name,color}:{name:keyof AppTabs;color:string}){const circle={w
 function AppNavigator({isDark}:{isDark:boolean}){
   const {bottom}=useSafeAreaInsets();
   const {fontScale}=useWindowDimensions();
-  const scaledHeight=Platform.OS==="web"?60:Math.max(60,34+Math.ceil(16*fontScale*(fontScale>1.7?3:1)));
+  const scaledHeight=Platform.OS==="web"?60:Math.max(60,34+Math.ceil(16*fontScale*(fontScale>1.7?3:fontScale>1?2:1)));
   const palette=isDark?dark:light;
   const baseTheme=isDark?DarkTheme:DefaultTheme;
   const theme={...baseTheme,colors:{...baseTheme.colors,background:palette.background,border:palette.border,

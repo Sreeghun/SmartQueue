@@ -43,6 +43,10 @@ for(const [width,height,scale] of [[320,740,200],[390,844,175],[768,900,200]]){
       await expect(page.getByRole("heading",{name:title,exact:true}).filter({visible:true})).toBeVisible();
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     }
+    const finalCopy=page.getByText("Browser sessions are held in memory.",{exact:true});
+    await finalCopy.evaluate(node=>node.scrollIntoView({block:"end"}));
+    const [content,tabBar]=await Promise.all([finalCopy.boundingBox(),bar.boundingBox()]);
+    expect(content.y+content.height).toBeLessThanOrEqual(tabBar.y+1);
     if(width===320)await page.screenshot({path:info.outputPath("winterfell-mobile-tabs-large-text.png"),animations:"disabled"});
   });
 }

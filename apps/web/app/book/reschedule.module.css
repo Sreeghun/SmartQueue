@@ -45,12 +45,23 @@
   text-align:center;
 }
 
+.deadlineFields {
+  display:grid;
+  gap:.5rem;
+  min-inline-size:0;
+  padding:0;
+}
+.deadlineFields legend {
+  font-weight:650;
+  margin-block-end:.25rem;
+}
+.deadlineFields input {
+  box-sizing:border-box;
+  padding-inline:clamp(6px,2vw,12px);
+  min-block-size:44px;
+}
 @media (max-width:480px) {
   .content {
     padding-inline:clamp(12px,4vw,18px);
-  }
-  .content input[type="datetime-local"] {
-    box-sizing:border-box;
-    padding-inline:clamp(6px,2vw,12px);
   }
 }

@@ -5,6 +5,9 @@ import type {Booking,Session,Slot} from "../../lib/schedule-api";
 import {deadlineFieldValue,resolveBookingDeadline} from "./business-local-deadline";
 import styles from "./reschedule.module.css";
 
+type DeadlineParts={date:string;time:string};
+type DeadlineDraft={kind:"edit";parts:DeadlineParts}|{kind:"clear"};
+
 export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
   booking:Booking;session:Session;onClose:()=>void;onChanged:(next:Booking)=>void;onExpired:()=>void;
 }){
@@ -13,7 +16,7 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
   const [day,setDay]=useState(()=>localDate(original.starts_at,original.timezone));
   const [options,setOptions]=useState<Slot[]>([]);
   const [selected,setSelected]=useState("");
-  const [editedDeadline,setEditedDeadline]=useState<string|null>(null);
+  const [editedDeadline,setEditedDeadline]=useState<DeadlineDraft|null>(null);
   const [risk,setRisk]=useState(false);
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
@@ -22,6 +25,7 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
   const [reload,setReload]=useState(0);
   const [retryFocused,setRetryFocused]=useState(false);
   const modal=useRef<HTMLDialogElement>(null);
+  const deadlineDate=useRef<HTMLInputElement>(null);
   const requestKey=useRef<{body:string;key:string}|null>(null);
   const submitLock=useRef(false);
   useEffect(()=>{const el=modal.current;el?.showModal();return()=>el?.close();},[]);
@@ -38,11 +42,18 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
   const next=options.find(slot=>slot.id===selected);
   const timezone=next?.timezone??original.timezone;
   const existingInstant=booking.deadline===null?null:Date.parse(booking.deadline);
-  const deadline=editedDeadline??(existingInstant===null?"":deadlineFieldValue(existingInstant,timezone));
-  const hasDeadline=editedDeadline===null?booking.deadline!==null:editedDeadline!=="";
-  const deadlineInstant=editedDeadline===null?existingInstant:editedDeadline?resolveBookingDeadline(editedDeadline,timezone):null;
+  const [originalDate="",originalTime=""]=(existingInstant===null?"":deadlineFieldValue(existingInstant,timezone)).split("T");
+  const deadline=editedDeadline?.kind==="edit"?editedDeadline.parts:
+    editedDeadline?.kind==="clear"?{date:"",time:""}:{date:originalDate,time:originalTime};
+  const hasDeadline=editedDeadline===null?booking.deadline!==null:editedDeadline.kind==="edit";
+  const deadlineIncomplete=editedDeadline?.kind==="edit"&&(!deadline.date||!deadline.time);
+  const deadlineInstant=editedDeadline===null?existingInstant:editedDeadline.kind==="clear"||deadlineIncomplete
+    ?null:resolveBookingDeadline(deadline.date+"T"+deadline.time,timezone);
+  function editDeadline(part:keyof DeadlineParts,value:string){
+    setEditedDeadline({kind:"edit",parts:{...deadline,[part]:value}});setRisk(false);setError("");
+  }
   async function submit(){
-    if(!next||loading||busy||submitLock.current)return;
+    if(!next||loading||busy||submitLock.current||deadlineIncomplete)return;
     setError("");
     if(hasDeadline&&(deadlineInstant===null||!Number.isFinite(deadlineInstant))){
       setError("Enter a valid finish-by date and time in the business timezone, or clear it.");return;
@@ -92,11 +103,17 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
           <option value="">Select a time</option>
           {options.map(s=><option key={s.id} value={s.id}>{formatTime(s.starts_at,s.timezone)} · {s.professional}{s.branch_name?" · "+s.branch_name:""}</option>)}
         </select></label>}
-        <label>Optional finish-by deadline ({timezone.replaceAll("_"," ")})<input type="datetime-local" value={deadline} disabled={busy||!next} onChange={e=>{setEditedDeadline(e.target.value);setRisk(false);setError("");}}/></label>
-        {next&&hasDeadline&&<button type="button" className="sq-outline" disabled={busy} onClick={()=>{setEditedDeadline("");setRisk(false);setError("");}}>Clear finish-by time</button>}
-        {next&&hasDeadline&&<label className="sq-check"><input type="checkbox" checked={risk} disabled={busy} onChange={e=>setRisk(e.target.checked)}/>Accept that the visit may finish after my deadline</label>}
+        <fieldset className={styles.deadlineFields} disabled={busy||!next}>
+          <legend>Optional finish-by deadline</legend>
+          <p>Business time: {timezone.replaceAll("_"," ")}</p>
+          <label>Finish-by date<input ref={deadlineDate} type="date" value={deadline.date} onChange={e=>editDeadline("date",e.target.value)}/></label>
+          <label>Finish-by time<input type="time" value={deadline.time} onChange={e=>editDeadline("time",e.target.value)}/></label>
+          {deadlineIncomplete&&<p role="status">Enter both a date and a time, or clear the deadline.</p>}
+          {hasDeadline&&<button type="button" className="sq-outline" onClick={()=>{deadlineDate.current?.focus();setEditedDeadline({kind:"clear"});setRisk(false);setError("");}}>Clear finish-by time</button>}
+        </fieldset>
+        {next&&hasDeadline&&!deadlineIncomplete&&<label className="sq-check"><input type="checkbox" checked={risk} disabled={busy} onChange={e=>setRisk(e.target.checked)}/>Accept that the visit may finish after my deadline</label>}
         {error&&<p role="alert" className="sq-error">{error}</p>}
-        <button type="submit" className="sq-primary" disabled={busy||loading||!next}>{busy?"Confirming...":"Confirm new time"}</button>
+        <button type="submit" className="sq-primary" disabled={busy||loading||!next||deadlineIncomplete}>{busy?"Confirming...":"Confirm new time"}</button>
       </form>
     </section>
   </dialog>;

@@ -34,7 +34,8 @@ test('customer can review a new time, retry a conflict, and confirm the change',
   const dialog=page.getByRole('dialog',{name:'Change appointment time'});
   await expect(dialog.getByText(/stays booked unless/)).toBeVisible();
   await dialog.getByRole('combobox',{name:'New appointment time'}).selectOption('new-slot');
-  await expect(dialog.getByLabel(/Optional finish-by deadline/)).toHaveValue(day+'T12:30');
+  await expect(dialog.getByLabel('Finish-by date',{exact:true})).toHaveValue(day);
+  await expect(dialog.getByLabel('Finish-by time',{exact:true})).toHaveValue('12:30');
   expect(requests).toHaveLength(0);
   await pause(5500);
   await dialog.getByRole('button',{name:'Confirm new time'}).click();

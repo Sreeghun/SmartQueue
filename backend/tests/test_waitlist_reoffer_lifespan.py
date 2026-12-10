@@ -1,19 +1,26 @@
 """Opt-in acceptance for the real waitlist task started by the app lifespan."""
 import os
 from datetime import UTC, datetime, timedelta
+from threading import Event
 from time import monotonic, sleep
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session
 
+from app import appointment_reoffer_worker
 from app.main import app
+from app.models import AppointmentOffer
 from test_appointment_offers import OFFERS, STAFF, _join, _slot
 from test_schedule_api import login, setup
 
 
-def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("original_outcome", ["declined", "expired"])
+def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(
+    monkeypatch: pytest.MonkeyPatch, original_outcome: str,
+) -> None:
     if os.environ.get("SMARTQUEUE_TEST_WAITLIST_LIFESPAN") != "1":
         pytest.skip("Requires opt-in and a freshly migrated loopback PostgreSQL test database.")
     raw_url = os.environ.get("TEST_DATABASE_URL", "")
@@ -25,6 +32,7 @@ def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(monkeyp
     monkeypatch.setenv("SMARTQUEUE_ENABLE_MOCK_OTP", "true")
     monkeypatch.setenv("SMARTQUEUE_MOCK_OTP_CODE", "640625")
     monkeypatch.setenv("SMARTQUEUE_ENV", "test")
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_MOBILE_PUSH", "false")
     monkeypatch.setenv("SMARTQUEUE_ENABLE_WAITLIST_REOFFER", "true")
     actor = (uuid4().hex, 50000)
     bookings = "/api/v1/schedule/bookings"
@@ -46,8 +54,18 @@ def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(monkeyp
         assert issued.status_code == 201
         original_id = issued.json()["id"]
         assert offered_to(client, first)[0]["id"] == original_id
-        assert client.patch(f"{OFFERS}/{original_id}/decline", headers=first,
-                            json={"expected_version": 1}).status_code == 200
+        if original_outcome == "declined":
+            assert client.patch(f"{OFFERS}/{original_id}/decline", headers=first,
+                                json={"expected_version": 1}).status_code == 200
+        else:
+            # Age only this synthetic offer, not global lifetimes or the worker clock.
+            with Session(client.app.state.engine) as db, db.begin():
+                row = db.get(AppointmentOffer, UUID(original_id))
+                assert row is not None and row.status == "offered"
+                now = datetime.now(UTC)
+                row.created_at = now - timedelta(minutes=2)
+                row.expires_at = now - timedelta(seconds=1)
+            assert offered_to(client, first)[0]["status"] == "expired"
         assert offered_to(client, second) == []
 
     monkeypatch.setenv("SMARTQUEUE_ENV", "development")
@@ -69,7 +87,7 @@ def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(monkeyp
         assert replacement["id"] != original_id and replacement["slot_id"] == slot
         assert replacement["status"] == "offered"
         status = f"{STAFF}/{original_id}/status"
-        assert client.get(status, headers=owner).json() == {"status": "declined", "replacement_status": "offered"}
+        assert client.get(status, headers=owner).json() == {"status": original_outcome, "replacement_status": "offered"}
         assert offered_to(client, third) == []
         assert client.get(bookings, headers=second).json() == []
         request = {"expected_version": replacement["version"]}
@@ -77,8 +95,29 @@ def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(monkeyp
         assert client.post(accept_path, headers=third | {"Idempotency-Key": uuid4().hex},
                            json=request).status_code == 404
         assert client.get(bookings, headers=second).json() == []
-        created = client.post(accept_path, headers=second | {"Idempotency-Key": uuid4().hex}, json=request)
-        assert created.status_code == 201
-        assert client.get(status, headers=owner).json() == {"status": "declined", "replacement_status": "accepted"}
-        assert [row["id"] for row in client.get(bookings, headers=second).json()] == [created.json()["id"]]
+        if original_outcome == "declined":
+            created = client.post(accept_path, headers=second | {"Idempotency-Key": uuid4().hex}, json=request)
+            assert created.status_code == 201
+            assert client.get(status, headers=owner).json() == {"status": "declined", "replacement_status": "accepted"}
+            assert [row["id"] for row in client.get(bookings, headers=second).json()] == [created.json()["id"]]
+            assert offered_to(client, third) == []
+            return
+        assert client.patch(f"{OFFERS}/{replacement['id']}/decline", headers=second,
+                            json=request).status_code == 200
+
+    # Confirm the restarted task really sweeps, rather than inferring no work from a short sleep.
+    completed = Event()
+    actual_sweep = appointment_reoffer_worker.sweep_due_reoffers
+
+    def observed_sweep(*args, **kwargs):
+        result = actual_sweep(*args, **kwargs)
+        completed.set()
+        return result
+
+    monkeypatch.setattr(appointment_reoffer_worker, "sweep_due_reoffers", observed_sweep)
+    with TestClient(app, client=actor) as client:
+        assert completed.wait(10), "The restarted reoffer task did not complete a sweep."
+        assert client.get(status, headers=owner).json() == {"status": "expired", "replacement_status": "declined"}
         assert offered_to(client, third) == []
+        assert client.get(bookings, headers=second).json() == []
+        assert client.get(bookings, headers=third).json() == []

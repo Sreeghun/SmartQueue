@@ -45,12 +45,12 @@ function BranchHoursForm({branch,disabled,save}:{branch:Branch;disabled:boolean;
   }}>
     <p>Use the branch’s local time ({branch.timezone}). These hours don’t change appointments or staff schedules.</p>
     <fieldset disabled={disabled}>
-      <OpeningHoursFields hours={hours} onChange={(day,row)=>{
-        setInvalid(false);setHours(previous=>[...previous.filter(entry=>entry.weekday!==day),...(row?[row]:[])]);
+      <OpeningHoursFields hours={hours} onChange={(day,rows)=>{
+        setInvalid(false);setHours(previous=>[...previous.filter(entry=>entry.weekday!==day),...rows]);
       }}/>
       <button type="submit" className="sq-outline">Save branch opening hours</button>
     </fieldset>
-    {invalid&&<p role="alert" className="sq-error">Each listed day needs an opening time before its closing time.</p>}
+    {invalid&&<p role="alert" className="sq-error">Enter up to two same-day time ranges per day. Opening must come before closing, and ranges cannot overlap.</p>}
   </form>;
 }
 

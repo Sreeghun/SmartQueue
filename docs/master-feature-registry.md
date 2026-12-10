@@ -230,9 +230,9 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 
 - Customer cancellation: the web card now explicitly reviews the visit and keeps unrelated group appointments unchanged. Confirmed in a real browser with the disposable scheduler database.
 
-- Business discovery opening hours: public web profiles show explicit business-local hours maintained by authorized managers or owners. Unlisted hours remain unknown; neither customer appointment slots nor internal schedules are republished as hours. This verifies the public web surface only; branch-specific splits, overnight hours and native parity remain unverified or unimplemented.
+- Business discovery opening hours: public web profiles show explicit business-local hours maintained by authorized managers or owners. Unlisted hours remain unknown; neither customer appointment slots nor internal schedules are republished as hours. Later local verification covers split daily hours on web and Expo web for business and branch listings. Overnight hours and physical-device acceptance remain open.
 
-- Mobile opening-hours parity: Explore reads listed hours only when requested, without credentials or booking writes. Expo web and the real PostgreSQL-backed API verified the explicit hours, error recovery and unchanged time-picker access. Android/iOS bundle export passed; no physical device or branch-specific verification.
+- Mobile opening-hours parity: Explore reads listed hours only when requested, without credentials or booking writes. Expo web and the real PostgreSQL-backed API verified the explicit hours, error recovery and unchanged time-picker access. Earlier Android/iOS bundle export passed. See later split-hours verification for branch coverage; physical-device acceptance remains open.
 
 - Mobile finish-by booking UX: single appointments accept a plain business-local time on the appointment date or the next day, keep the original appointment start separate, and require fresh explicit risk consent after edits. Booking API, server-side risk enforcement and idempotency are unchanged.
 
@@ -293,3 +293,8 @@ Visual refinements cover web discovery, public business/professional/branch prof
 ### Calendar consent and mobile cancellation acceptance
 - Business Workspace Calendar supports a keyboard-selectable replacement and returns focus to the initiating control when the review closes, or to the sent confirmation after submission. The real browser/PostgreSQL journey confirms preview and Escape do not write, sending does not move the original or hold the replacement, and only customer acceptance changes the confirmed slot.
 - My Token cancellation review passed in Expo web with the real API and disposable PostgreSQL: a dependent's visit shows the original reference and business-local time, Keep sends no write, and explicit confirmation cancels only that visit with its expected version. A second visit stays confirmed. Physical-device acceptance remains open.
+
+
+### Split public hours and whole-group cancellation acceptance
+- Owners and managers can publish up to two non-overlapping ranges per weekday for both a business and a branch, such as morning and afternoon hours with a lunch break. Web and Expo web group both ranges under one weekday, use the listed local timezone and never infer appointment hours. The API rejects overlap, a third range, and overnight ranges; existing single-range entries are unchanged. This is public display metadata, not an availability or reservation rule. No new migration.
+- Real Expo web cancellation verifies the Keep action is read-only and explicit confirmation cancels all reviewed group members in one version-checked request; an unrelated booking retains its time and status. This adds verification, not a new cancellation policy.

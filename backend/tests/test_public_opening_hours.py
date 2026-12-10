@@ -24,6 +24,7 @@ def test_publish_clear_and_preserve_hours_without_changing_slots(schedule_client
     write = "/api/v1/businesses/profile"
     public = f"/api/v1/businesses/{owner['X-Tenant-ID']}/profile"
     monday = {"weekday": 0, "opens_at": "09:00", "closes_at": "17:30"}
+    afternoon = {"weekday": 0, "opens_at": "18:00", "closes_at": "20:00"}
     friday = {"weekday": 4, "opens_at": "11:00", "closes_at": "16:30"}
     profile = {"description": "Synthetic example", "locality": "Demo neighbourhood"}
     assert c.get(public).json()["opening_hours"] == []
@@ -31,23 +32,25 @@ def test_publish_clear_and_preserve_hours_without_changing_slots(schedule_client
     assert c.post(write, headers=other | {"X-Tenant-ID": owner["X-Tenant-ID"]},
                   json=profile | {"opening_hours": [monday]}).status_code == 404
 
-    reply = c.post(write, headers=owner, json=profile | {"opening_hours": [friday, monday]})
+    reply = c.post(write, headers=owner, json=profile | {"opening_hours": [friday, afternoon, monday]})
     assert reply.status_code == 200, reply.text
-    assert reply.json()["opening_hours"] == [monday, friday]
+    assert reply.json()["opening_hours"] == [monday, afternoon, friday]
     published = c.get(public).json()
     assert published["timezone"] == "Asia/Kolkata"
-    assert published["opening_hours"] == [monday, friday]
+    assert published["opening_hours"] == [monday, afternoon, friday]
     assert c.get(f"/api/v1/businesses/{other['X-Tenant-ID']}/profile").json()["opening_hours"] == []
     assert c.post(write, headers=owner, json=profile | {"description": "New description"}).status_code == 200
-    assert c.get(public).json()["opening_hours"] == [monday, friday]
+    assert c.get(public).json()["opening_hours"] == [monday, afternoon, friday]
     rows = c.get("/api/v1/schedule/catalog", params={"tenant_id": owner["X-Tenant-ID"]}).json()
     assert any(row["id"] == slot.json()["id"] and row["available"] for row in rows)
 
-    for bad in (None, [monday, monday], [monday | {"weekday": "0"}], [monday | {"weekday": True}],
+    for bad in (None, [monday, monday],
+                [monday, afternoon | {"opens_at": "16:00"}],
+                [monday, afternoon, afternoon | {"opens_at": "21:00", "closes_at": "22:00"}], [monday | {"weekday": "0"}], [monday | {"weekday": True}],
                 [monday | {"opens_at": "9:00"}], [monday | {"closes_at": "24:00"}],
                 [monday | {"closes_at": "07:00"}], [monday | {"staff_id": "private"}]):
         assert c.post(write, headers=owner, json=profile | {"opening_hours": bad}).status_code == 422
-    assert c.get(public).json()["opening_hours"] == [monday, friday]
+    assert c.get(public).json()["opening_hours"] == [monday, afternoon, friday]
     assert c.post(write, headers=owner, json=profile | {"opening_hours": []}).status_code == 200
     assert c.get(public).json()["opening_hours"] == []
     with Session(c.app.state.engine) as db, db.begin():

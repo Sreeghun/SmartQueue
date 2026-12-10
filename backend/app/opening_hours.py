@@ -23,9 +23,20 @@ class OpeningInterval(ApiSchema):
 
 
 def sort_opening_hours(hours: list[OpeningInterval]) -> list[OpeningInterval]:
-    if len({entry.weekday for entry in hours}) != len(hours):
-        raise ValueError("Only one interval per weekday can be published.")
-    return sorted(hours, key=lambda entry: entry.weekday)
+    ordered = sorted(hours, key=lambda entry: (entry.weekday, entry.opens_at))
+    previous: OpeningInterval | None = None
+    per_day = 0
+    for entry in ordered:
+        if previous is None or previous.weekday != entry.weekday:
+            per_day = 1
+        else:
+            per_day += 1
+            if per_day > 2:
+                raise ValueError("At most two intervals per weekday can be published.")
+            if previous.closes_at > entry.opens_at:
+                raise ValueError("Opening hours for a weekday must not overlap.")
+        previous = entry
+    return ordered
 
 
-OpeningHours = Annotated[list[OpeningInterval], Field(max_length=7), AfterValidator(sort_opening_hours)]
+OpeningHours = Annotated[list[OpeningInterval], Field(max_length=14), AfterValidator(sort_opening_hours)]

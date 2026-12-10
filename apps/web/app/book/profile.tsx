@@ -144,9 +144,9 @@ export function BusinessProfileStudio({tenant,session}:{tenant:Tenant;session:Se
     }).catch(()=>{if(!c.signal.aborted)setError("Profile unavailable.");});
     return()=>c.abort();
   },[tenant.id]);
-  function changeDay(day:number,row:OpeningInterval|null){
+  function changeDay(day:number,rows:OpeningInterval[]){
     setHoursEdited(true);
-    setHours(current=>[...current.filter(entry=>entry.weekday!==day),...(row?[row]:[])]);
+    setHours(current=>[...current.filter(entry=>entry.weekday!==day),...rows]);
   }
   return <section className="sq-section sq-panel" id="business-profile">
     <h2>Public business profile</h2>
@@ -156,7 +156,7 @@ export function BusinessProfileStudio({tenant,session}:{tenant:Tenant;session:Se
       if(busy||!loaded)return;
       setMessage("");setError("");
       if(!listedHoursValid(hours)){
-        setError("Each listed day needs an opening time before its closing time.");return;
+        setError("Enter up to two same-day time ranges per day. Opening must come before closing, and ranges cannot overlap.");return;
       }
       setBusy(true);
       try{

@@ -78,7 +78,14 @@ test('real owner publishes branch hours and archives resources before the branch
     const hourForm=panel.getByRole('form',{name:'Opening hours for East branch'});
     await hourForm.getByRole('checkbox',{name:'List Tuesday hours'}).check();
     await hourForm.getByLabel('Tuesday opens').fill('10:15');
-    await hourForm.getByLabel('Tuesday closes').fill('16:45');
+    await hourForm.getByLabel('Tuesday closes').fill('12:30');
+    await hourForm.getByRole('button',{name:'Add a second time range for Tuesday'}).click();
+    await hourForm.getByLabel('Tuesday second opening').fill('12:00');
+    await hourForm.getByLabel('Tuesday second closing').fill('16:45');
+    await hourForm.getByRole('button',{name:'Save branch opening hours'}).click();
+    await expect(hourForm.getByRole('alert')).toContainText('ranges cannot overlap');
+    expect((await branches()).items.find(item=>item.id===branch.id).version).toBe(1);
+    await hourForm.getByLabel('Tuesday second opening').fill('14:00');
     await hourForm.getByRole('button',{name:'Save branch opening hours'}).click();
     await expect(panel.getByText('Branch opening hours saved.',{exact:true})).toBeVisible();
     const guest=await browser.newPage();
@@ -91,7 +98,9 @@ test('real owner publishes branch hours and archives resources before the branch
       await guest.goto(new URL(page.url()).origin+'/business/'+tenant.id+'/branches/'+Buffer.from(branch.name).toString('hex'));
       const hours=guest.getByRole('region',{name:'Branch opening hours'});
       await expect(hours.getByText('Tuesday',{exact:true})).toBeVisible();
-      await expect(hours.getByText('10:15–16:45',{exact:true})).toBeVisible();
+      await expect(hours.getByText('10:15–12:30',{exact:true})).toBeVisible();
+      await expect(hours.getByText('14:00–16:45',{exact:true})).toBeVisible();
+      await expect(guest.getByText('Inventory QA service',{exact:false}).first()).toBeVisible();
       await expect(hours.getByText(/Asia\/Kolkata/)).toBeVisible();
       await hours.scrollIntoViewIfNeeded();
       await guest.screenshot({path:testInfo.outputPath('branch-public-hours.png'),animations:'disabled'});

@@ -363,3 +363,6 @@ My Token retries just private appointments, keeps verified cards read-only after
 
 ### Account dependent profile recovery
 The dependent profile list only reports empty after a valid authenticated response. Failed or malformed reads show one retry and no stale profile actions. Browser recovery and real dependent booking/archival passed against a disposable database; physical device and production sign-off remain open.
+
+### Branch booking handoff and synthetic reviewer read recovery
+Branch booking hands off a verified location and date if the limited public preview omits that branch. It never preselects a time and rechecks availability on booking entry. The synthetic local reviewer workspace can retry a failed evidence read without changing the selected decision reason or eligibility. Real identity and evidence verification remain separate production requirements.

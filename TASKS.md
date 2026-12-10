@@ -561,3 +561,6 @@ My Token keeps one appointment-only Refresh action, last-known cards read-only a
 
 ## Phase 1: Account dependent profile recovery
 The existing dependent disclosure reloads on open, hides an unverified list and editing actions, and offers one keyboard-friendly retry. Real booking/archive behavior remains unchanged. Three production Chromium checks passed (one with disposable PostgreSQL), along with 53 units, build and scoped lint.
+
+## Phase 1: Preserve branch booking context and retry test evidence
+When the limited appointment preview omits an eligible branch, its public profile keeps the verified branch and business-local date in the booking link. No time is selected. Test verification reviewers can retry evidence without leaving the review; eligibility and confirmation stay unchanged. Twenty-six distinct Chromium and 53 web unit checks passed.

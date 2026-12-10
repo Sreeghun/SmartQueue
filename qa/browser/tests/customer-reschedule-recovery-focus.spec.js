@@ -88,6 +88,7 @@ for(const [width,height,zoom] of [[320,710,200],[390,844,175],[768,740,200],[128
     expect(await hitControl(deadline)).toBe(true);
     await deadline.fill(day+"T17:20");
     await expect(deadline).toHaveValue(day+"T17:20");
+    if(width===320)await deadline.screenshot({path:info.outputPath("winterfell-finish-by-200.png"),animations:"disabled"});
     await dialog.getByRole("button",{name:"Clear finish-by time"}).click();
     await expect(deadline).toHaveValue("");
     const confirm=dialog.getByRole("button",{name:"Confirm new time",exact:true});

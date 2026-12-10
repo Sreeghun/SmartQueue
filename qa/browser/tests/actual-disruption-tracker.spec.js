@@ -44,11 +44,16 @@ test('real disruption tracker opens a reviewed recovery proposal without moving 
     expect((await catalog()).some(row=>row.id===spare.id)).toBe(true);
     const booked=await create('/schedule/bookings',{slot_id:slot.id},client.headers,client.api);
     const writes=[];
+    let inventoryUnavailable=false;
     await page.route('**/api/v1/**',async route=>{
       const request=route.request(), observed=await request.allHeaders(), url=new URL(request.url());
       const headers={...web,Cookie:owner.headers.Cookie};
       for(const field of ['content-type','x-winterfell-session','x-tenant-id','idempotency-key']){
         if(observed[field])headers[field]=observed[field];
+      }
+      if(inventoryUnavailable && request.method()==='GET' && url.pathname==='/api/v1/resources'
+        && url.searchParams.get('branch_id')===branch.id){
+        return route.fulfill({status:503,json:{}});
       }
       if(request.method()!=='GET')writes.push({method:request.method(),path:url.pathname});
       const data=request.postDataBuffer();
@@ -64,7 +69,24 @@ test('real disruption tracker opens a reviewed recovery proposal without moving 
     await page.getByLabel('Disruption start').fill(day+'T09:55');
     await page.getByLabel('Disruption end').fill(day+'T11:15');
     await page.getByLabel('Block new appointments during this disruption').check();
-    await page.getByRole('button',{name:'Record disruption'}).click();
+    const record=page.getByRole('button',{name:'Record disruption'});
+    const selector=page.getByRole('combobox',{name:'Equipment',exact:true});
+    inventoryUnavailable=true;
+    await page.getByRole('button',{name:'Refresh disruptions'}).click();
+    await expect(page.getByText('Equipment could not be loaded for this branch.')).toBeVisible();
+    await expect(selector).toBeDisabled();
+    await expect(record).toBeDisabled();
+    expect(writes).toEqual([]);
+    expect((await catalog()).some(row=>row.id===spare.id)).toBe(true);
+    inventoryUnavailable=false;
+    await page.getByRole('button',{name:'Retry equipment'}).click();
+    await expect(selector).toBeEnabled();
+    await expect(selector).toHaveValue('');
+    await expect(record).toBeDisabled();
+    await expect(page.getByLabel('Disruption start')).toHaveValue(day+'T09:55');
+    await expect(page.getByLabel('Disruption end')).toHaveValue(day+'T11:15');
+    await selector.selectOption(equipment.id);
+    await record.click();
     await expect(page.getByText('Disruption recorded. New appointments are blocked for the affected times.')).toBeVisible();
     expect((await catalog()).some(row=>row.id===spare.id)).toBe(false);
     const blocked=await call(client.api,'/schedule/bookings','POST',{...client.headers,'Idempotency-Key':randomUUID()},{slot_id:spare.id},409);

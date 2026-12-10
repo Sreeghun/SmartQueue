@@ -65,7 +65,7 @@ for(const [width,height,zoom] of [[320,710,200],[390,844,175],[768,740,200],[128
       await expect.poll(()=>reads.length).toBe(initialReads+1);
     }finally{release({json:[to]});}
     const date=dialog.getByLabel("New appointment date",{exact:true});
-    const choices=dialog.getByLabel("New appointment time",{exact:true});
+    const choices=dialog.getByRole("combobox",{name:"New appointment time",exact:true});
     await expect(date).toHaveValue(day);
     await expect(choices).toHaveValue("");
     await expect(retry).toBeFocused();

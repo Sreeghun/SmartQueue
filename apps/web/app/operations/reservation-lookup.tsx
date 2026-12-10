@@ -12,8 +12,8 @@ function positiveReference(value:string):number|null{
 
 type Lookup = {phase:"idle"|"loading"|"failed"}|{phase:"ready";booking:Booking|null};
 
-export function ReservationLookup({bookings,renderBooking,tenant,sessionRef}:{
-  bookings:Booking[];renderBooking:(row:Booking,readOnly:boolean)=>ReactNode;tenant:string;sessionRef?:string;
+export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boardAvailable}:{
+  bookings:Booking[];renderBooking:(row:Booking,readOnly:boolean)=>ReactNode;tenant:string;sessionRef?:string;boardAvailable:boolean;
 }){
   const help=useId();
   const [draft,setDraft]=useState("");
@@ -63,7 +63,7 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef}:{
     {lookup.phase==="loading"&&<p role="status">Looking up the booking…</p>}
     {lookup.phase==="failed"&&<p role="alert" className="sq-error">Could not look up this booking. Try again.</p>}
     {lookup.phase==="ready"&&<p role="status">{lookup.booking?"1 matching booking.":"No matching reference for this business."}</p>}
-    {lookup.phase==="idle"&&!bookings.length&&<p>No appointments recorded.</p>}
+    {lookup.phase==="idle"&&boardAvailable&&!bookings.length&&<p>No appointments recorded.</p>}
     {found&&!current&&<p>This older result is read-only. No service actions are available here.</p>}
     <div className="sq-list">{visible.map(row=>renderBooking(row,Boolean(found&&!current)))}</div>
   </>;

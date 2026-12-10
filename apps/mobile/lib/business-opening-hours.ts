@@ -4,7 +4,7 @@ const clockPattern = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
 export const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 type HoursInterval = { weekday: number; opening: string; closing: string };
-export type PublishedHours = { timezone: string; rows: HoursInterval[]; publicAddress?: string };
+export type PublishedHours = { timezone: string; rows: HoursInterval[]; publicAddress?: string; nextAppointment?: string };
 
 export function openingIntervalLabel({ opening, closing }: HoursInterval): string {
   return `${opening}–${closing}${closing < opening ? " (next day)" : ""}`;
@@ -34,15 +34,25 @@ function address(value: unknown): string | undefined {
   return value.trim() || undefined;
 }
 
+const appointmentClock=/^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+export const branchHintLifetime=60_000;
+
 /** The endpoint is scoped by business and the exact public branch name. */
 export function branchOpeningHours(data: unknown, expectedBranch: string, now: number): PublishedHours | null {
   if (!Array.isArray(data) || data.length !== 1) return null;
   const branch = record(data[0]);
   if (!branch || branch.name !== expectedBranch || typeof branch.next_appointment !== "string"
-    || !(Date.parse(branch.next_appointment) > now)) return null;
+    || !appointmentClock.test(branch.next_appointment)||!(Date.parse(branch.next_appointment) > now)) return null;
+  const civilDate=branch.next_appointment.slice(0,10);
+  const civilMidnight=Date.parse(civilDate);
+  if(!Number.isFinite(civilMidnight)||new Date(civilMidnight).toISOString().slice(0,10)!==civilDate)return null;
   const hours = readHours(branch);
   const publicAddress = address(branch.public_address);
-  return hours && publicAddress ? { ...hours, publicAddress } : hours;
+  return hours ? {...hours,nextAppointment:branch.next_appointment,...(publicAddress?{publicAddress}:{})} : null;
+}
+
+export function branchHintDeadline(nextAppointment:string,receivedAt:number):number{
+  return Math.min(Date.parse(nextAppointment),receivedAt+branchHintLifetime);
 }
 
 function readHours(profile: Record<string, unknown>): PublishedHours | null {

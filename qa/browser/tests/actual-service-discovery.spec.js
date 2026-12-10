@@ -62,12 +62,20 @@ test('real service discovery finds the matching published time and keeps it in t
     await page.getByRole('button',{name:'Find service'}).click();
     const card=page.getByRole('article').filter({has:page.getByRole('heading',{name,exact:true})});
     await expect(card.getByText('Next available service: '+service)).toBeVisible();
+    await page.getByLabel('Visit date',{exact:true}).fill(day);
+    const finishClock=page.getByLabel('Estimated finish by',{exact:true});
+    await finishClock.fill('11:15');
+    await expect(page.getByRole('heading',{name:'No published appointments found'})).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await finishClock.fill('11:30');
+    await expect(card.getByText('Matching published time')).toBeVisible();
     if(visible)await new Promise(resolve=>setTimeout(resolve,3500));
     await card.getByRole('button',{name:'Explore availability'}).click();
     const dialog=page.getByRole('dialog',{name:'Book your visit'});
     await expect(dialog.getByRole('button',{name:new RegExp('Maple Stylist.*'+service)})).toBeVisible();
     await expect(dialog.getByRole('button',{name:/Maple Stylist.*Trim/})).toHaveCount(0);
     await expect(dialog.getByText('Former branch',{exact:true})).toHaveCount(0);
+    await expect(dialog.getByLabel('Show times estimated to finish by')).toHaveValue('11:30');
     await dialog.getByRole('button',{name:'Show all services here'}).click();
     await expect(dialog.getByRole('button',{name:/Maple Stylist.*Trim/})).toBeVisible();
     if(visible){

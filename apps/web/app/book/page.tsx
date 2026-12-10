@@ -21,10 +21,10 @@ import { BusinessArt, VisitCalendar } from "./visuals";
 import { BusinessDetails, RateVisit } from "./profile";
 import type { Session } from "../../lib/schedule-api";
 import { budgetParam, listedPrice, parseRupees } from "../../lib/service-price";
-import { visitDayParam } from "../../../../packages/schedule-client/visit-day-filter";
+import { isVisitDay, visitDayParam } from "../../../../packages/schedule-client/visit-day-filter";
 import { minimumRatingParam, ratingChoices } from "../../../../packages/schedule-client/rating-filter";
 import {deadlineFieldValue,resolveBookingDeadline} from "./business-local-deadline";
-import { estimatedFinishCutoff, fitsEstimatedFinish } from "../../../../packages/schedule-client/finish-filter";
+import { estimatedFinishCutoff, fitsEstimatedFinish, localClockPattern } from "../../../../packages/schedule-client/finish-filter";
 
 import { activeAppointment, appointmentStatus, deadlineLabel, finishLabel, safeAppointmentTime } from "../../../../packages/schedule-client/appointment-history";
 import { BookingHistory } from "./booking-history";
@@ -43,8 +43,11 @@ export default function Book(){
   const [budgetError,setBudgetError]=useState("");
   const [minimumRating,setMinimumRating]=useState(0);
   const [visitDay,setVisitDay]=useState("");
+  const [discoveryFinishClock,setDiscoveryFinishClock]=useState("");
+  const activeFinishClock=isVisitDay(visitDay)&&localClockPattern.test(discoveryFinishClock)?discoveryFinishClock:"";
   const catalogPath="/schedule/catalog?limit=100&one_per_business=true"+serviceParam(serviceFilter)+
-    (localityFilter?"&locality="+encodeURIComponent(localityFilter):"")+budgetParam(budget)+minimumRatingParam(minimumRating)+visitDayParam(visitDay);
+    (localityFilter?"&locality="+encodeURIComponent(localityFilter):"")+budgetParam(budget)+minimumRatingParam(minimumRating)+
+    visitDayParam(visitDay)+(activeFinishClock?"&finish_by="+encodeURIComponent(activeFinishClock):"");
   const [profileScope,setProfileScope]=useState<(ProfileBookingContext&{receivedAt:number;firstStart:number})|null>(null);
   const [profileNotice,setProfileNotice]=useState("");
   const contextRequest=useRef<AbortController|null>(null);
@@ -77,11 +80,14 @@ export default function Book(){
       if(!signal?.aborted&&revision===catalogSequence.current)setCatalog({filter:catalogPath,slots,error:""});
     }catch(e){
       if(!signal?.aborted&&revision===catalogSequence.current)setCatalog(old=>({filter:catalogPath,
-        slots:old?.filter===catalogPath?old.slots:[],error:e instanceof Error?e.message:"Unable to load appointments."}));
+        slots:!activeFinishClock&&old?.filter===catalogPath?old.slots:[],
+        error:e instanceof ApiFailure&&e.code==="CATALOG_FINISH_LIMIT"
+          ?"Too many appointments to estimate safely. Narrow by service or locality, or remove the finish-by filter."
+          :e instanceof Error?e.message:"Unable to load appointments."}));
     }
-  },[catalogPath]);
+  },[catalogPath,activeFinishClock]);
   useEffect(()=>{const controller=new AbortController();const update=()=>void refreshBookings(controller.signal);update();const timer=setInterval(update,20000);return()=>{controller.abort();clearInterval(timer);};},[refreshBookings]);
-  useEffect(()=>{const controller=new AbortController();const update=()=>void refreshCatalog(controller.signal);update();const timer=setInterval(update,20000);return()=>{controller.abort();clearInterval(timer);};},[refreshCatalog]);
+  useEffect(()=>{const controller=new AbortController();const update=()=>void refreshCatalog(controller.signal);update();const timer=setInterval(update,activeFinishClock?60000:20000);return()=>{controller.abort();clearInterval(timer);};},[refreshCatalog,activeFinishClock]);
   const refresh=()=>Promise.all([refreshCatalog(),refreshBookings()]);
   useEffect(()=>{
     const controller=new AbortController();
@@ -130,7 +136,13 @@ export default function Book(){
   }
   const visibleCatalog=catalog?.filter===catalogPath?catalog:null;
   const slots=visibleCatalog?.slots??[];
-  const filtered=slots.filter(s=>s.available&&(category==="All"||s.category.toLowerCase().includes(category.toLowerCase()))&&`${s.business} ${s.category}`.toLowerCase().includes(query.toLowerCase()));
+  const filtered=slots.filter(s=>{
+    if(!s.available||(category!=="All"&&!s.category.toLowerCase().includes(category.toLowerCase()))||
+      !`${s.business} ${s.category}`.toLowerCase().includes(query.toLowerCase()))return false;
+    if(!activeFinishClock)return true;
+    const cutoff=estimatedFinishCutoff(visitDay,activeFinishClock,s.timezone);
+    return cutoff!==null&&fitsEstimatedFinish(s,cutoff)&&localDate(s.starts_at,s.timezone)===visitDay;
+  });
   useEffect(()=>{
     if(!business||!browseDay)return;
     const c=new AbortController();
@@ -227,11 +239,16 @@ export default function Book(){
     </div>
     <div className="sq-form">
       <label>Visit date<input type="date" value={visitDay} aria-describedby="visit-day-help"
-        onChange={e=>setVisitDay(e.target.value)}/></label>
+        onChange={e=>{setVisitDay(e.target.value);if(!e.target.value)setDiscoveryFinishClock("");}}/></label>
       <small id="visit-day-help">Search the date in each business’s timezone.</small>
-      {visitDay&&<button type="button" className="sq-outline" onClick={()=>setVisitDay("")}>Clear visit date</button>}
+      <label>Estimated finish by<input type="time" value={discoveryFinishClock} disabled={!isVisitDay(visitDay)}
+        aria-describedby="discovery-finish-help" onChange={e=>setDiscoveryFinishClock(e.target.value)}/></label>
+      <small id="discovery-finish-help">Choose a visit date first. Matches include a buffer in each business’s local time, not a guaranteed finish.</small>
+      {discoveryFinishClock&&<button type="button" className="sq-outline" onClick={()=>setDiscoveryFinishClock("")}>Clear discovery finish-by</button>}
+      {visitDay&&<button type="button" className="sq-outline" onClick={()=>{setVisitDay("");setDiscoveryFinishClock("");}}>Clear visit date</button>}
     </div>
-    <div className="sq-carousel" aria-label="Business categories">{categories.map(c=><button className="sq-pill" aria-pressed={category===c} key={c} onClick={()=>setCategory(c)}>{c}</button>)}</div>{visibleCatalog?.error&&<p className="sq-error" role="alert">{visibleCatalog.error}</p>}{!visibleCatalog?<p role="status">Loading available appointments…</p>:filtered.length===0?<div className="sq-empty"><CalendarDays size={32}/><h3>No published appointments found</h3><p>Try another search or ask a business to publish available slots.</p></div>:<div className="sq-results">{groups.map(group=>{const s=group[0];return <article className="sq-result wf-business" key={s.tenant_id}><BusinessArt category={s.category}/><div className="sq-result-body"><span className="sq-kicker">{s.category}</span><h3>{s.business}</h3><p>{serviceFilter?`Next available service: ${s.service}`:"Discover services, specialists and available dates."}</p>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<p>{s.service} · Listed price {listedPrice(s.price_minor)}</p>}<div className="sq-result-time"><CalendarDays size={17}/><span>Next published time<br/><strong>{formatTime(s.starts_at,s.timezone)}</strong></span></div><button className="sq-primary" onClick={()=>{contextRequest.current?.abort();setProfileScope(null);setProfileNotice("");setBusiness(s.tenant_id);setBusinessInfo(s);setDetailFilter(serviceFilter);setDetailBudget(budget);setBrowseDay(localDate(s.starts_at,s.timezone));setBrowseDays(calendarDays(localDate(new Date().toISOString(),s.timezone),366));setDetailSlots([]);setDetailError("Loading availability…");choose(null);dialog.current?.showModal();}}>Explore availability <ArrowUpRight size={16}/></button><Link className="sq-outline" href={`/business/${s.tenant_id}`} aria-label={`View profile for ${s.business}`}>Business profile</Link></div></article>;})}</div>}</section>
+    <div className="sq-carousel" aria-label="Business categories">{categories.map(c=><button className="sq-pill" aria-pressed={category===c} key={c} onClick={()=>setCategory(c)}>{c}</button>)}</div>{visibleCatalog?.error&&<p className="sq-error" role="alert">{visibleCatalog.error}</p>}{!visibleCatalog?<p role="status">Loading available appointments…</p>:activeFinishClock&&visibleCatalog.error?null:filtered.length===0?<div className="sq-empty"><CalendarDays size={32}/><h3>No published appointments found</h3><p>Try another search or ask a business to publish available slots.</p></div>:<div className="sq-results">{groups.map(group=>{const s=group[0];return <article className="sq-result wf-business" key={s.tenant_id}><BusinessArt category={s.category}/><div className="sq-result-body"><span className="sq-kicker">{s.category}</span><h3>{s.business}</h3><p>{serviceFilter?`Next available service: ${s.service}`:"Discover services, specialists and available dates."}</p>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<p>{s.service} · Listed price {listedPrice(s.price_minor)}</p>}<div className="sq-result-time"><CalendarDays size={17}/><span>{activeFinishClock?"Matching published time":"Next published time"}<br/><strong>{formatTime(s.starts_at,s.timezone)}</strong></span></div><button className="sq-primary" onClick={()=>{contextRequest.current?.abort();setProfileScope(null);setProfileNotice("");setBusiness(s.tenant_id);setBusinessInfo(s);setDetailFilter(serviceFilter);setDetailBudget(budget);const day=localDate(s.starts_at,s.timezone);setBrowseDay(day);
+      setFinishFilter(activeFinishClock&&day===visitDay?{business:s.tenant_id,day,clock:activeFinishClock}:null);setBrowseDays(calendarDays(localDate(new Date().toISOString(),s.timezone),366));setDetailSlots([]);setDetailError("Loading availability…");choose(null);dialog.current?.showModal();}}>Explore availability <ArrowUpRight size={16}/></button><Link className="sq-outline" href={`/business/${s.tenant_id}`} aria-label={`View profile for ${s.business}`}>Business profile</Link></div></article>;})}</div>}</section>
     <section id="my-bookings" className="sq-section"><div className="sq-section-head"><div><p className="sq-kicker">Your day</p><h2>My bookings</h2></div>{session&&<button className="sq-outline" onClick={()=>void refresh()}>Refresh</button>}</div>{checking?<p role="status">Checking your secure session…</p>:unavailable?<p role="status">Session service unavailable. Use the session retry above.</p>:logoutPending?<p>Complete sign out before signing in again.</p>:!session?<div className="sq-auth"><SignIn onSession={setSession}/></div>:<BookingHistory key={session.session_id} bookings={bookings}
       asOf={bookingSnapshot?.sessionRef===session.session_id?bookingSnapshot.asOf:0}
       failure={bookingFailure?.sessionRef===session.session_id?bookingFailure.message:null}

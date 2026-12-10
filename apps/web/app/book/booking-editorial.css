@@ -176,3 +176,11 @@ dialog.wf-booking-sheet[open] {
 .wf-booking-sheet .wf-review-jump{min-height:44px;white-space:normal;text-align:start}
 .wf-booking-sheet .wf-review-jump svg{flex:none}
 .wf-booking-sheet .wf-booking-review:focus-visible{outline:2px solid var(--sq-accent);outline-offset:-2px}
+
+/* Put Refresh on its own line rather than clipping it beside large headings. */
+@media(max-width:480px){
+  .wf-editorial-booking #discover>.sq-section-head,
+  .wf-editorial-booking #my-bookings>.sq-section-head{flex-wrap:wrap;gap:.6rem 1rem}
+  .wf-editorial-booking #discover>.sq-section-head>div,
+  .wf-editorial-booking #my-bookings>.sq-section-head>div{min-width:0;overflow-wrap:anywhere}
+}

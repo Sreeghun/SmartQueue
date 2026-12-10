@@ -65,6 +65,7 @@ for(const [width,height,largeText] of [[320,710,true],[390,844,false],[768,720,t
     });
     expect(bounds.panelTop).toBeGreaterThanOrEqual(bounds.toolbarBottom-1);
     expect(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth)).toBe(true);
+    expect(await dialog.locator(".wf-booking-body").evaluate(element=>element.scrollWidth<=element.clientWidth)).toBe(true);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if(width===320)await page.screenshot({path:info.outputPath("winterfell-booking-review-close.png"),animations:"disabled",style:"nextjs-portal{display:none}"});
     await close.click({position:{x:22,y:22}});

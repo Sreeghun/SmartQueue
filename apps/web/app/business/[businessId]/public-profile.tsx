@@ -10,6 +10,7 @@ import { publicAddressMapsUrl } from "../../../../../packages/schedule-client/pu
 import { BusinessFavorite } from "../../book/profile";
 import { BusinessArt } from "../../book/visuals";
 import { profileBookingHref } from "../../book/profile-booking-context";
+import { branchVisitHref } from "./branch-visit-link";
 import { availabilityLifetime, branchPath, branchesPath, professionalComparison, professionalAppointments, professionalPath, profilePaths, publishedAppointments, visibleBranches } from "./profile-data";
 import { PublicTestGallery } from "./public-test-gallery";
 import styles from "./public-profile.module.css";
@@ -281,7 +282,7 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
     <RetryProfile retry={retry}>Retry branch</RetryProfile>
   </section>;
   if(result.phase==="expired")return <section className={"sq-panel "+styles.panel}><h1>Branch profile</h1><p role="status">Branch availability preview expired.</p><RetryProfile retry={retry}>Refresh branch</RetryProfile></section>;
-  if(!branch)return <section className={"sq-panel "+styles.panel}><h1>Branch not currently listed</h1>
+  if(!branch||result.phase!=="ready")return <section className={"sq-panel "+styles.panel}><h1>Branch not currently listed</h1>
     <p>No eligible published appointments are listed for this branch right now.</p>
   </section>;
   const publicAddress=publishedAddress(branch.public_address);
@@ -302,15 +303,20 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
       </div>}
     </div>:<p className={styles.muted}>Availability can change. No street address or directions have been verified for this branch.</p>}
     <OpeningHours hours={branch.opening_hours} timezone={branch.timezone} branch/>
-    <BranchAppointments business={business} branch={branch}/>
+    <BranchAppointments business={business} branch={branch} branchReceivedAt={result.receivedAt}/>
   </section>;
 }
 
 
-function BranchAppointments({business,branch}:{business:Profile;branch:PublicBranch}){
+function BranchAppointments({business,branch,branchReceivedAt}:{business:Profile;branch:PublicBranch;branchReceivedAt:number}){
   const {result,retry}=useAppointmentPreview(profilePaths(business.id).appointments,business.id);
   const slots=result.phase==="ready"?publishedAppointments(result.data,business.id,result.receivedAt)
     .filter(slot=>slot.branch_name===branch.name):[];
+  const projectedLink=result.phase==="ready"&&!slots.length
+    ?branchVisitHref(business.id,business.timezone,branch,branchReceivedAt):null;
+  const href=projectedLink??(result.phase==="ready"
+    ?profileBookingHref(result.data,business.id,business.timezone,result.receivedAt,{branch:branch.name},result.receivedAt)
+    :"/book#discover");
   return <div className={styles.branchPreview} data-preview-focus tabIndex={-1}>
     <h2>Professionals and services at this branch</h2>
     <p className={styles.muted}>Only appointments in the first 20 available business times are included here, shown in the branch timezone. This is not a complete branch schedule.</p>
@@ -318,8 +324,8 @@ function BranchAppointments({business,branch}:{business:Profile;branch:PublicBra
     {result.phase==="failed"||result.phase==="missing"||result.phase==="expired"?<>
       <p role="status">Branch appointment preview unavailable or expired.</p><RetryProfile retry={retry}>Refresh branch appointments</RetryProfile>
     </>:null}
-    {result.phase==="ready"&&!slots.length&&<p role="status">No matching branch times in this limited preview. Check booking for more availability.</p>}
+    {result.phase==="ready"&&!slots.length&&<p role="status">No matching branch times in this limited preview. {projectedLink?"Check the published date for this branch.":"Check booking for more availability."}</p>}
     <AppointmentTimes slots={slots.map(slot=>({...slot,timezone:branch.timezone}))}/>
-    <Link className="sq-primary" href={result.phase==="ready"?profileBookingHref(result.data,business.id,business.timezone,result.receivedAt,{branch:branch.name},result.receivedAt):"/book#discover"}>Go to appointment booking</Link>
+    <Link className="sq-primary" href={href}>Go to appointment booking</Link>
   </div>;
 }

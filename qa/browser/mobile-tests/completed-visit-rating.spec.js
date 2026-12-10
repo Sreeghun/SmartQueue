@@ -1,0 +1,106 @@
+import {expect,test} from "@playwright/test";
+
+const date="2026-12-09",start=date+"T10:00:00Z",end=date+"T10:30:00Z";
+const booking={id:"fixture-completed",token_number:42,status:"completed",version:1,source:"self",risk:"none",deadline:null,ahead:null,
+  slot:{id:"slot",tenant_id:"sample-studio",service_id:"sample-service",business:"Synthetic Studio",service:"Sample completed visit",
+    professional:"Sample stylist",timezone:"UTC",allocation:"appointment",category:"salon",specialty:"Styling",
+    available:true,published:true,duration_min:30,buffer_min:0,starts_at:start,ends_at:end,
+    estimated_start:start,estimated_finish:end,upper_finish:end}};
+const incomplete={...booking,id:"fixture-upcoming",token_number:43,status:"confirmed",slot:{...booking.slot,service:"Sample incomplete visit"}};
+const session={access_token:"fixture-rating-session",user_id:"fixture-customer",expires_at:"2026-12-11T10:00:00Z"};
+const ratingPath="/api/v1/account/ratings/"+booking.id;
+
+async function setup(page,read,save){
+  await page.clock.setFixedTime(new Date("2026-12-10T10:00:00Z"));
+  const reads=[],writes=[];
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"sample-challenge"}});
+    if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:session});
+    if(path.endsWith("/schedule/bookings"))return route.fulfill({json:[booking,incomplete]});
+    if(path===ratingPath){
+      const authorization=req.headers().authorization;
+      expect(authorization).toBe("Bearer "+session.access_token);
+      if(req.method()==="GET"){
+        reads.push(authorization);
+        return route.fulfill(await read(reads.length));
+      }
+      writes.push({method:req.method(),body:req.postDataJSON()});
+      return route.fulfill(await save(writes.length));
+    }
+    if(path.startsWith("/api/v1/account/ratings/"))throw new Error("Non-completed visit asked to load a rating");
+    if(path.includes("/schedule/")||path.endsWith("/account/favorites"))return route.fulfill({json:[]});
+    return route.fulfill({json:{items:[]}});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Profile"}).click();
+  await page.getByRole("textbox",{name:"Email",exact:true}).fill("example@example.test");
+  await page.getByRole("button",{name:"Request code",exact:true}).click();
+  await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+  await page.getByRole("button",{name:"Verify",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"My Token"}).click();
+  await page.getByRole("button",{name:/Show past appointments/}).click();
+  await expect(page.getByText(booking.slot.service,{exact:true})).toBeVisible();
+  return {reads,writes};
+}
+
+test.use({reducedMotion:"reduce"});
+
+test("320px opt-in rating avoids history fan-out, rejects bad GET and keeps keyboard retry focused",async({page},info)=>{
+  await page.setViewportSize({width:320,height:790});
+  let release;const pending=new Promise(resolve=>{release=resolve;});
+  const fixture=await setup(page,n=>n===1?{json:{stars:"5"}}:pending);
+  const open=page.getByRole("button",{name:"Rate completed visit",exact:true});
+  await expect(open).toHaveCount(1);
+  expect(fixture.reads).toEqual([]);
+  await open.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Rating unavailable. Check again.")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Save rating",exact:true})).toHaveCount(0);
+  const again=page.getByRole("button",{name:"Check rating again",exact:true});
+  await again.focus();
+  expect((await again.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await again.evaluate(node=>node.scrollIntoView({block:"center"}));
+  await page.screenshot({path:info.outputPath("winterfell-mobile-rating-recovery.png"),animations:"disabled"});
+  try{
+    await page.keyboard.press("Enter");
+    await expect(again).toHaveAttribute("aria-busy","true");
+    await expect(again).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>fixture.reads.length).toBe(2);
+  }finally{release({json:{stars:null}});}
+  await expect(page.getByText("Choose a rating from 1 to 5 stars.")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Save rating",exact:true})).toBeDisabled();
+  await expect(again).toBeFocused();
+  expect(fixture.writes).toEqual([]);
+});
+
+test("390px touch choices require a confirmed save; uncertain write never replays",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const f=await setup(page,n=>({json:{stars:n===1?2:4}}),n=>({json:{stars:n===1?3:5}}));
+  await page.getByRole("button",{name:"Rate completed visit",exact:true}).click();
+  const pick=n=>page.getByRole("button",{name:n+" out of 5 stars",exact:true});
+  const save=page.getByRole("button",{name:"Save rating",exact:true});
+  await expect(pick(2)).toHaveAttribute("aria-pressed","true");
+  await pick(4).click();
+  await save.click();
+  await expect(page.getByText("Rating change not confirmed. Check before saving again.")).toBeVisible();
+  await expect(save).toHaveCount(0);
+  expect(f.reads).toHaveLength(1);
+  const retry=page.getByRole("button",{name:"Check rating again",exact:true});
+  await expect(retry).toBeFocused();
+  await retry.click();
+  await expect(pick(4)).toHaveAttribute("aria-pressed","true");
+  await expect(save).toBeDisabled();
+  expect(f.writes).toEqual([{method:"POST",body:{stars:4}}]);
+  await pick(5).click();
+  await save.click();
+  await expect(page.getByText("Verified rating saved.",{exact:true})).toBeVisible();
+  expect(f.writes).toEqual([{method:"POST",body:{stars:4}},{method:"POST",body:{stars:5}}]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole("button",{name:"Hide visit rating",exact:true}).click();
+  await expect(save).toHaveCount(0);
+  expect(f.reads).toHaveLength(2);
+});

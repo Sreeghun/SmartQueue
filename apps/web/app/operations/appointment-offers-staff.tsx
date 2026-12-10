@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, calendarDays, formatTime, localDate, request } from "../../lib/schedule-api";
 import { WaitlistOfferHistory } from "./waitlist-offer-history";
@@ -77,6 +77,16 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview, optedIn, 
   const [reviewWithdrawal, setReviewWithdrawal] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawalError, setWithdrawalError] = useState("");
+  const opener = useRef<HTMLButtonElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const statusRegion = useRef<HTMLDivElement>(null);
+  const focusAfterReviewChange = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusAfterReviewChange.current) return;
+    focusAfterReviewChange.current = false;
+    const target = reviewWithdrawal ? keep.current : opener.current;
+    (target && !target.disabled ? target : statusRegion.current)?.focus();
+  }, [reviewWithdrawal]);
   useEffect(() => () => {
     const pending = withdrawal.current;
     withdrawal.current = null;
@@ -199,6 +209,7 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview, optedIn, 
     withdrawal.current = controller;
     pauseChecks.current();
     const timeout = window.setTimeout(() => controller.abort(), 8_000);
+    statusRegion.current?.focus();
     setWithdrawing(true);
     setWithdrawalError("");
     let reload = true;
@@ -237,7 +248,7 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview, optedIn, 
   const needsRefresh = deadlinePassed && status === null;
   const canWithdraw = mayWithdraw && Number.isFinite(deadline) && !deadlinePassed && status === "offered";
   return <div>
-    <div role="status">
+    <div ref={statusRegion} role="status" tabIndex={-1}>
       <p><strong>{needsRefresh ? "Hold deadline passed." : status
         ? `Offer status: ${status}.` : "Offer status unknown."}</strong>{" "}
         {offer.service} at {formatTime(offer.starts_at, offer.timezone)}. Hold deadline:{" "}
@@ -248,21 +259,23 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview, optedIn, 
         <p>No automatic replacement has been confirmed. It may not be enabled or no eligible customer may remain.</p>}
       {needsRefresh && <p>Current offer status is unconfirmed. The customer may already have accepted.</p>}
       {status === null && !needsRefresh && <p>Could not confirm the current offer status.</p>}
+      {withdrawing && <p>Withdrawing offer…</p>}
       {autoPaused && <p>Automatic refresh ended. Use Refresh offer status to check again.</p>}
     </div>
     <button type="button" className="sq-outline" disabled={checking || withdrawing} onClick={() => refresh.current()}>
       {checking ? "Checking offer status" : "Refresh offer status"}
     </button>
-    {canWithdraw && (reviewWithdrawal ? <div className="sq-form" aria-label="Review offer withdrawal">
+    {canWithdraw && (reviewWithdrawal ? <div className="sq-form" role="group" aria-label="Review offer withdrawal">
       <p>This releases the temporary hold without booking or automatically offering it to anyone else. The customer stays on the waitlist.</p>
       <div className="sq-actions">
-        <button type="button" className="sq-outline" disabled={withdrawing} onClick={() => setReviewWithdrawal(false)}>Keep offer active</button>
+        <button ref={keep} type="button" className="sq-outline" disabled={withdrawing}
+          onClick={() => {focusAfterReviewChange.current=true;setReviewWithdrawal(false);}}>Keep offer active</button>
         <button type="button" className="sq-outline" disabled={withdrawing || checking} onClick={() => void withdraw()}>
           {withdrawing ? "Withdrawing offer…" : "Confirm withdrawal"}
         </button>
       </div>
-    </div> : <button type="button" className="sq-outline" disabled={checking || withdrawing}
-      onClick={() => {setWithdrawalError("");setReviewWithdrawal(true);}}>Withdraw temporary offer</button>)}
+    </div> : <button ref={opener} type="button" className="sq-outline" disabled={checking || withdrawing}
+      onClick={() => {setWithdrawalError("");focusAfterReviewChange.current=true;setReviewWithdrawal(true);}}>Withdraw temporary offer</button>)}
     {withdrawalError && <p role="alert" className="sq-error">{withdrawalError}</p>}
     {onReview && replacement !== "offered" && replacement !== "accepted" && (status === "expired" || status === "declined" || status === "revoked") &&
       <button type="button" className="sq-outline" disabled={checking} onClick={onReview}>Review same slot for next offer</button>}

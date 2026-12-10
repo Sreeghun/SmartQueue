@@ -51,7 +51,7 @@ test("320px malformed favorites do not crash Explore; read-only retry keeps focu
   await signIn(page);
   const retry=page.getByRole("button",{name:"Reload saved businesses",exact:true});
   await expect(retry).toBeVisible();
-  await expect(page.getByText(slot.business,{exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Explore availability",exact:true}).locator("..").getByText(slot.business,{exact:true})).toBeVisible();
   await expect(page.getByText("Save a business from its availability screen.",{exact:true})).toHaveCount(0);
   await retry.focus();
   expect((await retry.boundingBox()).height).toBeGreaterThanOrEqual(44);

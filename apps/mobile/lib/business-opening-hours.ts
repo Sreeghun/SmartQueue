@@ -14,7 +14,20 @@ function zone(value: unknown): value is string {
 
 export function businessOpeningHours(data: unknown, expectedBusiness: string): PublishedHours | null {
   const profile = record(data);
-  if (!profile || profile.id !== expectedBusiness || !zone(profile.timezone)) return null;
+  return profile?.id === expectedBusiness ? readHours(profile) : null;
+}
+
+/** The endpoint is scoped by business and the exact public branch name. */
+export function branchOpeningHours(data: unknown, expectedBranch: string, now: number): PublishedHours | null {
+  if (!Array.isArray(data) || data.length !== 1) return null;
+  const branch = record(data[0]);
+  if (!branch || branch.name !== expectedBranch || typeof branch.next_appointment !== "string"
+    || !(Date.parse(branch.next_appointment) > now)) return null;
+  return readHours(branch);
+}
+
+function readHours(profile: Record<string, unknown>): PublishedHours | null {
+  if (!zone(profile.timezone)) return null;
   if (profile.opening_hours === undefined) return { timezone: profile.timezone, rows: [] };
   if (!Array.isArray(profile.opening_hours) || profile.opening_hours.length > 7) return null;
   const rows: PublishedHours["rows"] = [];

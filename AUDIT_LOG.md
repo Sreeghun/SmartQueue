@@ -496,3 +496,7 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 ### Public branch opening hours
 - Nine focused PostgreSQL tests passed, including versioned publish/clear, stale and cross-tenant rejection, duplicate and null validation, separation from business hours, and booking availability unchanged. Migration 0063 upgrade/downgrade/upgrade, schema drift, Ruff and mypy checks passed.
 - 47 web unit tests, lint and production build passed. Seven Chromium scenarios passed, including owner publication, guest profile read and the existing archive guard. Only disposable test databases were migrated.
+
+### Branch hours in mobile Explore
+- 59 mobile unit tests, lint, typecheck, and all three Expo exports passed. Two Chromium flows passed against isolated PostgreSQL: the guest explicitly loaded hours for two distinct branches, rejected mismatched metadata, retried, and switched without seeing the prior branch's hours; the appointment reschedule regression also passed.
+- No appointment writes or credentials were sent by the guest hours flow. No migration, production access or physical device test in this increment.

@@ -276,7 +276,7 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   const finishClock=finishFilter?.business===business&&finishFilter?.day===browseDay?finishFilter?.clock??"":"";
   const finishCutoff=finishClock&&businessInfo?estimatedFinishCutoff(browseDay,finishClock,businessInfo.timezone):null;
   const matchingDetail=finishClock?detail.filter(slot=>finishCutoff!==null&&fitsEstimatedFinish(slot,finishCutoff)):detail;
-  const locations=availableLocations(detail);const localSlots=slotsAtLocation(detail,location);const services=[...new Map(localSlots.map(s=>[serviceKey(s),s])).entries()];const eligible=choices(localSlots,service,"","");const professionals=[...new Map(eligible.map(s=>[professionalKey(s),s])).entries()];const times=choices(eligible,"",professional,"");const visible=finishClock?times.filter(s=>finishCutoff!==null&&fitsEstimatedFinish(s,finishCutoff)):times;
+  const locations=availableLocations(detail);const hoursLocation=(location?locations.find(item=>item.value===location):locations.length===1?locations[0]:null);const hoursBranch=hoursLocation&&hoursLocation.value!=="null"?hoursLocation.label:null;const localSlots=slotsAtLocation(detail,location);const services=[...new Map(localSlots.map(s=>[serviceKey(s),s])).entries()];const eligible=choices(localSlots,service,"","");const professionals=[...new Map(eligible.map(s=>[professionalKey(s),s])).entries()];const times=choices(eligible,"",professional,"");const visible=finishClock?times.filter(s=>finishCutoff!==null&&fitsEstimatedFinish(s,finishCutoff)):times;
   const selected=visible.find(s=>s.id===selectedId)??null;
   const deadlineResult=selected?localDeadline(selected.starts_at,selected.timezone,deadlineChoice):null;
   const valid=deadlineResult?.ok===true;
@@ -371,6 +371,7 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   {finishError&&<Text accessibilityRole="alert" style={{color:colors.text}}>{finishError}</Text>}
   {finishClock&&!detailError&&!matchingDetail.length&&<Copy muted>No loaded times meet this finish estimate.</Copy>}
   {(locations.length>1||location)&&<><Copy weight="700">Appointment location</Copy><ScrollView horizontal contentContainerStyle={{gap:8}}>{pill("All locations",!location,()=>{setLocation("");setService("");setProfessional("");clearChoice();},"all-locations")}{locations.map(option=>pill(option.label,location===option.value,()=>{setLocation(option.value);setService("");setProfessional("");clearChoice();},option.value))}</ScrollView></>}
+  {business&&hoursBranch&&<BusinessOpeningHours key={JSON.stringify([business,hoursBranch])} base={base} businessId={business} branchName={hoursBranch}/>}
   <Copy weight="700">01 / Choose a service</Copy><ScrollView horizontal contentContainerStyle={{gap:8}}>{services.map(([id,s])=>{
     const price=s.price_currency==="INR"?listedPrice(s.price_minor):null;
     return pill(`${s.service} · ${s.duration_min} min`+(price?" · Listed price "+price:""),service===id,()=>{setService(id);setProfessional("");clearChoice();},id);

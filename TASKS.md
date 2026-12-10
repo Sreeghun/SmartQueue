@@ -419,3 +419,6 @@ My Token now lets a customer keep, edit, or clear the finish-by preference when 
 
 ### Listed public branch hours
 Business Workspace → Locations now supports publishing separate weekday hours for each active branch. An eligible branch profile shows only that branch's hours and timezone, never copied business hours. The setting does not change staff shifts, queue policy, or availability. Overnight intervals and mobile-specific presentation are separate.
+
+### Branch hours in mobile Explore
+The location selection exposes a separate, expandable branch-hours card. If only one named location is available it can be viewed directly. Switching branches removes the old hours, and failures never block viewing or choosing appointments.

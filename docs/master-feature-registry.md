@@ -245,3 +245,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Mobile individual rescheduling accepts a custom replacement-local date and time. Omitting the edit preserves the prior instant, clearing it sends an explicit null, and changes require a fresh risk decision where the server detects risk. Existing group and staff proposal rules are unchanged.
 
 - Owners/managers can explicitly publish and clear one opening interval per weekday for a branch. Only already eligible public branch profiles display these hours. They never infer hours from staff schedules, inherit business hours, or change a booking.
+
+- Mobile Explore displays branch-local opening hours on demand for a named appointment location. It looks up the exact branch without authentication, never substitutes business-wide hours, and keeps appointment selection independent of hours. Native hardware acceptance is separate.

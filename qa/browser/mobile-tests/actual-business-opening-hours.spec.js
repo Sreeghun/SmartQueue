@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {expect,test} from '@playwright/test';
 
-test('Expo shows the selected business’s published hours without writing or blocking booking',async({page,playwright},testInfo)=>{
+test('Expo shows separate business and branch hours without writing or blocking appointments',async({page,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_GROUP_BOOKING!=='1','Requires the isolated loopback test API.');
   const base='http://127.0.0.1:8199/api/v1';
   const api=await playwright.request.newContext();
@@ -22,13 +22,24 @@ test('Expo shows the selected business’s published hours without writing or bl
     const scope={...owner,'X-Tenant-ID':tenant.id,'Idempotency-Key':randomUUID()};
     const service=await call('/services','POST',{name:'Mobile Hours Trim',duration_min:30,capacity:1},scope,201);
     const professional=await call('/schedule/professionals','POST',{name:'Mobile Hours Stylist',specialty:'Trim'},scope,201);
-    await call('/schedule/slots','POST',{service_id:service.id,professional_id:professional.id,
-      starts_at:new Date(Date.now()+7200000).toISOString(),allocation:'appointment',published:true},scope,201);
+    const east=await call('/branches','POST',{name:'East & Central',timezone:'Asia/Kolkata'},scope,201);
+    const west=await call('/branches','POST',{name:'West Branch',timezone:'Asia/Kolkata'},scope,201);
+    const day=new Date(Date.now()+86400000).toISOString().slice(0,10);
+    for(const [branch,time] of [[east,'04:00'],[west,'05:00']]){
+      await call('/schedule/slots','POST',{service_id:service.id,professional_id:professional.id,branch_id:branch.id,
+        starts_at:day+'T'+time+':00Z',allocation:'appointment',published:true},scope,201);
+    }
+    await call('/branches/'+east.id,'PATCH',{expected_version:1,opening_hours:[{
+      weekday:1,opens_at:'10:15',closes_at:'16:45',
+    }]},scope);
+    await call('/branches/'+west.id,'PATCH',{expected_version:1,opening_hours:[{
+      weekday:2,opens_at:'11:30',closes_at:'18:00',
+    }]},scope);
     await call('/businesses/profile','POST',{locality:'Synthetic Demo',description:'Test listing',opening_hours:[
       {weekday:0,opens_at:'09:00',closes_at:'17:30'},
     ]},scope);
     let hoursRequests=0;
-    const writes=[];
+    const writes=[], branchRequests=[];
     await page.route('**/api/v1/**',async route=>{
       const req=route.request(),url=new URL(req.url());
       if(req.method()!=='GET')writes.push(url.pathname);
@@ -38,22 +49,51 @@ test('Expo shows the selected business’s published hours without writing or bl
         // An hours outage must not replace or disable the schedule.
         if(hoursRequests===1)return route.fulfill({status:503,json:{detail:'QA transient failure'}});
       }
+      if(url.pathname===`/api/v1/businesses/${tenant.id}/branches`){
+        expect(req.headers().authorization).toBeUndefined();
+        const name=url.searchParams.get('name');
+        branchRequests.push(name);
+        if(branchRequests.length===1)return route.fulfill({json:[{
+          name:'Unexpected branch',timezone:'Asia/Kolkata',next_appointment:day+'T04:00:00Z',
+          opening_hours:[{weekday:1,opens_at:'03:00',closes_at:'04:00'}],
+        }]});
+      }
       const result=await api.get(base+url.pathname.slice('/api/v1'.length)+url.search);
       await route.fulfill({status:result.status(),contentType:'application/json',body:await result.body()});
     });
     await page.goto('/');
     await page.getByRole('tab',{name:'Explore'}).click();
+    await page.getByLabel('Search',{exact:true}).fill(tenant.name);
     await page.getByRole('button',{name:'Explore availability'}).click();
     expect(hoursRequests).toBe(0);
     await page.getByRole('button',{name:'View opening hours'}).click();
     await expect(page.getByText(/Could not load opening hours/)).toBeVisible();
-    await expect(page.getByRole('button',{name:/Mobile Hours Stylist.*Mobile Hours Trim/})).toBeVisible();
+    await expect(page.getByRole('button',{name:/Mobile Hours Stylist.*Mobile Hours Trim.*East/})).toBeVisible();
     await page.getByRole('button',{name:'Retry opening hours'}).click();
     await expect(page.getByText('09:00–17:30',{exact:true})).toBeVisible();
     await expect(page.getByText('Monday',{exact:true})).toBeVisible();
     await page.getByRole("button",{name:"Hide opening hours"}).scrollIntoViewIfNeeded();
     await page.screenshot({path:testInfo.outputPath("mobile-opening-hours.png"),animations:"disabled"});
     await expect(page.getByText(/Business-provided hours \(Asia\/Kolkata\)/)).toBeVisible();
+    await page.getByRole('button',{name:'Hide opening hours',exact:true}).click();
+
+    expect(branchRequests).toEqual([]);
+    const viewBranch=page.getByRole('button',{name:'View branch opening hours',exact:true});
+    await expect(viewBranch).toHaveCount(0);
+    await page.getByRole('button',{name:'East & Central',exact:true}).click();
+    await viewBranch.click();
+    await expect(page.getByText(/Could not load branch opening hours/)).toBeVisible();
+    await expect(page.getByText('03:00–04:00',{exact:true})).toHaveCount(0);
+    await expect(page.getByRole('button',{name:/Mobile Hours Stylist.*Mobile Hours Trim.*East/})).toBeVisible();
+    await page.getByRole('button',{name:'Retry branch opening hours'}).click();
+    await expect(page.getByText('10:15–16:45',{exact:true})).toBeVisible();
+    await page.getByText('10:15–16:45',{exact:true}).scrollIntoViewIfNeeded();
+    await page.screenshot({path:testInfo.outputPath('mobile-branch-opening-hours.png'),animations:'disabled'});
+    await page.getByRole('button',{name:'West Branch',exact:true}).click();
+    await expect(page.getByText('10:15–16:45',{exact:true})).toHaveCount(0);
+    await viewBranch.click();
+    await expect(page.getByText('11:30–18:00',{exact:true})).toBeVisible();
+    expect(branchRequests).toEqual(['East & Central','East & Central','West Branch']);
     await page.getByRole('button',{name:'Close',exact:true}).click();
     await expect(page.getByText('09:00–17:30',{exact:true})).toHaveCount(0);
     expect(hoursRequests).toBe(2);

@@ -12,7 +12,7 @@ const proposal={id:"proposal-fixture",booking_id:"booking-fixture",current,
 
 async function setup(page,respond){
   await page.clock.install({time:new Date("2026-12-10T10:00:00Z")});
-  const reads=[],writes=[];
+  const reads=[],readTimes=[],writes=[];
   await page.route("**/api/v1/**",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(path==="/api/v1/auth/login")return route.fulfill({json:{challenge_id:"synthetic-challenge"}});
@@ -21,6 +21,7 @@ async function setup(page,respond){
     if(path===endpoint){
       expect(req.headers().authorization).toBe("Bearer "+session.access_token);
       reads.push(path);
+      readTimes.push(await page.evaluate(()=>Date.now()));
       return route.fulfill(await respond(reads.length));
     }
     if(path==="/api/v1/appointment-waitlist/offers"||path==="/api/v1/appointment-waitlist")
@@ -35,7 +36,7 @@ async function setup(page,respond){
   await page.getByRole("button",{name:"Verify",exact:true}).click();
   await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
   await page.getByRole("tab",{name:"Notifications"}).click();
-  return {reads,writes};
+  return {reads,readTimes,writes};
 }
 
 test.use({reducedMotion:"reduce"});
@@ -74,7 +75,7 @@ test("320px Updates retries invalid proposal reads in place, distinguishes verif
 
 test("390px Updates clears old action on rate limit and honors Retry-After while foregrounded",async({page})=>{
   await page.setViewportSize({width:390,height:844});
-  const {reads,writes}=await setup(page,n=>n===1?{json:[proposal]}:
+  const {reads,readTimes,writes}=await setup(page,n=>n===1?{json:[proposal]}:
     n===2?{status:429,headers:{"Retry-After":"60"},json:{code:"RATE_LIMIT"}}:{json:[]});
   const review=page.getByRole("button",{name:"Review appointment change",exact:true});
   await expect(review).toBeVisible();
@@ -87,9 +88,10 @@ test("390px Updates clears old action on rate limit and honors Retry-After while
   await expect(page.getByText("Appointment changes will be checked again shortly.")).toBeVisible();
   await page.clock.runFor(55_000);
   expect(reads).toHaveLength(2);
-  await page.clock.fastForward(6000);
+  await page.clock.runFor(6000);
   await expect(page.getByText("No pending appointment changes.",{exact:true})).toBeVisible();
   expect(reads).toHaveLength(3);
+  expect(readTimes[2]-readTimes[1]).toBeGreaterThanOrEqual(60_000);
   await page.getByRole("tab",{name:"Home"}).click();
   await page.clock.fastForward(60_000);
   expect(reads).toHaveLength(3);

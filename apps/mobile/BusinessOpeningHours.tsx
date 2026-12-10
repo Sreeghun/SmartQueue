@@ -3,7 +3,7 @@ import {Pressable,Text,View} from "react-native";
 import {useTheme} from "@react-navigation/native";
 import {request} from "../../packages/schedule-client/index";
 import {businessProfilePath} from "./lib/saved-paths";
-import {branchOpeningHours,businessOpeningHours,weekdays,type PublishedHours} from "./lib/business-opening-hours";
+import {branchOpeningHours,businessOpeningHours,openingIntervalLabel,weekdays,type PublishedHours} from "./lib/business-opening-hours";
 
 type Props={base:string;businessId:string;branchName?:string};
 export function BusinessOpeningHours({base,businessId,branchName}:Props){
@@ -49,7 +49,7 @@ function HoursList({base,businessId,branchName}:Props){
           return intervals.length>0&&<View key={day} style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-between",gap:6}}>
             <Text style={[copy,{fontWeight:"600"}]}>{day}</Text>
             <View style={{gap:3}}>
-              {intervals.map(interval=><Text key={interval.opening} style={copy}>{interval.opening}–{interval.closing}</Text>)}
+              {intervals.map(interval=><Text key={interval.opening} style={copy}>{openingIntervalLabel(interval)}</Text>)}
             </View>
           </View>;
         })}

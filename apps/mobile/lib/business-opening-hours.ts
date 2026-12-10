@@ -1,7 +1,18 @@
+const dayMinutes = 24 * 60;
+const weekMinutes = 7 * dayMinutes;
 const clockPattern = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
 export const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
-export type PublishedHours = { timezone: string; rows: { weekday: number; opening: string; closing: string }[] };
+type HoursInterval = { weekday: number; opening: string; closing: string };
+export type PublishedHours = { timezone: string; rows: HoursInterval[] };
+
+export function openingIntervalLabel({ opening, closing }: HoursInterval): string {
+  return `${opening}–${closing}${closing < opening ? " (next day)" : ""}`;
+}
+
+function clockMinutes(clock: string): number {
+  return Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+}
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -37,19 +48,21 @@ function readHours(profile: Record<string, unknown>): PublishedHours | null {
     const { weekday, opens_at, closes_at } = row;
     if (typeof weekday !== "number" || !Number.isInteger(weekday) || weekday < 0 || weekday > 6 ||
         typeof opens_at !== "string" || opens_at.length !== 5 || !clockPattern.test(opens_at) ||
-        typeof closes_at !== "string" || closes_at.length !== 5 || !clockPattern.test(closes_at) || opens_at >= closes_at) return null;
+        typeof closes_at !== "string" || closes_at.length !== 5 || !clockPattern.test(closes_at) || opens_at === closes_at) return null;
     rows.push({ weekday, opening: opens_at, closing: closes_at });
   }
   rows.sort((a, b) => a.weekday - b.weekday || (a.opening < b.opening ? -1 : a.opening > b.opening ? 1 : 0));
-  let count = 0;
-  for (let index = 0; index < rows.length; index++) {
-    const row = rows[index];
-    const previous = rows[index - 1];
-    if (previous?.weekday !== row.weekday) {
-      count = 1;
-    } else if (++count > 2 || previous.closing > row.opening) {
-      return null;
-    }
+  const startsPerDay = Array<number>(7).fill(0);
+  let firstStart: number | undefined;
+  let previousEnd = -1;
+  for (const row of rows) {
+    const dayStart = row.weekday * dayMinutes;
+    const start = dayStart + clockMinutes(row.opening);
+    if (++startsPerDay[row.weekday] > 2 || start < previousEnd) return null;
+    firstStart ??= start;
+    previousEnd = dayStart + clockMinutes(row.closing) + (row.closing < row.opening ? dayMinutes : 0);
   }
+  // The repeating local week must also be disjoint across Sunday into Monday.
+  if (firstStart !== undefined && previousEnd > firstStart + weekMinutes) return null;
   return { timezone: profile.timezone, rows };
 }

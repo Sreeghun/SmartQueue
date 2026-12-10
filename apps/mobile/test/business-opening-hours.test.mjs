@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {branchOpeningHours,businessOpeningHours} from '../lib/business-opening-hours.ts';
+import {branchOpeningHours,businessOpeningHours,openingIntervalLabel} from '../lib/business-opening-hours.ts';
 
 const profile={id:'demo',timezone:'Asia/Kolkata'};
 const monday={weekday:0,opens_at:'09:00',closes_at:'17:30'};
@@ -18,7 +18,7 @@ test('legacy and empty metadata are not listed; malformed hours are unavailable'
   for(const input of [profile,{...profile,opening_hours:[]}])
     assert.deepEqual(businessOpeningHours(input,'demo'),{timezone:'Asia/Kolkata',rows:[]});
   for(const opening_hours of [null,[monday,monday],[{...monday,weekday:'0'}],[{...monday,weekday:7}],
-    [{...monday,opens_at:'09:00\n'}],[{...monday,opens_at:'9:00'}],[{...monday,closes_at:'08:00'}],[undefined]])
+    [{...monday,opens_at:'09:00\n'}],[{...monday,opens_at:'9:00'}],[{...monday,closes_at:'09:00'}],[undefined]])
     assert.equal(businessOpeningHours({...profile,opening_hours},'demo'),null);
 });
 
@@ -61,4 +61,24 @@ test('hours fail closed on partial overlap, containment, third interval, or over
     {weekday,opens_at:'13:00',closes_at:'17:00'},
   ]).flat();
   assert.equal(businessOpeningHours({...profile,opening_hours:fullWeek},profile.id)?.rows.length,14);
+});
+
+test('overnight intervals are labeled next day and may touch the next opening, including week wrap',()=>{
+  const interval=(weekday,opens_at,closes_at)=>({weekday,opens_at,closes_at});
+  const entries=[interval(6,'22:00','02:00'),interval(0,'02:00','08:30'),interval(1,'22:00','02:00'),interval(2,'02:00','08:30')];
+  const result=businessOpeningHours({...profile,opening_hours:entries},profile.id);
+  assert.deepEqual(result.rows.map(openingIntervalLabel),
+    ['02:00–08:30','22:00–02:00 (next day)','02:00–08:30','22:00–02:00 (next day)']);
+  const now=Date.parse('2027-01-01T12:00:00Z');
+  assert.deepEqual(branchOpeningHours([{name:'East',timezone:profile.timezone,next_appointment:'2027-01-02T12:00:00Z',
+    opening_hours:entries}],'East',now),result);
+});
+
+test('overnight overlap is rejected on the following day and on Sunday into Monday',()=>{
+  const interval=(weekday,opens_at,closes_at)=>({weekday,opens_at,closes_at});
+  for(const opening_hours of [
+    [interval(1,'22:00','02:00'),interval(2,'01:59','08:30')],
+    [interval(0,'01:59','08:30'),interval(6,'22:00','02:00')],
+    [interval(6,'18:00','23:00'),interval(6,'22:00','02:00')],
+  ]) assert.equal(businessOpeningHours({...profile,opening_hours},profile.id),null);
 });

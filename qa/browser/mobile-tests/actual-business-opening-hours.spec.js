@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {expect,test} from '@playwright/test';
 
-test('Expo groups split business and branch hours without writing or blocking appointments',async({page,playwright},testInfo)=>{
+test('Expo groups split and overnight business and branch hours without writing or blocking appointments',async({page,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_GROUP_BOOKING!=='1','Requires the isolated loopback test API.');
   const base='http://127.0.0.1:8199/api/v1';
   const api=await playwright.request.newContext();
@@ -33,7 +33,7 @@ test('Expo groups split business and branch hours without writing or blocking ap
       weekday:1,opens_at:'10:15',closes_at:'12:30',
     },{weekday:1,opens_at:'14:00',closes_at:'16:45'}]},scope);
     await call('/branches/'+west.id,'PATCH',{expected_version:1,opening_hours:[{
-      weekday:2,opens_at:'11:30',closes_at:'18:00',
+      weekday:2,opens_at:'22:30',closes_at:'02:00',
     }]},scope);
     await call('/businesses/profile','POST',{locality:'Synthetic Demo',description:'Test listing',opening_hours:[
       {weekday:0,opens_at:'09:00',closes_at:'12:00'},
@@ -98,7 +98,7 @@ test('Expo groups split business and branch hours without writing or blocking ap
     await expect(page.getByText('10:15–12:30',{exact:true})).toHaveCount(0);
     await expect(page.getByText('14:00–16:45',{exact:true})).toHaveCount(0);
     await viewBranch.click();
-    await expect(page.getByText('11:30–18:00',{exact:true})).toBeVisible();
+    await expect(page.getByText('22:30–02:00 (next day)',{exact:true})).toBeVisible();
     expect(branchRequests).toEqual(['East & Central','East & Central','West Branch']);
     await page.getByRole('button',{name:'Close',exact:true}).click();
     await expect(page.getByText('09:00–12:00',{exact:true})).toHaveCount(0);

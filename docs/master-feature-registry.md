@@ -276,3 +276,7 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 
 - Discovery can filter across businesses for a buffered finish estimate on a selected visit date. The time is local to each business; ambiguous times never match. Matching runs before grouping and result limits, with an explicit narrow-your-search error when safe forecast bounds are exceeded. This does not reserve an appointment or set an actual booking deadline.
 - Adding an assignment to a service counter now has an independently tested, test-only authenticator approval gate. Grants are single-use and bound to the exact counter, staff member, business, action and signed-in session. This does not activate production MFA or cover all privileged actions.
+
+- Staff can reopen a disruption and see the customer decision for proposals sent from it, even after resolution. The list remains read-only and excludes customer identity or unrelated proposals.
+- Counter Workspace shows the current projected end of service and lets staff update the minutes remaining. The server keeps future published or reserved appointments safe for the same professional or shared equipment; it does not move bookings.
+- Mobile Explore offers optional professional summaries from fresh, published appointments for the selected business and day, including services, specialties, locations and next available time. “Show times” narrows the list and clears any old selection without booking. It does not imply credential verification or use private inventory.

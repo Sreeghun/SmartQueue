@@ -314,3 +314,9 @@ Add `finish_by=HH:MM` to the public catalog only with `visit_day=YYYY-MM-DD`. Th
 ### Test-only counter assignment approval
 
 The isolated MFA test configuration can enable `SMARTQUEUE_TEST_REQUIRE_COUNTER_ASSIGNMENT_STEP_UP` for adding a counter assignment. An owner may issue an exact-task grant via `POST /api/v1/queue/counters/{counter_id}/assignments/{member_id}/step-up` and consume it atomically through the existing assignment PUT with `X-Winterfell-Staff-Approval`. Grants cannot cross counter, member, user, tenant, sign-in or action boundaries. Existing default assignment roles, removal, counter operations and production activation are unchanged.
+
+### Incident proposal decisions and counter estimates
+
+Authorized staff can read `GET /api/v1/schedule/disruptions/{incident_id}/proposals` with limit 1–50 and offset 0–10000. Only proposals originally recorded from that incident are listed, including after resolution. Returns the original token reference, old and proposed intervals' start times, expiry and effective customer-decision state, with no customer identity or booking ID. No write or notification occurs.
+
+Assigned counter reads may include `active.expected_end` for service in progress. Setting the estimate uses the existing reception booking PATCH with `action: "extend"`, current `expected_version` and integer `remaining_min`. The estimate may not overlap a protected later appointment for the same professional or assigned equipment. No original start, token, appointment or queue order changes.

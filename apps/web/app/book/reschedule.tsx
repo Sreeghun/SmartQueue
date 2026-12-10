@@ -106,8 +106,10 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
         <fieldset className={styles.deadlineFields} disabled={busy||!next}>
           <legend>Optional finish-by deadline</legend>
           <p>Business time: {timezone.replaceAll("_"," ")}</p>
-          <label>Finish-by date<input ref={deadlineDate} type="date" value={deadline.date} onChange={e=>editDeadline("date",e.target.value)}/></label>
-          <label>Finish-by time<input type="time" value={deadline.time} onChange={e=>editDeadline("time",e.target.value)}/></label>
+          <div className={styles.deadlineInputs}>
+            <label>Finish-by date<input ref={deadlineDate} type="date" value={deadline.date} onChange={e=>editDeadline("date",e.target.value)}/></label>
+            <label>Finish-by time<input type="time" value={deadline.time} onChange={e=>editDeadline("time",e.target.value)}/></label>
+          </div>
           {deadlineIncomplete&&<p role="status">Enter both a date and a time, or clear the deadline.</p>}
           {hasDeadline&&<button type="button" className="sq-outline" onClick={()=>{deadlineDate.current?.focus();setEditedDeadline({kind:"clear"});setRisk(false);setError("");}}>Clear finish-by time</button>}
         </fieldset>

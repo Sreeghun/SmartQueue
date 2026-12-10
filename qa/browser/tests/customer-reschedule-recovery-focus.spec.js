@@ -101,8 +101,9 @@ for(const [width,height,zoom] of [[320,710,200],[390,844,175],[768,740,200],[128
     const dateBox=await deadlineDate.boundingBox(),timeBox=await deadlineTime.boundingBox();
     expect(dateBox.y+dateBox.height).toBeLessThan(timeBox.y);
     if(width===320){
-      await fields.scrollIntoViewIfNeeded();
-      await fields.screenshot({path:info.outputPath("winterfell-finish-by-200.png"),animations:"disabled"});
+      const dateTimeRows=deadlineDate.locator("../..");
+      await dateTimeRows.scrollIntoViewIfNeeded();
+      await dateTimeRows.screenshot({path:info.outputPath("winterfell-finish-by-200.png"),animations:"disabled"});
     }
     expect(writes).toEqual([]);
     await fields.getByRole("button",{name:"Clear finish-by time"}).click();

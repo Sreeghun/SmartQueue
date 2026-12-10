@@ -503,3 +503,5 @@ A disposable PostgreSQL walk-in recovery scenario verifies that an open lane sto
 A separate real PostgreSQL disruption test verifies that failure of backup equipment after a staff move proposal prevents acceptance and preserves the original confirmed booking. Resolving the newer disruption permits the same customer-consent request to retry and move the booking. Thirteen scoped tests passed.
 
 Real PostgreSQL moderation regression verified that hiding a rating changes only the affected business's public average/count, editing a hidden rating leaves it hidden, and restoring it recomputes the public summary. Three scoped PostgreSQL tests passed.
+
+Real PostgreSQL group-reschedule regression verifies that accepting deadline risk cannot override newly insufficient directional branch travel after preview. Both original bookings remain unchanged. After the route is restored, explicit consent remains required and both bookings move together. Fifteen focused group and route tests passed.

@@ -5,16 +5,22 @@ from typing import Annotated
 from unicodedata import category, normalize
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI
-from pydantic import Field, StringConstraints
+from fastapi import Depends, FastAPI, Header, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials
+from pydantic import Field, SecretStr, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .counter_assignment_step_up import (
+    counter_assignment_binding, counter_assignment_step_up_enabled, counter_assignment_test_service,
+)
 from .models import (
     CounterAssignment, LiveQueueSession, LiveQueueToken, Membership, ScheduleBooking, ScheduleSlot,
     Service, ServiceCounter,
 )
-from .schemas import ApiSchema
+from .privileged_mfa_store import PostgreSQLStepUpTransaction
+from .privileged_step_up import Binding, Transaction
+from .schemas import ApiSchema, UtcTimestamp
 from .staff_api import audit
 
 OPERATIONAL = {"owner", "manager", "receptionist", "counter_staff"}
@@ -32,6 +38,15 @@ class CounterView(NewCounter):
 
 class AssignCounter(ApiSchema):
     assigned: bool = Field(strict=True)
+
+
+class AssignmentApproval(ApiSchema):
+    code: SecretStr
+
+
+class AssignmentGrant(ApiSchema):
+    grant: str
+    expires_at: UtcTimestamp
 
 
 class CounterStaffView(ApiSchema):
@@ -64,7 +79,20 @@ class AssignedStation(ApiSchema):
 
 
 def install_counter_routes(app: FastAPI) -> None:
-    from .main import ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, service_role
+    from .main import (
+        BEARER, ApiError, Database, Principal, SERVICE_ERRORS, TenantSelector, access_session, browser_access, service_role,
+    )
+
+    Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(BEARER)]
+
+    def bind_assignment(request: Request, db: Session, credentials: Credentials, user_id: UUID,
+                        tenant_id: UUID, counter_id: UUID, member_id: UUID) -> Binding:
+        session = browser_access(request, db) if credentials is None else access_session(
+            db, request.app.state.secret, credentials.credentials,
+        )
+        if session is None or session.user_id != user_id:
+            raise ApiError(401, "INVALID_SESSION", "Authentication credentials are invalid or expired.")
+        return counter_assignment_binding(user_id, session.id, tenant_id, counter_id, member_id)
 
     def managers(db: Session, tenant_id: UUID, user_id: UUID, *, lock: bool = True) -> None:
         if service_role(db, tenant_id, user_id, lock=lock) not in {"owner", "manager"}:
@@ -168,28 +196,76 @@ def install_counter_routes(app: FastAPI) -> None:
         db.commit()
         return view(row, [])
 
-    @app.put("/api/v1/queue/counters/{counter_id}/assignments/{member_id}", responses=SERVICE_ERRORS)
-    def set_assignment(counter_id: UUID, member_id: UUID, payload: AssignCounter, user_id: Principal,
-                       db: Database, tenant_id: TenantSelector) -> AssignCounter:
-        managers(db, tenant_id, user_id)
+    def require_assignment_target(db: Session, tenant_id: UUID, counter_id: UUID, member_id: UUID,
+                                  *, assigned: bool) -> None:
         counter = db.scalar(select(ServiceCounter.id).where(ServiceCounter.id == counter_id,
-                                                          ServiceCounter.tenant_id == tenant_id))
+                                                            ServiceCounter.tenant_id == tenant_id))
         member = db.get(Membership, (tenant_id, member_id))
-        if counter is None or member is None:
+        if counter is None or member is None or (assigned and (
+            member.status != "active" or member.role not in OPERATIONAL
+        )):
             raise not_found()
+
+    def update_assignment(db: Session, tenant_id: UUID, user_id: UUID, counter_id: UUID, member_id: UUID,
+                          *, assigned: bool) -> None:
+        require_assignment_target(db, tenant_id, counter_id, member_id, assigned=assigned)
         previous = db.get(CounterAssignment, (tenant_id, counter_id, member_id))
-        if payload.assigned:
-            if member.status != "active" or member.role not in OPERATIONAL:
-                raise not_found()
-            if previous is None:
-                count = db.scalar(select(func.count()).select_from(CounterAssignment).where(
-                    CounterAssignment.tenant_id == tenant_id, CounterAssignment.counter_id == counter_id)) or 0
-                if count >= 20:
-                    raise ApiError(409, "COUNTER_ASSIGNMENT_LIMIT", "This counter has reached its assignment limit.")
-                db.add(CounterAssignment(tenant_id=tenant_id, counter_id=counter_id, user_id=member_id))
-                audit(db, tenant_id, user_id, "counter_assigned", counter_id, {"staff_id": str(member_id)})
-        elif previous is not None:
+        if assigned and previous is None:
+            count = db.scalar(select(func.count()).select_from(CounterAssignment).where(
+                CounterAssignment.tenant_id == tenant_id, CounterAssignment.counter_id == counter_id)) or 0
+            if count >= 20:
+                raise ApiError(409, "COUNTER_ASSIGNMENT_LIMIT", "This counter has reached its assignment limit.")
+            db.add(CounterAssignment(tenant_id=tenant_id, counter_id=counter_id, user_id=member_id))
+            audit(db, tenant_id, user_id, "counter_assigned", counter_id, {"staff_id": str(member_id)})
+        elif not assigned and previous is not None:
             db.delete(previous)
             audit(db, tenant_id, user_id, "counter_unassigned", counter_id, {"staff_id": str(member_id)})
-        db.commit()
+
+    @app.post("/api/v1/queue/counters/{counter_id}/assignments/{member_id}/step-up",
+              responses=SERVICE_ERRORS, include_in_schema=False)
+    def issue_assignment_approval(counter_id: UUID, member_id: UUID, request: Request, response: Response,
+                                  payload: AssignmentApproval, user_id: Principal, db: Database,
+                                  tenant_id: TenantSelector, credentials: Credentials) -> AssignmentGrant:
+        if not counter_assignment_step_up_enabled():
+            raise not_found()
+        response.headers["Cache-Control"] = "private, no-store"
+        service = counter_assignment_test_service(request.app.state.engine)
+        if service_role(db, tenant_id, user_id, lock=False) != "owner":
+            raise ApiError(403, "STAFF_STEP_UP_DENIED", "Counter assignment approval denied.")
+        require_assignment_target(db, tenant_id, counter_id, member_id, assigned=True)
+        binding = bind_assignment(request, db, credentials, user_id, tenant_id, counter_id, member_id)
+        db.rollback()
+        grant = service.issue(binding, payload.code.get_secret_value())
+        if grant is None:
+            raise ApiError(403, "STAFF_STEP_UP_DENIED", "Counter assignment approval denied.")
+        return AssignmentGrant(grant=grant.token, expires_at=grant.expires_at)
+
+    @app.put("/api/v1/queue/counters/{counter_id}/assignments/{member_id}", responses=SERVICE_ERRORS)
+    def set_assignment(counter_id: UUID, member_id: UUID, payload: AssignCounter, request: Request, response: Response,
+                       user_id: Principal, db: Database, tenant_id: TenantSelector, credentials: Credentials,
+                       grant: Annotated[str | None, Header(alias="X-Winterfell-Staff-Approval")] = None
+                       ) -> AssignCounter:
+        if payload.assigned and counter_assignment_step_up_enabled():
+            response.headers["Cache-Control"] = "private, no-store"
+            service = counter_assignment_test_service(request.app.state.engine)
+            if grant is None:
+                raise ApiError(403, "STAFF_STEP_UP_REQUIRED", "Fresh authenticator approval is required.")
+            binding = bind_assignment(request, db, credentials, user_id, tenant_id, counter_id, member_id)
+            db.rollback()
+
+            def effect(tx: Transaction) -> None:
+                assert isinstance(tx, PostgreSQLStepUpTransaction)
+                connection, scope = tx.effect_context()
+                with Session(bind=connection, join_transaction_mode="rollback_only") as work:
+                    # The store holds the exclusive tenant lock and has rechecked
+                    # the owner and session before this effect.
+                    update_assignment(work, scope.tenant_id, scope.user_id, counter_id, member_id, assigned=True)
+                    work.flush()
+
+            if not service.consume(binding, grant, effect):
+                raise ApiError(403, "STAFF_STEP_UP_DENIED", "Counter assignment approval denied.")
+        else:
+            managers(db, tenant_id, user_id)
+            update_assignment(db, tenant_id, user_id, counter_id, member_id, assigned=payload.assigned)
+            db.commit()
         return payload

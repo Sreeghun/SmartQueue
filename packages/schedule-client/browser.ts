@@ -22,10 +22,15 @@ export async function browserRequest<T>(base: string, path: string, options: Bro
   if (options.tenant) headers["X-Tenant-ID"] = options.tenant;
   if (options.key) headers["Idempotency-Key"] = options.key;
   if (options.staffApproval !== undefined) {
-    if (options.method !== "POST" || !options.sessionRef || !options.tenant ||
-        !/^\/staff\/members\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/revoke$/i.test(path) ||
+    const removal=options.method==="POST"&&
+      /^\/staff\/members\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/revoke$/i.test(path);
+    const addition=options.method==="PUT"&&
+      /^\/queue\/counters\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/assignments\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(path)&&
+      options.body!==null&&typeof options.body==="object"&&Object.keys(options.body).length===1&&
+      Object.hasOwn(options.body,"assigned")&&(options.body as {assigned?:unknown}).assigned===true;
+    if ((!removal&&!addition) || !options.sessionRef || !options.tenant ||
         !/^[A-Za-z0-9_-]{43}$/.test(options.staffApproval)) {
-      throw new TypeError("Staff approval requires its exact removal request.");
+      throw new TypeError("Staff approval requires its exact supported request.");
     }
     headers["X-Winterfell-Staff-Approval"] = options.staffApproval;
   }

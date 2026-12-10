@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test';
 
-const counter='counter-a',member='member-a',tenant='tenant-a';
+const counter='3e21dd28-1674-48b0-afdf-9dce983226dd',member='aea220b0-6645-4b6c-81aa-19601327fd2a',tenant='tenant-a';
 const path='/queue/counters/'+counter+'/assignments/'+member;
 const grant='g'.repeat(43);
 
@@ -52,7 +52,7 @@ async function setup(page,{delay=false}={}){
 
 test('confirms the exact counter assignment with a masked single-use code',async({page},info)=>{
   const {form,calls}=await setup(page);
-  await expect(form).toContainText('Sample studio · Front desk · counter staff / member-a');
+  await expect(form).toContainText('Sample studio · Front desk · counter staff / aea220b0');
   const input=form.getByLabel('Authenticator code');
   await expect(input).toHaveAttribute('type','password');
   await expect(input).toBeFocused();

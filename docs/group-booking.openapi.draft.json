@@ -1292,6 +1292,11 @@
             ],
             "title": "Counter Id"
           },
+          "call_held": {
+            "type": "boolean",
+            "title": "Call Held",
+            "default": false
+          },
           "dependent": {
             "anyOf": [
               {
@@ -1342,6 +1347,18 @@
       },
       "RescheduleGroup": {
         "properties": {
+          "deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadline"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/MoveGroupMember"

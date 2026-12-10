@@ -195,7 +195,7 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
           </form>
         </article>;
       })}</div>
-      <p>Assignments do not change staff roles. Counter-based token routing is not enabled yet.</p>
+      <p>Assignments give staff access to this counter without changing their business role.</p>
     </>}
   </section>;
 }

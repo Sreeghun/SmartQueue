@@ -39,7 +39,7 @@ test("malformed discovery and foreign availability recover using the same date w
   const retry=sheet.getByRole("button",{name:"Check this date again"});
   await retry.focus();
   expect((await retry.boundingBox()).height).toBeGreaterThanOrEqual(44);
-  await retry.screenshot({path:info.outputPath("winterfell-availability-retry.png"),animations:"disabled",
+  await sheet.getByRole("group",{name:"Availability refresh"}).screenshot({path:info.outputPath("winterfell-availability-retry.png"),animations:"disabled",
     style:"nextjs-portal{display:none}"});
   await page.keyboard.press("Enter");
   await expect(sheet.getByLabel("Jump to date")).toHaveValue("2026-12-11");

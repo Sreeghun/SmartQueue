@@ -584,3 +584,5 @@ Waitlist review keyboard focus and staff preview validation are implemented with
 Narrow self-reschedule retry and private photo review receipt checks are in place. Physical-device and production scanner/storage checks remain open.
 
 Booking headline reflow and disruption inventory retry are implemented. Record equipment incidents only after a fresh branch inventory selection. The responsive audit records verification scope; physical-device and production checks remain open.
+
+Self-reschedule uses separate, accessible finish-by fields; incomplete edits cannot submit, and the explicit Clear action restores focus. Staff retry keeps keyboard focus during repeated inventory failures. Device and cross-engine verification remain open.

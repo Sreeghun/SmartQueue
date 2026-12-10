@@ -1,7 +1,10 @@
 import {expect,test} from '@playwright/test';
 const start=new Date(Date.now()+86400000).toISOString();
+const end=new Date(Date.parse(start)+1800000).toISOString();
 const row=(id,business)=>({id,tenant_id:id,business,category:'salon',service:'Haircut',
-  timezone:'UTC',available:true,starts_at:start});
+  timezone:'UTC',available:true,published:true,allocation:'appointment',starts_at:start,ends_at:end,
+  estimated_start:start,estimated_finish:end,upper_finish:end,duration_min:30,buffer_min:0,
+  professional:'Sample Stylist',professional_id:'pro',specialty:'Styling',service_id:'cut'});
 const top=row('rated','Sample Rated Studio');
 const unranked=row('unrated','Sample Unrated Studio');
 async function stub(page){

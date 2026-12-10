@@ -1,8 +1,12 @@
 import {expect,test} from '@playwright/test';
 const day=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
-const row=(id,business,starts)=>({id,tenant_id:id,business,category:'salon',service:'Haircut',service_id:'cut',
+const row=(id,business,starts)=>{
+  const end=new Date(Date.parse(starts)+1800000).toISOString();
+  return ({id,tenant_id:id,business,category:'salon',service:'Haircut',service_id:'cut',
   professional:'Sample Stylist',professional_id:'pro',specialty:'Styling',timezone:'UTC',
-  available:true,published:true,allocation:'appointment',starts_at:starts,ends_at:starts,duration_min:30});
+  available:true,published:true,allocation:'appointment',starts_at:starts,ends_at:end,estimated_start:starts,
+  estimated_finish:end,upper_finish:end,duration_min:30,buffer_min:0});
+};
 const match=row('visit-business','Sample Date Studio',day+'T10:00:00Z');
 const other=row('other-business','Sample Different Day Studio',new Date(Date.now()+86400000).toISOString());
 async function stub(page){

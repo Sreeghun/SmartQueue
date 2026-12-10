@@ -2,14 +2,14 @@ import {useIsFocused,useTheme} from "@react-navigation/native";
 import {useEffect,useRef,useState} from "react";
 import {Platform,Pressable,StyleSheet,Text,View} from "react-native";
 import {ApiFailure,formatTime,request,tokenLabel} from "../../packages/schedule-client/index";
-import type {Booking,Slot} from "../../packages/schedule-client/index";
-import {deadlineRisk,proposalDecision,proposalPath,proposalPending} from "./lib/reschedule-proposals";
-import type {Proposal} from "./lib/reschedule-proposals";
+import type {Booking} from "../../packages/schedule-client/index";
+import {deadlineRisk,proposalDecision,proposalPath,proposalPending,proposalReviewKey,readCustomerProposals} from "./lib/reschedule-proposals";
+import type {Proposal,ProposalSlot} from "./lib/reschedule-proposals";
 
 type Props={base:string;token:string;bookings:Booking[];onExpired:()=>void;onChanged:(id:string,booking:Booking)=>void};
 type Attempt={proposal:Proposal;key:string;risk:boolean};
 const labels={pending:"Awaiting your decision",accepted:"Accepted",declined:"Declined",expired:"Expired",superseded:"Booking changed"};
-const slotTime=(slot:Slot)=>formatTime(slot.starts_at,slot.timezone)+" · "+slot.professional+(slot.branch_name?" · "+slot.branch_name:"");
+const slotTime=(slot:ProposalSlot)=>formatTime(slot.starts_at,slot.timezone)+" · "+slot.professional+(slot.branch_name?" · "+slot.branch_name:"");
 
 function Action({label,onPress,disabled,primary=false,checked,buttonRef}:{label:string;onPress:()=>void;disabled:boolean;primary?:boolean;checked?:boolean;buttonRef?:(node:View|null)=>void}){
   const {colors}=useTheme();
@@ -39,17 +39,19 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
   const [reload,setReload]=useState(0);
   const [error,setError]=useState("");
   const [loadError,setLoadError]=useState("");
+  const [checking,setChecking]=useState(true);
   const [notice,setNotice]=useState("");
   const [uncertain,setUncertain]=useState<Attempt|null>(null);
   const active=useRef<AbortController|null>(null);
   const reading=useRef<AbortController|null>(null);
   const expiration=useRef(onExpired);
   const followFocus=useRef<{id:string;target:"back"|"review";from:Element}|null>(null);
-  function moveReview(id:string,open:boolean){
+  function moveReview(proposal:Proposal,open:boolean){
+    const id=proposal.id;
     const from=Platform.OS==="web"?document.activeElement:null;
     followFocus.current=from?.getAttribute("role")==="button"||from?.tagName==="BUTTON"
       ?{id,target:open?"back":"review",from}:null;
-    setReview(open?id:"");setRisk(false);setError("");
+    setReview(open?proposalReviewKey(proposal):"");setRisk(false);setError("");
   }
   function focusReview(id:string,target:"back"|"review",node:View|null){
     const next=followFocus.current;
@@ -65,15 +67,22 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
     reading.current=controller;
     let timer:ReturnType<typeof setTimeout>|undefined;
     async function load(){
+      setChecking(true);
       try{
-        const list=await request<Proposal[]>(base,proposalPath,{token,signal:controller.signal});
-        if(!controller.signal.aborted){setItems(list);setLoadError("");setNow(Date.now());}
+        const payload=await request<unknown>(base,proposalPath,{token,signal:controller.signal});
+        if(controller.signal.aborted)return;
+        const received=Date.now();
+        const list=readCustomerProposals(payload,received);
+        setItems(list);setLoadError("");setNow(received);
+        setReview(previous=>list.some(item=>proposalPending(item,received)&&proposalReviewKey(item)===previous)?previous:"");
       }catch(e){
         if(controller.signal.aborted)return;
         if(e instanceof ApiFailure&&e.status===401){expiration.current();return;}
-        setLoadError(e instanceof Error?e.message:"Could not load proposed changes.");
+        setReview("");setRisk(false);setRiskRequired("");
+        setLoadError("Could not verify proposed changes. Refresh before making a decision.");
+      }finally{
+        if(!controller.signal.aborted){setChecking(false);timer=setTimeout(()=>void load(),20000);}
       }
-      if(!controller.signal.aborted)timer=setTimeout(()=>void load(),20000);
     }
     void load();
     return()=>{controller.abort();clearTimeout(timer);};
@@ -82,7 +91,7 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
   async function decide(proposal:Proposal,action:"accept"|"decline",replay?:Attempt){
     if(active.current)return;
     const requireRisk=riskRequired===proposal.id||deadlineRisk(proposal,bookings);
-    if(!replay&&(uncertain||!proposalPending(proposal,Date.now())||(action==="accept"&&(review!==proposal.id||(requireRisk&&!risk)))))return;
+    if(!replay&&(checking||loadError||uncertain||!proposalPending(proposal,Date.now())||(action==="accept"&&(review!==proposalReviewKey(proposal)||(requireRisk&&!risk)))))return;
     if(replay&&replay.proposal.id!==proposal.id)return;
     const attempt=action==="accept"?(replay??{proposal,key:"staff-move-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2),risk}):null;
     const controller=new AbortController();
@@ -109,7 +118,7 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
       const definitive=e instanceof ApiFailure&&e.status<500&&![408,429].includes(e.status);
       if(attempt&&!definitive){setUncertain(attempt);setReview("");setError("The server did not confirm the change. Check this decision before trying another.");return;}
       setUncertain(null);
-      if(e instanceof ApiFailure&&e.code==="DEADLINE_RISK"){setRiskRequired(proposal.id);setReview(proposal.id);}
+      if(e instanceof ApiFailure&&e.code==="DEADLINE_RISK"){setRiskRequired(proposal.id);setReview(proposalReviewKey(proposal));}
       else setReview("");
       setRisk(false);
       setError(e instanceof Error?e.message:"Could not update the proposed appointment.");
@@ -120,11 +129,13 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
   }
 
   if(!items.length&&!loadError&&!notice&&!error&&!uncertain)return null;
+  const decisionsBlocked=busy||checking||!!loadError||Boolean(uncertain);
   const text={color:colors.text};
   return <View style={styles.list}>
     <Text accessibilityRole="header" style={[text,styles.heading]}>Proposed appointment changes</Text>
     <Text style={text}>Your current appointment stays booked unless you accept a new time.</Text>
-    <Action label="Refresh proposed changes" disabled={busy} onPress={()=>setReload(n=>n+1)}/>
+    <Action label="Refresh proposed changes" disabled={busy} onPress={()=>{setChecking(true);setReload(n=>n+1);}}/>
+    {checking&&<Text accessibilityLiveRegion="polite" style={text}>Checking proposed changes.</Text>}
     {loadError!==""&&<Text accessibilityRole="alert" style={text}>{loadError}</Text>}
     {error!==""&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
     {notice!==""&&<Text accessibilityLiveRegion="polite" style={text}>{notice}</Text>}
@@ -140,13 +151,13 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
         <Text style={text}>Proposed: {slotTime(proposal.replacement)}</Text>
         {pending&&<>
           <Text style={text}>Respond by {formatTime(proposal.expires_at,proposal.replacement.timezone)}. The proposed time is not held.</Text>
-          {review===proposal.id?<>
+          {review===proposalReviewKey(proposal)?<>
             <Text style={text}>Accepting replaces your current time only if the new appointment can be confirmed.</Text>
-            <Action label="Back without changing appointment" disabled={busy} onPress={()=>moveReview(proposal.id,false)} buttonRef={node=>focusReview(proposal.id,"back",node)}/>
-            {requireRisk&&<Action label="I accept that this appointment may finish after my deadline" checked={risk} disabled={busy} onPress={()=>setRisk(!risk)}/>}
-            <Action label="Accept new time" primary disabled={busy||Boolean(uncertain)||(requireRisk&&!risk)} onPress={()=>void decide(proposal,"accept")}/>
-          </>:<Action label="Review proposed time" disabled={busy||Boolean(uncertain)} onPress={()=>moveReview(proposal.id,true)} buttonRef={node=>focusReview(proposal.id,"review",node)}/>}
-          <Action label="Decline and keep current appointment" disabled={busy||Boolean(uncertain)} onPress={()=>void decide(proposal,"decline")}/>
+            <Action label="Back without changing appointment" disabled={busy} onPress={()=>moveReview(proposal,false)} buttonRef={node=>focusReview(proposal.id,"back",node)}/>
+            {requireRisk&&<Action label="I accept that this appointment may finish after my deadline" checked={risk} disabled={decisionsBlocked} onPress={()=>setRisk(!risk)}/>}
+            <Action label="Accept new time" primary disabled={decisionsBlocked||(requireRisk&&!risk)} onPress={()=>void decide(proposal,"accept")}/>
+          </>:<Action label="Review proposed time" disabled={decisionsBlocked} onPress={()=>moveReview(proposal,true)} buttonRef={node=>focusReview(proposal.id,"review",node)}/>}
+          <Action label="Decline and keep current appointment" disabled={decisionsBlocked} onPress={()=>void decide(proposal,"decline")}/>
         </>}
       </View>;
     })}

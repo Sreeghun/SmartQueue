@@ -95,3 +95,95 @@ test("320px enlarged proposal review preserves keyboard focus and explicit deadl
   await expect(accept).toBeDisabled();
   expect(writes).toEqual([]);
 });
+
+for(const width of [320,390])test("Stale proposal review requires verification and fresh consent at "+width,async({page})=>{
+  await page.setViewportSize({width,height:770});
+  await page.clock.setFixedTime(new Date("2026-12-10T10:00:00Z"));
+  const changed={...proposal,replacement:{...replacement,id:"fresh-replacement-slot",professional:"Replacement professional"}};
+  const moved={...changed,replacement:{...changed.replacement,id:"second-replacement-slot",professional:"Second replacement professional"}};
+  const writes=[];
+  let declined=false,reads=0,release;
+  const secondRead=new Promise(resolve=>{release=resolve;});
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture-challenge"}});
+    if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:session});
+    if(path==="/api/v1/schedule/bookings")return route.fulfill({json:[booking]});
+    if(path===endpoint){
+      reads++;
+      if(reads===1)return route.fulfill({json:[proposal]});
+      if(reads===2){await secondRead;return route.fulfill({json:[{...proposal,replacement:{...replacement,timezone:"Invalid/Timezone"}}]});}
+      return route.fulfill({json:[{...(reads===3?changed:moved),status:declined?"declined":"pending"}]});
+    }
+    if(path.startsWith(endpoint+"/")){
+      writes.push({path,body:req.postDataJSON()});
+      expect(path).toBe(endpoint+"/"+proposal.id+"/decline");
+      declined=true;
+      return route.fulfill({json:{...moved,status:"declined"}});
+    }
+    if(path.startsWith("/api/v1/appointment-waitlist"))return route.fulfill({json:{items:[]}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Profile"}).click();
+  await page.getByRole("textbox",{name:"Email",exact:true}).fill("synthetic-user@example.test");
+  await page.getByRole("button",{name:"Request code",exact:true}).click();
+  await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+  await page.getByRole("button",{name:"Verify",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"My Token"}).click();
+  await page.addStyleTag({content:`[aria-label="Refresh proposed changes"] > [dir],
+    [aria-label="Review proposed time"] > [dir], [aria-label="Accept new time"] > [dir],
+    [aria-label="Decline and keep current appointment"] > [dir], [role="checkbox"] > [dir] {
+      font-size:26px !important;line-height:1.4 !important
+    }`});
+  const review=page.getByRole("button",{name:"Review proposed time",exact:true});
+  const refresh=page.getByRole("button",{name:"Refresh proposed changes",exact:true});
+  const back=page.getByRole("button",{name:"Back without changing appointment",exact:true});
+  const risk=page.getByRole("checkbox",{name:"I accept that this appointment may finish after my deadline",exact:true});
+  const accept=page.getByRole("button",{name:"Accept new time",exact:true});
+  const decline=page.getByRole("button",{name:"Decline and keep current appointment",exact:true});
+  await review.focus();
+  await page.keyboard.press("Enter");
+  await expect(back).toBeFocused();
+  await risk.focus();
+  await page.keyboard.press("Space");
+  await expect(accept).toBeEnabled();
+  await assertReachable(refresh);
+  await refresh.focus();
+  try{
+    await page.keyboard.press("Enter");
+    await expect(accept).toBeDisabled();
+    await expect(decline).toBeDisabled();
+    expect(writes).toEqual([]);
+  }finally{release();}
+  await expect(page.getByText("Could not verify proposed changes. Refresh before making a decision.",{exact:true})).toBeVisible();
+  await expect(refresh).toBeFocused();
+  await expect(review).toBeDisabled();
+  await expect(accept).toHaveCount(0);
+  await expect(decline).toBeDisabled();
+  expect(writes).toEqual([]);
+
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/Proposed: .*Replacement professional/)).toBeVisible();
+  await expect(review).toBeEnabled();
+  await review.click();
+  await expect(risk).not.toBeChecked();
+  await expect(accept).toBeDisabled();
+  await risk.focus();
+  await page.keyboard.press("Space");
+  await expect(accept).toBeEnabled();
+  await refresh.click();
+  await expect(page.getByText(/Proposed: .*Second replacement professional/)).toBeVisible();
+  await expect(accept).toHaveCount(0);
+  await expect(review).toBeEnabled();
+  await review.click();
+  await expect(risk).not.toBeChecked();
+  await expect(accept).toBeDisabled();
+  expect(writes).toEqual([]);
+  await assertReachable(decline);
+  await decline.click();
+  await expect(page.getByText("Proposal declined. Your current appointment stays booked.",{exact:true})).toBeVisible();
+  await expect(page.getByText(/Original appointment .*10:00 am/i)).toBeVisible();
+  expect(writes).toEqual([{path:endpoint+"/"+proposal.id+"/decline",body:{}}]);
+});

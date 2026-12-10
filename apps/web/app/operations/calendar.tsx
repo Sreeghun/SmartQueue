@@ -103,7 +103,7 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
       <button type="button" className="sq-outline" aria-pressed={view==="day"} onClick={()=>setView("day")}>Day grid</button>
     </div>
     <p className={styles.note}>Only the selected date and loaded page are known. Other dates have not been checked.</p>
-    {view==="week"?<div className={styles.days} aria-label="Choose business date">
+    {view==="week"?<div className={styles.days} role="group" aria-label="Choose business date">
       {dates.map(date => <button
         type="button"
         key={date}
@@ -113,9 +113,9 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
       >
         <span>{label(date, { weekday: "short" })}</span>
         <strong>{label(date, { day: "numeric" })}</strong>
-        <small>{date===selectedDate&&loaded?`${daySlots.length} loaded`:"Not loaded"}</small>
+        <small>{date!==selectedDate?"Not loaded":loaded?`${daySlots.length} loaded`:loadStatus==="unavailable"?"Unavailable":"Loading"}</small>
       </button>)}
-    </div>:<div className={styles.navigation} aria-label="Choose adjacent business date">
+    </div>:<div className={styles.navigation} role="group" aria-label="Choose adjacent business date">
       <button type="button" className="sq-outline" onClick={()=>{const day=shiftCalendarDay(selectedDate,-1);setFirstDate(day);selectDay(day);}}>Previous day</button>
       <button type="button" className="sq-outline" onClick={()=>{const day=shiftCalendarDay(selectedDate,1);setFirstDate(day);selectDay(day);}}>Next day</button>
     </div>}
@@ -163,7 +163,7 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
           setRetrying(true);onRetry();
         }}>Retry selected date</button>}
     </div> : !daySlots.length
-      ? <p className={styles.empty}>No loaded intervals for this date and capacity filter.</p>
+      ? <p className={styles.empty} role="status">No loaded intervals for this date and capacity filter.</p>
       : <div className={styles.grid} role="list" aria-label="Loaded intervals">{daySlots.map(slot => {
         const hint=calendarMoveHint(source,scope,bookings,slot,selectedDate,asOf);
         return <article key={slot.id} role="listitem" className={styles.interval}

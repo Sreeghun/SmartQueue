@@ -4,9 +4,9 @@
 Run with the project's pinned backend dependencies and PostgreSQL binaries:
     python scripts/verify-demo-database-routing.py --pg-bin /usr/lib/postgresql/17/bin
 
-Creates a fresh PostgreSQL cluster on loopback:55481 and pre-binds two ephemeral
+Creates a fresh PostgreSQL cluster on loopback:55483 and pre-binds ephemeral
 loopback HTTP ports. Uses only local test-mode OTP and disposable synthetic data.
-Rehearses a single owned API stop/restart; not production routing, HA or backup.
+Also tests a same-cluster synthetic recovery snapshot, not portable backup or HA.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ import psycopg
 from psycopg import sql
 
 HOST = "127.0.0.1"
-PG_PORT = 55481
+PG_PORT = 55483
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = {"Origin": "https://winterfell.test", "X-Winterfell-Web": "1"}
 OTP = "640625"
@@ -366,6 +366,58 @@ def run() -> None:
                 "Newly booked Marigold slot is still publicly available")
         print("PASS: marigold-demo also created a booking during Coral outage; both histories contain exactly its two bookings")
 
+        # Copy only the stopped demo's native PostgreSQL database. This tests
+        # same-cluster recovery, not dump files, cluster loss, or restore from backup.
+        source = instances[0]
+        restore = replace(Instance.new("recovery"), owner=source.owner, owner_password=source.owner_password)
+        recovery_db = sql.Identifier(restore.db)
+        recovery_role = sql.Identifier(restore.runtime)
+        source_runtime = sql.Identifier(source.runtime)
+        with DB() as admin:
+            admin.execute(sql.SQL(
+                "CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD {}"
+            ).format(recovery_role, sql.Literal(restore.runtime_password)))
+            admin.execute(sql.SQL("CREATE DATABASE {} OWNER {} TEMPLATE {} ALLOW_CONNECTIONS false").format(
+                recovery_db, sql.Identifier(restore.owner), sql.Identifier(source.db),
+            ))
+            admin.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(recovery_db))
+            admin.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(recovery_db, recovery_role))
+            admin.execute(sql.SQL("ALTER DATABASE {} ALLOW_CONNECTIONS true").format(recovery_db))
+        with DB(restore.db) as admin:
+            admin.execute(sql.SQL("REVOKE ALL ON SCHEMA public FROM {}").format(source_runtime))
+            for kind in (sql.SQL("TABLES"), sql.SQL("SEQUENCES")):
+                admin.execute(sql.SQL("REVOKE ALL ON ALL {} IN SCHEMA public FROM {}").format(kind, source_runtime))
+            admin.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(recovery_role))
+            admin.execute(sql.SQL("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO {}")
+                          .format(recovery_role))
+            admin.execute(sql.SQL("GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(recovery_role))
+            admin.execute(sql.SQL("REVOKE INSERT,UPDATE,DELETE ON public.alembic_version FROM {}").format(recovery_role))
+            for role, db in ((restore.runtime, source.db), (restore.runtime, instances[1].db),
+                             (source.runtime, restore.db), (instances[1].runtime, restore.db)):
+                confirm(not admin.execute("SELECT has_database_privilege(%s,%s,'CONNECT')", (role, db))
+                        .fetchone()[0], "Recovery and live-demo runtime database grants overlap")
+        with DB(restore.db, restore.runtime, restore.runtime_password) as runtime:
+            confirm(runtime.execute("SELECT current_database(), current_user").fetchone()
+                    == (restore.db, restore.runtime), "Unexpected recovery database provenance")
+            confirm(runtime.execute("SELECT version_num FROM alembic_version").fetchone() == (revision,),
+                    "Recovery migration ledger differs")
+            recovery_privileges = runtime.execute(
+                "SELECT has_schema_privilege(current_user,'public','CREATE'), "
+                "has_table_privilege(current_user,'public.alembic_version','UPDATE')"
+            ).fetchone()
+            confirm(recovery_privileges == (False, False), "Recovery role can change schema or migration ledger")
+
+        recovery_listener = bind_listener()
+        recovery_port = recovery_listener.getsockname()[1]
+        start_api(restore, recovery_listener, secrets_for_restart[0])
+        assert_history(recovery_port, result[0])
+        recovered_catalog, _ = request(recovery_port, "/api/v1/schedule/catalog?visit_day=" + spare_start.date().isoformat())
+        confirm([(row["tenant_id"], row["id"]) for row in recovered_catalog]
+                == [(result[0].tenant, spare_slots[0])], "Recovery catalog does not match Coral's exact spare slot")
+        recovered_booking = book(recovery_port, replace(published[0], slot=spare_slots[0]))
+        assert_history(recovery_port, result[0], recovered_booking)
+        print("PASS: Coral-only recovery snapshot served the exact booking and spare slot under a separate runtime")
+
         start_api(instances[0], restart_listener, secrets_for_restart[0])
         assert_history(ports[0], result[0])
         catalog = dispatcher.read("coral-demo", spare_start.date())
@@ -373,7 +425,8 @@ def run() -> None:
                 == [(result[0].tenant, spare_slots[0])], "Restarted Coral public catalog lost its original scope")
         assert_history(ports[1], result[1], outage_booking)
         print("PASS: Coral restarted with its original booking and public slot; Marigold kept both bookings")
-        print("Scope: fixed two-instance local rehearsal only; production routing, failover and backups not verified.")
+        print("PASS: a new recovery-only booking did not change Coral or Marigold")
+        print("Scope: local snapshot recovery only; production routing, failover and portable backups not verified.")
 
 
 if __name__ == "__main__":

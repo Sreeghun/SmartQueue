@@ -85,3 +85,30 @@ test('manager has no gallery calls and disabled API leaves owner no controls',as
   await expect(panel.getByRole('button')).toHaveCount(0);
   expect(owner.writes).toEqual([]);
 });
+
+for(const width of [320,390])test(`gallery confirmation keeps keyboard focus and requires a separate save at ${width}px`,async({page},info)=>{
+  await page.setViewportSize({width,height:850});
+  const stats=await fixture(page,{stale:true});
+  await page.addStyleTag({content:'html {font-size:125% !important;}'});
+  const panel=page.getByRole('region',{name:'Test gallery publication'});
+  await panel.getByRole('button',{name:'Remove gallery photo 1'}).click();
+  const review=panel.getByRole('button',{name:'Review test gallery changes'});
+  const group=panel.getByRole('group',{name:'Confirm test gallery changes'});
+  const cancel=group.getByRole('button',{name:'Cancel confirmation'});
+  await review.focus();
+  await page.keyboard.press('Enter');
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(review).toBeFocused();
+  expect(stats.writes).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(cancel).toBeFocused();
+  await expect.poll(()=>group.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  if(width===390)await group.screenshot({path:info.outputPath('gallery-confirmation-keyboard.png'),animations:'disabled'});
+  await page.keyboard.press('Tab');
+  await expect(group.getByRole('button',{name:'Confirm test gallery changes'})).toBeFocused();
+  await page.keyboard.press('Enter');
+  const result=panel.getByRole('status').filter({hasText:'Test gallery cleared.'});
+  await expect(result).toBeFocused();
+  expect(stats.writes).toEqual([{expected_version:1,media_ids:[]}]);
+});

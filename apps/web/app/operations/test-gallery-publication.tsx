@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useEffectEvent,useId,useRef,useState,useSyncExternalStore} from "react";
+import {useEffect,useEffectEvent,useId,useLayoutEffect,useRef,useState,useSyncExternalStore} from "react";
 import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
 import styles from "./private-business-media.module.css";
 
@@ -37,6 +37,18 @@ function GalleryControls({tenant,sessionRef,onExpired,candidate,photoLabels,revi
   const [read,setRead]=useState(0);
   const [unavailable,setUnavailable]=useState(false);
   const write=useRef<AbortController|null>(null);
+  const heading=useRef<HTMLHeadingElement>(null);
+  const reviewButton=useRef<HTMLButtonElement>(null);
+  const cancelButton=useRef<HTMLButtonElement>(null);
+  const resultRegion=useRef<HTMLParagraphElement>(null);
+  const focusNext=useRef<"review"|"cancel"|"result"|null>(null);
+  useLayoutEffect(()=>{
+    const next=focusNext.current;
+    if(!next)return;
+    focusNext.current=null;
+    const target=next==="review"?reviewButton.current:next==="cancel"?cancelButton.current:resultRegion.current;
+    (target&&!target.matches(":disabled")?target:heading.current)?.focus();
+  },[confirm,busy]);
   const expire=useEffectEvent(()=>onExpired());
   useEffect(()=>()=>write.current?.abort(),[]);
   useEffect(()=>{
@@ -74,7 +86,7 @@ function GalleryControls({tenant,sessionRef,onExpired,candidate,photoLabels,revi
   async function save(){
     if(!snapshot||!dirty||!valid||!confirm||reviewBusy||write.current||!localGallery())return;
     const ctrl=new AbortController();write.current=ctrl;
-    setBusy(true);setError("");setNote("");
+    focusNext.current="result";setBusy(true);setError("");setNote("");
     try{
       const result=await request<Gallery>(apiBase,endpoint,{tenant,sessionRef,signal:ctrl.signal,method:"PUT",
         body:{expected_version:snapshot.version,media_ids:draft}});
@@ -86,6 +98,7 @@ function GalleryControls({tenant,sessionRef,onExpired,candidate,photoLabels,revi
       setSnapshot(null);setDraft([]);
       if(e instanceof ApiFailure&&e.status===401){onExpired();return;}
       if(e instanceof ApiFailure&&e.status===403)setUnavailable(true);
+      setNote("Test gallery changes were not confirmed.");
       setError(e instanceof ApiFailure&&e.status===409
         ?"Gallery or photo approval changed. Refresh before making another change."
         :"Gallery update could not be confirmed. Refresh before trying again.");
@@ -96,9 +109,8 @@ function GalleryControls({tenant,sessionRef,onExpired,candidate,photoLabels,revi
   }
 
   return <section className={styles.review} aria-labelledby={title}>
-    <h3 id={title}>Test gallery publication</h3>
+    <h3 id={title} ref={heading} tabIndex={-1}>Test gallery publication</h3>
     <p>Local test only. Use synthetic images. Approving a private photo does not publish it.</p>
-    {!snapshot&&!error&&<p role="status">Checking test gallery status.</p>}
     {snapshot&&<>
       <p>{draft.length} of {limit} photos{dirty?" · Unsaved changes":""}</p>
       {draft.length>0&&<ol className={styles.galleryList} aria-label="Test gallery order">
@@ -115,19 +127,23 @@ function GalleryControls({tenant,sessionRef,onExpired,candidate,photoLabels,revi
       <div className={styles.actions}>
         <button type="button" className="sq-outline" disabled={!editable||!candidate||!eligible.has(candidate)||draft.includes(candidate)||draft.length>=limit}
           onClick={()=>{if(candidate&&editable&&eligible.has(candidate)&&!draft.includes(candidate)&&draft.length<limit){setDraft([...draft,candidate]);setNote("");}}}>Add reviewed photo</button>
-        <button type="button" className="sq-primary" disabled={!editable||!dirty||!valid}
-          onClick={()=>{setNote("");setConfirm(true);}}>Review test gallery changes</button>
+        <button ref={reviewButton} type="button" className="sq-primary" disabled={!editable||!dirty||!valid}
+          onClick={()=>{setNote("");focusNext.current="cancel";setConfirm(true);}}>Review test gallery changes</button>
       </div>
     </>}
     {!unavailable&&<button type="button" className="sq-outline" disabled={busy||confirm||reviewBusy} onClick={reload}>Refresh test gallery status</button>}
     {confirm&&<div className={styles.confirm} role="group" aria-label="Confirm test gallery changes">
       <p>{draft.length?`Publish this order of ${draft.length} approved synthetic photos at the anonymous local test endpoint?`:"Remove every photo from the local test gallery? Private photos and approvals stay unchanged."}</p>
       <div className={styles.actions}>
+        <button ref={cancelButton} type="button" className="sq-outline" disabled={busy}
+          onClick={()=>{focusNext.current="review";setConfirm(false);}}>Cancel confirmation</button>
         <button type="button" className="sq-primary" disabled={busy||!valid||reviewBusy} onClick={()=>void save()}>Confirm test gallery changes</button>
-        <button type="button" className="sq-outline" disabled={busy} onClick={()=>setConfirm(false)}>Cancel confirmation</button>
       </div>
     </div>}
     {error&&<p role="alert" className="sq-error">{error}</p>}
-    {note&&<p role="status" className="sq-positive">{note}</p>}
+    <p role="status" ref={resultRegion} tabIndex={-1}
+      className={note&&!error?"sq-positive":busy||note||(!snapshot&&!error)?undefined:"sr-only"}>
+      {busy?"Saving test gallery changes.":note||(!snapshot&&!error?"Checking test gallery status.":"")}
+    </p>
   </section>;
 }

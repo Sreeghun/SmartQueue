@@ -68,8 +68,9 @@ test("My bookings distinguishes invalid group receipts from empty and keeps retr
 
 test("only changed booking versions invalidate group actions and safe refresh restores the expanded detail",async({page})=>{
   await page.clock.install({time:new Date("2026-12-10T10:00:00Z")});
-  let groupReads=0,bookingReads=0,release,changed=false;
+  let groupReads=0,bookingReads=0,release,recheck,changed=false,unreadable=false;
   const pending=new Promise(resolve=>{release=resolve;});
+  const third=new Promise(resolve=>{recheck=resolve;});
   const currentRows=receipt.items.map(item=>({...item,source:"self",ahead:null,risk:"none",deadline:null,actual_finish:null,
     slot:{...item.slot,estimated_start:start,estimated_finish:end,upper_finish:end,ends_at:end,allocation:"appointment"}}));
   const updated=[{...currentRows[0],version:2,status:"cancelled"},currentRows[1]];
@@ -77,11 +78,11 @@ test("only changed booking versions invalidate group actions and safe refresh re
     const path=new URL(route.request().url()).pathname;
     if(path.endsWith("/auth/web/session"))return route.fulfill({json:{session_id:sessionRef,user_id:"stable-person",
       expires_at,can_use_operations:false,can_use_queue:false}});
-    if(path.endsWith("/schedule/booking-groups"))return route.fulfill(++groupReads===1?{json:[receipt]}:await pending);
+    if(path.endsWith("/schedule/booking-groups"))return route.fulfill(++groupReads===1?{json:[receipt]}:groupReads===2?await pending:await third);
     if(path.endsWith("/schedule/bookings")){
       bookingReads++;
       // An unchanged poll can return the rows in a different order.
-      return route.fulfill({json:changed?updated:bookingReads===1?currentRows:[...currentRows].reverse()});
+      return route.fulfill({json:unreadable?[null]:changed?updated:bookingReads===1?currentRows:[...currentRows].reverse()});
     }
     if(path.endsWith("/appointment-waitlist"))return route.fulfill({json:{items:[]}});
     return route.fulfill({json:[]});
@@ -111,4 +112,13 @@ test("only changed booking versions invalidate group actions and safe refresh re
   }finally{release({json:[{...receipt,items:updated}]});}
   await expect(history.getByText("WF-0001 · cancelled",{exact:true})).toBeVisible();
   await expect(cancel).toHaveCount(0);
+  try{
+    unreadable=true;
+    await page.clock.fastForward(20_000);
+    await expect.poll(()=>groupReads).toBe(3);
+    await expect(page.locator("#my-bookings").getByRole("alert")).toContainText("Appointment history could not be read.");
+    await expect(history.getByRole("status")).toHaveText("Loading group bookings…");
+    await expect(history.getByText("WF-0001 · cancelled",{exact:true})).toHaveCount(0);
+  }finally{recheck({json:[{...receipt,items:updated}]});}
+  await expect(history.getByText("WF-0001 · cancelled",{exact:true})).toBeVisible();
 });

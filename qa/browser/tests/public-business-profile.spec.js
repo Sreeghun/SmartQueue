@@ -74,7 +74,7 @@ test("opens isolated public professional and eligible branch detail pages",async
   await expect(page.getByRole("heading",{name:"Listed branch",exact:true})).toBeVisible();
   await expect(page.getByText("Branch timezone: Asia/Kolkata",{exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Professionals and services at this branch"})).toBeVisible();
-  await expect(page.getByRole("link",{name:"Go to appointment booking"})).toHaveAttribute("href","/book#discover");
+  await expect(page.getByRole("link",{name:"Browse other appointments"})).toHaveAttribute("href","/book#discover");
   await page.goto(path+"/branches/4f6c64206c6f636174696f6e");
   await expect(page.getByRole("heading",{name:"Branch not currently listed"})).toBeVisible();
 });

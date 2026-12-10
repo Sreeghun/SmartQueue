@@ -318,6 +318,7 @@ function BranchAppointments({business,branch,branchReceivedAt}:{business:Profile
   const href=projectedLink??(result.phase==="ready"
     ?profileBookingHref(result.data,business.id,business.timezone,result.receivedAt,{branch:branch.name},result.receivedAt)
     :"/book#discover");
+  const hasBranchContext=href!=="/book#discover";
   return <div className={styles.branchPreview} data-preview-focus tabIndex={-1}>
     <h2>Professionals and services at this branch</h2>
     <p className={styles.muted}>Only appointments in the first 20 available business times are included here, shown in the branch timezone. This is not a complete branch schedule.</p>
@@ -327,6 +328,8 @@ function BranchAppointments({business,branch,branchReceivedAt}:{business:Profile
     </>:null}
     {result.phase==="ready"&&!slots.length&&<p role="status">No matching branch times in this limited preview. {projectedLink?"Check the published date for this branch.":"Check booking for more availability."}</p>}
     <AppointmentTimes slots={slots.map(slot=>({...slot,timezone:branch.timezone}))}/>
-    <Link className="sq-primary" href={href}>Go to appointment booking</Link>
+    {result.phase!=="loading"&&(hasBranchContext
+      ?<Link className="sq-primary" href={href}>Go to appointment booking</Link>
+      :<Link className="sq-outline" href={href}>Browse other appointments</Link>)}
   </div>;
 }

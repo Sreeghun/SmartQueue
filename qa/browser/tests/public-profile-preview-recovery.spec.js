@@ -63,7 +63,8 @@ test("malformed branch appointment times never hide valid branch facts or become
   await expect(page.getByRole("heading",{name:branch.name})).toBeVisible();
   await expect(page.getByText("Branch appointment preview unavailable or expired.")).toBeVisible();
   await expect(page.getByText(/No matching branch times/)).toHaveCount(0);
-  await expect(page.getByRole("link",{name:"Go to appointment booking"})).toHaveAttribute("href","/book#discover");
+  await expect(page.getByRole("link",{name:"Go to appointment booking"})).toHaveCount(0);
+  await expect(page.getByRole("link",{name:"Browse other appointments"})).toHaveAttribute("href","/book#discover");
   await page.getByRole("button",{name:"Refresh branch appointments"}).click();
   await expect(page.getByText(/No matching branch times/)).toBeVisible();
   await expect(page.getByRole("heading",{name:branch.name})).toBeVisible();

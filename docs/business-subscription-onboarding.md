@@ -18,3 +18,15 @@
 - Implement authoritative billing records in the platform store, not the per-business booking database. Wire the paid entitlement as an additional server-side check on business routes/worker paths without relaxing membership, roles, tenant isolation, MFA or business verification. Keep an authenticated owner-only renewal pathway open after lock.
 - Preserve existing bookings, receipts and records across suspension or renewal. Before enabling suspension, decide how already-confirmed visits are fulfilled with restricted access and whether to stop accepting new public bookings while suspended. Do not silently cancel appointments or delete business data.
 - No production activation, change to existing business access, purchase, transfer or notifications until their relevant integrations and tests are ready. Confirm checkout tax presentation with the selected provider before showing a live total.
+
+### Test-only reconciliation foundation
+
+The server-side policy for the fixed ₹999 plan now checks a captured,
+provider-authenticated settlement against the intended tenant, invoice, order,
+merchant account, currency and exact integer-minor-unit amount. The exact same
+recorded capture is not eligible for an additional paid period; a different
+capture after recording is flagged for review. This function is not a webhook,
+does not call a provider, and does not count revenue or unlock business access.
+The future ledger must enforce provider-event and capture uniqueness, lock the
+invoice and atomically record reconciliation, audit and entitlement extension.
+Provider authentication and tax handling remain separate rollout gates.

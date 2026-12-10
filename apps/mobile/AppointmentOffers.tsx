@@ -25,14 +25,14 @@ function exactTime(value: string, timeZone: string) {
   });
 }
 
-function OfferButton({label, onPress, disabled = false, primary = false}: {
-  label: string; onPress: () => void; disabled?: boolean; primary?: boolean;
+function OfferButton({label, accessibleLabel, buttonRef, onPress, disabled = false, primary = false}: {
+  label: string; accessibleLabel?:string; buttonRef?:(node:View|null)=>void; onPress: () => void; disabled?: boolean; primary?: boolean;
 }) {
   const {colors} = useTheme();
-  return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress}
+  return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityLabel={accessibleLabel} accessibilityState={{disabled}} disabled={disabled} onPress={onPress}
     style={({pressed}) => [styles.button, {borderColor: colors.border, backgroundColor: primary ? "#6846c4" : colors.background,
       opacity: disabled ? 0.5 : pressed ? 0.74 : 1}]}>
-    <Text style={{color: primary ? "white" : colors.text, fontWeight: "600"}}>{label}</Text>
+    <Text style={{color: primary ? "white" : colors.text, fontWeight: "600",textAlign:"center"}}>{label}</Text>
   </Pressable>;
 }
 
@@ -48,6 +48,20 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
   const focused = useIsFocused();
   const pending = useRef<AbortController | null>(null);
   const background = useRef<AbortController | null>(null);
+  const followFocus=useRef<{id:string;target:"back"|"review";from:Element}|null>(null);
+  function moveReview(offer:Offer,open:boolean){
+    const from=Platform.OS==="web"?document.activeElement:null;
+    followFocus.current=from?.getAttribute("role")==="button"||from?.tagName==="BUTTON"
+      ?{id:offer.id,target:open?"back":"review",from}:null;
+    setReview(open?{id:offer.id,version:offer.version}:null);
+  }
+  function focusReview(id:string,target:"back"|"review",node:View|null){
+    const next=followFocus.current;
+    if(Platform.OS!=="web"||!node||next?.id!==id||next.target!==target)return;
+    followFocus.current=null;
+    if(document.activeElement===document.body||document.activeElement===next.from)node.focus();
+  }
+
   const replay = useRef<{id: string; version: number; key: string} | null>(null);
 
   const load = useCallback(async (signal: AbortSignal) => {
@@ -258,13 +272,16 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
         <Text style={copy}>{offer.status==="offered"&&!isActive?"Expired":labels[offer.status]}</Text>
         {isActive && (reviewing ? <>
             <Text style={copy}>Confirming reserves this exact appointment and ends your waitlist entry.</Text>
-            <OfferButton primary disabled={busy || !!uncertain} label={"Confirm appointment for " + offer.service}
-              onPress={() => accept(offer)}/>
-            <OfferButton disabled={busy} label="Back without booking" onPress={() => setReview(null)}/>
+            <OfferButton key="back" disabled={busy} label="Back without booking" onPress={()=>moveReview(offer,false)}
+              buttonRef={node=>focusReview(offer.id,"back",node)}/>
+            <OfferButton key="confirm" primary disabled={busy || !!uncertain} label="Confirm appointment"
+              accessibleLabel={"Confirm appointment for "+offer.service} onPress={() => accept(offer)}/>
           </> : <>
-            <OfferButton primary disabled={busy || !!uncertain} label={"Review offer for " + offer.service}
-              onPress={() => setReview({id: offer.id, version: offer.version})}/>
-            <OfferButton disabled={busy || !!uncertain} label={"Decline offer for " + offer.service} onPress={() => decline(offer)}/>
+            <OfferButton key="review" primary disabled={busy || !!uncertain} label="Review offer"
+              accessibleLabel={"Review offer for "+offer.service} onPress={()=>moveReview(offer,true)}
+              buttonRef={node=>focusReview(offer.id,"review",node)}/>
+            <OfferButton key="decline" disabled={busy || !!uncertain} label="Decline offer"
+              accessibleLabel={"Decline offer for "+offer.service} onPress={() => decline(offer)}/>
           </>)}
       </View>;
     })}
@@ -274,6 +291,6 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
 
 const styles = StyleSheet.create({
   section: {gap: 12}, heading: {fontSize: 20, fontWeight: "700"}, label: {fontWeight: "600"},
-  card: {gap: 8, borderWidth: 1, borderRadius: 12, padding: 12},
+  card: {gap: 8,minWidth:0, borderWidth: 1, borderRadius: 12, padding: 12},
   button: {minHeight: 48, justifyContent: "center", borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8},
 });

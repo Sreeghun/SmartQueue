@@ -2,7 +2,7 @@ import {useTheme} from "@react-navigation/native";
 import {useCallback, useEffect, useRef, useState} from "react";
 import {Pressable, ScrollView, StyleSheet, Text, View} from "react-native";
 import {ApiFailure, request} from "../../packages/schedule-client/index";
-import {waitlistPath, waitlistPageSize, waitlistOptionsPath, waitlistCancelPath, waitlistDays} from "./lib/appointment-waitlist";
+import {waitlistPath, waitlistPageSize, waitlistOptionsPath, waitlistCancelPath, waitlistDays, waitlistEntriesPath, waitlistEntryCursor, appendWaitlistEntries, type WaitlistEntriesPage} from "./lib/appointment-waitlist";
 
 type Option = {service_id: string; business: string; service: string; timezone: string};
 type Entry = {id: string; service_id: string; business: string; service: string; day: string; status: "waiting" | "cancelled" | "expired" | "fulfilled"; version: number};
@@ -25,11 +25,17 @@ function Action({label, onPress, disabled = false, selected}: {
   </Pressable>;
 }
 
-export function AppointmentWaitlist({base, token}: Props) {
+export function AppointmentWaitlist(props: Props) {
+  return <ScopedWaitlist key={JSON.stringify([props.base, props.token])} {...props}/>;
+}
+
+function ScopedWaitlist({base, token}: Props) {
   const {colors} = useTheme();
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [entryCursor, setEntryCursor] = useState<string>();
+  const firstPageCount = useRef(0);
   const [options, setOptions] = useState<Option[]>([]);
   const [cursor, setCursor] = useState<string>();
   const [serviceId, setServiceId] = useState("");
@@ -62,19 +68,27 @@ export function AppointmentWaitlist({base, token}: Props) {
     }
   }, []);
 
+  const replaceEntries = useCallback((page: WaitlistEntriesPage<Entry>) => {
+    const first = appendWaitlistEntries([], page.items);
+    firstPageCount.current = first.length;
+    setEntries(first);
+    setEntryCursor(waitlistEntryCursor(page));
+  }, []);
+
   const reload = useCallback(() => run(async signal => {
+    setEntryCursor(undefined);
     const [services, current] = await Promise.all([
       request<Items<Option>>(base, waitlistOptionsPath(), {signal}),
-      request<Items<Entry>>(base, waitlistPath, {token, signal}),
+      request<WaitlistEntriesPage<Entry>>(base, waitlistEntriesPath(), {token, signal}),
     ]);
     if (signal.aborted) return;
     setOptions(services.items);
     setCursor(services.items.length === waitlistPageSize ? services.items.at(-1)?.service_id : undefined);
     setServiceId("");
     setDay("");
-    setEntries(current.items);
+    replaceEntries(current);
     setReady(true);
-  }), [base, token, run]);
+  }), [base, token, run, replaceEntries]);
 
   useEffect(() => {
     const timer = setTimeout(() => void reload(), 0);
@@ -95,13 +109,36 @@ export function AppointmentWaitlist({base, token}: Props) {
     });
   }
 
+  function moreEntries() {
+    if (!entryCursor) return;
+    const after = entryCursor;
+    void run(async signal => {
+      const page = await request<WaitlistEntriesPage<Entry>>(base, waitlistEntriesPath(after), {token, signal});
+      if (signal.aborted) return;
+      setEntries(old => appendWaitlistEntries(old, page.items));
+      setEntryCursor(waitlistEntryCursor(page, after));
+    });
+  }
+
+  async function refreshAfterMutation(signal: AbortSignal, optimistic: (rows: Entry[]) => Entry[]) {
+    setEntryCursor(undefined);
+    const size = firstPageCount.current;
+    setEntries(rows => optimistic(rows.slice(0, size)));
+    try {
+      const page = await request<WaitlistEntriesPage<Entry>>(base, waitlistEntriesPath(), {token, signal});
+      if (!signal.aborted) replaceEntries(page);
+    } catch {
+      if (!signal.aborted) setError("The change was saved, but the list could not refresh. Reload to see all entries.");
+    }
+  }
+
   function join() {
     if (!selected || !day || duplicate || !waitlistDays(selected.timezone).includes(day)) return;
     void run(async signal => {
       const entry = await request<Entry>(base, waitlistPath, {method:"POST", token, signal, body:{service_id:serviceId, day}});
       if (signal.aborted) return;
-      setEntries(rows => [entry, ...rows.filter(row => row.id !== entry.id)]);
       setNote("Added to the waitlist. No appointment was reserved.");
+      await refreshAfterMutation(signal, rows => [entry, ...rows.filter(row => row.id !== entry.id)]);
     });
   }
 
@@ -111,8 +148,8 @@ export function AppointmentWaitlist({base, token}: Props) {
         method:"PATCH", token, signal, body:{expected_version:entry.version},
       });
       if (signal.aborted) return;
-      setEntries(rows => rows.map(row => row.id === updated.id ? updated : row));
       setNote("Waitlist entry cancelled.");
+      await refreshAfterMutation(signal, rows => rows.map(row => row.id === updated.id ? updated : row));
     });
   }
 
@@ -149,6 +186,7 @@ export function AppointmentWaitlist({base, token}: Props) {
         {entry.status === "waiting" && <Action disabled={busy} label={"Cancel waitlist entry for " + entry.service + " on " + dateLabel(entry.day)}
           onPress={() => cancel(entry)}/>}
       </View>)}
+      {entryCursor && <Action label="Load older waitlist entries" disabled={busy} onPress={moreEntries}/>}
     </View>}
   </View>;
 }

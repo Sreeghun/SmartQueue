@@ -527,3 +527,13 @@ The dedicated disposable PostgreSQL cluster ran the 22 previously skipped busine
 A fresh opt-in worker lifecycle test verifies that after a staff withdrawal, application startup and a completed sweep do not restore the offer, hold its slot, or create any booking. An ordinary booking then claims the original slot. All four opt-in lifecycle cases and adjacent offer tests passed (16 total) on isolated PostgreSQL. No live notifications or external services were used.
 
 Staff exact-reference lookup now removes old results/actions as soon as a different reference is drafted and keeps Clear keyboard-reachable. Mobile single-appointment rescheduling rejects unverified dates and requires a new manual selection after definite slot loss. Four production web and two Expo Chromium fixtures passed; production web build, mobile web export, targeted lint and type checks passed. Fixture actions did not modify bookings. No native or production verification.
+
+### Local Pillow decoder and gallery recheck
+
+The actual installed Pillow decoder and a fresh disposable PostgreSQL database ran 16 gallery-lifecycle and adapter checks with no skips. Those checks cover re-encoded files, local approval/withdrawal and failure handling. The scanner adapter tests use fixtures, not a running ClamAV service; production malware-scanning, storage and publication remain open.
+
+### Local counter concurrency and review recovery
+
+Each of two assigned counters tried to call the same FIFO ticket against one automatic-capacity budget. Exactly one call used capacity, the next ticket stayed in line, and the existing confirmed appointment remained unchanged. The prior same-key concurrent replay case still passes; eight targeted disposable PostgreSQL tests passed altogether.
+
+Kiosk focus stays reachable during issuance and returns safely on ticket reset. Mobile proposal review disables new decisions when the read can't be verified and requires fresh consent when the proposed details change, even for the same proposal. Six production Chromium and three Expo Chromium fixtures passed; the production web build, Expo web export, focused lint and types passed. No deployment or physical checks performed.

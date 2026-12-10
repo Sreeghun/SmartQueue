@@ -507,3 +507,13 @@ Real PostgreSQL moderation regression verified that hiding a rating changes only
 Real PostgreSQL group-reschedule regression verifies that accepting deadline risk cannot override newly insufficient directional branch travel after preview. Both original bookings remain unchanged. After the route is restored, explicit consent remains required and both bookings move together. Fifteen focused group and route tests passed.
 
 On disposable PostgreSQL, a Kolkata appointment just after local midnight belongs to the correct business date even when UTC is still yesterday. Resuming a rolling rule after a local closure creates no new closed-day slots and preserves the original confirmed booking and slot. Seven targeted recurring and closure tests passed.
+
+### Missed walk-in configured deadline boundary
+
+The staff API regression now checks the saved missed time against the configured rejoin window. With a five-minute window, the staff view offers rejoin immediately before the cutoff and marks it expired at the cutoff itself. A late request leaves the missed ticket's number and version and the waiting line unchanged. Seven focused tests passed against disposable PostgreSQL. No queue policy, production data or hardware was changed.
+
+### Branch booking clarity and mobile attendee recovery
+
+Customer-facing branch pages now distinguish a verified branch booking link from general browsing. Mobile booking for a dependent separates pending eligibility from confirmed removal, keeps retry keyboard access, and clears a stale deadline acknowledgment after a definitive rejection. There is no silent substitution or auto-booking. Targeted checks: 25 production-mode Chromium, four Expo Chromium, 54 web units and 93 mobile units. The changed web production build, mobile web export, focused lint and type checks passed. No production or native verification.
+
+Local backend regression on the 2506d16 baseline: 335 passed, 32 skipped, zero failed, and no Alembic drift with a disposable PostgreSQL database using Asia/Kolkata. Skip reasons: privileged MFA/reviewer configurations, optional Pillow/ClamAV adapters, and the opt-in waitlist worker lifecycle. The new missed-walk-in boundary was separately verified on the updated source; skips are not evidence of completion.

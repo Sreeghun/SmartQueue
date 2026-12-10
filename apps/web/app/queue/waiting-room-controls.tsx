@@ -15,7 +15,7 @@ function receipt(data:unknown,method:Method):{state:Display;key?:string}{
   const seen=new Set<string>();
   const stations=data.stations.map((row:unknown)=>{
     if(!record(row)||typeof row.counter!=="string"||!/^Counter [1-9]\d*$/.test(row.counter)||seen.has(row.counter)||
-       typeof row.internal_name!=="string"||!row.internal_name.trim()||row.internal_name.length>60)
+       typeof row.internal_name!=="string"||!row.internal_name.trim()||Array.from(row.internal_name).length>60)
       throw new Error("Invalid station label");
     seen.add(row.counter);
     return {counter:row.counter,internal_name:row.internal_name};
@@ -117,7 +117,7 @@ function DisplayGrantControls({session,tenant,laneId,disabled}:Props){
       {error&&<p className="sq-error" role="alert">{error}</p>}
       {note&&<p className="sq-positive" role="status">{note}</p>}
       {expiry&&<p>Link expires {formatTime(expiry,tenant.timezone)}</p>}
-      {!!state?.stations.length&&<ul>{state.stations.map(s=><li key={s.counter}>{s.counter} = {s.internal_name}</li>)}</ul>}
+      {!!state?.stations.length&&<ul>{state.stations.map(s=><li key={s.counter} style={{overflowWrap:"anywhere"}}>{s.counter} = {s.internal_name}</li>)}</ul>}
       <div className="sq-actions">
         <button ref={check} type="button" className="sq-outline" onClick={()=>void update("GET")}
           aria-disabled={disabled||busy}>Check display</button>

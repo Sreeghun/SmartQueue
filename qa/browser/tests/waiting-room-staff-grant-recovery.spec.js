@@ -14,7 +14,8 @@ for(const width of [320,390])test('staff display hides unverifiable links and re
   const service={id:'display-service',name:'Consultation',active:true};
   const lane={id:'display-lane',service_id:service.id,business_date:'2030-01-07',status:'open',version:1};
   const expires_at=new Date(now+45000).toISOString();
-  const stations=[{counter:'Counter 1',internal_name:'Sample desk'}];
+  const stationName='𝑆'.repeat(60);
+  const stations=[{counter:'Counter 1',internal_name:stationName}];
   const synthetic='s'.repeat(43);
   const calls=[];
   await page.route('**/api/v1/**',route=>{
@@ -47,6 +48,8 @@ for(const width of [320,390])test('staff display hides unverifiable links and re
   await expect(enable).toBeDisabled();
   expect(calls).toEqual([]);
   await check.click();
+  await expect(panel.getByText("Counter 1 = "+stationName,{exact:true})).toBeVisible();
+  expect(await panel.evaluate(element=>element.scrollWidth<=element.clientWidth+1)).toBe(true);
   await enable.click();
   await expect(link).toBeVisible();
   await copy.click();

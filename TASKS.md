@@ -592,3 +592,5 @@ Managed business subscription direction: separate operational databases and bran
 Two individually configured demo APIs now each verify a confirmed booking in their own database and private histories. Managed website routing, centralized entitlement and full backup recovery remain open. The discovery date/finish-by resets restore keyboard focus at all four checked widths.
 
 The demo site registry now maps only ready, explicitly configured keys to a live local catalog. Hosted CI on the last published commit found six web regressions. Repaired the relevant fixtures and the narrow reception layout in the cloud; results are tracked separately from the published commit.
+
+Customer proposed-time review supports keyboard Back without accepting or declining, and repeated kiosk status checks clearly distinguish pending from confirmed data. The fixed-demo rehearsal validates independent API outage and restart; hosted routing, backups and physical device gates remain open.

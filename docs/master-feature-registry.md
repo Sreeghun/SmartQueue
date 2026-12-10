@@ -561,3 +561,9 @@ reject, or grant access. The subscription reconciliation rules enforce the
 persisted billing event/entitlement, reminders or live collection were enabled.
 The mobile QR presentation now displays the actual expiry and rejects advance
 codes for the wrong business-local appointment day before rendering.
+
+The local Platform Admin overview now measures actual review throughput,
+median time-to-decision, pending volume and oldest pending age in disposable
+PostgreSQL. Renewal reminder deduplication and freshness rules are tested
+without a persistent worker or delivery. Mobile Account Security retires
+expired session lists and open reviews without a revocation or automatic read.

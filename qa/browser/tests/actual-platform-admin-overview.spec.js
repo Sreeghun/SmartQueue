@@ -87,8 +87,18 @@ test('local Platform Admin filters and pages actual registrations only for confi
     expect(overview.verification).toEqual({verified:0,pending:1,rejected:0,notSubmitted:1});
     expect(overview.registrationTrend.reduce((total, row) => total + row.count, 0)).toBe(2);
     expect(overview.subscriptions).toBeNull();
+    const workload = overview.verificationWorkload;
+    expect(workload).toMatchObject({completedInPeriod:0,medianTurnaroundSeconds:null,pendingAsOfEnd:1,
+      oldestPendingSeconds:expect.any(Number),periodStart:expect.any(String),asOf:expect.any(String)});
+    expect(workload.oldestPendingSeconds).toBeGreaterThanOrEqual(0);
+    expect(Date.parse(workload.asOf)-Date.parse(workload.periodStart)).toBe(90 * 86_400_000);
     await expect(successful.page.getByRole('heading', {name:'Business insights'})).toBeVisible();
     await expect(successful.page.getByText('Subscription status unavailable.')).toBeVisible();
+    const workloadPanel = successful.page.getByRole('region', {name:'Verification workload'});
+    await expect(workloadPanel.getByText('No completed reviews')).toBeVisible();
+    await expect(workloadPanel.locator('dl div').filter({hasText:'Pending at period end'}).locator('dd')).toHaveText('1');
+    await expect(workloadPanel.getByText('Reporting period (UTC):', {exact:false})).toBeVisible();
+    await workloadPanel.screenshot({path:testInfo.outputPath('platform-admin-verification-workload.png'),animations:'disabled'});
     await expect(successful.page.getByText('Synthetic Pending Review Business')).toHaveCount(0);
     const directory = await api.get(base + businesses + '?status=pending&limit=1', {headers:admin.headers});
     expect(directory.status()).toBe(200);

@@ -44,8 +44,8 @@ without a decision before that end. It reports the pending count and age of the
 oldest pending attempt separately from the sample size and median time to
 decision. Exact duplicate attempt records count once; conflicting records are
 rejected. A measured zero-second decision is not treated as unavailable.
-Ten focused tests passed. This calculation is not yet wired into a data source
-or displayed on the dashboard.
+Ten focused tests passed for the pure reference calculation. The SQL and
+dashboard integration below now supplies the same measures for local test data.
 
 ### Read-only, database-backed local overview
 
@@ -105,3 +105,20 @@ server-generated cursor for 21 not-submitted registrations without exposing
 other statuses. A signed-in tenant owner was denied both chart and directory
 data. The cursor regression covers a padded token and first-page recovery
 after expiry; no authorization bypass or real record was used.
+
+### Database-backed verification workload
+
+The protected local overview now includes review throughput and median
+time-to-decision for the trailing 90 days, plus pending volume and oldest
+pending age at the report cutoff. PostgreSQL calculates these using the same
+read snapshot as the registration counts. Durations are whole seconds,
+an absent sample is not zero, and impossible chronology suppresses the
+workload rather than inventing figures. The UI labels the exact UTC period
+and explains the pending-versus-completed difference. This has the same
+local-only authorization as the overview and does not grant any actions.
+
+Verification: 33 disposable PostgreSQL/policy/metrics tests, 9 isolated
+production Chromium fixtures, and 5 integrated Chromium cases including the
+real isolated API/PG relay. The real test displays one pending request and
+no median because there are no completed reviews yet. The fixtures cover
+measured zero, the 320/390 enlarged layout and unavailable data.

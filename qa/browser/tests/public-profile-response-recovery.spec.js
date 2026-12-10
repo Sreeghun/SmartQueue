@@ -45,7 +45,7 @@ for(const [route,invalid,readyHeading] of [
   test(`invalid successful business response stays on ${readyHeading} route and retries before child reads`,async({page},info)=>{
     const fixture=await setup(page,{json:invalid});
     await page.goto(route);
-    await expect(page.getByRole("alert")).toHaveText("Could not load this business right now.");
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText("Could not load this business right now.");
     await expect(page.getByRole("heading",{name:"Business not available"})).toHaveCount(0);
     await expect(page.getByText(profile.description)).toHaveCount(0);
     expect(fixture.child).toEqual([]);
@@ -60,7 +60,7 @@ for(const [route,invalid,readyHeading] of [
     await expect(page.getByRole("main")).toBeFocused();
     await expect(page).toHaveURL(new RegExp(route+"$"));
     expect(fixture.reads()).toBe(2);
-    expect(fixture.child.length).toBeGreaterThan(0);
+    await expect.poll(()=>fixture.child.length).toBeGreaterThan(0);
     expect(fixture.writes).toEqual([]);
   });
 }

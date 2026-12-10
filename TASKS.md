@@ -531,3 +531,6 @@ Restored localized Check again and immediate browser reconnect in the private ti
 
 ## Phase 1: Reconstructed website booking availability retry
 Restored validation and a keyboard-accessible same-date retry before rendering available times. Fourteen Chromium cases passed, including two disposable PostgreSQL real flows; scoped lint, 50 units, and the production build passed. The phone-width check was Chromium only, not native.
+
+## Phase 1: Parallel reconstruction of profile and Overview recovery
+Public profiles recover in place after an invalid business response. Staff Overview shows unavailable instead of zero when a board request fails. Twenty-two distinct Chromium cases passed across integration and the focused rerun, including actual disposable PostgreSQL profile/consent and missed-call flows. Fifty units, scoped lint and production build passed.

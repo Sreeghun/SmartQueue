@@ -333,3 +333,6 @@ Ticket status offers localized manual recovery and immediately rechecks after br
 
 ### Same-date website booking retry after cloud restore
 Website discovery and the appointment picker reject malformed catalog snapshots before rendering choices. The scoped picker keeps business/date on read retry and will not offer mismatched data. Existing contextual fallback, checkout consent, and server behavior remain unchanged. Mobile parity is not claimed in this rebuild.
+
+### Public profile and staff Overview recovery after cloud restore
+Business, branch and professional pages validate returned public business facts and preserve the difference between unavailable and genuinely missing. Staff Overview distinguishes pending or unavailable counts from actual zeros without disabling quick links. Retry is read-only; no booking, permission, or API behavior changes.

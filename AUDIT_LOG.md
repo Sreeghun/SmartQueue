@@ -546,3 +546,6 @@ Rebuilt recovery with EN/HI/TE copy, no duplicate read on simultaneous reconnect
 
 ### 2026-12-10: Rebuild booking catalog recovery
 The reconstructed website guards invalid discovery and availability data. At 320 px in Chromium, the same-date retry preserved business and date without submitting a booking. The canonical run passed 14 Chromium checks including service discovery and finish-by/reschedule consent against the test API and disposable PostgreSQL, 50 web units, scoped ESLint and the production build. No API, schema or laptop change.
+
+### 2026-12-10: Public profiles and staff Overview in parallel
+Integrated independent worker patches from the same cloud revision. Initial Chromium run passed 19 of 22; three new profile fixtures also selected Next's route announcer. Scoped the assertions to the profile and reran all four new cases successfully. Both real API/disposable PostgreSQL flows passed (profile proposal consent and staff missed-call rejoin). Scoped ESLint, production build and 50 web units passed. No API, schema, laptop or deployment change.

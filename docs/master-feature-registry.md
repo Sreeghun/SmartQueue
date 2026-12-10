@@ -483,3 +483,7 @@ Fixed-demo process isolation: Coral can be explicitly offline while Marigold ret
 The fixed-instance outage rehearsal now proves an **authorized new booking** can complete for the unaffected demo, while the other site's API remains unavailable with no fallback. The affected site's exact booking and public slot are restored after process restart, not a database restore. Mobile proposal consent supports labeled Space and touch input and back-out without a write; staff Counter Operator long labels and controls reflow without requiring horizontal page scrolling at the tested sizes.
 
 Mobile Explore long branch and service controls now wrap and preserve explicit fresh selections only. Staff Configuration retries closure reads without losing keyboard focus or allowing writes from unavailable data. A PostgreSQL regression confirms archived-branch, locality, service, listed-price, business-local buffered finish, and result-limit rules compose. Native camera/phone and production verification are still separate.
+
+### Physical Android reception verification
+
+On the isolated Windows demo at 8850e2c, Android Chrome showed the synthetic appointment review for WF-0001. The test API still reported Confirmed at review and later reported Checked in after a staff action. No real customer or appointment was involved. This verifies the phone-browser review/check-in path; a physical Start-to-serving transition, native app, and kiosk/walk-in QR hardware remain separate acceptance checks.

@@ -84,9 +84,9 @@ export function TicketStatusScreen() {
     };
   }, []);
 
-  return <main className="wf-ticket-status" id="wf-main" tabIndex={-1} lang={language}>
+  return <main className="wf-ticket-status wf-public-queue" id="wf-main" tabIndex={-1} lang={language}>
     <header>
-      <p className="sq-kicker" lang="en">WINTERFELL / WALK-IN</p>
+      <p className="sq-kicker wf-floor-brand" lang="en">WINTERFELL / WALK-IN</p>
       <nav className="wf-ticket-languages" aria-label={copy.language}>
         {(Object.keys(kioskLanguages) as KioskLanguage[]).map(option=>
           <button type="button" className="sq-outline" key={option} lang={option}

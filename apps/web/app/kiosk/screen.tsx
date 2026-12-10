@@ -111,8 +111,8 @@ export function KioskScreen() {
     }
   }
 
-  return <main id="wf-main" tabIndex={-1} className="wf-kiosk" lang={language}>
-    <p className="sq-kicker" lang="en">WINTERFELL / SERVICE FLOOR</p>
+  return <main id="wf-main" tabIndex={-1} className="wf-kiosk wf-public-queue" lang={language}>
+    <p className="sq-kicker wf-floor-brand" lang="en">WINTERFELL / SERVICE FLOOR</p>
     <div className="wf-kiosk-languages" role="group" aria-label="Language" lang="en">
       {(Object.keys(kioskLanguages) as Array<keyof typeof kioskLanguages>).map(option=>
         <button key={option} type="button" className="sq-outline" lang={option}

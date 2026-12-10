@@ -167,8 +167,26 @@ def test_recovery_rechecks_exact_incident_before_sending(schedule_client: TestCl
     assert c.get("/api/v1/schedule/reschedule-proposals", headers=customer).json() == []
     result = c.post(route + "/proposals", headers=desk, json=proposal)
     assert result.status_code == 201, result.text
-    assert c.get("/api/v1/schedule/bookings", headers=customer).json()[0]["status"] == "confirmed"
-    accept = c.post(f"/api/v1/schedule/reschedule-proposals/{result.json()['id']}/accept",
-                    headers=customer | {"Idempotency-Key": uuid4().hex}, json={})
+    history = "/api/v1/schedule/bookings"
+    original_receipt, = c.get(history, headers=customer).json()
+    assert (original_receipt["id"], original_receipt["status"], original_receipt["slot"]["id"]) == (
+        str(booking), "confirmed", str(original),
+    )
+    # The alternate was eligible at proposal time. A separate failure can
+    # make it unavailable before consent, without cancelling the original.
+    late_failure = f"{PATH}/{uuid4()}"
+    assert c.put(late_failure, headers=owner, json=incident | {
+        "resource_id": backup["id"], "blocks_appointments": True,
+    }).status_code == 200
+    accept_path = f"/api/v1/schedule/reschedule-proposals/{result.json()['id']}/accept"
+    headers = customer | {"Idempotency-Key": uuid4().hex}
+    refused = c.post(accept_path, headers=headers, json={})
+    assert (refused.status_code, refused.json()["code"]) == (409, "SLOT_UNAVAILABLE")
+    still_confirmed, = c.get(history, headers=customer).json()
+    assert (still_confirmed["id"], still_confirmed["status"], still_confirmed["slot"]["id"]) == (
+        str(booking), "confirmed", str(original),
+    )
+    assert c.put(late_failure + "/resolve", headers=owner).status_code == 200
+    accept = c.post(accept_path, headers=headers, json={})
     assert accept.status_code == 201, accept.text
     assert accept.json()["slot"]["id"] == str(new)

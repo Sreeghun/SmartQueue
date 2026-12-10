@@ -16,7 +16,7 @@ from .models import LiveQueueSession, LiveQueueToken, ScheduleBooking, Service, 
 from .schemas import ApiSchema
 
 PATTERN = re.compile(r"Ticket ([A-Za-z0-9_-]{43})")
-TicketStatus = Literal["waiting", "called", "serving", "completed", "skipped", "cancelled"]
+TicketStatus = Literal["waiting", "called", "held", "serving", "completed", "skipped", "cancelled"]
 
 
 class AttendeeReference(ApiSchema):
@@ -51,7 +51,7 @@ def _active_today(lane: LiveQueueSession, timezone: str) -> bool:
         ZoneInfo(timezone)).date()
 
 
-def _state(token: LiveQueueToken, booking_status: str | None) -> TicketStatus:
+def _state(token: LiveQueueToken, booking_status: str | None, call_held: bool | None) -> TicketStatus:
     if token.status == "waiting":
         return "waiting"
     if token.status == "skipped":
@@ -59,6 +59,8 @@ def _state(token: LiveQueueToken, booking_status: str | None) -> TicketStatus:
     if token.status == "cancelled":
         return "cancelled"
     # Only the anonymous token's dispatch row is read, never customer details.
+    if booking_status == "checked_in" and call_held:
+        return "held"
     if booking_status == "serving":
         return "serving"
     if booking_status == "completed":
@@ -102,7 +104,8 @@ def install_ticket_reference_routes(app: FastAPI) -> None:
         match = PATTERN.fullmatch(authorization or "")
         if match is None:
             raise unavailable()
-        result = db.execute(select(LiveQueueToken, LiveQueueSession, Tenant.timezone, ScheduleBooking.status)
+        result = db.execute(select(LiveQueueToken, LiveQueueSession, Tenant.timezone, ScheduleBooking.status,
+                                   ScheduleBooking.call_held)
             .join(LiveQueueSession, and_(LiveQueueSession.tenant_id == LiveQueueToken.tenant_id,
                                          LiveQueueSession.id == LiveQueueToken.session_id))
             .join(Tenant, Tenant.id == LiveQueueSession.tenant_id)
@@ -115,11 +118,11 @@ def install_ticket_reference_routes(app: FastAPI) -> None:
                    LiveQueueSession.status.in_(ACTIVE_STATES))).one_or_none()
         if result is None:
             raise unavailable()
-        token, lane, timezone, booking_status = result
+        token, lane, timezone, booking_status, call_held = result
         # Rotation of the server secret invalidates old references without retaining keys.
         if not _active_today(lane, timezone) or not hmac.compare_digest(
             match[1], _reference(request.app.state.secret, token)
         ):
             raise unavailable()
         return AttendeeStatus(token_number=token.token_number, business_date=lane.business_date,
-                              status=_state(token, booking_status))
+                              status=_state(token, booking_status, call_held))

@@ -449,3 +449,7 @@ Customers see a pending proposal in Updates and open the existing My Token revie
 
 ### Native push pilot
 Updates provides an opt-in for appointment changes and waitlist offers on a configured native build. The server encrypts device registrations, suppresses sends after session expiry, and keeps details inside the signed-in app. Dispatch is off by default; physical delivery, persistent consent across sign-ins, and provider receipt monitoring remain open.
+
+### Hold and hand off a called walk-in
+Counter Workspace can place a called walk-in on hold before service, transfer the held call to a free assigned counter in the same open service queue, and explicitly resume it. The server checks current business date, version, assignments, service scope and destination occupancy. A hold still occupies its counter and reserved slot; start and recall are blocked until resume. No service-in-progress pause/transfer or automatic reassignment is included.
+Verified migration downgrade/reapply and drift, 14 PostgreSQL checks, a follow-up concurrent transfer and busy-destination check, 47 web unit tests, lint and production build, and three Chromium checks. The public board, private QR status and counter moves were tested with synthetic data only.

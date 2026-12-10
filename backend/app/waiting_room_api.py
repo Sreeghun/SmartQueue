@@ -149,17 +149,19 @@ def install_waiting_room_routes(app: FastAPI) -> None:
             (gate.c.tenant == ServiceCounter.tenant_id) & (gate.c.service == ServiceCounter.service_id)
         ).subquery()
         visible = select(ScheduleBooking.token_number.label("number"), ScheduleBooking.status.label("status"),
-                         counters.c.ordinal, ScheduleBooking.call_repeated).join(LiveQueueToken,
+                         counters.c.ordinal, ScheduleBooking.call_repeated, ScheduleBooking.call_held).join(LiveQueueToken,
             (LiveQueueToken.id == ScheduleBooking.live_queue_token_id)
             & (LiveQueueToken.tenant_id == ScheduleBooking.tenant_id)
         ).join(gate, (gate.c.tenant == LiveQueueToken.tenant_id) & (gate.c.lane == LiveQueueToken.session_id)
         ).join(counters, counters.c.id == ScheduleBooking.counter_id).where(
             ScheduleBooking.status.in_(("checked_in", "serving")), LiveQueueToken.status == "called"
         ).order_by(counters.c.ordinal).limit(100).subquery()
-        rows = list(db.execute(select(visible.c.number, visible.c.status, visible.c.ordinal, visible.c.call_repeated).select_from(
+        rows = list(db.execute(select(visible.c.number, visible.c.status, visible.c.ordinal,
+                                      visible.c.call_repeated, visible.c.call_held).select_from(
             gate.outerjoin(visible, true())).order_by(visible.c.ordinal)))
         if not rows:
             raise hidden()
         no_store(response)
         return DisplayView(tokens=[AnnouncedToken(token_number=row.number, counter=f"Counter {row.ordinal}",
-                    state="Serving" if row.status == "serving" else "Called again" if row.call_repeated else "Called") for row in rows if row.number is not None])
+                    state=("Serving" if row.status == "serving" else "On hold" if row.call_held else
+                           "Called again" if row.call_repeated else "Called")) for row in rows if row.number is not None])

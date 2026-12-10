@@ -101,10 +101,12 @@ class NewWalkIn(ApiSchema):
 
 
 class BookingAction(ApiSchema):
-    action: Literal["check_in", "start", "complete", "cancel", "no_show", "extend", "skip", "recall"]
+    action: Literal["check_in", "start", "complete", "cancel", "no_show", "extend", "skip", "recall",
+                    "hold_call", "resume_call", "transfer_call"]
     expected_version: int = Field(ge=1, strict=True)
     remaining_min: int | None = Field(default=None, ge=1, le=1440, strict=True)
     skip_reason: Literal["not_present", "not_ready"] | None = None
+    target_counter_id: UUID | None = None
 
 
 class ProfessionalView(NewProfessional):
@@ -208,6 +210,7 @@ class BookingView(ApiSchema):
     actual_finish: UtcTimestamp | None
     version: int
     counter_id: UUID | None = None
+    call_held: bool = Field(default=False, exclude_if=lambda value: not value)
     dependent: DependentView | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
@@ -441,7 +444,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                            slot=slot, source=b.source, status=b.status,
                            deadline=b.deadline, risk=deadline_risk(projected, b.deadline),
                            actual_start=b.actual_start, actual_finish=b.actual_finish, version=b.version,
-                           counter_id=b.counter_id, dependent=dependent)
+                           counter_id=b.counter_id, call_held=b.call_held, dependent=dependent)
 
     @app.get("/api/v1/schedule/catalog", responses=SERVICE_ERRORS)
     def catalog(db: Database, limit: Annotated[int, Query(ge=1, le=100)] = 40,
@@ -1877,6 +1880,11 @@ def install_schedule_routes(app: FastAPI) -> None:
         slot = get_slot(db, b.slot_id, selected_tenant)
         now = datetime.now(UTC)
         action = payload.action
+        if (action == "transfer_call") != (payload.target_counter_id is not None):
+            raise error(422, "COUNTER_TARGET_REQUIRED", "Supply a destination only when transferring a call.")
+        if b.call_held and action in {"start", "recall"}:
+            raise error(409, "CALL_ON_HOLD", "Resume the walk-in call before calling again or starting service.")
+
         def protect_counter_appointments(projected_end: datetime) -> None:
             if b.counter_id is None:
                 return
@@ -1920,12 +1928,11 @@ def install_schedule_routes(app: FastAPI) -> None:
             if appointment_qr:
                 audit(db, selected_tenant, user_id, "appointment_qr_started", b.id,
                       {"version": b.version + 1})
-        elif action == "recall" and b.status == "checked_in" and b.live_queue_token_id is not None:
-            if b.counter_id is None:
-                raise error(409, "INVALID_TRANSITION", "Only an assigned walk-in call can be repeated.")
-            assigned_counter(db, selected_tenant, user_id, b.counter_id)
-            if b.call_repeated:
-                raise error(409, "CALL_ALREADY_REPEATED", "This ticket was already called again.")
+        elif action in {"recall", "hold_call", "resume_call", "transfer_call"} and (
+            b.status == "checked_in" and b.live_queue_token_id is not None and b.counter_id is not None
+        ):
+            source_counter = b.counter_id
+            assigned_counter(db, selected_tenant, user_id, source_counter)
             lane = db.scalar(select(LiveQueueSession).join(LiveQueueToken, (
                 (LiveQueueToken.tenant_id == LiveQueueSession.tenant_id)
                 & (LiveQueueToken.session_id == LiveQueueSession.id)
@@ -1933,9 +1940,39 @@ def install_schedule_routes(app: FastAPI) -> None:
                      LiveQueueToken.status == "called", LiveQueueSession.status.in_(("open", "paused"))))
             tenant = db.get(Tenant, selected_tenant)
             if lane is None or tenant is None or lane.business_date != now.astimezone(ZoneInfo(tenant.timezone)).date():
-                raise error(409, "INVALID_TRANSITION", "Only today's active walk-in call can be repeated.")
-            # The repeat is a display cue, not a fresh call or a dispatch operation.
-            b.call_repeated = True
+                raise error(409, "INVALID_TRANSITION", "Only today's active walk-in call can be changed.")
+            if action == "recall":
+                if b.call_repeated:
+                    raise error(409, "CALL_ALREADY_REPEATED", "This ticket was already called again.")
+                b.call_repeated = True
+            elif action == "hold_call" and not b.call_held:
+                b.call_held = True
+            elif action == "resume_call" and b.call_held:
+                b.call_held = False
+            elif action == "transfer_call" and b.call_held and slot.allocation == "walk_in":
+                target_id = payload.target_counter_id
+                assert target_id is not None
+                target = db.scalar(select(ServiceCounter).where(
+                    ServiceCounter.id == target_id, ServiceCounter.tenant_id == selected_tenant,
+                    ServiceCounter.service_id == lane.service_id,
+                ))
+                if (target is None or target.id == source_counter or lane.status != "open"
+                        or slot.service_id != lane.service_id):
+                    raise error(409, "TRANSFER_UNAVAILABLE", "Choose a different available counter for this service.")
+                assigned_counter(db, selected_tenant, user_id, target.id)
+                if db.scalar(select(exists().where(
+                    ScheduleBooking.tenant_id == selected_tenant, ScheduleBooking.counter_id == target.id,
+                    ScheduleBooking.status.in_(ACTIVE),
+                ))):
+                    raise error(409, "COUNTER_BUSY", "The destination counter is already occupied.")
+                # The tenant lock and unique busy-counter index also serialize dispatch;
+                # the same reservation, professional, token and queue order stay intact.
+                b.counter_id = target.id
+                audit(db, selected_tenant, user_id, "waiting_token_transferred", b.live_queue_token_id,
+                      {"from_counter_id": str(source_counter), "to_counter_id": str(target.id),
+                       "booking_id": str(b.id), "version": b.version + 1})
+            else:
+                raise error(409, "INVALID_TRANSITION", "This action is not currently allowed.")
         elif action == "extend" and b.status == "serving" and payload.remaining_min is not None:
             protect_counter_appointments(now + timedelta(minutes=payload.remaining_min + slot.buffer_min))
             b.expected_end = now + timedelta(minutes=payload.remaining_min)
@@ -1975,6 +2012,8 @@ def install_schedule_routes(app: FastAPI) -> None:
             b.status = "no_show"
         else:
             raise error(409, "INVALID_TRANSITION", "This action is not currently allowed.")
+        if b.status != "checked_in":
+            b.call_held = False
         if action != "recall":
             b.check_in_digest = b.check_in_expires_at = b.check_in_version = None
         b.version += 1

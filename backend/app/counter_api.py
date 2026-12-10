@@ -49,6 +49,7 @@ class StationBooking(StationToken):
     status: str
     starts_at: datetime
     call_repeated: bool
+    call_held: bool
 
 
 class AssignedStation(ApiSchema):
@@ -109,7 +110,7 @@ def install_counter_routes(app: FastAPI) -> None:
             LiveQueueToken.id.label("token_id"), LiveQueueToken.token_number.label("token_number"),
             LiveQueueToken.version.label("token_version"), ScheduleBooking.id.label("booking_id"),
             ScheduleBooking.token_number.label("booking_number"), ScheduleBooking.version.label("booking_version"),
-            ScheduleBooking.status.label("booking_status"), ScheduleBooking.call_repeated,
+            ScheduleBooking.status.label("booking_status"), ScheduleBooking.call_repeated, ScheduleBooking.call_held,
             ScheduleSlot.starts_at.label("starts_at")
         ).join(CounterAssignment, (CounterAssignment.tenant_id == tenant_id)
                & (CounterAssignment.counter_id == ServiceCounter.id) & (CounterAssignment.user_id == user_id)
@@ -130,7 +131,7 @@ def install_counter_routes(app: FastAPI) -> None:
                         if r.token_id is not None else None,
                     active=StationBooking(id=r.booking_id, number=r.booking_number,
                         version=r.booking_version, status=r.booking_status, starts_at=r.starts_at,
-                        call_repeated=r.call_repeated)
+                        call_repeated=r.call_repeated, call_held=r.call_held)
                         if r.booking_id is not None else None)
                 for r in db.execute(statement)]
 

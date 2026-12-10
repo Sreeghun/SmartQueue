@@ -9,7 +9,7 @@ type Ticket = {id:string;number:number;version:number};
 type Station = {
   id:string;name:string;service:string;session_id:string|null;session_status:string|null;
   waiting:number;next_token:Ticket|null;
-  active:(Ticket & {status:"checked_in"|"serving";starts_at:string;call_repeated?:boolean})|null;
+  active:(Ticket & {status:"checked_in"|"serving";starts_at:string;call_repeated?:boolean;call_held?:boolean})|null;
 };
 type Available = {counters:{id:string}[];slots:{id:string;professional:string;starts_at:string}[];timezone:string;auto_reserve_version?:number|null};
 
@@ -106,17 +106,23 @@ export function CounterWorkspace({session,tenant,onExpired}:{
       return tokenLabel(result.token_number)+" called to "+row.name+".";
     },true);
   }
-  function advance(row:Station,action:"start"|"complete"|"cancel"|"skip"|"recall"){
+  function advance(row:Station,action:"start"|"complete"|"cancel"|"skip"|"recall"|"hold_call"|"resume_call"|"transfer_call",destination?:Station){
     const token=row.active;
-    if(!token||busy||(action==="recall"&&(reading.current||token.status!=="checked_in"||token.call_repeated)))return;
+    if(!token||busy||reading.current)return;
+    if(action==="recall"&&(token.status!=="checked_in"||token.call_repeated||token.call_held))return;
+    if(action==="transfer_call"&&(!token.call_held||!destination||destination.id===row.id||
+      destination.active||destination.session_id!==row.session_id||destination.session_status!=="open"))return;
+    if(action==="transfer_call"&&!window.confirm("Move "+tokenLabel(token.number)+" to "+destination?.name+"? It will stay on hold until resumed."))return;
     if(action==="cancel"&&!window.confirm("Cancel the call for "+tokenLabel(token.number)+"?"))return;
     if(action==="skip"&&!window.confirm("Mark "+tokenLabel(token.number)+" as not present and release the counter?"))return;
     void perform(async()=>{
       await request(apiBase,"/schedule/reception-bookings/"+encodeURIComponent(token.id),{
         ...scope,method:"PATCH",body:{action,expected_version:token.version,
-          ...(action==="skip"?{skip_reason:"not_present"}:{})},
+          ...(action==="skip"?{skip_reason:"not_present"}:{}),
+          ...(action==="transfer_call"?{target_counter_id:destination?.id}:{})},
       });
-      return tokenLabel(token.number)+({start:" is now being served.",complete:" completed.",cancel:" call cancelled.",skip:" marked not present.",recall:" called again to "+row.name+"."}[action]);
+      return tokenLabel(token.number)+({start:" is now being served.",complete:" completed.",cancel:" call cancelled.",skip:" marked not present.",recall:" called again to "+row.name+".",hold_call:" placed on hold.",
+        resume_call:" call resumed.",transfer_call:" moved to "+destination?.name+" and remains on hold."}[action]);
     },true);
   }
   return <>
@@ -131,21 +137,37 @@ export function CounterWorkspace({session,tenant,onExpired}:{
     {stations?.length===0&&<p role="status">No counters assigned to you for this business.</p>}
     {stations?.map(row=>{
       const active=row.active;
+      const destinations=stations.filter(candidate=>candidate.id!==row.id&&!candidate.active&&
+        candidate.session_status==="open"&&candidate.session_id===row.session_id);
       const configured=choices&&matchesReview(choices,row)?choices.data:null;
       return <section key={row.id} className="sq-panel sq-form" aria-label={row.name}>
         <div><p className="sq-kicker">{row.service}</p><h2>{row.name}</h2>
           <p>{row.waiting} waiting · {row.session_status==="open"?"Queue open":row.session_status==="paused"?"Queue paused":"No open queue"}</p></div>
-        {active?<><p><strong>{tokenLabel(active.number)}</strong> · {active.status==="serving"?"In service":(active.call_repeated?"Called again · ":"Called · ")+formatTime(active.starts_at,tenant.timezone)}</p>
+        {active?<><p><strong>{tokenLabel(active.number)}</strong> · {active.status==="serving"?"In service":active.call_held?"On hold · service not started":(active.call_repeated?"Called again · ":"Called · ")+formatTime(active.starts_at,tenant.timezone)}</p>
           <div className="sq-actions">
             {active.status==="checked_in"?<>
-              <button className="sq-primary" disabled={busy||asOf===null||Date.parse(active.starts_at)>asOf}
+              <button className="sq-primary" disabled={busy||refreshing||active.call_held||asOf===null||Date.parse(active.starts_at)>asOf}
                 onClick={()=>advance(row,"start")}>Start service</button>
-              {!active.call_repeated&&<button className="sq-outline" disabled={busy||refreshing}
+              {!active.call_held&&!active.call_repeated&&<button className="sq-outline" disabled={busy||refreshing}
                 onClick={()=>advance(row,"recall")}>Call again</button>}
+              <button className="sq-outline" disabled={busy||refreshing}
+                onClick={()=>advance(row,active.call_held?"resume_call":"hold_call")}>{active.call_held?"Resume call":"Put on hold"}</button>
               <button className="sq-outline" disabled={busy} onClick={()=>advance(row,"skip")}>Mark not present</button>
               <button className="sq-outline" disabled={busy} onClick={()=>advance(row,"cancel")}>Cancel call</button>
             </>:<button className="sq-primary" disabled={busy} onClick={()=>advance(row,"complete")}>Complete service</button>}
-          </div></>:row.session_status==="open"&&row.next_token&&<>
+          </div>
+          {active.call_held&&destinations.length>0&&<form className="sq-form" onSubmit={event=>{
+            event.preventDefault();
+            const next=new FormData(event.currentTarget).get("destination");
+            const destination=destinations.find(candidate=>candidate.id===next);
+            if(destination)advance(row,"transfer_call",destination);
+          }}>
+            <label>Move held call to <select name="destination" required disabled={busy||refreshing}>
+              <option value="">Choose an available counter</option>
+              {destinations.map(candidate=><option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
+            </select></label>
+            <button className="sq-outline" disabled={busy||refreshing}>Move call</button>
+          </form>}</>:row.session_status==="open"&&row.next_token&&<>
             <p>Next: <strong>{tokenLabel(row.next_token.number)}</strong></p>
             <button className="sq-outline" disabled={busy||refreshing} onClick={()=>find(row)}>Find walk-in reserves</button>
             {configured&&(!configured.counters.some(c=>c.id===row.id)||(!configured.slots.length&&!configured.auto_reserve_version)

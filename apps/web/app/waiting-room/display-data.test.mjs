@@ -7,6 +7,8 @@ test("waiting room consumes only the public token fields",()=>{
   assert.deepEqual(displayTokens({tokens:[{...row,customer_name:"private",phone:"private"}]}),[row]);
   const repeated={...row,state:"Called again"};
   assert.deepEqual(displayTokens({tokens:[{...repeated,booking_id:"private"}]}),[repeated]);
+  const held={...row,state:"On hold"};
+  assert.deepEqual(displayTokens({tokens:[{...held,reason:"private"}]}),[held]);
   assert.deepEqual(displayTokens({tokens:[]}),[]);
 });
 test("invalid snapshots fail closed instead of rendering arbitrary labels",()=>{

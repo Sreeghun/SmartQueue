@@ -72,7 +72,7 @@ def test_counter_workspace_shows_only_assignments_and_loses_access_on_revocation
     active = c.get(view, headers=staff).json()[0]["active"]
     assert active["id"] == booking and active["status"] == "checked_in"
     assert not active["call_repeated"]
-    assert set(active) == {"id", "number", "version", "status", "starts_at", "call_repeated"}
+    assert set(active) == {"id", "number", "version", "status", "starts_at", "call_repeated", "call_held"}
     transition = f"/api/v1/schedule/reception-bookings/{booking}"
     body = {"action": "recall", "expected_version": 1}
     assert c.patch(transition, headers=other, json=body).status_code == 404

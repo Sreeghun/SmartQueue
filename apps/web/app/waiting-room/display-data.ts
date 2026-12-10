@@ -1,4 +1,4 @@
-export type DisplayToken = {token_number:number;counter:string;state:"Called"|"Called again"|"Serving"};
+export type DisplayToken = {token_number:number;counter:string;state:"Called"|"Called again"|"On hold"|"Serving"};
 
 /** Accept only the existing token-only public projection. Never render arbitrary counter labels. */
 export function displayTokens(value:unknown):DisplayToken[] {
@@ -11,7 +11,7 @@ export function displayTokens(value:unknown):DisplayToken[] {
     const {token_number,counter,state}=row as Record<string,unknown>;
     if(typeof token_number!=="number"||!Number.isSafeInteger(token_number)||token_number<=0||seen.has(token_number)
       ||typeof counter!=="string"||!/^Counter [1-9]\d{0,9}$/.test(counter)
-      ||(state!=="Called"&&state!=="Called again"&&state!=="Serving"))throw new Error("Invalid display token");
+      ||(state!=="Called"&&state!=="Called again"&&state!=="On hold"&&state!=="Serving"))throw new Error("Invalid display token");
     seen.add(token_number);
     result.push({token_number,counter,state});
   }

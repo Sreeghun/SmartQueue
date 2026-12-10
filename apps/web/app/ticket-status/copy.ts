@@ -1,6 +1,6 @@
 import type { KioskLanguage } from "../kiosk/copy";
 
-export type TicketStatus = "waiting" | "called" | "serving" | "completed" | "skipped" | "cancelled";
+export type TicketStatus = "waiting" | "called" | "held" | "serving" | "completed" | "skipped" | "cancelled";
 type Copy = {
   heading: string;
   language: string;
@@ -22,6 +22,7 @@ export const ticketText: Record<KioskLanguage,Copy> = {
     states: {
       waiting: ["Waiting", "Keep your ticket. Watch for your number to be called."],
       called: ["Called", "Follow the waiting-room display or reception’s directions."],
+      held: ["On hold", "Please wait until reception calls your ticket again."],
       serving: ["In service", "Your ticket is being served."],
       completed: ["Completed", "Your visit has been marked complete."],
       skipped: ["Missed call", "Ask reception if you can rejoin the queue."],
@@ -38,6 +39,7 @@ export const ticketText: Record<KioskLanguage,Copy> = {
     states: {
       waiting: ["వేచి ఉంది", "మీ టికెట్‌ను ఉంచుకోండి. మీ నంబర్ పిలిచే వరకు వేచి ఉండండి."],
       called: ["పిలిచారు", "వేచి ఉండే గదిలోని డిస్‌ప్లేను చూడండి లేదా రిసెప్షన్ సూచనలు పాటించండి."],
+      held: ["తాత్కాలికంగా నిలిపారు", "రిసెప్షన్ మళ్లీ పిలిచే వరకు దయచేసి వేచి ఉండండి."],
       serving: ["సేవ అందుతోంది", "మీ టికెట్‌కు ప్రస్తుతం సేవ అందుతోంది."],
       completed: ["పూర్తయింది", "మీ సందర్శన పూర్తయినట్లు నమోదు చేశారు."],
       skipped: ["పిలుపు మిస్సైంది", "మళ్లీ క్యూలో చేరవచ్చా అని రిసెప్షన్‌ను అడగండి."],
@@ -54,6 +56,7 @@ export const ticketText: Record<KioskLanguage,Copy> = {
     states: {
       waiting: ["प्रतीक्षा में", "अपना टिकट रखें। अपना नंबर पुकारे जाने तक प्रतीक्षा करें।"],
       called: ["नंबर पुकारा गया", "प्रतीक्षा कक्ष की स्क्रीन देखें या रिसेप्शन के निर्देशों का पालन करें।"],
+      held: ["अभी रुका है", "रिसेप्शन से दोबारा बुलाए जाने तक कृपया प्रतीक्षा करें।"],
       serving: ["सेवा जारी है", "आपके टिकट पर सेवा दी जा रही है।"],
       completed: ["पूरा हुआ", "आपकी मुलाक़ात पूरी दर्ज की गई है।"],
       skipped: ["पुकार छूट गई", "रिसेप्शन से पूछें कि क्या आप फिर से कतार में शामिल हो सकते हैं।"],

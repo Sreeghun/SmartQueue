@@ -4,10 +4,10 @@ import {randomUUID} from 'node:crypto';
 const backend='http://127.0.0.1:8188';
 const origin={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 
-test('real counter repeats a call on the token-only screen and stopping the display clears it',async({context,page,playwright},testInfo)=>{
+test('real counter repeats, holds and moves an anonymous call before resuming it',async({context,page,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   const demo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
-  test.setTimeout(demo?120000:60000);
+  test.setTimeout(demo?150000:80000);
   const api=await playwright.request.newContext();
   const counterApi=await playwright.request.newContext();
   const publicApi=await playwright.request.newContext();
@@ -36,6 +36,7 @@ test('real counter repeats a call on the token-only screen and stopping the disp
     const person=await create('/schedule/professionals',{name:'Synthetic staff member',specialty:'Consultation'});
     const counter=await create('/queue/counters',{service_id:service.id,name:'Staff-only front desk label'});
     await call('/queue/counters/'+counter.id+'/assignments/'+me.user_id,'PUT',tenantHeaders,{assigned:true});
+    const destination=await create('/queue/counters',{service_id:service.id,name:'Second station'});
     const lane=await create('/queue/sessions',{service_id:service.id});
     const lanePath='/queue/sessions/'+lane.id;
     const token=await create(lanePath+'/tokens',{});
@@ -56,6 +57,7 @@ test('real counter repeats a call on the token-only screen and stopping the disp
     await call('/account/invitations/'+invite.id+'/accept','POST',operatorHeaders,undefined,200,counterApi);
     await call('/queue/counters/'+counter.id+'/assignments/'+operator.user_id,'PUT',tenantHeaders,{assigned:true});
 
+    await call('/queue/counters/'+destination.id+'/assignments/'+operator.user_id,'PUT',tenantHeaders,{assigned:true});
     const boardRequests=[];
     // This loopback-only relay adapts the test origin. It does not mock responses,
     // and deliberately never adds a staff cookie to the public snapshot request.
@@ -113,7 +115,28 @@ test('real counter repeats a call on the token-only screen and stopping the disp
     await screen.bringToFront();
     await expect(screen.getByText('Called again',{exact:true})).toBeVisible({timeout:11000});
     await expect(ticket).toBeVisible();
-    await screen.screenshot({path:testInfo.outputPath('waiting-room-call-again.png'),animations:'disabled'});
+    await station.bringToFront();
+    const front=station.getByRole('region',{name:'Staff-only front desk label'});
+    const second=station.getByRole('region',{name:'Second station'});
+    await front.getByRole('button',{name:'Put on hold'}).click();
+    await expect(front.getByText(/On hold · service not started/)).toBeVisible();
+    await expect(front.getByRole('button',{name:'Start service'})).toBeDisabled();
+    await front.getByLabel('Move held call to').selectOption(destination.id);
+    station.once('dialog',dialog=>dialog.accept());
+    await front.getByRole('button',{name:'Move call',exact:true}).click();
+    await expect(second.getByText(/On hold · service not started/)).toBeVisible();
+    await expect(front.getByText(/On hold · service not started/)).toHaveCount(0);
+    await station.screenshot({path:testInfo.outputPath('winterfell-held-call-at-second-station.png'),animations:'disabled'});
+    await screen.bringToFront();
+    await expect(screen.getByText('On hold',{exact:true})).toBeVisible({timeout:11000});
+    await expect(screen.getByText('Counter 2',{exact:true})).toBeVisible();
+    await expect(ticket).toBeVisible();
+    await station.bringToFront();
+    await second.getByRole('button',{name:'Resume call'}).click();
+    await expect(second.getByText(/Called again ·/)).toBeVisible();
+    await screen.bringToFront();
+    await expect(screen.getByText('Called again',{exact:true})).toBeVisible({timeout:11000});
+    await expect(ticket).toBeVisible();
     await station.close();
     if(demo){
       await expect(screen.getByRole('button',{name:'Skip intro'})).toBeHidden();

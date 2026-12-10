@@ -27,3 +27,5 @@
 .wf-display:focus-visible{outline:3px solid #cbb5ff;outline-offset:-4px}
 @media(prefers-reduced-motion:reduce){.wf-display *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media(forced-colors:active){.wf-display-ticket,.wf-display-status,.wf-display-empty{border:2px solid CanvasText}.wf-display-indicator{background:CanvasText}}
+
+.wf-display-ticket[data-state="On hold"]{border:2px solid #b9a477;background:#302719}

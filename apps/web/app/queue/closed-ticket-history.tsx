@@ -5,7 +5,7 @@ import { apiBase, ApiFailure, formatTime, localDate, request, tokenLabel } from 
 import type { Session, Tenant } from "../../lib/schedule-api";
 import styles from "./closed-ticket-history.module.css";
 
-type Ticket = {token_number:number; cancelled_at:string};
+type Ticket = {token_number:number;status:"cancelled"|"completed";closed_at:string};
 type History = {items:Ticket[]; capped:boolean};
 type State = {status:"idle"|"loading"|"failed"|"denied"}|{status:"ready"; history:History};
 const limit=50;
@@ -19,13 +19,13 @@ function decode(data:unknown,businessDate:string,timezone:string):History{
   const ids=new Set<number>();
   const items=data.items.map((row:unknown)=>{
     if(!record(row)||typeof row.token_number!=="number"||!Number.isSafeInteger(row.token_number)||
-       row.token_number<1||ids.has(row.token_number)||typeof row.cancelled_at!=="string"||
-       !utc.test(row.cancelled_at)||!Number.isFinite(Date.parse(row.cancelled_at)))
+       row.token_number<1||ids.has(row.token_number)||(row.status!=="cancelled"&&row.status!=="completed")||typeof row.closed_at!=="string"||
+       !utc.test(row.closed_at)||!Number.isFinite(Date.parse(row.closed_at)))
       throw new Error("Invalid closed ticket history");
-    if(new Date(row.cancelled_at).toISOString().slice(0,19)!==row.cancelled_at.slice(0,19)||
-       localDate(row.cancelled_at,timezone)!==businessDate)throw new Error("Invalid closed ticket date");
+    if(new Date(row.closed_at).toISOString().slice(0,19)!==row.closed_at.slice(0,19)||
+       localDate(row.closed_at,timezone)!==businessDate)throw new Error("Invalid closed ticket date");
     ids.add(row.token_number);
-    return {token_number:row.token_number,cancelled_at:row.cancelled_at};
+    return {token_number:row.token_number,status:row.status,closed_at:row.closed_at} satisfies Ticket;
   });
   return {items,capped:data.capped};
 }
@@ -45,7 +45,7 @@ function HistoryPanel({session,tenant,laneId,businessDate,onExpired}:Props){
     running.current=controller;
     setState({status:"loading"});
     try{
-      const data=await request<unknown>(apiBase,`/queue/sessions/${encodeURIComponent(laneId)}/closed-tickets`,{
+      const data=await request<unknown>(apiBase,`/queue/sessions/${encodeURIComponent(laneId)}/closed-tickets?include_completed=true`,{
         tenant:tenant.id,sessionRef:session.session_id,signal:controller.signal,
       });
       if(!controller.signal.aborted)setState({status:"ready",history:decode(data,businessDate,tenant.timezone)});
@@ -69,7 +69,7 @@ function HistoryPanel({session,tenant,laneId,businessDate,onExpired}:Props){
   }}>
     <summary id={title}>Recently closed tickets</summary>
     {state.status!=="idle"&&<section aria-labelledby={title}>
-      <p>Cancelled walk-in tickets from this queue’s current business day.</p>
+      <p>Completed and cancelled walk-ins for this queue’s current business day.</p>
       <button type="button" className="sq-outline" aria-disabled={state.status==="loading"}
         onClick={()=>void read()}>Refresh closed tickets</button>
       {state.status==="loading"&&<p role="status">Loading closed tickets.</p>}
@@ -78,8 +78,8 @@ function HistoryPanel({session,tenant,laneId,businessDate,onExpired}:Props){
       {state.status==="ready"&&(!state.history.items.length?<p role="status">No closed tickets for this queue today.</p>:<>
         {state.history.capped&&<p role="status">Showing the latest 50 closed tickets. Earlier closures are not shown.</p>}
         <ul>{state.history.items.map(row=><li key={row.token_number}>
-          <strong>{tokenLabel(row.token_number)}</strong>
-          <time dateTime={row.cancelled_at}>{formatTime(row.cancelled_at,tenant.timezone)}</time>
+          <strong>{tokenLabel(row.token_number)}</strong> · {row.status==="completed"?"Completed":"Cancelled"}
+          <time dateTime={row.closed_at}>{formatTime(row.closed_at,tenant.timezone)}</time>
         </li>)}</ul>
       </>)}
     </section>}

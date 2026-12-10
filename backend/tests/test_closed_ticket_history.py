@@ -129,3 +129,9 @@ def test_closed_tickets_are_private_scoped_and_read_only(
     assert capped["capped"] is True
     assert [row["token_number"] for row in capped["items"]] == [100, token["token_number"], *range(1048, 1000, -1)]
     assert all(set(row) == {"token_number", "cancelled_at"} for row in capped["items"])
+    combined = c.get(history + "?include_completed=true", headers=owner).json()
+    assert combined["capped"] is True
+    assert combined["items"] == [
+        {"token_number": row["token_number"], "status": "cancelled", "closed_at": row["cancelled_at"]}
+        for row in capped["items"]
+    ]

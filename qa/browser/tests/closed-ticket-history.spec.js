@@ -6,7 +6,7 @@ const service={id:'history-service',name:'Consultation',active:true};
 const session={session_id:'history-fixture',user_id:'history-staff',expires_at:'2099-01-01T00:00:00Z',
   can_use_operations:true,can_use_queue:true};
 const tenant=(id,role)=>({id,name:id,role,status:'active',timezone:'Asia/Kolkata'});
-const row=(number,cancelled_at=when)=>({token_number:number,cancelled_at});
+const row=(number,closed_at=when,status='cancelled')=>({token_number:number,closed_at,status});
 
 for(const [width,role] of [[320,'receptionist'],[390,'manager']]){
   test('staff history is scoped, on demand and read only at '+width+'px',async({page},info)=>{
@@ -16,7 +16,7 @@ for(const [width,role] of [[320,'receptionist'],[390,'manager']]){
     const pendingDenial=new Promise(resolve=>{deny=resolve;});
     const writes=[];
     await page.route('**/api/v1/**',async route=>{
-      const req=route.request(),path=new URL(req.url()).pathname.replace('/api/v1','');
+      const req=route.request(),url=new URL(req.url()),path=url.pathname.replace('/api/v1','');
       if(req.method()!=='GET')writes.push(path);
       if(path==='/auth/web/session')return route.fulfill({json:session});
       if(path==='/tenants')return route.fulfill({json:{items:[tenant('Test East',role),tenant('Test West','counter_staff')]}});
@@ -26,8 +26,9 @@ for(const [width,role] of [[320,'receptionist'],[390,'manager']]){
       if(path==='/queue/sessions/history-lane/closed-tickets'){
         expect(req.headers()['x-winterfell-session']).toBe(session.session_id);
         expect(req.headers()['x-tenant-id']).toBe('Test East');
+        expect(url.searchParams.get('include_completed')).toBe('true');
         if(++reads===1)return route.fulfill({json:{items:[row(8,'2030-02-31T06:00:00Z')],capped:false}});
-        if(reads===2)return route.fulfill({json:{items:Array.from({length:50},(_,i)=>row(81-i)),capped:true}});
+        if(reads===2)return route.fulfill({json:{items:Array.from({length:50},(_,i)=>row(81-i,when,i===0?'completed':'cancelled')),capped:true}});
         if(reads===3){await pendingDenial;return route.fulfill({status:403,json:{code:'PERMISSION_DENIED'}});}
         return route.fulfill({json:{items:[],capped:false}});
       }
@@ -48,6 +49,8 @@ for(const [width,role] of [[320,'receptionist'],[390,'manager']]){
     await refresh.focus();
     await page.keyboard.press('Enter');
     await expect(panel.getByText('WF-0081',{exact:true})).toBeVisible();
+    await expect(panel.locator('li').first()).toContainText('Completed');
+    await expect(panel.locator('li').nth(1)).toContainText('Cancelled');
     await expect(panel.getByRole('status')).toContainText('Showing the latest 50');
     await expect(refresh).toBeFocused();
     await expect(panel.locator('time').first()).toHaveAttribute('datetime',when);

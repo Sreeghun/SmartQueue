@@ -6,10 +6,10 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Header, Response
 from pydantic import Field, field_validator
-from sqlalchemy import exists, func, select, update
+from sqlalchemy import exists, func, literal, select, union_all, update
 from sqlalchemy.orm import Session
 
-from .models import LiveQueueSession, LiveQueueToken, ScheduleBooking, Service, Tenant, WalkInRejoinPolicy
+from .models import LiveQueueSession, LiveQueueToken, ScheduleBooking, ScheduleSlot, Service, Tenant, WalkInRejoinPolicy
 from .queue_fairness import PriorityGuard, QueueFairness, priority_wait_guard, queue_fairness
 from .schemas import ApiSchema, UtcTimestamp
 from .staff_api import audit
@@ -73,6 +73,17 @@ class ClosedTicketView(ApiSchema):
 
 class ClosedTicketHistory(ApiSchema):
     items: list[ClosedTicketView]
+    capped: bool
+
+
+class ClosureView(ApiSchema):
+    token_number: int
+    status: Literal["cancelled", "completed"]
+    closed_at: UtcTimestamp
+
+
+class ClosureHistory(ApiSchema):
+    items: list[ClosureView]
     capped: bool
 
 
@@ -327,7 +338,8 @@ def install_live_queue_routes(app: FastAPI) -> None:
 
     @app.get("/api/v1/queue/sessions/{session_id}/closed-tickets", responses=SERVICE_ERRORS)
     def closed_tickets(session_id: UUID, user_id: Principal, db: Database,
-                       tenant_id: TenantSelector, response: Response) -> ClosedTicketHistory:
+                       tenant_id: TenantSelector, response: Response,
+                       include_completed: bool = False) -> ClosedTicketHistory | ClosureHistory:
         # Counter operators may see only their own station; history is a broader staff view.
         if service_role(db, tenant_id, user_id, lock=False) not in {"owner", "manager", "receptionist"}:
             raise ApiError(403, "PERMISSION_DENIED", "Only authorized staff can view closed tickets.")
@@ -339,10 +351,43 @@ def install_live_queue_routes(app: FastAPI) -> None:
         zone = ZoneInfo(tenant.timezone)
         today = datetime.now(UTC).astimezone(zone).date()
         if lane.business_date != today:
+            if include_completed:
+                return ClosureHistory(items=[], capped=False)
             return ClosedTicketHistory(items=[], capped=False)
 
         start = datetime.combine(today, time.min, zone)
         end = datetime.combine(today + timedelta(days=1), time.min, zone)
+        if include_completed:
+            cancelled = select(LiveQueueToken.token_number.label("number"),
+                LiveQueueToken.cancelled_at.label("closed_at"), literal("cancelled").label("effect")).where(
+                LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == lane.id,
+                LiveQueueToken.status == "cancelled", LiveQueueToken.cancelled_at >= start,
+                LiveQueueToken.cancelled_at < end,
+            )
+            completed = select(LiveQueueToken.token_number.label("number"),
+                ScheduleBooking.actual_finish.label("closed_at"), literal("completed").label("effect")).join(
+                ScheduleBooking, (ScheduleBooking.tenant_id == LiveQueueToken.tenant_id)
+                & (ScheduleBooking.live_queue_token_id == LiveQueueToken.id)
+                & (ScheduleBooking.token_number == LiveQueueToken.token_number),
+            ).join(ScheduleSlot, (ScheduleSlot.tenant_id == ScheduleBooking.tenant_id)
+                & (ScheduleSlot.id == ScheduleBooking.slot_id)).where(
+                LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == lane.id,
+                LiveQueueToken.status == "called", ScheduleBooking.status == "completed",
+                ScheduleBooking.source == "reception", ScheduleBooking.customer_id.is_(None),
+                ScheduleBooking.dependent_id.is_(None), ScheduleBooking.group_id.is_(None),
+                ScheduleSlot.service_id == lane.service_id, ScheduleSlot.allocation == "walk_in",
+                ScheduleBooking.actual_start <= ScheduleBooking.actual_finish,
+                ScheduleBooking.actual_finish >= start, ScheduleBooking.actual_finish < end,
+            )
+            combined = union_all(cancelled, completed).subquery()
+            events = db.execute(select(combined.c.number, combined.c.closed_at, combined.c.effect)
+                .order_by(combined.c.closed_at.desc(), combined.c.number.desc())
+                .limit(CLOSED_TICKET_HISTORY_LIMIT + 1)).all()
+            return ClosureHistory(items=[
+                ClosureView(token_number=number, closed_at=when, status="completed" if effect == "completed" else "cancelled")
+                for number, when, effect in events[:CLOSED_TICKET_HISTORY_LIMIT]
+            ], capped=len(events) > CLOSED_TICKET_HISTORY_LIMIT)
+
         rows = db.execute(select(LiveQueueToken.token_number, LiveQueueToken.cancelled_at).where(
             LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == lane.id,
             LiveQueueToken.status == "cancelled", LiveQueueToken.cancelled_at >= start,

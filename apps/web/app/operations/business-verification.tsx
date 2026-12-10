@@ -6,6 +6,18 @@ import type { FormEvent } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 
 type Status = { status: "not_requested" | "requested"; submitted_at: string | null };
+function parseStatus(value: unknown): Status | null {
+  if (!value || typeof value !== "object") return null;
+  const { status, submitted_at: at } = value as Record<string, unknown>;
+  if (status === "not_requested" && at === null) return { status, submitted_at: null };
+  if (status !== "requested" || typeof at !== "string"
+    || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(at)
+    || !Number.isFinite(Date.parse(at))) return null;
+  const day = at.slice(0, 10);
+  if (new Date(day).toISOString().slice(0, 10) !== day) return null;
+  return { status, submitted_at: at };
+}
+
 const endpoint = "/business-verification/request";
 const testResultEndpoint = "/business-verification/test-result";
 const testResultConfigured = process.env.NODE_ENV === "development"
@@ -141,7 +153,7 @@ function VerificationTestEvidence({ tenant, sessionRef, onExpired }: {
 
   return <div role="group" aria-label="Synthetic verification evidence">
     <p>Test only. Use a made-up registry reference, never a real registration number or document.</p>
-    {error && <p className="sq-error" role="alert">{error}</p>}
+    {error && !checking && <p className="sq-error" role="alert">{error}</p>}
     {saved ? <p role="status">Reference recorded: {saved}</p>
       : saved === "" ? <form className="sq-form" onSubmit={event => void submit(event)}>
         <label>Synthetic registry reference
@@ -166,58 +178,97 @@ export function BusinessVerificationRequest({ tenant, sessionRef, onExpired }: {
   const [busy, setBusy] = useState(false);
   const [attested, setAttested] = useState(false);
   const [revision, setRevision] = useState(0);
-  const write = useRef<AbortController | null>(null);
+  const [checking, setChecking] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  const panel = useRef<HTMLElement>(null);
+  const retry = useRef<HTMLButtonElement>(null);
+  const checkbox = useRef<HTMLInputElement>(null);
+  const received = useRef<HTMLParagraphElement>(null);
+  const redirectFocus = useRef(false);
+  const expire = useEffectEvent(onExpired);
 
   useEffect(() => {
     const controller = new AbortController();
-    void request<Status>(apiBase, endpoint, { tenant, sessionRef, signal: controller.signal })
-      .then(value => { if (!controller.signal.aborted) setStatus(value); })
+    pending.current = controller;
+    void request<unknown>(apiBase, endpoint, { tenant, sessionRef, signal: controller.signal })
+      .then(value => {
+        if (controller.signal.aborted) return;
+        const next = parseStatus(value);
+        if (!next) throw new Error("Invalid response");
+        setStatus(next);
+        setError("");
+      })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
-        if (failure instanceof ApiFailure && failure.status === 401) onExpired();
+        if (failure instanceof ApiFailure && failure.status === 401) expire();
         else setError("Could not load the verification request. Try again.");
+      })
+      .finally(() => {
+        if (pending.current === controller) {
+          pending.current = null;
+          if (revision > 0) setChecking(false);
+        }
       });
-    return () => controller.abort();
-  }, [tenant, sessionRef, onExpired, revision]);
+    return () => {
+      controller.abort();
+      pending.current?.abort();
+      pending.current = null;
+    };
+  }, [tenant, sessionRef, revision]);
 
-  useEffect(() => () => write.current?.abort(), []);
+  useEffect(() => {
+    if (!redirectFocus.current || busy || checking) return;
+    redirectFocus.current = false;
+    const active = document.activeElement;
+    if (active !== document.body && !panel.current?.contains(active)) return;
+    (status?.status === "requested" ? received.current
+      : status?.status === "not_requested" ? checkbox.current : retry.current)?.focus();
+  }, [status, error, busy, checking]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!attested || status?.status !== "not_requested" || write.current) return;
+    if (!attested || status?.status !== "not_requested" || pending.current) return;
     const controller = new AbortController();
-    write.current = controller;
+    pending.current = controller;
+    redirectFocus.current = !!panel.current?.contains(document.activeElement);
     setBusy(true);
+    setAttested(false);
     setError("");
     try {
-      const next = await request<Status>(apiBase, endpoint, {
+      const result = await request<unknown>(apiBase, endpoint, {
         tenant, sessionRef, method: "POST", body: { attested: true }, signal: controller.signal,
       });
-      if (!controller.signal.aborted && next.status === "requested") setStatus(next);
-      else if (!controller.signal.aborted) setError("The verification request was not confirmed.");
+      if (controller.signal.aborted) return;
+      const next = parseStatus(result);
+      if (next?.status !== "requested") throw new Error("Unconfirmed request");
+      setStatus(next);
     } catch (failure) {
       if (controller.signal.aborted) return;
+      setStatus(null);
       if (failure instanceof ApiFailure && failure.status === 401) onExpired();
-      else {
-        setStatus(null);
-        setError("The request could not be confirmed. Check its status before trying again.");
-      }
+      else setError("The request could not be confirmed. Check its status before trying again.");
     } finally {
-      if (write.current === controller) {
-        write.current = null;
+      if (pending.current === controller) {
+        pending.current = null;
         if (!controller.signal.aborted) setBusy(false);
       }
     }
   }
 
-  return <section className="sq-panel" aria-labelledby="wf-business-verification">
+  return <section ref={panel} className="sq-panel" aria-labelledby="wf-business-verification">
     <h3 id="wf-business-verification">Business verification</h3>
     <p>Request a review of the business details already on file. Submitting a request doesn’t verify the business or change booking availability.</p>
-    {error && <p className="sq-error" role="alert">{error}</p>}
+    {error && !checking && <p className="sq-error" role="alert">{error}</p>}
     {!status && (error
-      ? <button type="button" className="sq-outline" onClick={() => { setError(""); setRevision(value => value + 1); }}>Check request status</button>
+      ? <button ref={retry} type="button" className="sq-outline" aria-disabled={checking}
+        onClick={() => {
+          if (checking || pending.current) return;
+          redirectFocus.current = document.activeElement === retry.current;
+          setChecking(true);
+          setRevision(value => value + 1);
+        }}>{checking ? "Checking request status…" : "Check request status"}</button>
       : <p role="status">Checking verification request…</p>)}
-    {status?.status === "requested" && <p role="status">Request received. Your business is not verified.</p>}
+    {status?.status === "requested" && <p role="status" ref={received} tabIndex={-1}>Request received. Your business is not verified.</p>}
     {status?.status === "requested" && showTestResult
       && <>
         <VerificationTestEvidence key={"evidence:" + tenant + ":" + sessionRef}
@@ -227,7 +278,7 @@ export function BusinessVerificationRequest({ tenant, sessionRef, onExpired }: {
       </>}
     {status?.status === "not_requested" && <form className="sq-form" onSubmit={event => void submit(event)}>
       <label className="sq-check">
-        <input type="checkbox" checked={attested} disabled={busy} onChange={event => setAttested(event.target.checked)}/>
+        <input ref={checkbox} type="checkbox" checked={attested} disabled={busy} onChange={event => setAttested(event.target.checked)}/>
         I confirm that this business’s details are accurate.
       </label>
       <button type="submit" className="sq-primary" disabled={!attested || busy}>{busy ? "Submitting…" : "Request verification"}</button>

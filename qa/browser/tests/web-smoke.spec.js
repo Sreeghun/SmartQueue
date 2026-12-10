@@ -369,8 +369,16 @@ test('reception issues a waiting token without selecting an appointment', async 
   }
   await ticket.getByRole('button',{name:'Close preview'}).click();
   await expect(ticket).toHaveCount(0);
-  page.once('dialog',dialog=>dialog.accept());
-  await page.getByRole('button',{name:'Cancel WF-0051'}).click();
+  const cancel=page.getByRole('button',{name:'Cancel WF-0051'});
+  await cancel.click();
+  const review=page.getByRole('dialog',{name:'Cancel waiting ticket WF-0051?'});
+  const keep=review.getByRole('button',{name:'Keep ticket',exact:true});
+  await expect(keep).toBeFocused();
+  await keep.click();
+  await expect(cancel).toBeFocused();
+  expect(tokens.map(token=>token.id)).toEqual(['demo-ticket']);
+  await cancel.click();
+  await review.getByRole('button',{name:'Cancel ticket',exact:true}).click();
   await expect(page.getByText('No waiting tokens.',{exact:true})).toBeVisible();
 });
 

@@ -6,10 +6,11 @@ import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/
 import type { Session, Tenant } from "../../lib/schedule-api";
 import { TicketPreview } from "./ticket-preview";
 import { AutoWalkInWindow } from "./auto-walk-in-window";
-import styles from "./missed-ticket.module.css";
+import styles from "./ticket-action.module.css";
 
 type Token = { id:string; token_number:number; status:string; version:number; priority_pending?:boolean; priority_bypassed?:boolean; priority_wait_guard?:"long_wait"|"wait_unknown" };
 type PriorityReview = {head:Token; target:Token};
+type TicketReview = Pick<Token,"id"|"token_number"|"version"> & {action:"close-missed"|"cancel-waiting"};
 const rejoinReasons:Record<string,string>={
   already_rejoined:"Already rejoined once",
   disabled:"Rejoin is disabled for this business",
@@ -28,38 +29,52 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
   const [open,setOpen]=useState(false);
   const [options,setOptions]=useState<Options|null>(null);
   const [parked,setParked]=useState<MissedToken[]|null>(null);
-  const [closeReview,setCloseReview]=useState<Pick<MissedToken,"id"|"token_number"|"version">|null>(null);
-  const closeTitle=useId(),closeDescription=useId();
-  const closeDialog=useRef<HTMLDialogElement>(null);
+  const [review,setReview]=useState<TicketReview|null>(null);
+  const reviewTitle=useId(),reviewDescription=useId();
+  const reviewDialog=useRef<HTMLDialogElement>(null);
   const keepTicket=useRef<HTMLButtonElement>(null);
-  const closeOpener=useRef<HTMLButtonElement|null>(null);
+  const reviewOpener=useRef<HTMLButtonElement|null>(null);
   const missedButton=useRef<HTMLButtonElement>(null);
+  const refreshButton=useRef<HTMLButtonElement>(null);
   const waitingSummary=useRef<HTMLElement>(null);
-  const currentCloseTicket=closeReview&&parked?.find(token=>token.id===closeReview.id&&
-    token.version===closeReview.version&&token.rejoin_block!=="inactive_queue");
+  const callAttempt=useRef<{command:string;key:string}|null>(null);
+  const lanePath=`/queue/sessions/${encodeURIComponent(laneId)}`;
+  const [tokens,setTokens]=useState<Token[]|null>(null);
+  const closingMissed=review?.action==="close-missed";
+  const currentTicket=review&&(closingMissed
+    ?parked?.find(token=>token.id===review.id&&token.version===review.version&&token.rejoin_block!=="inactive_queue")
+    :tokens?.find(token=>token.id===review.id&&token.version===review.version&&token.status==="waiting"));
+
   useEffect(()=>{
-    if(!closeReview)return;
-    const dialog=closeDialog.current;
+    if(!review)return;
+    const dialog=reviewDialog.current;
     if(dialog&&!dialog.open){
       dialog.showModal();
       keepTicket.current?.focus();
     }
-  },[closeReview]);
+  },[review]);
 
-  function dismissClose(restore:boolean){
-    const opener=closeOpener.current;
-    closeDialog.current?.close();
-    setCloseReview(null);
-    closeOpener.current=null;
-    if(restore)requestAnimationFrame(()=>{
+  function focusAfterReview(action:TicketReview["action"],opener?:HTMLButtonElement|null){
+    requestAnimationFrame(()=>{
+      const fallback=action==="close-missed"?missedButton.current:refreshButton.current;
       if(opener?.isConnected&&!opener.disabled)opener.focus();
-      else if(missedButton.current&&!missedButton.current.disabled)missedButton.current.focus();
+      else if(fallback&&!fallback.disabled)fallback.focus();
       else waitingSummary.current?.focus();
     });
   }
-  const callAttempt=useRef<{command:string;key:string}|null>(null);
-  const lanePath=`/queue/sessions/${encodeURIComponent(laneId)}`;
-  const [tokens,setTokens]=useState<Token[]|null>(null);
+
+  function openReview(action:TicketReview["action"],token:Token,opener:HTMLButtonElement){
+    reviewOpener.current=opener;
+    setReview({action,id:token.id,token_number:token.token_number,version:token.version});
+  }
+
+  function dismissReview(restore:boolean){
+    const opener=reviewOpener.current;
+    reviewDialog.current?.close();
+    setReview(null);
+    reviewOpener.current=null;
+    if(restore&&review)focusAfterReview(review.action,opener);
+  }
   const [previewId,setPreviewId]=useState("");
   const [priorityReview,setPriorityReview]=useState<PriorityReview|null>(null);
   const canReviewPriority=dispatchAllowed&&(tenant.role==="owner"||tenant.role==="manager");
@@ -119,7 +134,6 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
 
   async function change(token?:Token){
     if(disabled||working.current||tokens===null)return;
-    if(token&&!window.confirm(`Cancel waiting token ${tokenLabel(token.token_number)}?`))return;
     working.current=true;invalidate();setBusy(true);setError("");setNotice("");
     try{
       const scope={sessionRef:session.session_id,tenant:tenant.id};
@@ -163,14 +177,13 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
     }finally{working.current=false;setBusy(false);}
   }
 
-  async function confirmClose(){
-    if(!currentCloseTicket||disabled||working.current)return;
-    dismissClose(false);
-    await recover(currentCloseTicket,true);
-    requestAnimationFrame(()=>{
-      if(missedButton.current&&!missedButton.current.disabled)missedButton.current.focus();
-      else waitingSummary.current?.focus();
-    });
+  async function confirmReview(){
+    if(!review||!currentTicket||disabled||working.current)return;
+    const {action}=review;
+    dismissReview(false);
+    if(action==="close-missed")await recover(currentTicket,true);
+    else await change(currentTicket);
+    focusAfterReview(action);
   }
 
   async function promote(event:FormEvent<HTMLFormElement>){
@@ -250,7 +263,7 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
     {tokens&&tokens.length>0&&<ol>{tokens.map(token=><li key={token.id}>
       <strong>{tokenLabel(token.token_number)}</strong>{" "}{token.priority_pending&&<small>Priority next </small>}
       <button type="button" className="sq-outline" disabled={disabled||busy} aria-label={`Cancel ${tokenLabel(token.token_number)}`}
-        onClick={()=>void change(token)}>Cancel</button>{" "}
+        onClick={event=>openReview("cancel-waiting",token,event.currentTarget)}>Cancel</button>{" "}
       <button type="button" className="sq-outline" disabled={disabled||busy} onClick={()=>void showTicket(token.id)}
         aria-label={`Preview ticket ${tokenLabel(token.token_number)}`}>Preview ticket</button>
     </li>)}</ol>}
@@ -281,7 +294,7 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
     <div className="sq-actions">
       <button type="button" className="sq-primary" disabled={disabled||busy||tokens===null}
         onClick={()=>void change()}>{busy?"Saving.":"Issue general walk-in token"}</button>
-      <button type="button" className="sq-outline" disabled={busy} onClick={()=>void refresh()}>Refresh waiting tokens</button>
+      <button ref={refreshButton} type="button" className="sq-outline" disabled={busy} onClick={()=>void refresh()}>Refresh waiting tokens</button>
     </div>
     <div className="sq-actions"><button ref={missedButton} type="button" className="sq-outline" disabled={disabled||busy}
       onClick={()=>void recover()}>Find missed calls</button></div>
@@ -291,22 +304,21 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
       <button type="button" className="sq-outline" disabled={disabled||busy||Boolean(token.rejoin_block)}
         onClick={()=>void recover(token)}>Rejoin {tokenLabel(token.token_number)} at back</button>{" "}
       <button type="button" className="sq-outline" disabled={disabled||busy||token.rejoin_block==="inactive_queue"}
-        onClick={event=>{
-          closeOpener.current=event.currentTarget;
-          setCloseReview({id:token.id,token_number:token.token_number,version:token.version});
-        }}>Close missed ticket {tokenLabel(token.token_number)}</button>
+        onClick={event=>openReview("close-missed",token,event.currentTarget)}>Close missed ticket {tokenLabel(token.token_number)}</button>
     </li>)}</ul>)}
-    {closeReview&&<dialog ref={closeDialog} className={styles.dialog}
-      aria-labelledby={closeTitle} aria-describedby={closeDescription}
-      onCancel={event=>{event.preventDefault();dismissClose(true);}}>
-      <p className={styles.eyebrow}>Queue Command · Missed calls</p>
-      <h2 id={closeTitle}>Close missed ticket <span>{tokenLabel(closeReview.token_number)}?</span></h2>
-      <p id={closeDescription}>The customer won’t be able to rejoin with this ticket. Appointments aren’t affected.</p>
-      {(!currentCloseTicket||disabled)&&<p role="status">This ticket or queue changed. Close this review and check missed calls again.</p>}
+    {review&&<dialog ref={reviewDialog} className={styles.dialog}
+      aria-labelledby={reviewTitle} aria-describedby={reviewDescription}
+      onCancel={event=>{event.preventDefault();dismissReview(true);}}>
+      <p className={styles.eyebrow}>Queue Command · {closingMissed?"Missed calls":"Waiting line"}</p>
+      <h2 id={reviewTitle}>{closingMissed?"Close missed ticket":"Cancel waiting ticket"} <span>{tokenLabel(review.token_number)}?</span></h2>
+      <p id={reviewDescription}>{closingMissed
+        ?"The customer won’t be able to rejoin with this ticket. Appointments aren’t affected."
+        :"This removes only this ticket from the waiting line. Other tickets and appointments aren’t affected."}</p>
+      {(!currentTicket||disabled)&&<p role="status">This ticket or queue changed. Close this review and refresh the list.</p>}
       <div className="sq-actions">
-        <button ref={keepTicket} type="button" className="sq-outline" onClick={()=>dismissClose(true)}>Keep ticket</button>
-        <button type="button" className="sq-primary" disabled={disabled||busy||!currentCloseTicket}
-          onClick={()=>void confirmClose()}>Close ticket</button>
+        <button ref={keepTicket} type="button" className="sq-outline" onClick={()=>dismissReview(true)}>Keep ticket</button>
+        <button type="button" className="sq-primary" disabled={disabled||busy||!currentTicket}
+          onClick={()=>void confirmReview()}>{closingMissed?"Close ticket":"Cancel ticket"}</button>
       </div>
     </dialog>}
     {(tenant.role==="owner"||tenant.role==="manager")&&<AutoWalkInWindow session={session} tenant={tenant}

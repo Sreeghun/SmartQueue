@@ -500,3 +500,6 @@ An owner or manager can publish business or branch hours that close the next day
 
 ### Keyboard-accessible missed-ticket review
 Queue Command now reviews the exact missed-ticket number before closure. The Keep button gets initial focus, Keep or Escape returns focus without writing, and explicit confirmation sends the reviewed version. The real receptionist test verified that only the selected missed token closed, the same private QR reported cancellation, the other waiting token and confirmed appointment were unchanged, and the existing rejoin journey passed. Web build and 48 web units passed. No backend policy, release or physical-device change.
+
+### Waiting-ticket cancellation review
+Queue Command shows the exact waiting ticket before staff cancel it. Keep or Escape leaves it untouched; explicit confirmation uses the reviewed version and removes only that ticket. Real Chromium and PostgreSQL verified cancellation, preserved an already-called ticket and confirmed appointment, and rechecked missed-ticket closure. A browser fixture rechecked ticket issuance and preview followed by cancellation. Web production build, targeted lint and 48 web units passed. No backend, database, production or device changes.

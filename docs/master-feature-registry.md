@@ -306,3 +306,6 @@ Business and branch listings can show a range that closes after midnight. The ed
 
 ### Missed-ticket closure confirmation
 Queue Command gives reception staff an accessible review of the exact missed ticket before closing it. Keep is the default focus, Keep or Escape makes no changes and restores focus, and an explicit close submits the reviewed ticket version. If the ticket disappears or the queue becomes unavailable in the current view, confirmation is disabled. The server, rejoin policy and authorization are unchanged; the real test verifies that only the selected ticket closes, its private status QR reports cancellation, another ticket remains waiting and an existing appointment remains booked.
+
+### Waiting-ticket cancellation confirmation
+Queue Command reuses the accessible ticket review for a currently waiting walk-in. The review identifies the exact ticket and explains that other tickets and appointments are unaffected. Keep or Escape does not write. Confirmation applies the reviewed version to the existing waiting-ticket cancel endpoint. A stale or missing row in the visible waiting list cannot be confirmed. A successful cancellation removes only that waiting ticket; focus moves to the waiting-list refresh control. Missed-ticket closure remains a separate, explicit action.

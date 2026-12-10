@@ -2,10 +2,26 @@ import {useIsFocused,useTheme} from "@react-navigation/native";
 import {useEffect,useRef,useState} from "react";
 import type {ReactNode} from "react";
 import {AppState,Platform,Pressable,StyleSheet,Text,View} from "react-native";
-import {ApiFailure,request} from "../../packages/schedule-client/index";
+import {ApiFailure} from "../../packages/schedule-client/index";
 import {readProposalExpiry,proposalPath} from "./lib/reschedule-proposals";
 
 const pollMs=20_000;
+const maxTimer=2_147_483_647;
+
+async function readPreview(base:string,token:string,signal:AbortSignal):Promise<unknown>{
+  const reply=await fetch(base.replace(/\/$/,"")+"/api/v1"+proposalPath,{
+    headers:{Accept:"application/json",Authorization:"Bearer "+token},
+    signal,credentials:"omit",cache:"no-store",redirect:"error",
+  });
+  if(!reply.ok){
+    const header=reply.headers.get("Retry-After");
+    const seconds=header===null?NaN:/^\d+$/.test(header)?Number(header):Math.ceil((Date.parse(header)-Date.now())/1000);
+    const retryAfter=Number.isSafeInteger(seconds)&&seconds>=0?seconds:undefined;
+    throw new ApiFailure(reply.status,"PROPOSAL_CHECK_FAILED","Could not check appointment changes.",retryAfter);
+  }
+  return await reply.json() as unknown;
+}
+
 type Scope={base:string;token:string};
 type ProposalState=Scope&({phase:"ready";expiry:number|null}|{phase:"checking"|"failed"|"limited"|"signed-out"});
 
@@ -36,10 +52,11 @@ export function ProposalUpdate({base,token,children}:{
     function schedule(){
       clearTimeout(pollTimer);
       if(!stopped&&visible()&&!current)
-        pollTimer=setTimeout(()=>void poll(),Math.max(0,notBefore-Date.now()));
+        pollTimer=setTimeout(()=>void poll(),Math.min(maxTimer,Math.max(0,notBefore-Date.now())));
     }
     async function poll(user=false){
-      if(stopped||!visible()||current||Date.now()<throttleUntil)return;
+      if(stopped||!visible()||current)return;
+      if(Date.now()<throttleUntil){schedule();return;}
       clearTimeout(pollTimer);
       const controller=new AbortController();
       current=controller;
@@ -50,7 +67,7 @@ export function ProposalUpdate({base,token,children}:{
       const timeout=setTimeout(()=>controller.abort(),8000);
       let delay=pollMs;
       try{
-        const data=await request<unknown>(base,proposalPath,{token,signal:controller.signal});
+        const data=await readPreview(base,token,controller.signal);
         if(stopped||current!==controller||!visible())return;
         if(controller.signal.aborted)throw new Error("Proposal read timed out.");
         clearTimeout(expiryTimer);
@@ -60,7 +77,7 @@ export function ProposalUpdate({base,token,children}:{
         if(expiry!==null)expiryTimer=setTimeout(()=>{
           setState(old=>old?.base===base&&old.token===token&&old.phase==="ready"&&old.expiry===expiry
             ?{...scope,phase:"ready",expiry:null}:old);
-        },Math.min(2147483647,Math.max(0,expiry-Date.now())));
+        },Math.min(maxTimer,Math.max(0,expiry-Date.now())));
       }catch(cause){
         if(stopped||current!==controller||!visible())return;
         clearTimeout(expiryTimer);

@@ -1,5 +1,7 @@
 import qrCode from "qrcode-generator";
 import {localDate} from "../../../packages/schedule-client/index.ts";
+import {validAppointmentQr} from "../../../packages/schedule-client/appointment-qr.ts";
+import type {AppointmentQrCredential,AppointmentQrMode} from "../../../packages/schedule-client/appointment-qr.ts";
 import type {Booking} from "../../../packages/schedule-client/index.ts";
 
 export type Credential = {code: string; expires_at: string};
@@ -29,4 +31,24 @@ export function qrRuns(value: string) {
     }
   }
   return {size:cells+8,runs};
+}
+
+
+const timestamp=(value:unknown):value is string=>typeof value==="string"&&value.length<=40&&
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)&&Number.isFinite(Date.parse(value));
+
+export function readCheckInCredential(value:unknown,now:number,mode:AppointmentQrMode,startsAt:string,timezone:string):AppointmentQrCredential|null {
+  if(!value||typeof value!=="object")return null;
+  const row=value as Record<string,unknown>;
+  if(typeof row.code!=="string"||!timestamp(row.expires_at)||
+    (row.valid_from!==undefined&&!timestamp(row.valid_from))||!timestamp(startsAt))return null;
+  const credential={code:row.code,expires_at:row.expires_at,valid_from:row.valid_from};
+  if(!validAppointmentQr(credential,now,mode))return null;
+  try{
+    const day=localDate(startsAt,timezone);
+    if(mode==="now")return localDate(new Date(now).toISOString(),timezone)===day?credential:null;
+    if(!credential.valid_from||localDate(credential.valid_from,timezone)!==day)return null;
+    const finalInstant=new Date(Date.parse(credential.expires_at)-1).toISOString();
+    return localDate(finalInstant,timezone)===day?credential:null;
+  }catch{return null;}
 }

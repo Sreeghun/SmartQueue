@@ -2,16 +2,15 @@ import {useTheme} from "@react-navigation/native";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {AppState,Pressable,StyleSheet,Text,useWindowDimensions,View} from "react-native";
 import {ApiFailure,request} from "../../packages/schedule-client/index";
-import {qrRuns} from "./lib/appointment-check-in";
-import {validAppointmentQr} from "../../packages/schedule-client/appointment-qr";
+import {qrRuns,readCheckInCredential} from "./lib/appointment-check-in";
 import type {AppointmentQrCredential,AppointmentQrMode} from "../../packages/schedule-client/appointment-qr";
 import {safeAppointmentTime} from "../../packages/schedule-client/appointment-history";
 
 const issueTimeoutMs=12_000;
 type PendingIssue={controller:AbortController;timer:ReturnType<typeof setTimeout>};
 
-export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,timezone}:{
-  bookingId:string;base:string;token:string;onExpired:()=>void;mode:AppointmentQrMode;timezone:string;
+export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt,timezone}:{
+  bookingId:string;base:string;token:string;onExpired:()=>void;mode:AppointmentQrMode;startsAt:string;timezone:string;
 }){
   const {colors}=useTheme();
   const {width}=useWindowDimensions();
@@ -63,10 +62,11 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,timezone
     setNotice("");
     setBusy(true);
     try{
-      const result=await request<AppointmentQrCredential>(base,`/schedule/bookings/${encodeURIComponent(bookingId)}/check-in-code${mode==="appointment-day"?"?appointment_day=true":""}`,
+      const data=await request<unknown>(base,`/schedule/bookings/${encodeURIComponent(bookingId)}/check-in-code${mode==="appointment-day"?"?appointment_day=true":""}`,
         {method:"POST",token,signal:controller.signal});
       if(controller.signal.aborted)return;
-      if(!validAppointmentQr(result,Date.now(),mode))throw new Error("The check-in code is unavailable. Try again at reception.");
+      const result=readCheckInCredential(data,Date.now(),mode,startsAt,timezone);
+      if(!result)throw new Error("Could not verify this check-in code for your appointment. Try again or check in at reception.");
       setCredential(result);
     }catch(error){
       if(controller.signal.aborted)return;
@@ -86,9 +86,9 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,timezone
       {qr.runs.map(run=><View key={run.row*qr.size+run.column} accessible={false} pointerEvents="none"
         style={[styles.ink,{left:run.column*cell,top:run.row*cell,width:run.length*cell,height:cell}]}/>)}
     </View>}
-    {fresh&&qr&&<Text style={{color:colors.text}}>{mode==="appointment-day"
-      ?`Show this one-time code at reception on your appointment day. It starts working ${safeAppointmentTime(fresh.valid_from,timezone)??"on that day"} (${timezone}). Getting another code replaces this one.`
-      :"Show reception this one-time code. It expires in five minutes."}</Text>}
+    {fresh&&qr&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{mode==="appointment-day"
+      ?`Show this one-time code at reception on your appointment day. Valid from ${safeAppointmentTime(fresh.valid_from,timezone)} until ${safeAppointmentTime(fresh.expires_at,timezone)} (${timezone}). Getting another code replaces this one.`
+      :`Show reception this one-time code. Expires at ${safeAppointmentTime(fresh.expires_at,timezone)} (${timezone}).`}</Text>}
     <Pressable accessibilityRole="button" accessibilityState={{disabled:busy,busy}} aria-busy={busy} aria-disabled={busy}
       onPress={()=>{if(!busy){if(qr)setCredential(null);else void issue();}}} style={[styles.button,{borderColor:colors.border,opacity:busy?.55:1}]}>
       <Text style={{color:colors.text,fontWeight:"600"}}>{qr?"Hide check-in QR":busy?"Generating code…":mode==="appointment-day"?"Get QR for appointment day":"Show check-in QR"}</Text>

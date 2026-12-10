@@ -9,9 +9,9 @@ const session={access_token:"synthetic-qr-test-token",user_id:"fixture-customer"
 const credential={code:"Appointment "+"A".repeat(43),valid_from:"2026-12-12T00:00:00Z",expires_at:"2026-12-13T00:00:00Z"};
 test.use({hasTouch:true,reducedMotion:"reduce"});
 
-async function setup(page,width){
+async function setup(page,width,variant="timeout"){
   await page.setViewportSize({width,height:760});
-  await page.clock.install({time:new Date("2026-12-10T10:00:00Z")});
+  await page.clock.install({time:new Date(variant==="today"?"2026-12-12T07:00:00Z":"2026-12-10T10:00:00Z")});
   let release,finishLate;
   const held=new Promise(resolve=>{release=resolve;});
   const late=new Promise(resolve=>{finishLate=resolve;});
@@ -19,11 +19,14 @@ async function setup(page,width){
   await page.route("**/api/v1/**",async route=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname;
     if(path==="/api/v1/auth/login")return route.fulfill({json:{challenge_id:"fixture-challenge"}});
-    if(path==="/api/v1/auth/verify-otp")return route.fulfill({json:session});
-    if(path==="/api/v1/schedule/bookings")return route.fulfill({json:[booking]});
+    if(path==="/api/v1/auth/verify-otp")return route.fulfill({json:variant==="today"?{...session,expires_at:"2026-12-13T10:00:00Z"}:session});
+    if(path==="/api/v1/schedule/bookings")return route.fulfill({json:[variant==="today"?{...booking,slot:{...booking.slot,timezone:"Asia/Kolkata"}}:booking]});
     if(path==="/api/v1/schedule/bookings/"+booking.id+"/check-in-code"){
       writes.push({method:req.method(),bearer:req.headers().authorization,query:url.search});
-      if(writes.length===1){
+      if(variant==="today")return route.fulfill({json:{code:credential.code,expires_at:"2026-12-12T07:01:30Z"}});
+      if(variant==="wrong-day"&&writes.length===1)return route.fulfill({json:{...credential,
+        valid_from:"2026-12-11T00:00:00Z",expires_at:"2026-12-12T00:00:00Z"}});
+      if(variant==="timeout"&&writes.length===1){
         await held;
         try{await route.fulfill({json:credential});}
         catch{/* Aborting fetch may cause the synthetic delayed route to close. */}
@@ -95,3 +98,39 @@ for(const width of [320,390]){
     expect(fixture.writes).toHaveLength(2);
   });
 }
+
+test("320px My Token refuses a wrong-day advance QR and names the verified window",async({page})=>{
+  const fixture=await setup(page,320,"wrong-day");
+  const request=page.getByRole("button",{name:"Get QR for appointment day",exact:true});
+  const code=page.getByLabel("Appointment check-in QR code",{exact:true});
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px !important;line-height:1.4 !important}'});
+  await reachable(request,320);
+  await request.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/Could not verify this check-in code for your appointment/)).toBeVisible();
+  await expect(code).toHaveCount(0);
+  await expect(request).toBeFocused();
+  expect(fixture.writes).toHaveLength(1);
+  await page.keyboard.press("Enter");
+  await expect(code).toBeVisible();
+  await expect(page.getByText(/Valid from 12 Dec 2026, 12:00 am until 13 Dec 2026, 12:00 am \(UTC\)/i)).toBeVisible();
+  await expect(page.getByText(credential.code,{exact:true})).toHaveCount(0);
+  expect(fixture.writes).toHaveLength(2);
+});
+
+test("390px My Token reports the supplied same-day expiry and hides the QR without another request",async({page})=>{
+  const fixture=await setup(page,390,"today");
+  const request=page.getByRole("button",{name:"Show check-in QR",exact:true});
+  const code=page.getByLabel("Appointment check-in QR code",{exact:true});
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px !important;line-height:1.4 !important}'});
+  await reachable(request,390);
+  await request.tap();
+  await expect(code).toBeVisible();
+  await expect(page.getByText(/Expires at 12 Dec 2026, 12:31 pm \(Asia\/Kolkata\)/i)).toBeVisible();
+  expect(fixture.writes).toHaveLength(1);
+  expect(fixture.writes[0].query).toBe("");
+  await page.clock.fastForward(91_000);
+  await expect(code).toHaveCount(0);
+  await expect(page.getByText(/This code expired/)).toBeVisible();
+  expect(fixture.writes).toHaveLength(1);
+});

@@ -232,7 +232,16 @@ test('real staff can recover an active offer after reload and withdraw it withou
     expect(await call(customer.api,'/schedule/bookings','GET',customer.auth)).toEqual([
       expect.objectContaining({id:booking.id,status:'confirmed'}),
     ]);
+    await page.reload();
+    await staff.getByRole('button',{name:'View offer history'}).click();
+    const history=staff.getByRole('region',{name:'Closed waitlist offers'});
+    for(const status of ['Accepted','Declined','Withdrawn'])
+      await expect(history.getByText(serviceName+' · '+status,{exact:true})).toBeVisible();
+    await expect(history).not.toContainText(booking.id);
+    await expect(history.getByRole('button',{name:'Confirm withdrawal'})).toHaveCount(0);
+    await history.screenshot({path:testInfo.outputPath('winterfell-closed-offer-history.png'),animations:'disabled'});
   }finally{
+    await page.unrouteAll({behavior:"wait"});
     await Promise.all(browserContexts.map(context=>context.close()));
     await Promise.all(apiContexts.map(context=>context.dispose()));
   }

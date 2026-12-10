@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, calendarDays, formatTime, localDate, request } from "../../lib/schedule-api";
+import { WaitlistOfferHistory } from "./waitlist-offer-history";
 import type { Session, Slot, Tenant } from "../../lib/schedule-api";
 
 type Props = {tenant: Tenant; session: Session; onExpired: () => void};
@@ -450,6 +451,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
       <button type="button" className="sq-outline" disabled={task!==null||uncertain} onClick={()=>void loadReceipts()}>
         {task==="receipts"?"Loading active offers":"Find active offers"}
       </button>
+      <WaitlistOfferHistory key={tenant.id+":"+session.session_id} tenant={tenant} session={session} onExpired={onExpired}/>
       {receiptError&&<p role="alert" className="sq-error">{receiptError}</p>}
       {receipts&&<div className="sq-form">
         {receipts.items.length===0?<p>No active offers for this business.</p>:<>

@@ -82,6 +82,24 @@ test('mobile Updates shows a real staff offer but reserves only after explicit a
     await expect(page.getByText(/ · Booked$/)).toBeVisible();
     await expect(older).toHaveCount(0);
     expect(historyReads).toEqual([null,historical.id]);
+
+    // Joining via the mobile form creates only a waitlist entry; cancelling it does not touch bookings.
+    smallHistoryPage=false;
+    const joinDay=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
+    const dateLabel=new Date(joinDay+'T12:00:00Z').toLocaleDateString('en-IN',{
+      day:'numeric',month:'short',year:'numeric',timeZone:'UTC',
+    });
+    await page.getByRole('button',{name:'Maple Studio / Consultation',exact:true}).click();
+    await page.getByRole('button',{name:dateLabel,exact:true}).click();
+    await page.getByRole('button',{name:'Join waitlist',exact:true}).click();
+    const cancel=page.getByRole('button',{name:'Cancel waitlist entry for Consultation on '+dateLabel,exact:true});
+    await expect(cancel).toBeVisible();
+    let current=(await call(waitlist,'GET',undefined,headers)).items.find(x=>x.day===joinDay);
+    expect(current).toMatchObject({status:'waiting',service_id:service.id});
+    await cancel.click();
+    await expect(cancel).toHaveCount(0);
+    current=(await call(waitlist,'GET',undefined,headers)).items.find(x=>x.day===joinDay);
+    expect(current?.status).toBe('cancelled');
     expect(await call('/schedule/bookings','GET',undefined,headers)).toHaveLength(1);
   }finally{
     await page.unrouteAll({behavior:'wait'});

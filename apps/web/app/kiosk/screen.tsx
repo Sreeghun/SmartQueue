@@ -125,7 +125,7 @@ export function KioskScreen() {
           <p>{copy.issued}</p>
           <strong className="wf-kiosk-number">{tokenLabel(state.ticket.token_number)}</strong>
           <p>{copy.wait}</p>
-          {state.ticket.reference&&<TicketQr reference={state.ticket.reference}
+          {state.ticket.reference&&<TicketQr reference={state.ticket.reference} language={language}
             labels={{qr:copy.qr, scan:copy.scan, link:copy.statusLink}}/>}
         </> : <p>{state.phase === "done" ? "" : copy[state.phase]}</p>}
       </div>

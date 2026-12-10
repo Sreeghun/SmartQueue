@@ -60,3 +60,5 @@ export const kioskCopy = {
 
 export const kioskLanguages = { en: "English", te: "తెలుగు", hi: "हिन्दी" } as const;
 
+
+export type KioskLanguage = keyof typeof kioskLanguages;

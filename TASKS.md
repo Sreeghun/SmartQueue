@@ -422,3 +422,6 @@ Business Workspace → Locations now supports publishing separate weekday hours 
 
 ### Branch hours in mobile Explore
 The location selection exposes a separate, expandable branch-hours card. If only one named location is available it can be viewed directly. Switching branches removes the old hours, and failures never block viewing or choosing appointments.
+
+### Walk-in ticket status language
+Kiosk QR links open ticket status in the selected English, Telugu or Hindi language. Visitors can change language on the status page without getting a new ticket or signing in. The language hint is optional and the ticket reference remains in the private fragment.

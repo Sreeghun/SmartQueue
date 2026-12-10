@@ -247,3 +247,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Owners/managers can explicitly publish and clear one opening interval per weekday for a branch. Only already eligible public branch profiles display these hours. They never infer hours from staff schedules, inherit business hours, or change a booking.
 
 - Mobile Explore displays branch-local opening hours on demand for a named appointment location. It looks up the exact branch without authentication, never substitutes business-wide hours, and keeps appointment selection independent of hours. Native hardware acceptance is separate.
+
+- The kiosk's English/Telugu/Hindi selection now carries into its walk-in status QR and link. The status view translates all six queue states and recovery messages. Locale selection is presentation-only; it does not issue a ticket, change queue priority, or attach staff credentials.

@@ -500,3 +500,7 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 ### Branch hours in mobile Explore
 - 59 mobile unit tests, lint, typecheck, and all three Expo exports passed. Two Chromium flows passed against isolated PostgreSQL: the guest explicitly loaded hours for two distinct branches, rejected mismatched metadata, retried, and switched without seeing the prior branch's hours; the appointment reschedule regression also passed.
 - No appointment writes or credentials were sent by the guest hours flow. No migration, production access or physical device test in this increment.
+
+### Walk-in status language
+- 47 web unit tests, lint and production build passed. Four Chromium scenarios passed: kiosk language handoff and one issuance; stale ticket response rejection; actual kiosk lost-response recovery/revocation; and the real PostgreSQL reception QR showing a Telugu status transition while keeping the same private reference and ticket number.
+- The ticket API still receives neither locale nor reference in its URL; requests omit cookies and referrers. No schema, authorization, queue-order or production change.

@@ -18,3 +18,6 @@
 }
 .wf-ticket-status-card .wf-ticket-status-state {font-weight:750;color:#eadcff}
 .wf-ticket-status-card .wf-ticket-status-date {margin-top:1em;color:#d6cae5;font-size:.9em}
+.wf-ticket-languages {display:flex;flex-wrap:wrap;justify-content:center;gap:.55rem;margin-block:1rem}
+.wf-ticket-languages button {min-height:44px}
+.wf-ticket-languages button[aria-pressed="true"] {border-color:#e5ceff;background:#46345f;color:white}

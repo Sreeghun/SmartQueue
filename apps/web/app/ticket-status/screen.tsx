@@ -3,16 +3,9 @@
 import { useEffect, useState } from "react";
 import { apiBase, tokenLabel } from "../../lib/schedule-api";
 
-const statusText = {
-  waiting: ["Waiting", "Keep your ticket. Watch for your number to be called."],
-  called: ["Called", "Follow the waiting-room display or reception’s directions."],
-  serving: ["In service", "Your ticket is being served."],
-  completed: ["Completed", "Your visit has been marked complete."],
-  skipped: ["Missed call", "Ask reception if you can rejoin the queue."],
-  cancelled: ["Cancelled", "This ticket is no longer in the queue."],
-} as const;
+import { kioskLanguages, type KioskLanguage } from "../kiosk/copy";
+import { ticketText, type TicketStatus } from "./copy";
 
-type TicketStatus = keyof typeof statusText;
 type Ticket = { token_number: number; business_date: string; status: TicketStatus };
 type View = { phase: "loading" | "closed" | "offline" } | { phase: "ticket"; ticket: Ticket };
 const api = apiBase.replace(/\/$/, "") + "/api/v1/ticket-status";
@@ -22,11 +15,13 @@ function readTicket(value: unknown): Ticket | null {
   const fields = value as Partial<Ticket>;
   if (typeof fields.token_number !== "number" || !Number.isSafeInteger(fields.token_number) || fields.token_number < 1 ||
     typeof fields.business_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(fields.business_date) ||
-    typeof fields.status !== "string" || !Object.hasOwn(statusText, fields.status)) return null;
+    typeof fields.status !== "string" || !Object.hasOwn(ticketText.en.states, fields.status)) return null;
   return { token_number: fields.token_number, business_date: fields.business_date, status: fields.status };
 }
 
 export function TicketStatusScreen() {
+  const [language, setLanguage] = useState<KioskLanguage>("en");
+  const copy = ticketText[language];
   const [view, setView] = useState<View>({ phase: "loading" });
   useEffect(() => {
     let epoch = 0;
@@ -73,7 +68,11 @@ export function TicketStatusScreen() {
       };
       void poll();
     };
-    const initial = setTimeout(start, 0);
+    const initial = setTimeout(() => {
+      const chosen = new URLSearchParams(window.location.search).get("lang");
+      if (chosen === "te" || chosen === "hi") setLanguage(chosen);
+      start();
+    }, 0);
     window.addEventListener("hashchange", start);
     document.addEventListener("visibilitychange", start);
     return () => {
@@ -85,23 +84,24 @@ export function TicketStatusScreen() {
     };
   }, []);
 
-  return <main className="wf-ticket-status" id="wf-main" tabIndex={-1}>
+  return <main className="wf-ticket-status" id="wf-main" tabIndex={-1} lang={language}>
     <header>
-      <p className="sq-kicker">WINTERFELL / WALK-IN</p>
-      <h1>Ticket status</h1>
+      <p className="sq-kicker" lang="en">WINTERFELL / WALK-IN</p>
+      <nav className="wf-ticket-languages" aria-label={copy.language}>
+        {(Object.keys(kioskLanguages) as KioskLanguage[]).map(option=>
+          <button type="button" className="sq-outline" key={option} lang={option}
+            aria-pressed={language===option} onClick={()=>setLanguage(option)}>{kioskLanguages[option]}</button>)}
+      </nav>
+      <h1>{copy.heading}</h1>
     </header>
-    <section aria-label="Your walk-in ticket" aria-live="polite" aria-atomic="true" className="wf-ticket-status-card">
+    <section aria-label={copy.yours} aria-live="polite" aria-atomic="true" className="wf-ticket-status-card">
       {view.phase === "ticket" ? <>
-        <p>Walk-in ticket</p>
+        <p>{copy.ticket}</p>
         <strong className="wf-ticket-status-number">{tokenLabel(view.ticket.token_number)}</strong>
-        <p className="wf-ticket-status-state">{statusText[view.ticket.status][0]}</p>
-        <p>{statusText[view.ticket.status][1]}</p>
-        <p className="wf-ticket-status-date">Business date <time dateTime={view.ticket.business_date}>{view.ticket.business_date}</time></p>
-      </> : <p>{{
-        loading: "Checking your ticket.",
-        closed: "This ticket link is unavailable. Ask reception for help.",
-        offline: "Connection interrupted. Checking again shortly.",
-      }[view.phase]}</p>}
+        <p className="wf-ticket-status-state">{copy.states[view.ticket.status][0]}</p>
+        <p>{copy.states[view.ticket.status][1]}</p>
+        <p className="wf-ticket-status-date">{copy.date} <time dateTime={view.ticket.business_date}>{view.ticket.business_date}</time></p>
+      </> : <p>{copy.messages[view.phase]}</p>}
     </section>
   </main>;
 }

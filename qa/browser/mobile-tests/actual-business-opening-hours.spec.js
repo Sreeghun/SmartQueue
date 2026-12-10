@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {expect,test} from '@playwright/test';
 
-test('Expo groups split and overnight business and branch hours without writing or blocking appointments',async({page,playwright},testInfo)=>{
+test('Expo shows published branch address with split and overnight hours without writing or blocking appointments',async({page,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_GROUP_BOOKING!=='1','Requires the isolated loopback test API.');
   const base='http://127.0.0.1:8199/api/v1';
   const api=await playwright.request.newContext();
@@ -29,7 +29,9 @@ test('Expo groups split and overnight business and branch hours without writing 
       await call('/schedule/slots','POST',{service_id:service.id,professional_id:professional.id,branch_id:branch.id,
         starts_at:day+'T'+time+':00Z',allocation:'appointment',published:true},scope,201);
     }
-    await call('/branches/'+east.id,'PATCH',{expected_version:1,opening_hours:[{
+    const eastAddress='42 Test Lane, Synthetic District';
+    const unexpectedAddress='8 Wrong Branch Lane';
+    await call('/branches/'+east.id,'PATCH',{expected_version:1,public_address:eastAddress,opening_hours:[{
       weekday:1,opens_at:'10:15',closes_at:'12:30',
     },{weekday:1,opens_at:'14:00',closes_at:'16:45'}]},scope);
     await call('/branches/'+west.id,'PATCH',{expected_version:1,opening_hours:[{
@@ -55,7 +57,7 @@ test('Expo groups split and overnight business and branch hours without writing 
         const name=url.searchParams.get('name');
         branchRequests.push(name);
         if(branchRequests.length===1)return route.fulfill({json:[{
-          name:'Unexpected branch',timezone:'Asia/Kolkata',next_appointment:day+'T04:00:00Z',
+          name:'Unexpected branch',public_address:unexpectedAddress,timezone:'Asia/Kolkata',next_appointment:day+'T04:00:00Z',
           opening_hours:[{weekday:1,opens_at:'03:00',closes_at:'04:00'}],
         }]});
       }
@@ -81,17 +83,20 @@ test('Expo groups split and overnight business and branch hours without writing 
     await page.getByRole('button',{name:'Hide opening hours',exact:true}).click();
 
     expect(branchRequests).toEqual([]);
-    const viewBranch=page.getByRole('button',{name:'View branch opening hours',exact:true});
+    const viewBranch=page.getByRole('button',{name:'View branch details',exact:true});
     await expect(viewBranch).toHaveCount(0);
     await page.getByRole('button',{name:'East & Central',exact:true}).click();
     await viewBranch.click();
     await expect(page.getByText(/Could not load branch opening hours/)).toBeVisible();
     await expect(page.getByText('03:00–04:00',{exact:true})).toHaveCount(0);
+    await expect(page.getByText(unexpectedAddress,{exact:true})).toHaveCount(0);
     await expect(page.getByRole('button',{name:/Mobile Hours Stylist.*Mobile Hours Trim.*East/})).toBeVisible();
     await page.getByRole('button',{name:'Retry branch opening hours'}).click();
     await expect(page.getByText('10:15–12:30',{exact:true})).toBeVisible();
     await expect(page.getByText('14:00–16:45',{exact:true})).toBeVisible();
     await expect(page.getByText('Tuesday',{exact:true})).toHaveCount(1);
+    await expect(page.getByText('Business-provided address',{exact:true})).toBeVisible();
+    await expect(page.getByText(eastAddress,{exact:true})).toBeVisible();
     await page.getByText('14:00–16:45',{exact:true}).scrollIntoViewIfNeeded();
     await page.screenshot({path:testInfo.outputPath('mobile-branch-opening-hours.png'),animations:'disabled'});
     await page.getByRole('button',{name:'West Branch',exact:true}).click();
@@ -99,6 +104,8 @@ test('Expo groups split and overnight business and branch hours without writing 
     await expect(page.getByText('14:00–16:45',{exact:true})).toHaveCount(0);
     await viewBranch.click();
     await expect(page.getByText('22:30–02:00 (next day)',{exact:true})).toBeVisible();
+    await expect(page.getByText(eastAddress,{exact:true})).toHaveCount(0);
+    await expect(page.getByText('Business-provided address',{exact:true})).toHaveCount(0);
     expect(branchRequests).toEqual(['East & Central','East & Central','West Branch']);
     await page.getByRole('button',{name:'Close',exact:true}).click();
     await expect(page.getByText('09:00–12:00',{exact:true})).toHaveCount(0);

@@ -4,7 +4,7 @@ const clockPattern = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
 export const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 type HoursInterval = { weekday: number; opening: string; closing: string };
-export type PublishedHours = { timezone: string; rows: HoursInterval[] };
+export type PublishedHours = { timezone: string; rows: HoursInterval[]; publicAddress?: string };
 
 export function openingIntervalLabel({ opening, closing }: HoursInterval): string {
   return `${opening}–${closing}${closing < opening ? " (next day)" : ""}`;
@@ -28,13 +28,21 @@ export function businessOpeningHours(data: unknown, expectedBusiness: string): P
   return profile?.id === expectedBusiness ? readHours(profile) : null;
 }
 
+function address(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length > 240 ||
+    /[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) return undefined;
+  return value.trim() || undefined;
+}
+
 /** The endpoint is scoped by business and the exact public branch name. */
 export function branchOpeningHours(data: unknown, expectedBranch: string, now: number): PublishedHours | null {
   if (!Array.isArray(data) || data.length !== 1) return null;
   const branch = record(data[0]);
   if (!branch || branch.name !== expectedBranch || typeof branch.next_appointment !== "string"
     || !(Date.parse(branch.next_appointment) > now)) return null;
-  return readHours(branch);
+  const hours = readHours(branch);
+  const publicAddress = address(branch.public_address);
+  return hours && publicAddress ? { ...hours, publicAddress } : hours;
 }
 
 function readHours(profile: Record<string, unknown>): PublishedHours | null {

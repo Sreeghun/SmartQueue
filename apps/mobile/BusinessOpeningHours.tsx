@@ -10,13 +10,13 @@ export function BusinessOpeningHours({base,businessId,branchName}:Props){
   const [expanded,setExpanded]=useState(false);
   const {colors}=useTheme();
   if(!base)return null;
-  const label=branchName?"branch opening hours":"opening hours";
+  const label=branchName?"branch details":"opening hours";
   return <View style={{borderWidth:1,borderColor:colors.border,borderRadius:14,paddingHorizontal:12}}>
     <Pressable accessibilityRole="button" accessibilityState={{expanded}} onPress={()=>setExpanded(value=>!value)}
       style={{minHeight:48,justifyContent:"center"}}>
       <Text style={{color:colors.text,fontSize:17,fontWeight:"700"}}>{(expanded?"Hide ":"View ")+label}</Text>
     </Pressable>
-    {expanded&&<HoursList key={JSON.stringify([businessId,branchName])} base={base} businessId={businessId} branchName={branchName}/>}
+    {expanded&&<HoursList key={JSON.stringify([base,businessId,branchName])} base={base} businessId={businessId} branchName={branchName}/>}
   </View>;
 }
 function HoursList({base,businessId,branchName}:Props){
@@ -43,7 +43,13 @@ function HoursList({base,businessId,branchName}:Props){
         <Text accessibilityLiveRegion="polite" style={copy}>Could not load {branchName?"branch ":""}opening hours. You can still check appointments.</Text>
         <Pressable accessibilityRole="button" onPress={()=>{setResult(null);setAttempt(value=>value+1);}}
           style={{minHeight:48,justifyContent:"center"}}><Text style={copy}>Retry {branchName?"branch ":""}opening hours</Text></Pressable>
-      </>:result.rows.length?<>{branchName&&<Text style={[copy,{fontWeight:"700"}]}>{branchName}</Text>}<Text style={copy}>Business-provided hours ({result.timezone}). Check appointment availability for holiday changes.</Text>
+      </>:<>
+        {branchName&&<Text style={[copy,{fontWeight:"700"}]}>{branchName}</Text>}
+        {branchName&&result.publicAddress&&<View style={{gap:3}}>
+          <Text style={[copy,{fontWeight:"600"}]}>Business-provided address</Text>
+          <Text style={copy}>{result.publicAddress}</Text>
+        </View>}
+        {result.rows.length?<><Text style={copy}>Business-provided hours ({result.timezone}). Check appointment availability for holiday changes.</Text>
         {weekdays.map((day,weekday)=>{
           const intervals=result.rows.filter(row=>row.weekday===weekday);
           return intervals.length>0&&<View key={day} style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-between",gap:6}}>
@@ -53,6 +59,7 @@ function HoursList({base,businessId,branchName}:Props){
             </View>
           </View>;
         })}
-      </>:<Text style={copy}>This {branchName?"branch":"business"} hasn’t published opening hours.</Text>}
+        </>:<Text style={copy}>This {branchName?"branch":"business"} hasn’t published opening hours.</Text>}
+      </>}
   </View>;
 }

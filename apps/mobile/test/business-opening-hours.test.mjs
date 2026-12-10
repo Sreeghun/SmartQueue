@@ -82,3 +82,21 @@ test('overnight overlap is rejected on the following day and on Sunday into Mond
     [interval(6,'18:00','23:00'),interval(6,'22:00','02:00')],
   ]) assert.equal(businessOpeningHours({...profile,opening_hours},profile.id),null);
 });
+
+test('only the exact eligible named branch can provide a bounded single-line public address',()=>{
+  const now=Date.parse('2027-01-01T12:00:00Z');
+  const branch={name:'East',timezone:profile.timezone,next_appointment:'2027-01-02T12:00:00Z'};
+  const public_address='  42 Test Lane, Hanamkonda  ';
+  const withAddress={...branch,public_address};
+  assert.deepEqual(branchOpeningHours([withAddress],branch.name,now),
+    {timezone:profile.timezone,rows:[],publicAddress:public_address.trim()});
+  assert.equal(branchOpeningHours([withAddress],'West',now),null);
+  assert.deepEqual(businessOpeningHours({...profile,public_address},profile.id),
+    {timezone:profile.timezone,rows:[]});
+  const longest='x'.repeat(240);
+  assert.equal(branchOpeningHours([{...branch,public_address:longest}],branch.name,now)?.publicAddress,longest);
+  for(const value of [null,undefined,12,'  ','Line 1\nLine 2','Line 1\tLine 2','Line 1\u2028Line 2','x'.repeat(241)]){
+    assert.deepEqual(branchOpeningHours([{...branch,public_address:value,opening_hours:[monday]}],branch.name,now),
+      {timezone:profile.timezone,rows:[{weekday:0,opening:'09:00',closing:'17:30'}]});
+  }
+});

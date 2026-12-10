@@ -28,7 +28,7 @@ test("Explore sorts current cards by shown price, retains filters through refres
     if(path.endsWith("/schedule/catalog")){
       const tenant=url.searchParams.get("tenant_id"),day=url.searchParams.get("day"),service=url.searchParams.get("service");
       catalogReads.push([tenant,day,service]);
-      return route.fulfill({json:tenant?rows.filter(row=>row.tenant_id===tenant):rows});
+      return route.fulfill({json:tenant?rows.filter(row=>row.tenant_id===tenant):[rows[2],rows[4],rows[1],rows[0],rows[3]]});
     }
     if(path.endsWith("/profile"))return route.fulfill({json:{description:"Synthetic listing",locality:"",
       rating:null,rating_count:0}});

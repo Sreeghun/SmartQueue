@@ -11,8 +11,7 @@ const displayedPrice=(summary:Summary)=>{
 
 /** Reorder existing result groups. Their representative service/time never changes. */
 export function orderDiscovery<T extends Summary>(groups:T[][],order:DiscoveryOrder):T[][]{
-  if(order==="soonest")return groups;
-  return groups.map(group=>({group,summary:group[0],price:displayedPrice(group[0])}))
+  return groups.map(group=>({group,summary:group[0],price:order==="price"?displayedPrice(group[0]):null}))
     .sort((a,b)=>{
       if(a.price===null&&b.price!==null)return 1;
       if(a.price!==null&&b.price===null)return -1;

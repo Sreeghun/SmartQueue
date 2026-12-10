@@ -1,0 +1,33 @@
+.cue {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  gap: .35rem .85rem;
+}
+.message {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  overflow-wrap: anywhere;
+}
+.message svg {
+  color: var(--sq-accent);
+  flex: none;
+  margin-block-start: .1em;
+}
+.next {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .message svg { animation: verified-check 360ms ease-out; }
+}
+@keyframes verified-check {
+  from { opacity: .65; translate: 0 3px; }
+  to { opacity: 1; translate: 0 0; }
+}

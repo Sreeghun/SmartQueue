@@ -732,6 +732,15 @@ function ProfileDependents({token}:{token:string}){
   const [busy,setBusy]=useState(false);
   const [retryFocused,setRetryFocused]=useState(false);
   const write=useRef<AbortController|null>(null);
+  const toggleAuthority=()=>{if(!busy)setAuthority(value=>!value);};
+  // React Native Web Pressable does not activate checkbox roles from the keyboard.
+  const authorityKeys=Platform.OS==="web"?{
+    onKeyDown:(event:{key:string;repeat?:boolean;preventDefault:()=>void})=>{
+      if(event.key!==" ")return;
+      event.preventDefault();
+      if(!event.repeat)toggleAuthority();
+    },
+  }:{};
   useEffect(()=>()=>write.current?.abort(),[]);
   async function update(id?:string){
     if(write.current||!profiles||(id?!profiles.some(profile=>profile.id===id):!authority||!name.trim()))return;
@@ -779,8 +788,8 @@ function ProfileDependents({token}:{token:string}){
           <Button secondary disabled={busy} onPress={()=>setArchiving(profile.id)}>Archive {profile.name}</Button>}
       </View>)}
       <Field label="Dependent name" value={name} onChange={value=>{if(!busy)setName(value);}} maxLength={80}/>
-      <Pressable accessibilityRole="checkbox" accessibilityLabel="I confirm I have permission to book appointments for this person." accessibilityState={{checked:authority,disabled:busy}} disabled={busy}
-        onPress={()=>setAuthority(value=>!value)} style={[styles.button,{borderColor:authority?colors.primary:colors.border}]}>
+      <Pressable {...authorityKeys} accessibilityRole="checkbox" aria-checked={authority} accessibilityLabel="I confirm I have permission to book appointments for this person." accessibilityState={{checked:authority,disabled:busy}} disabled={busy}
+        onPress={toggleAuthority} style={[styles.button,{borderColor:authority?colors.primary:colors.border}]}>
         <Copy>{authority?"✓ ":""}I confirm I have permission to book appointments for this person.</Copy>
       </Pressable>
       <Button disabled={busy||!authority||!name.trim()} onPress={()=>void update()}>Add dependent</Button>

@@ -491,3 +491,5 @@ On the isolated Windows demo at 8850e2c, Android Chrome showed the synthetic app
 ### Dedicated database recovery rehearsal
 
 The loopback rehearsal uses PostgreSQL to copy one stopped synthetic business database into a separate recovery database on the same temporary cluster. The recovered runtime serves the original booking and availability, with database grants scoped to the recovery database. A new recovery-only booking does not affect either live demo business. This does not demonstrate portable dump/restore, cluster-loss recovery, or production failover.
+
+The same-cluster database rehearsal additionally checks that exact seeded appointment start and end instants and the Asia/Kolkata business timezone survive snapshot recovery and live restart in both customer and staff histories. This is not a production or portable-backup sign-off.

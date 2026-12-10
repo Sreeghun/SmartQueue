@@ -42,9 +42,11 @@
 .quickCard p{line-height:1.4;font-size:.84rem;color:var(--sq-muted)}
 @media(max-width:900px){
   nav.navigation{display:grid;overflow:visible;gap:.5rem}
-  .dailyLinks{grid-template-columns:repeat(auto-fit,minmax(94px,1fr))}
-  .dailyLinks a,.extraLinks a{white-space:normal}
-  .extraLinks{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+  /* Tracks grow with the label font before wrapping onto another row. */
+  .dailyLinks{grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr))}
+  .extraLinks{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
+  .dailyLinks a,.extraLinks a{white-space:normal;min-width:0}
+  .dailyLinks a span,.extraLinks a span{min-width:0;overflow-wrap:anywhere}
   .extraLinks[data-expanded="false"]{display:none}
   .moreToggle{display:flex;align-items:center;gap:.45rem;justify-self:start;min-height:44px}
   .groupLabel{grid-column:1/-1}

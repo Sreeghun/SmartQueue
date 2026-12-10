@@ -98,7 +98,8 @@ export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,
     if(Date.parse(current.starts_at)<=Date.now()||Date.parse(selected.starts_at)<=Date.now()){
       setError("An appointment time has passed. Reload available times.");return;
     }
-    const body={slot_id:selected.id,expected_version:booking.version};
+    const body={slot_id:selected.id,expected_version:booking.version,
+      ...(recovery?.incidentId?{incident_id:recovery.incidentId}:{})};
     const signature=JSON.stringify(body);
     const retrying=idempotency.current?.signature===signature;
     if(!retrying)idempotency.current={signature,key:crypto.randomUUID()};

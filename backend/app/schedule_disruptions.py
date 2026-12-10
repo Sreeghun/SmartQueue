@@ -67,6 +67,24 @@ def disruption_block_for_slot() -> Exists:
     ).correlate(slot).exists()
 
 
+def recovery_disruption_cause(db: Session, tenant_id: UUID, incident_id: UUID,
+                              slot: ScheduleSlot, now: datetime) -> Cause:
+    from .main import ApiError
+
+    row = db.get(ScheduleDisruption, (tenant_id, incident_id))
+    if row is None:
+        raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
+    if (slot.tenant_id == tenant_id and row.resolved_at is None and row.end_at > now
+            and row.start_at < slot.ends_at and row.end_at > slot.starts_at):
+        if row.cause == "branch_closure" and row.branch_id == slot.branch_id:
+            return "branch_closure"
+        if row.cause == "staff_absence" and row.professional_id == slot.professional_id:
+            return "staff_absence"
+        if row.cause == "equipment_failure" and row.branch_id == slot.branch_id and row.resource_id == slot.resource_id:
+            return "equipment_failure"
+    raise ApiError(409, "DISRUPTION_CHANGED", "This disruption no longer applies to the appointment.")
+
+
 class NewDisruption(ApiSchema):
     cause: Cause
     branch_id: UUID | None = None
@@ -107,6 +125,7 @@ class DisruptionPage(ApiSchema):
 
 class AffectedAppointment(ApiSchema):
     booking_id: UUID
+    token_number: int
     starts_at: UtcTimestamp
     ends_at: UtcTimestamp
 
@@ -226,7 +245,7 @@ def install_disruption_routes(app: FastAPI) -> None:
         if row is None:
             raise missing()
         slot, booking = ScheduleSlot, ScheduleBooking
-        query = select(booking.id, slot.starts_at, slot.ends_at).join(
+        query = select(booking.id, booking.token_number, slot.starts_at, slot.ends_at).join(
             slot, (slot.tenant_id == booking.tenant_id) & (slot.id == booking.slot_id),
         ).where(booking.tenant_id == tenant_id, booking.status == "confirmed", slot.allocation == "appointment",
                 slot.starts_at < row.end_at, slot.ends_at > row.start_at)
@@ -238,6 +257,6 @@ def install_disruption_routes(app: FastAPI) -> None:
             query = query.where(slot.resource_id == row.resource_id)
         hits = list(db.execute(query.order_by(slot.starts_at, booking.id).offset(offset).limit(limit + 1)))
         return DisruptionImpact(appointments=[
-            AffectedAppointment(booking_id=booking_id, starts_at=start, ends_at=end)
-            for booking_id, start, end in hits[:limit]
+            AffectedAppointment(booking_id=booking_id, token_number=number, starts_at=start, ends_at=end)
+            for booking_id, number, start, end in hits[:limit]
         ], has_more=len(hits) > limit)

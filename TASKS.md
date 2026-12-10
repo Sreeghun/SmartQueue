@@ -457,3 +457,7 @@ Verified migration downgrade/reapply and drift, 14 PostgreSQL checks, a follow-u
 ### Finish-by preference on group reschedule
 Group rescheduling accepts an optional business-local finish-by time on web and mobile. Omitted keeps the original preference, null explicitly clears it, and an edited time must follow the latest replacement start. Successful changes update current group and member deadlines without changing the immutable checkout receipt or idempotency rules. The preview reserves nothing and changing the draft clears consent.
 Verified 17 PostgreSQL checks plus migration backfill on an existing dated group, 47 web and 63 mobile unit tests, lint/type/build, two web fixture Chromium checks and two real Expo web/PostgreSQL journeys. Physical-device verification remains separate.
+
+### Incident-specific recovery from the affected list
+Authorized staff can use the recorded reason to find alternatives directly from an affected booking. Exact lookup and incident scope are rechecked; the read does not reserve anything. A new proposal requires explicit staff review, and the booking can move only after customer acceptance.
+Verified 11 PostgreSQL checks, 47 web units, three Chromium checks and the production web build. The real browser scenario used a backup station and confirmed that the original booking moved only after the customer's explicit acceptance. No schema change.

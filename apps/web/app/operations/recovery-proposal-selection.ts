@@ -1,7 +1,7 @@
 /** Recovery options are short-lived read hints. They never authorize a write. */
 export type RecoveryProposalSelection={
   tenant:string;sessionRef:string;bookingId:string;bookingVersion:number;
-  slotId:string;startsAt:string;day:string;receivedAt:number;expiresAt:number;
+  slotId:string;startsAt:string;day:string;receivedAt:number;expiresAt:number;incidentId?:string;
 };
 type BookingRow={id:string;version:number;status:string;source:string;slot:{
   id:string;tenant_id:string;timezone:string;allocation:string;starts_at:string;service_id?:string;service:string;

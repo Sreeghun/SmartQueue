@@ -13,6 +13,7 @@ from sqlalchemy import Date, cast, exists, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from .appointment_closures import appointment_block_for_slot, appointment_closed, closure_days, hits_closure, window_days
+from .appointment_recovery import find_recovery_options
 from .appointment_queue_policy import QueuePolicyView, appointment_queue_policy
 from .appointment_offers import live_offer_for_slot, lock_offer_customer, offer_booking_snapshot
 from .branch_travel_policy import active_travel_routes
@@ -144,6 +145,7 @@ class CatalogSlotView(SlotView):
 
 class IssueRescheduleProposal(ApiSchema):
     slot_id: UUID
+    incident_id: UUID | None = None
     expected_version: int = Field(ge=1, le=2147483647, strict=True)
 
 
@@ -1769,6 +1771,11 @@ def install_schedule_routes(app: FastAPI) -> None:
             if existing.slot_id != replacement.id:
                 raise error(409, "PROPOSAL_ALREADY_PENDING", "An appointment change is already pending.")
             return proposal_view(db, existing, original)
+        if payload.incident_id is not None:
+            review = find_recovery_options(db, tenant_id, user_id, original.id, None,
+                                           now=now, incident_id=payload.incident_id)
+            if not any(option.slot_id == replacement.id for option in review.options):
+                raise error(409, "DISRUPTION_CHANGED", "The suggested replacement changed. Check alternatives again.")
         if (not assignment_active(db, tenant_id, replacement.branch_id, replacement.resource_id)
                 or not slot_view(db, replacement).available):
             raise error(409, "SLOT_UNAVAILABLE", "This slot is no longer available.")
@@ -1783,7 +1790,10 @@ def install_schedule_routes(app: FastAPI) -> None:
                                  status="pending", expires_at=expires_at)
         db.add(row)
         stage_push(db, "proposal", row.id, original.customer_id, row.expires_at)
-        audit(db, tenant_id, user_id, "reschedule_proposal_issued", row.id, {"booking_id": str(original.id)})
+        audit(db, tenant_id, user_id, "reschedule_proposal_issued", row.id, {
+            "booking_id": str(original.id),
+            **({"incident_id": str(payload.incident_id)} if payload.incident_id is not None else {}),
+        })
         result = proposal_view(db, row, original)
         db.commit()
         return result

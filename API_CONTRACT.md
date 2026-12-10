@@ -302,3 +302,7 @@ The staff reception-booking PATCH accepts `action: "recall"` with the current `e
 ### Finish-by preference when rescheduling a group
 
 Both private group reschedule endpoints (preview and confirmation) accept an optional offset-bearing `deadline` alongside the existing member versions and slot IDs. Omit it to retain existing group and member preferences. Explicit null clears all replacement deadlines; a timestamp updates them together and must follow the latest replacement start. The server recalculates risks, requires explicit risk acceptance where necessary, and does not reserve a slot during preview. The exact deadline field is covered by the confirmation idempotency key; the original checkout response remains immutable while current group reads show the updated preference.
+
+### Review recovery from a recorded disruption
+
+Private impact rows include the booking's numbered reference for exact staff lookup, not the customer's identity. The existing staff recovery-options read accepts an optional `incident_id`. The incident must still be active, within the selected business, with the matching reason and an actual overlap with the original appointment's affected assignment. The staff proposal write accepts that same incident ID and rechecks the incident and suggested alternative before creating a new proposal. It does not hold the replacement or move the original. An already-issued proposal continues to follow normal customer acceptance and capacity rules after a disruption is resolved.

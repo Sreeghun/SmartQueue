@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, aliased
 from .appointment_closures import appointment_block_for_slot, window_days
 from .appointment_offers import live_offer_for_slot
 from .models import BusinessBranch, BusinessResource, Professional, ScheduleBooking, ScheduleSlot, Service, Tenant
+from .schedule_disruptions import recovery_disruption_cause
 from .schemas import ApiSchema, UtcTimestamp
 from .scheduling import ForecastItem, deadline_risk, forecast
 
@@ -45,15 +46,17 @@ class RecoveryOptions(ApiSchema):
 
 
 def find_recovery_options(
-    db: Session, tenant_id: UUID, actor_id: UUID, booking_id: UUID, cause: RecoveryCause, *,
-    now: datetime | None = None, limit: int = 5,
+    db: Session, tenant_id: UUID, actor_id: UUID, booking_id: UUID, cause: RecoveryCause | None, *,
+    now: datetime | None = None, limit: int = 5, incident_id: UUID | None = None,
 ) -> RecoveryOptions:
     """Find bounded same-company/service alternatives; never modify booking state."""
     from .main import ApiError, service_role
 
     if not 1 <= limit <= 10:
         raise ValueError("Choose between 1 and 10 recovery options.")
-    if cause not in {"delay", "staff_absence", "equipment_failure", "closure", "branch_closure"}:
+    if cause not in {"delay", "staff_absence", "equipment_failure", "closure", "branch_closure"} and (
+        cause is not None or incident_id is None
+    ):
         raise ValueError("Unknown recovery cause.")
     now = now or datetime.now(UTC)
     if now.utcoffset() is None:
@@ -70,6 +73,11 @@ def find_recovery_options(
             or original.live_queue_token_id is not None or current is None
             or current.allocation != "appointment" or current.starts_at <= now):
         raise ApiError(409, "RESCHEDULE_NOT_ALLOWED", "Only an upcoming customer appointment can receive a proposal.")
+    if incident_id is not None:
+        recorded = recovery_disruption_cause(db, tenant_id, incident_id, current, now)
+        if cause is not None and cause != recorded:
+            raise ApiError(409, "DISRUPTION_CHANGED", "This recovery reason no longer matches the disruption.")
+        cause = recorded
     if cause == "equipment_failure" and current.resource_id is None:
         raise ApiError(422, "RESOURCE_NOT_ASSIGNED", "The original appointment has no assigned equipment.")
 
@@ -194,6 +202,6 @@ def install_appointment_recovery_routes(app: FastAPI) -> None:
     @app.get("/api/v1/schedule/reception-bookings/{booking_id}/recovery-options", responses=SERVICE_ERRORS)
     def recovery_options(
         booking_id: UUID, cause: RecoveryCause, user_id: Principal, db: Database, tenant_id: TenantSelector,
-        limit: Annotated[int, Query(ge=1, le=10)] = 5,
+        limit: Annotated[int, Query(ge=1, le=10)] = 5, incident_id: UUID | None = None,
     ) -> RecoveryOptions:
-        return find_recovery_options(db, tenant_id, user_id, booking_id, cause, limit=limit)
+        return find_recovery_options(db, tenant_id, user_id, booking_id, cause, limit=limit, incident_id=incident_id)

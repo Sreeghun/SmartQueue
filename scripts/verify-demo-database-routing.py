@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Exercise dedicated demo database routing through two real local WINTERFELL APIs.
+
+Run with the project's pinned backend dependencies and PostgreSQL binaries:
+    python scripts/verify-demo-database-routing.py --pg-bin /usr/lib/postgresql/17/bin
+
+Creates a fresh PostgreSQL cluster on loopback:55478 and pre-binds two ephemeral
+loopback HTTP ports. Uses only local test-mode OTP and disposable synthetic data.
+Does not implement or validate production routing, infrastructure or full backup.
+"""
+from __future__ import annotations
+
+import argparse
+from contextlib import ExitStack
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from uuid import uuid4
+
+import psycopg
+from psycopg import sql
+
+HOST = "127.0.0.1"
+PG_PORT = 55478
+ROOT = Path(__file__).resolve().parents[1]
+ORIGIN = {"Origin": "https://winterfell.test", "X-Winterfell-Web": "1"}
+OTP = "640625"
+
+
+@dataclass(frozen=True)
+class Instance:
+    tag: str
+    db: str
+    owner: str
+    runtime: str
+    owner_password: str
+    runtime_password: str
+
+    @classmethod
+    def new(cls, tag: str) -> Instance:
+        return cls(tag, f"demo_{tag}", f"demo_{tag}_owner", f"demo_{tag}_runtime",
+                   secrets.token_hex(24), secrets.token_hex(24))
+
+
+@dataclass(frozen=True)
+class Receipt:
+    tenant: str
+    slot: str
+    booking: str
+    owner: dict[str, str]
+    customer: dict[str, str]
+
+
+def confirm(condition: bool, message: str) -> None:
+    if not condition:
+        raise RuntimeError(message)
+
+
+def request(port: int, path: str, method: str = "GET", *, headers=None, data=None, status=200):
+    connection = http.client.HTTPConnection(HOST, port, timeout=5)
+    try:
+        connection.request(method, path, json.dumps(data) if data is not None else None, {
+            "Accept": "application/json", **({"Content-Type": "application/json"} if data is not None else {}),
+            **(headers or {}),
+        })
+        response = connection.getresponse()
+        body = response.read()
+        confirm(response.status == status, f"Local API {method} {path} returned {response.status}; expected {status}")
+        return json.loads(body), response.getheaders()
+    finally:
+        connection.close()
+
+
+def login(port: int, email: str) -> dict[str, str]:
+    challenge, _ = request(port, "/api/v1/auth/register", "POST", data={"channel": "email", "identifier": email},
+                           status=202)
+    session, headers = request(port, "/api/v1/auth/web/verify-otp", "POST", headers=ORIGIN,
+                               data={"challenge_id": challenge["challenge_id"], "code": OTP})
+    cookies = [value.split(";", 1)[0] for label, value in headers if label.lower() == "set-cookie"]
+    confirm(len(cookies) >= 1, "Missing local test session cookie")
+    return {**ORIGIN, "Cookie": "; ".join(cookies), "X-Winterfell-Session": session["session_id"]}
+
+
+def seed(port: int, tag: str, suffix: str, starts: str) -> Receipt:
+    # Both dedicated databases admit the same globally unique slug and account
+    # identifiers independently. Booking/service labels reveal the concrete route.
+    owner = login(port, f"routing-owner-{suffix}@example.com")
+    customer = login(port, f"routing-customer-{suffix}@example.com")
+    tenant, _ = request(port, "/api/v1/tenants", "POST", headers=owner, status=201, data={
+        "name": f"Synthetic Demo {tag.upper()}", "slug": "routing-demo", "category": "salon", "timezone": "UTC",
+    })
+    scoped = {**owner, "X-Tenant-ID": tenant["id"]}
+    service, _ = request(port, "/api/v1/services", "POST", headers=scoped, status=201, data={
+        "name": f"Demo {tag.upper()} consultation", "duration_min": 30, "capacity": 1,
+    })
+    professional, _ = request(port, "/api/v1/schedule/professionals", "POST", headers=scoped, status=201,
+                              data={"name": f"Synthetic staff {tag.upper()}", "specialty": "Consultation"})
+    slot, _ = request(port, "/api/v1/schedule/slots", "POST", headers=scoped, status=201, data={
+        "service_id": service["id"], "professional_id": professional["id"], "starts_at": starts,
+        "allocation": "appointment", "published": True, "buffer_min": 0,
+    })
+    catalog, _ = request(port, "/api/v1/schedule/catalog?visit_day=" + starts[:10])
+    confirm([(row["tenant_id"], row["id"]) for row in catalog] == [(tenant["id"], slot["id"])],
+            f"Demo {tag} public catalog route returned unexpected data")
+    booking, _ = request(port, "/api/v1/schedule/bookings", "POST", status=201,
+                         headers={**customer, "Idempotency-Key": str(uuid4())}, data={"slot_id": slot["id"]})
+    return Receipt(tenant["id"], slot["id"], booking["id"], owner, customer)
+
+
+def assert_history(port: int, local: Receipt) -> None:
+    tenant_rows, _ = request(port, "/api/v1/tenants", headers=local.owner)
+    confirm([item["id"] for item in tenant_rows["items"]] == [local.tenant], "Owner tenant history crossed instances")
+    customer, _ = request(port, "/api/v1/schedule/bookings", headers=local.customer)
+    staff, _ = request(port, "/api/v1/schedule/reception-bookings",
+                       headers={**local.owner, "X-Tenant-ID": local.tenant})
+    expected = [(local.booking, local.tenant, "confirmed")]
+    for history in (customer, staff):
+        confirm([(row["id"], row["slot"]["tenant_id"], row["status"]) for row in history] == expected,
+                "Booking history returned data outside the local demo")
+
+
+def pg_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    return {**{key: value for key, value in os.environ.items()
+               if not (key.startswith(("PG", "SMARTQUEUE_", "UVICORN_", "OTEL_")) or key == "DATABASE_URL")},
+            **(extra or {})}
+
+
+def run() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pg-bin", type=Path, help="Directory containing initdb and pg_ctl; defaults to PATH.")
+    opts = parser.parse_args()
+    if os.geteuid() == 0:
+        parser.error("run as an unprivileged test user")
+    binaries = {name: str(opts.pg_bin.resolve() / name) if opts.pg_bin else shutil.which(name)
+                for name in ("initdb", "pg_ctl")}
+    if any(not path or not os.access(path, os.X_OK) for path in binaries.values()):
+        parser.error("provide compatible initdb and pg_ctl")
+    for key in list(os.environ):
+        if key.startswith("PG"):
+            os.environ.pop(key)
+
+    def pg(binary, *args, check=True):
+        subprocess.run([str(binaries[binary]), *args], env=pg_env(), check=check, timeout=45,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    with tempfile.TemporaryDirectory(prefix="wf-demo-api-", dir="/tmp") as directory, ExitStack() as cleanup:
+        work = Path(directory)
+        cluster = work / "cluster"
+        bootstrap = "wf_routing_bootstrap"
+        bootstrap_password = secrets.token_hex(24)
+        password_file = work / "pw"
+        fd = os.open(password_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as handle:
+            handle.write(bootstrap_password + "\n")
+        pg("initdb", "-D", str(cluster), "-U", bootstrap, "--auth=scram-sha-256",
+           f"--pwfile={password_file}", "--no-locale", "-E", "UTF8")
+        password_file.unlink()
+
+        def stop_pg():
+            if (cluster / "postmaster.pid").exists():
+                pg("pg_ctl", "-D", str(cluster), "-w", "-m", "fast", "stop", check=False)
+
+        cleanup.callback(stop_pg)
+        pg("pg_ctl", "-D", str(cluster), "-l", str(work / "postgres.log"), "-w", "start", "-o",
+           f"-h {HOST} -p {PG_PORT} -k ''")
+        instances = [Instance.new(label) for label in ("a", "b")]
+
+        def DB(db="postgres", user=bootstrap, password=bootstrap_password):
+            return psycopg.connect(host=HOST, port=PG_PORT, dbname=db, user=user, password=password,
+                                   sslmode="disable", autocommit=True, connect_timeout=4)
+
+        def URL(db, user, password):
+            return f"postgresql+psycopg://{user}:{password}@{HOST}:{PG_PORT}/{db}"
+
+        with DB() as admin:
+            admin.execute("REVOKE CONNECT ON DATABASE postgres,template0,template1 FROM PUBLIC")
+            for item in instances:
+                for role, password in ((item.owner, item.owner_password), (item.runtime, item.runtime_password)):
+                    admin.execute(sql.SQL(
+                        "CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD {}"
+                    ).format(sql.Identifier(role), sql.Literal(password)))
+                admin.execute(sql.SQL("CREATE DATABASE {} OWNER {} TEMPLATE template0")
+                              .format(sql.Identifier(item.db), sql.Identifier(item.owner)))
+                admin.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(sql.Identifier(item.db)))
+                admin.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}")
+                              .format(sql.Identifier(item.db), sql.Identifier(item.runtime)))
+
+        ports = []
+        for item in instances:
+            migration_url = URL(item.db, item.owner, item.owner_password)
+            subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=ROOT / "backend",
+                           env=pg_env({"DATABASE_URL": migration_url}), check=True, timeout=90,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with DB(item.db, item.owner, item.owner_password) as owner:
+                revision = owner.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+                role = sql.Identifier(item.runtime)
+                owner.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(role))
+                owner.execute(sql.SQL("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO {}")
+                              .format(role))
+                owner.execute(sql.SQL("GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(role))
+                owner.execute(sql.SQL("REVOKE INSERT,UPDATE,DELETE ON public.alembic_version FROM {}").format(role))
+            with DB() as admin:
+                admin.execute(sql.SQL("ALTER ROLE {} NOLOGIN").format(sql.Identifier(item.owner)))
+            with DB(item.db, item.runtime, item.runtime_password) as runtime:
+                provenance = runtime.execute("SELECT current_database(),current_user,rolsuper,rolcreatedb,rolcreaterole,"
+                                             "rolreplication,rolbypassrls,has_schema_privilege(current_user,'public','CREATE') "
+                                             "FROM pg_roles WHERE rolname=current_user").fetchone()
+                confirm(provenance == (item.db, item.runtime, False, False, False, False, False, False),
+                        f"Unexpected runtime provenance/capabilities for demo {item.tag}")
+                confirm(runtime.execute("SELECT version_num FROM alembic_version").fetchone() == (revision,),
+                        "Runtime cannot see expected migration revision")
+                confirm(not runtime.execute(
+                    "SELECT has_table_privilege(current_user,'public.alembic_version','UPDATE')"
+                ).fetchone()[0], "Runtime can alter the migration ledger")
+
+            with socket.socket() as listener, (work / f"uvicorn-{item.tag}.log").open("wb") as log:
+                listener.bind((HOST, 0))
+                listener.listen()
+                port = listener.getsockname()[1]
+                fd = listener.fileno()
+                process = subprocess.Popen(
+                    [sys.executable, "-m", "uvicorn", "app.main:app", "--fd", str(fd), "--no-access-log"],
+                    cwd=ROOT / "backend", pass_fds=(fd,), stdout=log, stderr=log,
+                    env=pg_env({
+                        "DATABASE_URL": URL(item.db, item.runtime, item.runtime_password), "SMARTQUEUE_ENV": "test",
+                        "SMARTQUEUE_ENABLE_MOCK_OTP": "true", "SMARTQUEUE_MOCK_OTP_CODE": OTP,
+                        "SMARTQUEUE_SECRET": secrets.token_hex(32),
+                    }),
+                )
+
+                def stop_api(proc=process):
+                    if proc.poll() is None:
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=8)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            proc.wait(timeout=5)
+
+                cleanup.callback(stop_api)
+                ports.append(port)
+            for _ in range(60):
+                confirm(process.poll() is None, f"Demo {item.tag} local API failed to start")
+                try:
+                    request(port, "/readyz")
+                    break
+                except (OSError, RuntimeError, http.client.HTTPException):
+                    time.sleep(0.15)
+            else:
+                raise RuntimeError(f"Demo {item.tag} local API did not become ready")
+            print(f"PASS: Demo {item.tag.upper()} ready, scoped database {item.db}, role {item.runtime}, revision {revision}")
+
+        suffix = uuid4().hex
+        starts = (datetime.now(UTC) + timedelta(days=2)).isoformat()
+        result = [seed(port, item.tag, suffix, starts) for port, item in zip(ports, instances, strict=True)]
+        confirm(len({item.tenant for item in result}) == 2 and len({item.booking for item in result}) == 2,
+                "Synthetic business/booking records indistinguishable")
+        for port, local in zip(ports, result, strict=True):
+            assert_history(port, local)
+        print("PASS: one scoped public slot and one real booking per demo; both customer and staff histories stay local")
+        print("Scope: fixed two-instance local rehearsal only; production routing and backups not verified.")
+
+
+if __name__ == "__main__":
+    run()

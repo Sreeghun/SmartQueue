@@ -401,3 +401,9 @@ Rolling schedules now distinguish unreadable data from verified empty and serial
 My Token now lets signed-in customers rate an eligible completed visit. Its disclosure fetches nothing until opened; only the authenticated booking is ever read, and uncertain writes require an explicit verification read. Expo web and the real disposable PostgreSQL flow verified that only one rating was written after a lost response. 90 mobile units, lint, types and Expo web export passed; physical Android/iOS remain open.
 
 Staff Queue can now include same-day completed and cancelled anonymous walk-ins in one read-only, capped list. It uses the actual completion time of the linked walk-in booking and omits appointment/customer/staff details or records from other queues. The cancellation-only API remains compatible when the opt-in parameter is absent. Production webpack, scoped static checks, Chromium/real test API and PostgreSQL passed; no migration, role change or change to dispatch. Dates beyond today and broader reporting remain open.
+
+### Mobile device review and owner verification request recovery
+
+Account Security confirms only the specific reviewed non-current session, with Keep as initial keyboard focus. Backgrounding clears the active review, and uncertain revocation requires a fresh scoped list. Actual Expo web and disposable PostgreSQL verified one revocation after losing its response while the current session remained usable. 90 mobile unit tests, Expo export and scoped static checks passed; native hardware and assistive technology remain open.
+
+Owners now get explicit verified request or unavailable status, and an uncertain submission cannot repeat without a read and fresh attestation if still unsubmitted. Actual API/PostgreSQL verified one persisted request and no public verification or booking change. Production webpack, lint and five browser cases passed. The optional local reviewer UI and production identity/evidence gates are unchanged.

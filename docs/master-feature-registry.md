@@ -309,3 +309,6 @@ Queue Command gives reception staff an accessible review of the exact missed tic
 
 ### Waiting-ticket cancellation confirmation
 Queue Command reuses the accessible ticket review for a currently waiting walk-in. The review identifies the exact ticket and explains that other tickets and appointments are unaffected. Keep or Escape does not write. Confirmation applies the reviewed version to the existing waiting-ticket cancel endpoint. A stale or missing row in the visible waiting list cannot be confirmed. A successful cancellation removes only that waiting ticket; focus moves to the waiting-list refresh control. Missed-ticket closure remains a separate, explicit action.
+
+### Customer waitlist history pages
+Signed-in web and mobile users can request older entries without losing the current list. The 25-entry UI page keeps active entries first; the server retains its 100-entry default for other clients. Customer-bound cursors preserve the active-first, newest-first order with a stable ID tie-breaker. A cursor outside the signed-in account returns the same not-found result as an unknown cursor. Loading is read-only, and failed pages do not erase visible entries. This does not change offer eligibility, staff counts, appointment availability or notifications. No schema change.

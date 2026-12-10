@@ -26,9 +26,15 @@ test('mobile Updates shows a real staff offer but reserves only after explicit a
       starts_at:day+'T08:00:00Z',allocation:'appointment',published:true},tenant.id);
 
     let customerToken;
+    let smallHistoryPage=false;
+    const historyReads=[];
     await page.route('**/api/v1/**',async route=>{
       const req=route.request(),observed=req.headers(),url=new URL(req.url()),headers={};
       for(const key of ['content-type','authorization','idempotency-key'])if(observed[key])headers[key]=observed[key];
+      if(smallHistoryPage&&req.method()==='GET'&&url.pathname==='/api/v1'+waitlist){
+        historyReads.push(url.searchParams.get('after'));
+        url.searchParams.set('limit','1');
+      }
       const reply=await api.fetch(base+url.pathname.slice('/api/v1'.length)+url.search,{
         method:req.method(),headers,data:req.postDataBuffer()??undefined,maxRedirects:0});
       if(url.pathname.endsWith('/auth/verify-otp')&&reply.ok())customerToken=(await reply.json()).access_token;
@@ -61,6 +67,22 @@ test('mobile Updates shows a real staff offer but reserves only after explicit a
     ]);
     await page.getByRole('tab',{name:'Notifications'}).click();
     await expect(page.getByRole('button',{name:'See appointment offers'})).toHaveCount(0);
+    const later=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
+    const historical=await call(waitlist,'POST',{service_id:service.id,day:later},headers,201);
+    await call(waitlist+'/'+historical.id+'/cancel','PATCH',{expected_version:historical.version},headers);
+    await page.getByRole('tab',{name:'Explore'}).click();
+    const hide=page.getByRole('button',{name:'Hide appointment waitlist',exact:true});
+    if(await hide.isVisible())await hide.click();
+    smallHistoryPage=true;
+    await page.getByRole('button',{name:'Open appointment waitlist',exact:true}).click();
+    const older=page.getByRole('button',{name:'Load older waitlist entries',exact:true});
+    await expect(page.getByText(/ · Cancelled$/)).toBeVisible();
+    await expect(page.getByText(/ · Booked$/)).toHaveCount(0);
+    await older.click();
+    await expect(page.getByText(/ · Booked$/)).toBeVisible();
+    await expect(older).toHaveCount(0);
+    expect(historyReads).toEqual([null,historical.id]);
+    expect(await call('/schedule/bookings','GET',undefined,headers)).toHaveLength(1);
   }finally{
     await page.unrouteAll({behavior:'wait'});
     await api.dispose();

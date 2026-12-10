@@ -503,3 +503,6 @@ Queue Command now reviews the exact missed-ticket number before closure. The Kee
 
 ### Waiting-ticket cancellation review
 Queue Command shows the exact waiting ticket before staff cancel it. Keep or Escape leaves it untouched; explicit confirmation uses the reviewed version and removes only that ticket. Real Chromium and PostgreSQL verified cancellation, preserved an already-called ticket and confirmed appointment, and rechecked missed-ticket closure. A browser fixture rechecked ticket issuance and preview followed by cancellation. Web production build, targeted lint and 48 web units passed. No backend, database, production or device changes.
+
+### Customer waitlist history pagination
+Web and mobile load older waitlist entries on demand, keeping active requests first and preserving visible entries if loading fails. Cursor lookups are scoped to the signed-in customer, and viewing history does not book or release a slot. Fifteen PostgreSQL checks and four Chromium journeys passed, including web and Expo web pagination backed by the real test API, staff offer receipt recovery, and retry/reset behavior in a mobile fixture. Web production build, Expo web export, 48 web and 76 mobile units, and targeted lint/type checks passed. No production or physical-device acceptance.

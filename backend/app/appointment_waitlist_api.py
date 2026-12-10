@@ -6,9 +6,9 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, Response
 from pydantic import Field, field_validator
-from sqlalchemy import Date, and_, case, cast, func, select
+from sqlalchemy import Date, and_, case, cast, func, or_, select
 from sqlalchemy.orm import Session, load_only
 
 from .models import AppointmentWaitlist, Service, Tenant
@@ -65,6 +65,10 @@ class WaitlistEntries(ApiSchema):
     items: list[WaitlistEntry]
 
 
+class MyWaitlistPage(WaitlistEntries):
+    next_after: UUID | None
+
+
 def _today(tenant: Tenant, now: datetime) -> date:
     return now.astimezone(ZoneInfo(tenant.timezone)).date()
 
@@ -116,7 +120,10 @@ def install_appointment_waitlist_routes(app: FastAPI) -> None:
             for sid, business, name, tz in db.execute(query.order_by(Service.id).limit(limit))])
 
     @app.get(PATH, responses=SERVICE_ERRORS)
-    def my_waitlist(user_id: Principal, db: Database) -> WaitlistEntries:
+    def my_waitlist(user_id: Principal, db: Database, response: Response,
+                    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+                    after: UUID | None = None) -> MyWaitlistPage:
+        response.headers["Cache-Control"] = "private, no-store"
         now = datetime.now(UTC)
         today = cast(func.timezone(Tenant.timezone, now), Date)
         priority = case((and_(AppointmentWaitlist.status == "waiting", AppointmentWaitlist.day >= today), 0), else_=1)
@@ -124,10 +131,21 @@ def install_appointment_waitlist_routes(app: FastAPI) -> None:
             Tenant, Tenant.id == AppointmentWaitlist.tenant_id
         ).join(Service, and_(Service.id == AppointmentWaitlist.service_id,
                              Service.tenant_id == AppointmentWaitlist.tenant_id)
-        ).where(AppointmentWaitlist.customer_id == user_id).order_by(
-            priority, AppointmentWaitlist.created_at.desc(), AppointmentWaitlist.id.desc()).limit(100)
-        return WaitlistEntries(items=[_view(row, business, name, local_day)
-            for row, business, name, local_day in db.execute(query)])
+        ).where(AppointmentWaitlist.customer_id == user_id)
+        if after is not None:
+            anchor = db.execute(select(priority, AppointmentWaitlist.created_at).join(
+                Tenant, Tenant.id == AppointmentWaitlist.tenant_id
+            ).where(AppointmentWaitlist.id == after, AppointmentWaitlist.customer_id == user_id)).one_or_none()
+            if anchor is None:
+                raise hidden()
+            rank, created_at = anchor
+            older = or_(AppointmentWaitlist.created_at < created_at,
+                        and_(AppointmentWaitlist.created_at == created_at, AppointmentWaitlist.id < after))
+            query = query.where(or_(priority > rank, and_(priority == rank, older)))
+        rows = db.execute(query.order_by(
+            priority, AppointmentWaitlist.created_at.desc(), AppointmentWaitlist.id.desc()).limit(limit + 1)).all()
+        items = [_view(row, business, name, local_day) for row, business, name, local_day in rows[:limit]]
+        return MyWaitlistPage(items=items, next_after=items[-1].id if len(rows) > limit else None)
 
     @app.get(PATH + "/staff", responses=SERVICE_ERRORS)
     def staff_waitlist(service_id: UUID, day: date, user_id: Principal, db: Database, tenant_id: TenantSelector,

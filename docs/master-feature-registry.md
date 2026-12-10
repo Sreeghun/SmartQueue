@@ -348,3 +348,6 @@ Premium UI now includes scoped, photo-only depth on fine-pointer Explore hover w
 
 ### Explore ordering and staff cancelled walk-in history
 Customers can order validated Explore results by soonest availability or the INR service price shown, with unlisted prices last; sorting is local to loaded results and does not add calls or change the booking context. Ratings are not returned by the catalog, so highest-rated sorting is not included. A staff-only same-day, lane-scoped history returns up to 50 cancelled anonymous walk-in token numbers and UTC cancellation times. The API is tested; staff UI and completed-visit reporting remain open.
+
+### Staff cancelled-ticket UI and mobile ordering parity
+Queue Command now exposes recently closed tickets on demand to authorized staff (cancelled anonymous walk-ins from the selected queue and business day only). Only public token numbers and local closure times are shown; the scoped list does not write or change dispatch. Mobile Explore shares the website's soonest and displayed-INR-price order semantics with responsive touch targets and tested web keyboard controls. Rating sort, physical native interaction and completed-visit history remain open.

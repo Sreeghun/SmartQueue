@@ -546,3 +546,6 @@ Desktop Explore cards have restrained, photo-only hover depth. The title, price 
 
 ## Phase 1: Explore sorting and cancelled walk-in history
 Explore sorts by earliest availability or the listed service price shown on a result. It preserves the active filters and booking destination on refresh. Staff have a private, read-only endpoint for today's cancelled anonymous walk-ins in a selected lane, capped at 50. A staff screen and completed-visit history are separate work. Seven Chromium cases, 53 web units, the production build and 15 PostgreSQL tests passed.
+
+## Phase 1: Mobile sorting and staff cancelled-ticket screen
+Mobile Explore sorts by soonest availability or the displayed listed INR price. Queue Command lets authorized staff open today's recently closed walk-in tickets for their selected queue. Four Expo Chromium cases and four production web Chromium cases passed, including actual disposable PostgreSQL discovery and staff cancellation. Mobile and web units, builds, lint and types passed. Physical devices and completed-visit history remain open.

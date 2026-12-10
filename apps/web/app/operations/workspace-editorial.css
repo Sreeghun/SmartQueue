@@ -1,0 +1,114 @@
+/* Shared visual layer for operations and queue; no styles escape the staff shells. */
+.sq-shell.wf-editorial-workspace {
+  --wf-workspace-metal: #dfc5a1;
+  --wf-workspace-line: color-mix(in srgb, var(--sq-line) 84%, var(--wf-workspace-metal));
+  --wf-workspace-depth: #0b0714;
+}
+
+.sq-shell.wf-editorial-workspace[data-theme="light"] {
+  --wf-workspace-metal: #76542e;
+  --wf-workspace-depth: #eee8f6;
+}
+
+.wf-editorial-workspace :is(.wf-command-sidebar, .wf-ops-sidebar) {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--sq-surface) 91%, var(--sq-accent)), var(--sq-surface) 35%, var(--wf-workspace-depth));
+}
+
+.wf-editorial-workspace :is(.wf-command-brand svg, .wf-command-caption small, .wf-ops-side-note small) {
+  color: var(--wf-workspace-metal);
+}
+
+.wf-editorial-workspace :is(.wf-command-sidebar, .wf-ops-sidebar) nav a[aria-current="page"] {
+  background: color-mix(in srgb, var(--sq-accent) 13%, var(--sq-surface));
+  color: var(--sq-text);
+  box-shadow: inset 2px 0 var(--wf-workspace-metal), inset 0 0 0 1px var(--wf-workspace-line);
+}
+
+.wf-editorial-workspace :is(.wf-command-sidebar, .wf-ops-sidebar) nav a[aria-current="page"] svg {
+  color: var(--wf-workspace-metal);
+}
+
+.wf-editorial-workspace :is(.wf-command-head, .wf-command-login, .wf-ops-content .sq-ops-intro) {
+  border: 1px solid var(--wf-workspace-line);
+  border-radius: 22px;
+  padding: clamp(1.2rem, 3vw, 2.5rem);
+  background:
+    radial-gradient(ellipse at 100% 0%, color-mix(in srgb, var(--sq-accent) 16%, transparent), transparent 68%),
+    linear-gradient(135deg, var(--sq-surface), var(--wf-workspace-depth));
+}
+
+.wf-editorial-workspace :is(.wf-command-head, .wf-command-login, .wf-ops-content .sq-ops-intro) > .sq-kicker,
+.wf-editorial-workspace .wf-command-head > div > .sq-kicker {
+  color: var(--wf-workspace-metal);
+}
+
+.wf-editorial-workspace :is(.wf-command-head, .wf-command-login, .wf-ops-content .sq-ops-intro) h1 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(2.15rem, 4.5vw, 3.65rem);
+  font-weight: 400;
+  letter-spacing: -.045em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.wf-editorial-workspace :is(.wf-command-head, .wf-command-login, .wf-ops-content .sq-ops-intro) p:not(.sq-kicker) {
+  color: var(--sq-muted);
+  max-width: 61ch;
+}
+
+.wf-editorial-workspace :is(.wf-command-stats .wf-metric, .wf-ops-content .wf-ops-stats .sq-panel) {
+  min-width: 0;
+  border: 1px solid var(--wf-workspace-line);
+  border-top: 2px solid color-mix(in srgb, var(--wf-workspace-metal) 50%, var(--sq-line));
+  border-radius: 14px;
+  background: linear-gradient(140deg, color-mix(in srgb, var(--sq-accent) 8%, var(--sq-surface)), var(--sq-surface));
+  animation: none;
+}
+
+.wf-editorial-workspace :is(.wf-command-stats .wf-metric, .wf-ops-content .wf-ops-stats .sq-panel) small {
+  overflow-wrap: anywhere;
+}
+
+.wf-editorial-workspace :is(.wf-command-stats .wf-metric, .wf-ops-content .wf-ops-stats .sq-panel) strong {
+  font-size: clamp(1.8rem, 4vw, 2.5rem);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-editorial-workspace :is(.wf-floor, .wf-ops-shortcuts .sq-outline, .wf-refresh .sq-outline) {
+  border-color: var(--wf-workspace-line);
+}
+
+.wf-editorial-workspace :is(.wf-ops-shortcuts .sq-outline, .wf-refresh .sq-outline, .wf-command-sidebar nav a) {
+  min-height: 44px;
+}
+
+.wf-editorial-workspace :is(.wf-command-sidebar, .wf-ops-sidebar) nav a:focus-visible {
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .wf-editorial-workspace :is(.wf-command-sidebar, .wf-ops-sidebar) nav a {
+    transition: background-color 160ms ease-out, color 160ms ease-out;
+  }
+}
+
+@media (max-width: 480px) {
+  .wf-editorial-workspace .wf-command-stats,
+  .wf-editorial-workspace .wf-ops-content .wf-ops-stats {
+    gap: .6rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .wf-editorial-workspace :is(.wf-command-stats .wf-metric, .wf-ops-content .wf-ops-stats .sq-panel) {
+    padding: .9rem;
+  }
+
+  .wf-editorial-workspace .wf-business-switch {
+    flex-wrap: wrap;
+  }
+
+  .wf-editorial-workspace .wf-business-switch select {
+    max-width: 100%;
+  }
+}

@@ -578,3 +578,5 @@ Localized kiosk actions and Reception QR review now reflow at enlarged text. Tes
 Account review and anonymous waiting-room large text regressions now cover phone through TV-sized browser viewports. Physical display and accessibility verification remain separate.
 
 Scoped large-text checks now cover branch directions/booking links and original-appointment context in the staff proposal dialog. No booking or consent rules changed.
+
+Waitlist review keyboard focus and staff preview validation are implemented with narrow-screen checks. Test data work does not count as production offer delivery.

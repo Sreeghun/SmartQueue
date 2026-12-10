@@ -184,3 +184,31 @@ dialog.wf-booking-sheet[open] {
   .wf-editorial-booking #discover>.sq-section-head>div,
   .wf-editorial-booking #my-bookings>.sq-section-head>div{min-width:0;overflow-wrap:anywhere}
 }
+
+/* Keep every masthead link and the discovery action visible with enlarged text. */
+.wf-editorial-booking .sq-nav {
+  flex-wrap: wrap;
+}
+
+.wf-editorial-booking .sq-nav .sq-brand,
+.wf-editorial-booking .sq-nav nav {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.wf-editorial-booking .sq-nav .sq-brand {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.wf-editorial-hero-actions .sq-hero-link {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.wf-editorial-hero-actions .sq-hero-link svg {
+  flex: none;
+}

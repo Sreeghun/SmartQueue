@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {expect,test} from '@playwright/test';
 
-test('Expo shows separate business and branch hours without writing or blocking appointments',async({page,playwright},testInfo)=>{
+test('Expo groups split business and branch hours without writing or blocking appointments',async({page,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_GROUP_BOOKING!=='1','Requires the isolated loopback test API.');
   const base='http://127.0.0.1:8199/api/v1';
   const api=await playwright.request.newContext();
@@ -30,13 +30,14 @@ test('Expo shows separate business and branch hours without writing or blocking 
         starts_at:day+'T'+time+':00Z',allocation:'appointment',published:true},scope,201);
     }
     await call('/branches/'+east.id,'PATCH',{expected_version:1,opening_hours:[{
-      weekday:1,opens_at:'10:15',closes_at:'16:45',
-    }]},scope);
+      weekday:1,opens_at:'10:15',closes_at:'12:30',
+    },{weekday:1,opens_at:'14:00',closes_at:'16:45'}]},scope);
     await call('/branches/'+west.id,'PATCH',{expected_version:1,opening_hours:[{
       weekday:2,opens_at:'11:30',closes_at:'18:00',
     }]},scope);
     await call('/businesses/profile','POST',{locality:'Synthetic Demo',description:'Test listing',opening_hours:[
-      {weekday:0,opens_at:'09:00',closes_at:'17:30'},
+      {weekday:0,opens_at:'09:00',closes_at:'12:00'},
+      {weekday:0,opens_at:'13:00',closes_at:'17:30'},
     ]},scope);
     let hoursRequests=0;
     const writes=[], branchRequests=[];
@@ -70,7 +71,9 @@ test('Expo shows separate business and branch hours without writing or blocking 
     await expect(page.getByText(/Could not load opening hours/)).toBeVisible();
     await expect(page.getByRole('button',{name:/Mobile Hours Stylist.*Mobile Hours Trim.*East/})).toBeVisible();
     await page.getByRole('button',{name:'Retry opening hours'}).click();
-    await expect(page.getByText('09:00–17:30',{exact:true})).toBeVisible();
+    await expect(page.getByText('09:00–12:00',{exact:true})).toBeVisible();
+    await expect(page.getByText('13:00–17:30',{exact:true})).toBeVisible();
+    await expect(page.getByText('Monday',{exact:true})).toHaveCount(1);
     await expect(page.getByText('Monday',{exact:true})).toBeVisible();
     await page.getByRole("button",{name:"Hide opening hours"}).scrollIntoViewIfNeeded();
     await page.screenshot({path:testInfo.outputPath("mobile-opening-hours.png"),animations:"disabled"});
@@ -86,16 +89,20 @@ test('Expo shows separate business and branch hours without writing or blocking 
     await expect(page.getByText('03:00–04:00',{exact:true})).toHaveCount(0);
     await expect(page.getByRole('button',{name:/Mobile Hours Stylist.*Mobile Hours Trim.*East/})).toBeVisible();
     await page.getByRole('button',{name:'Retry branch opening hours'}).click();
-    await expect(page.getByText('10:15–16:45',{exact:true})).toBeVisible();
-    await page.getByText('10:15–16:45',{exact:true}).scrollIntoViewIfNeeded();
+    await expect(page.getByText('10:15–12:30',{exact:true})).toBeVisible();
+    await expect(page.getByText('14:00–16:45',{exact:true})).toBeVisible();
+    await expect(page.getByText('Tuesday',{exact:true})).toHaveCount(1);
+    await page.getByText('14:00–16:45',{exact:true}).scrollIntoViewIfNeeded();
     await page.screenshot({path:testInfo.outputPath('mobile-branch-opening-hours.png'),animations:'disabled'});
     await page.getByRole('button',{name:'West Branch',exact:true}).click();
-    await expect(page.getByText('10:15–16:45',{exact:true})).toHaveCount(0);
+    await expect(page.getByText('10:15–12:30',{exact:true})).toHaveCount(0);
+    await expect(page.getByText('14:00–16:45',{exact:true})).toHaveCount(0);
     await viewBranch.click();
     await expect(page.getByText('11:30–18:00',{exact:true})).toBeVisible();
     expect(branchRequests).toEqual(['East & Central','East & Central','West Branch']);
     await page.getByRole('button',{name:'Close',exact:true}).click();
-    await expect(page.getByText('09:00–17:30',{exact:true})).toHaveCount(0);
+    await expect(page.getByText('09:00–12:00',{exact:true})).toHaveCount(0);
+    await expect(page.getByText('13:00–17:30',{exact:true})).toHaveCount(0);
     expect(hoursRequests).toBe(2);
     expect(writes).toEqual([]);
   }finally{await api.dispose();}

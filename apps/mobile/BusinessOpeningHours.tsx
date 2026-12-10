@@ -44,10 +44,15 @@ function HoursList({base,businessId,branchName}:Props){
         <Pressable accessibilityRole="button" onPress={()=>{setResult(null);setAttempt(value=>value+1);}}
           style={{minHeight:48,justifyContent:"center"}}><Text style={copy}>Retry {branchName?"branch ":""}opening hours</Text></Pressable>
       </>:result.rows.length?<>{branchName&&<Text style={[copy,{fontWeight:"700"}]}>{branchName}</Text>}<Text style={copy}>Business-provided hours ({result.timezone}). Check appointment availability for holiday changes.</Text>
-        {result.rows.map(row=><View key={row.weekday} style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-between",gap:6}}>
-          <Text style={[copy,{fontWeight:"600"}]}>{weekdays[row.weekday]}</Text>
-          <Text style={copy}>{row.opening}–{row.closing}</Text>
-        </View>)}
+        {weekdays.map((day,weekday)=>{
+          const intervals=result.rows.filter(row=>row.weekday===weekday);
+          return intervals.length>0&&<View key={day} style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-between",gap:6}}>
+            <Text style={[copy,{fontWeight:"600"}]}>{day}</Text>
+            <View style={{gap:3}}>
+              {intervals.map(interval=><Text key={interval.opening} style={copy}>{interval.opening}–{interval.closing}</Text>)}
+            </View>
+          </View>;
+        })}
       </>:<Text style={copy}>This {branchName?"branch":"business"} hasn’t published opening hours.</Text>}
   </View>;
 }

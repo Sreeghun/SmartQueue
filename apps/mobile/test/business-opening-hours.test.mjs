@@ -34,3 +34,31 @@ test('branch hours require an exact, eligible branch and do not fall back to bus
     [{...branch,timezone:'Invalid/Zone'}],[{...branch,opening_hours:[friday,friday]}],null])
     assert.equal(branchOpeningHours(value,branch.name,now),null);
 });
+
+test('split periods are sorted together for both business and branch, including touching periods',()=>{
+  const morning={weekday:0,opens_at:'08:00',closes_at:'09:00'};
+  const opening_hours=[monday,friday,morning];
+  const expected={timezone:'Asia/Kolkata',rows:[
+    {weekday:0,opening:'08:00',closing:'09:00'},
+    {weekday:0,opening:'09:00',closing:'17:30'},
+    {weekday:4,opening:'10:00',closing:'15:00'},
+  ]};
+  assert.deepEqual(businessOpeningHours({...profile,opening_hours},profile.id),expected);
+  assert.deepEqual(branchOpeningHours([{name:'East',timezone:profile.timezone,
+    next_appointment:'2027-01-02T12:00:00Z',opening_hours}],'East',Date.parse('2027-01-01T12:00:00Z')),expected);
+});
+
+test('hours fail closed on partial overlap, containment, third interval, or oversized payload',()=>{
+  const other=(opens_at,closes_at)=>({weekday:0,opens_at,closes_at});
+  for(const opening_hours of [
+    [monday,other('16:00','20:00')],
+    [monday,other('10:00','12:00')],
+    [monday,other('17:30','18:00'),other('18:00','19:00')],
+    Array.from({length:15},()=>monday),
+  ]) assert.equal(businessOpeningHours({...profile,opening_hours},profile.id),null);
+  const fullWeek=Array.from({length:7},(_,weekday)=>[
+    {weekday,opens_at:'09:00',closes_at:'12:00'},
+    {weekday,opens_at:'13:00',closes_at:'17:00'},
+  ]).flat();
+  assert.equal(businessOpeningHours({...profile,opening_hours:fullWeek},profile.id)?.rows.length,14);
+});

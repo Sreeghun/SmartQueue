@@ -527,11 +527,16 @@ test('reception puts a missed caller at the back without issuing a new number', 
     await page.locator("details").filter({has:close}).last()
       .screenshot({path:process.env.SMARTQUEUE_MISSED_CLOSE_SCREENSHOT});
   }
-  page.once('dialog',dialog=>dialog.dismiss());
   await close.click();
+  const review=page.getByRole('dialog',{name:'Close missed ticket WF-0083?'});
+  const keep=review.getByRole('button',{name:'Keep ticket',exact:true});
+  await expect(keep).toBeFocused();
+  await keep.press('Enter');
+  await expect(review).toHaveCount(0);
+  await expect(close).toBeFocused();
   expect(closeWrites).toBe(0);
-  page.once('dialog',dialog=>dialog.accept());
   await close.click();
+  await review.getByRole('button',{name:'Close ticket',exact:true}).click();
   await expect(page.getByText('Missed ticket WF-0083 closed.')).toBeVisible();
   expect(closeWrites).toBe(1);
   await expect(page.getByRole('button',{name:'Cancel WF-0083'})).toHaveCount(0);

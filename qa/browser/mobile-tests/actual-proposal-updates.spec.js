@@ -71,9 +71,16 @@ test('mobile Updates finds a new real proposal without moving the original visit
     await expect(page.getByRole('button',{name:alertName})).toBeVisible();
     await page.screenshot({path:info.outputPath('winterfell-mobile-proposal-update.png'),animations:'disabled'});
     await page.getByRole('button',{name:alertName}).click();
-    await page.getByRole('button',{name:'Review proposed time'}).click();
+    const review=page.getByRole('button',{name:'Review proposed time',exact:true});
+    const back=page.getByRole('button',{name:'Back without changing appointment',exact:true});
+    await review.press('Enter');
+    await expect(back).toBeFocused();
+    await back.press('Enter');
+    await expect(review).toBeFocused();
+    await expect(page.getByRole('button',{name:'Accept new time',exact:true})).toHaveCount(0);
     expect(writes).toEqual([]);
     expect((await bookings()).filter(x=>x.status==='confirmed').map(x=>x.slot.id)).toEqual([original.id]);
+    await review.press('Enter');
     await page.getByRole('button',{name:'Accept new time'}).click();
     await expect(page.getByText(/Appointment changed. Your new reference is/)).toBeVisible();
     expect(writes).toEqual(['POST']);

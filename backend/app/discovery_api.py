@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import FastAPI, Query, Request
-from pydantic import AwareDatetime, Field, StringConstraints, field_validator, model_validator
+from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import func, select, true
 
 from .appointment_closures import appointment_block_for_slot
@@ -13,36 +13,15 @@ from .models import (
     BusinessBranch, BusinessProfile, BusinessResource, FavoriteBusiness, Professional, ScheduleBooking,
     ScheduleSlot, Service, Tenant, VerifiedRating,
 )
+from .opening_hours import OpeningHours, OpeningInterval
 from .schemas import ApiSchema
 from .staff_api import audit
-
-
-ClockText = Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
-
-
-class OpeningInterval(ApiSchema):
-    weekday: int = Field(ge=0, le=6, strict=True)  # Monday = 0
-    opens_at: ClockText
-    closes_at: ClockText
-
-    @model_validator(mode="after")
-    def check_order(self) -> "OpeningInterval":
-        if self.opens_at >= self.closes_at:
-            raise ValueError("Opening time must be before closing time on the same day.")
-        return self
 
 
 class ProfileInput(ApiSchema):
     description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
     locality: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
-    opening_hours: list[OpeningInterval] = Field(default_factory=list, max_length=7)
-
-    @field_validator("opening_hours")
-    @classmethod
-    def order_opening_hours(cls, hours: list[OpeningInterval]) -> list[OpeningInterval]:
-        if len({entry.weekday for entry in hours}) != len(hours):
-            raise ValueError("Only one interval per weekday can be published.")
-        return sorted(hours, key=lambda entry: entry.weekday)
+    opening_hours: OpeningHours = Field(default_factory=list)
 
 
 class PublicProfile(ProfileInput):
@@ -58,6 +37,7 @@ class PublicBranch(ApiSchema):
     name: str
     timezone: str
     next_appointment: AwareDatetime
+    opening_hours: OpeningHours = Field(default_factory=list)
 
 
 class FavoriteInput(ApiSchema):
@@ -124,7 +104,8 @@ def install_discovery_routes(app: FastAPI) -> None:
             .lateral()
         )
         query = (
-            select(BusinessBranch.name, BusinessBranch.timezone, eligible_slots.c.starts_at)
+            select(BusinessBranch.name, BusinessBranch.timezone, eligible_slots.c.starts_at,
+                   BusinessBranch.opening_hours)
             .join(eligible_slots, true())
             .where(BusinessBranch.tenant_id == business_id, BusinessBranch.active)
             .order_by(BusinessBranch.name_key)
@@ -132,8 +113,9 @@ def install_discovery_routes(app: FastAPI) -> None:
         )
         if name is not None:
             query = query.where(BusinessBranch.name == name)
-        return [PublicBranch(name=label, timezone=zone, next_appointment=starts_at)
-                for label, zone, starts_at in db.execute(query)]
+        return [PublicBranch(name=label, timezone=zone, next_appointment=starts_at,
+                             opening_hours=[OpeningInterval.model_validate(entry) for entry in hours])
+                for label, zone, starts_at, hours in db.execute(query)]
 
     @app.post("/api/v1/businesses/profile", responses=SERVICE_ERRORS)
     def save_profile(payload: ProfileInput, user_id: Principal, db: Database,

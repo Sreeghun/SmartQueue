@@ -5,7 +5,7 @@ import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
 import { isBusinessId } from "../business/[businessId]/profile-data";
 
-import { weekdays, type OpeningInterval } from "./opening-hours";
+import { listedHoursValid, OpeningHoursFields, type OpeningInterval } from "./opening-hours";
 
 type Profile = {opening_hours?: OpeningInterval[]; id: string; name: string; description: string; locality: string; rating: number | null; rating_count: number };
 type Favorite = { id: string; name: string; category: string };
@@ -155,7 +155,7 @@ export function BusinessProfileStudio({tenant,session}:{tenant:Tenant;session:Se
       e.preventDefault();
       if(busy||!loaded)return;
       setMessage("");setError("");
-      if(hours.some(row=>!row.opens_at||!row.closes_at||row.opens_at>=row.closes_at)){
+      if(!listedHoursValid(hours)){
         setError("Each listed day needs an opening time before its closing time.");return;
       }
       setBusy(true);
@@ -175,17 +175,7 @@ export function BusinessProfileStudio({tenant,session}:{tenant:Tenant;session:Se
         <details>
           <summary>Listed opening hours</summary>
           <p>Use your business’s local time. These hours are for display only and don’t change bookings or staff schedules. Unlisted days aren’t shown.</p>
-          {weekdays.map((name,weekday)=>{
-            const row=hours.find(entry=>entry.weekday===weekday);
-            return <fieldset key={name} className="sq-form">
-              <legend>{name}</legend>
-              <label><input type="checkbox" aria-label={`List ${name} hours`} checked={!!row} onChange={e=>changeDay(weekday,e.target.checked?{weekday,opens_at:"",closes_at:""}:null)}/> List hours</label>
-              {row&&<>
-                <label>Opens<input type="time" aria-label={`${name} opens`} required value={row.opens_at} onChange={e=>changeDay(weekday,{...row,opens_at:e.target.value})}/></label>
-                <label>Closes<input type="time" aria-label={`${name} closes`} required value={row.closes_at} onChange={e=>changeDay(weekday,{...row,closes_at:e.target.value})}/></label>
-              </>}
-            </fieldset>;
-          })}
+          <OpeningHoursFields hours={hours} onChange={changeDay}/>
         </details>
       </fieldset>
       <button className="sq-primary" disabled={!loaded||busy}>Publish details</button>

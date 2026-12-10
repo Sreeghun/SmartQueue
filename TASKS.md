@@ -416,3 +416,6 @@ The customer can keep the existing finish-by instant, enter a new time in the re
 
 ### Mobile self-reschedule finish-by
 My Token now lets a customer keep, edit, or clear the finish-by preference when replacing an individual appointment. A custom deadline is entered in the replacement appointment's timezone and editing it resets prior risk acceptance. The app does not change a booking until confirmation succeeds. Physical Android/iOS acceptance is separate.
+
+### Listed public branch hours
+Business Workspace → Locations now supports publishing separate weekday hours for each active branch. An eligible branch profile shows only that branch's hours and timezone, never copied business hours. The setting does not change staff shifts, queue policy, or availability. Overnight intervals and mobile-specific presentation are separate.

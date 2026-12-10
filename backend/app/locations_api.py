@@ -13,6 +13,7 @@ from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from .models import BusinessBranch, BusinessResource
+from .opening_hours import OpeningHours
 from .schemas import ApiSchema
 from .staff_api import audit
 
@@ -48,6 +49,7 @@ class NewBranch(ApiSchema):
 
 
 class BranchView(NewBranch):
+    opening_hours: OpeningHours
     id: UUID
     active: bool
     version: int
@@ -82,6 +84,7 @@ class InventoryChange(ApiSchema):
 
 class ChangeBranch(InventoryChange):
     timezone: Timezone | None = None
+    opening_hours: OpeningHours | None = None
 
 
 class ChangeResource(InventoryChange):
@@ -169,7 +172,7 @@ def install_location_routes(app: FastAPI) -> None:
         key = payload.name.casefold()
         check_branch_name(db, tenant_id, key)
         row = BusinessBranch(id=uuid4(), tenant_id=tenant_id, name=payload.name, name_key=key,
-                             timezone=payload.timezone, active=True, version=1)
+                             timezone=payload.timezone, opening_hours=[], active=True, version=1)
         db.add(row)
         audit(db, tenant_id, user_id, "branch_created", row.id, {"version": 1})
         result = BranchView.model_validate(row)
@@ -199,6 +202,11 @@ def install_location_routes(app: FastAPI) -> None:
         if payload.active is not None and payload.active != row.active:
             row.active = payload.active
             changes.append("active")
+        if payload.opening_hours is not None:
+            hours = [entry.model_dump() for entry in payload.opening_hours]
+            if hours != row.opening_hours:
+                row.opening_hours = hours
+                changes.append("opening_hours")
         if changes:
             row.version += 1
             audit(db, tenant_id, user_id, "branch_updated", row.id, {"fields": changes, "version": row.version})

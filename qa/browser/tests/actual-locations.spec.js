@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 const backend='http://127.0.0.1:8188';
 const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 
-test('real owner creates branch inventory and archives resources before the branch',async({page,playwright})=>{
+test('real owner publishes branch hours and archives resources before the branch',async({page,playwright,browser},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   const demo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
   test.setTimeout(demo?120000:60000);
@@ -68,6 +68,35 @@ test('real owner creates branch inventory and archives resources before the bran
     const branch=(await branches()).items.find(item=>item.name==='East branch');
     expect(branch).toMatchObject({name:'East branch',timezone:'Asia/Kolkata',active:true,version:1});
 
+    const create=(path,data)=>call(path,'POST',{...scope,'Idempotency-Key':randomUUID()},data,201);
+    const service=await create('/services',{name:'Inventory QA service',duration_min:30,capacity:1});
+    const professional=await create('/schedule/professionals',{name:'Inventory QA staff',specialty:'Consultation'});
+    const future=new Date(Date.now()+2*86400000).toISOString().slice(0,10)+'T06:00:00Z';
+    await create('/schedule/slots',{branch_id:branch.id,service_id:service.id,professional_id:professional.id,
+      starts_at:future,allocation:'appointment',published:true});
+    await panel.getByText('Branch opening hours',{exact:true}).click();
+    const hourForm=panel.getByRole('form',{name:'Opening hours for East branch'});
+    await hourForm.getByRole('checkbox',{name:'List Tuesday hours'}).check();
+    await hourForm.getByLabel('Tuesday opens').fill('10:15');
+    await hourForm.getByLabel('Tuesday closes').fill('16:45');
+    await hourForm.getByRole('button',{name:'Save branch opening hours'}).click();
+    await expect(panel.getByText('Branch opening hours saved.',{exact:true})).toBeVisible();
+    const guest=await browser.newPage();
+    try{
+      await guest.route('**/api/v1/**',async route=>{
+        const url=new URL(route.request().url());
+        const response=await guest.request.get(backend+url.pathname+url.search,{headers:web});
+        await route.fulfill({status:response.status(),contentType:'application/json',body:await response.body()});
+      });
+      await guest.goto(new URL(page.url()).origin+'/business/'+tenant.id+'/branches/'+Buffer.from(branch.name).toString('hex'));
+      const hours=guest.getByRole('region',{name:'Branch opening hours'});
+      await expect(hours.getByText('Tuesday',{exact:true})).toBeVisible();
+      await expect(hours.getByText('10:15–16:45',{exact:true})).toBeVisible();
+      await expect(hours.getByText(/Asia\/Kolkata/)).toBeVisible();
+      await hours.scrollIntoViewIfNeeded();
+      await guest.screenshot({path:testInfo.outputPath('branch-public-hours.png'),animations:'disabled'});
+    }finally{await guest.close();}
+
     await panel.getByLabel('Branch for resources').selectOption(branch.id);
     const resourceForm=panel.getByRole('form',{name:'Create resource',exact:true});
     await resourceForm.getByLabel('Resource name').fill('Consultation room');
@@ -87,7 +116,7 @@ test('real owner creates branch inventory and archives resources before the bran
     expect(rejected.status()).toBe(409);
     expect(await rejected.json()).toMatchObject({code:'BRANCH_HAS_ACTIVE_RESOURCES'});
     await expect(panel.getByRole('alert')).toContainText("Archive this branch's active resources");
-    expect((await branches()).items.find(item=>item.id===branch.id)).toMatchObject({active:true,version:1});
+    expect((await branches()).items.find(item=>item.id===branch.id)).toMatchObject({active:true,version:2});
     if(demo)await new Promise(resolve=>setTimeout(resolve,6500));
 
     await panel.getByRole('button',{name:'Archive resource Consultation room',exact:true}).click();
@@ -96,7 +125,7 @@ test('real owner creates branch inventory and archives resources before the bran
     await archiveBranch.click();
     await expect(panel.getByRole('button',{name:'Reactivate branch East branch',exact:true})).toBeEnabled();
     await expect(panel.getByRole('button',{name:'Reactivate resource Consultation room',exact:true})).toBeDisabled();
-    expect((await branches()).items.find(item=>item.id===branch.id)).toMatchObject({active:false,version:2});
+    expect((await branches()).items.find(item=>item.id===branch.id)).toMatchObject({active:false,version:3});
     expect((await resources()).items.find(item=>item.id===resource.id)).toMatchObject({active:false,version:2});
     expect(await call('/schedule/reception-bookings','GET',scope)).toEqual(appointments);
     if(demo)await new Promise(resolve=>setTimeout(resolve,8500));

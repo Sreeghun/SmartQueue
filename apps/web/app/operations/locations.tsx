@@ -5,7 +5,9 @@ import type { FormEvent, ReactNode } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
 
-type Branch = {id: string; name: string; timezone: string; active: boolean; version: number};
+import {listedHoursValid, OpeningHoursFields, type OpeningInterval} from "../book/opening-hours";
+
+type Branch = {opening_hours?: OpeningInterval[]; id: string; name: string; timezone: string; active: boolean; version: number};
 type Resource = {id: string; branch_id: string; name: string; kind: string; active: boolean; version: number};
 type Page<T> = {items: T[]; next_cursor: string | null};
 type Props = {tenant: Tenant; session: Session; onExpired: () => void};
@@ -28,6 +30,27 @@ function InventoryForm({label, submitLabel, disabled, onSubmit, children}: {
     <fieldset disabled={disabled} className="sq-form">{children}
       <button className="sq-outline" type="submit">{submitLabel}</button>
     </fieldset>
+  </form>;
+}
+
+function BranchHoursForm({branch,disabled,save}:{branch:Branch;disabled:boolean;save:Save}){
+  const [hours,setHours]=useState<OpeningInterval[]>(branch.opening_hours??[]);
+  const [invalid,setInvalid]=useState(false);
+  return <form aria-label={"Opening hours for "+branch.name} className="sq-form" onSubmit={e=>{
+    e.preventDefault();
+    if(disabled)return;
+    if(!listedHoursValid(hours)){setInvalid(true);return;}
+    void save("/branches/"+encodeURIComponent(branch.id),"PATCH",
+      {expected_version:branch.version,opening_hours:hours},"Branch opening hours saved.");
+  }}>
+    <p>Use the branch’s local time ({branch.timezone}). These hours don’t change appointments or staff schedules.</p>
+    <fieldset disabled={disabled}>
+      <OpeningHoursFields hours={hours} onChange={(day,row)=>{
+        setInvalid(false);setHours(previous=>[...previous.filter(entry=>entry.weekday!==day),...(row?[row]:[])]);
+      }}/>
+      <button type="submit" className="sq-outline">Save branch opening hours</button>
+    </fieldset>
+    {invalid&&<p role="alert" className="sq-error">Each listed day needs an opening time before its closing time.</p>}
   </form>;
 }
 
@@ -56,6 +79,10 @@ function InventoryItem({item, branch, disabled, save}: {
           : <label>Resource type<input name="kind" defaultValue={item.kind} required maxLength={60}/></label>}
       </InventoryForm>
     </details>
+    {isBranch&&item.active&&<details>
+      <summary>Branch opening hours</summary>
+      <BranchHoursForm key={item.id+":"+item.version} branch={item} disabled={disabled} save={save}/>
+    </details>}
     <button type="button" className="sq-outline" disabled={disabled || activationDisabled}
       aria-label={(item.active ? "Archive " : "Reactivate ") + label + " " + item.name}
       onClick={() => void save(path, "PATCH", {expected_version: item.version, active: !item.active},

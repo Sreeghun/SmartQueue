@@ -492,3 +492,7 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 ### Mobile self-reschedule finish-by
 - 58 mobile unit tests, lint, typecheck and all Expo exports (Android, iOS and web) passed. Three final Chromium flows passed, including real PostgreSQL self-rescheduling from a Los Angeles browser for a business in India. Verification covered preserving the old booking on risk rejection, renewed consent after editing, exact persisted time and explicitly clearing the deadline. Group receipt and lost-response regressions also passed. Initial browser reruns corrected observation timing and scoped redundant modal text without weakening assertions on the request or database.
 - No API, schema, physical device or production changes.
+
+### Public branch opening hours
+- Nine focused PostgreSQL tests passed, including versioned publish/clear, stale and cross-tenant rejection, duplicate and null validation, separation from business hours, and booking availability unchanged. Migration 0063 upgrade/downgrade/upgrade, schema drift, Ruff and mypy checks passed.
+- 47 web unit tests, lint and production build passed. Seven Chromium scenarios passed, including owner publication, guest profile read and the existing archive guard. Only disposable test databases were migrated.

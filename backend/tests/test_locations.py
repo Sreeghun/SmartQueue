@@ -42,7 +42,7 @@ def test_inventory_roles_pagination_and_composite_tenant_scope(schedule_client: 
     assert c.post(BRANCHES, headers=owner, json={"name": "Bad\u0000name", "timezone": "UTC"}).status_code == 422
     first = _branch(c, owner, "   Main Branch   ")
     second = _branch(c, manager, "East branch")
-    assert set(first) == {"id", "name", "timezone", "active", "version"}
+    assert set(first) == {"id", "name", "timezone", "active", "version", "opening_hours"}
     assert first["name"] == "Main Branch" and first["active"] and first["version"] == 1
     duplicate = c.post(BRANCHES, headers=owner, json={"name": "ｍＡＩＮ  ＢＲＡＮＣＨ".replace("  ", " "), "timezone": "UTC"})
     assert duplicate.status_code == 409 and duplicate.json()["code"] == "LOCATION_NAME_CONFLICT"

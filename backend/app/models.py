@@ -122,12 +122,14 @@ class BusinessBranch(CreatedAt, Base):
         CheckConstraint("length(trim(name)) > 0 AND length(trim(name_key)) > 0 AND length(trim(timezone)) > 0",
                         name="ck_business_branch_values"),
         CheckConstraint("version > 0", name="ck_business_branch_version"),
+        CheckConstraint("jsonb_typeof(opening_hours) = 'array'", name="ck_business_branch_hours_array"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
     name: Mapped[str] = mapped_column(String(120))
     name_key: Mapped[str] = mapped_column(String(360))
     timezone: Mapped[str] = mapped_column(String(128))
+    opening_hours: Mapped[list[dict[str, object]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     active: Mapped[bool] = mapped_column(server_default="true")
     version: Mapped[int] = mapped_column(server_default="1")
 

@@ -200,7 +200,7 @@ function ProfessionalAvailability({business,professionalId,path}:{business:Profi
   </>;
 }
 
-type PublicBranch={name:string;timezone:string;next_appointment:string};
+type PublicBranch={opening_hours?:OpeningInterval[];name:string;timezone:string;next_appointment:string};
 
 function BranchDirectory({businessId}:{businessId:string}){
   const {result,retry}=usePublicData<PublicBranch[]>(branchesPath(businessId),true);
@@ -259,6 +259,7 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
     <p><strong>Branch timezone:</strong> {branch.timezone}</p>
     <p><strong>Next published appointment: </strong><time dateTime={branch.next_appointment}>{formatTime(branch.next_appointment,branch.timezone)}</time></p>
     <p className={styles.muted}>Availability can change. No street address or directions have been verified for this branch.</p>
+    <OpeningHours hours={branch.opening_hours} timezone={branch.timezone} branch/>
     <BranchAppointments business={business} branch={branch}/>
   </section>;
 }

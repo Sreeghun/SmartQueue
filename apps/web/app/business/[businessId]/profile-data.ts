@@ -87,7 +87,7 @@ export function professionalComparison<T extends ProfessionalSlot & {service:str
   });
 }
 export type BranchAvailability={name:string;timezone:string;next_appointment:string};
-export function visibleBranches(branches:BranchAvailability[],now:number):BranchAvailability[]{
+export function visibleBranches<T extends BranchAvailability>(branches:T[],now:number):T[]{
   return branches.filter(b=>typeof b.name==="string"&&branchNameForRef(branchRef(b.name))===b.name&&Date.parse(b.next_appointment)>now&&validZone(b.timezone))
     .filter((b,i,all)=>all.findIndex(other=>other.name===b.name)===i)
     .sort((a,b)=>Date.parse(a.next_appointment)-Date.parse(b.next_appointment)||a.name.localeCompare(b.name));

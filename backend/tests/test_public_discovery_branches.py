@@ -60,11 +60,29 @@ def test_public_branches_are_tenant_scoped_and_require_active_published_capacity
     assert visible.status_code == 200, visible.text
     rows = visible.json()
     assert len(rows) == 1
-    assert set(rows[0]) == {"name", "timezone", "next_appointment"}
+    assert set(rows[0]) == {"name", "timezone", "next_appointment", "opening_hours"}
+    assert rows[0]["opening_hours"] == []
     assert rows[0]["name"] == "Centre & North" and rows[0]["timezone"] == "Asia/Kolkata"
     assert client.get(path, params={"name": "Centre & North"}).json() == rows
     assert client.get(path, params={"name": "Other business"}).json() == []
     assert [item["name"] for item in client.get(other_path).json()] == ["Other business"]
+
+    patch = f"{BRANCHES}/{active}"
+    hours = [{"weekday": 1, "opens_at": "10:00", "closes_at": "17:00"}]
+    assert client.patch(patch, headers=other_owner, json={"expected_version": 1, "opening_hours": hours}).status_code == 404
+    assert client.patch(patch, headers=owner, json={"expected_version": 1, "opening_hours": hours * 2}).status_code == 422
+    assert client.patch(patch, headers=owner, json={"expected_version": 1, "opening_hours": None}).status_code == 422
+    saved = client.patch(patch, headers=owner, json={"expected_version": 1, "opening_hours": hours})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["version"] == 2 and saved.json()["opening_hours"] == hours
+    assert client.patch(patch, headers=owner, json={"expected_version": 1, "opening_hours": []}).status_code == 409
+    public = client.get(path).json()
+    assert public == [rows[0] | {"opening_hours": hours}]
+    assert client.get(other_path).json()[0]["opening_hours"] == []
+    assert client.get(path.replace("/branches", "/profile")).json()["opening_hours"] == []
+    cleared = client.patch(patch, headers=owner, json={"expected_version": 2, "opening_hours": []})
+    assert cleared.status_code == 200 and cleared.json()["version"] == 3
+    assert client.get(path).json() == rows
 
     customer = login(client)
     confirmed = client.post("/api/v1/schedule/bookings", headers=customer | {"Idempotency-Key": str(uuid4())},

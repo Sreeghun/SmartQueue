@@ -105,3 +105,34 @@
   .wf-editorial-object:hover .wf-editorial-rings,.wf-editorial-booking #discover .sq-result:hover,
   .wf-editorial-booking .sq-primary:hover:not(:disabled){transform:none}
 }
+
+/* Native date and search controls must not set the outer grid's minimum width. */
+.wf-editorial-booking #discover .wf-editorial-search-panel {grid-template-columns:minmax(0,1fr)}
+
+/* Explore only: clip the depth to the decorative image; keep layout and hitboxes still. */
+.wf-editorial-booking #discover .sq-results > .wf-business,
+.wf-editorial-booking #discover .sq-results > .wf-business:hover {
+  transform: none;
+}
+.wf-editorial-booking #discover .sq-results > .wf-business {transition:none}
+.wf-editorial-booking #discover .wf-business .sq-result-body > .sq-primary:hover:not(:disabled),
+.wf-editorial-booking #discover .wf-business .sq-result-body > .sq-primary:active:not(:disabled) {transform:none}
+.wf-editorial-booking #discover .sq-results > .wf-business > .wf-editorial-art > img,
+.wf-editorial-booking #discover .sq-results > .wf-business:hover > .wf-editorial-art > img {
+  transform: none;
+}
+.wf-editorial-booking #discover .sq-results > .wf-business > .wf-editorial-art > img {transition:none}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .wf-editorial-booking #discover .sq-results > .wf-business {
+    transition: box-shadow .22s ease;
+  }
+  .wf-editorial-booking #discover .sq-results > .wf-business > .wf-editorial-art > img {
+    transition: transform .22s cubic-bezier(.2,.75,.25,1);
+  }
+  .wf-editorial-booking #discover .sq-results > .wf-business:hover {
+    box-shadow: 0 12px 29px color-mix(in srgb, var(--sq-accent) 13%, #120b2233);
+  }
+  .wf-editorial-booking #discover .sq-results > .wf-business:hover > .wf-editorial-art > img {
+    transform: perspective(850px) rotateX(3deg) rotateY(-4deg) scale(1.065);
+  }
+}

@@ -7,6 +7,7 @@ import {PlatformAdminInsights,type PlatformAdminOverview} from "../../components
 import {ApiFailure,request} from "../../lib/schedule-api";
 import {useSession} from "../session-provider";
 import styles from "./workspace.module.css";
+import {BusinessDirectory} from "./business-directory";
 
 type View={phase:"loading"|"denied"|"unsupported"|"unavailable"}|{phase:"ready";data:PlatformAdminOverview};
 const endpoint="/platform/admin/overview";
@@ -118,5 +119,6 @@ function Overview({sessionRef,onExpired}:{sessionRef:string;onExpired:(reference
       {view.phase==="ready"&&view.data.registeredBusinesses===0&&<p role="status">No businesses are registered.</p>}
     </div>
     {view.phase==="ready"&&<PlatformAdminInsights overview={view.data}/>}
+    <BusinessDirectory sessionRef={sessionRef} onExpired={onExpired}/>
   </>;
 }

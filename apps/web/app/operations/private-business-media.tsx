@@ -22,6 +22,22 @@ const actions={approve:"Approve privately",reject:"Reject photo",revoke:"Revoke 
 const confirmations={approve:"Record private approval of this verified preview? This does not publish the photo.",reject:"Reject this photo? Its private preview will no longer be available.",revoke:"Revoke this approval? Its private preview will no longer be available."};
 
 
+const decisionStatus={approve:"approved",reject:"rejected",revoke:"revoked"} as const;
+
+function readReview(value:unknown,id:string):Review|null{
+  if(!value||typeof value!=="object")return null;
+  const {id:returnedId,processing,review,revision,reviewed_at:at}=value as Record<string,unknown>;
+  if(returnedId!==id||(processing!=="queued"&&processing!=="processing"&&processing!=="ready"&&
+    processing!=="rejected"&&processing!=="failed"))return null;
+  if(review==="pending")return revision===0&&at===null?{id,processing,review,revision,reviewed_at:null}:null;
+  if(!((review==="approved"||review==="rejected")&&revision===1||review==="revoked"&&revision===2)||
+    typeof at!=="string"||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(at)||
+    !Number.isFinite(Date.parse(at)))return null;
+  const day=at.slice(0,10);
+  if(new Date(day).toISOString().slice(0,10)!==day)return null;
+  return {id,processing,review,revision,reviewed_at:at};
+}
+
 function canWithdraw(){
   if(process.env.NODE_ENV!=="development"||process.env.NEXT_PUBLIC_SMARTQUEUE_ENABLE_TEST_MEDIA_WITHDRAWAL!=="true"||
     typeof window==="undefined")return false;
@@ -209,15 +225,18 @@ function PhotoReview({id,onClose,onChecked,onRevoked,...props}:WorkingProps&{id:
   useEffect(()=>()=>{actionRef.current?.abort();if(previewRef.current)URL.revokeObjectURL(previewRef.current.url);},[]);
   useEffect(()=>{
     const ctrl=new AbortController();
-    void request<Review>(apiBase,root+"/review",{tenant,sessionRef,signal:ctrl.signal}).then(row=>{
-      if(!ctrl.signal.aborted){setReview(row);onChecked(row);}
+    void request<unknown>(apiBase,root+"/review",{tenant,sessionRef,signal:ctrl.signal}).then(value=>{
+      if(ctrl.signal.aborted)return;
+      const row=readReview(value,id);
+      if(!row)throw new Error("Invalid private review receipt");
+      setReview(row);onChecked(row);
     }).catch(e=>{
       if(ctrl.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401){expire();return;}
       setError(e instanceof ApiFailure&&e.status===404?"Private photo review is disabled or this photo is unavailable.":failure(e,"Could not load scan status."));
     });
     return()=>ctrl.abort();
-  },[tenant,sessionRef,root,reload,onChecked]);
+  },[tenant,sessionRef,id,root,reload,onChecked]);
 
   function discard(){
     if(previewRef.current)URL.revokeObjectURL(previewRef.current.url);
@@ -252,10 +271,13 @@ function PhotoReview({id,onClose,onChecked,onRevoked,...props}:WorkingProps&{id:
     const ctrl=new AbortController();
     actionRef.current=ctrl;setBusy(true);setNote("");setError("");
     try{
-      const row=await request<Review>(apiBase,root+"/review",{tenant,sessionRef,signal:ctrl.signal,method:"POST",body:{
+      const value=await request<unknown>(apiBase,root+"/review",{tenant,sessionRef,signal:ctrl.signal,method:"POST",body:{
         decision:confirm,expected_revision:review.revision,...(confirm==="approve"&&previewRef.current?{preview_token:previewRef.current.token}:{}),
       }});
       if(ctrl.signal.aborted)return;
+      const row=readReview(value,id);
+      if(!row||row.review!==decisionStatus[confirm]||row.revision!==review.revision+1||
+        (confirm!=="revoke"&&row.processing!=="ready"))throw new Error("Unconfirmed private review decision");
       discard();setReview(row);onChecked(row);if(confirm==="revoke")onRevoked();setNote(labels[row.review]+". This review does not publish the photo.");
     }catch(e){
       if(ctrl.signal.aborted)return;

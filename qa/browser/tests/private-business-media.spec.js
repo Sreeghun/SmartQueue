@@ -49,7 +49,7 @@ async function fixtures(page, {unsafePreview=false}={}){
         revision++;
         review=data.decision==='approve'?'approved':'revoked';
       }
-      return route.fulfill({json:{id,processing:'ready',review,revision,reviewed_at:null}});
+      return route.fulfill({json:{id,processing:'ready',review,revision,reviewed_at:revision===0?null:"2026-12-08T10:01:00Z"}});
     }
     return route.fulfill({status:404,json:{message:'Not part of fixture'}});
   });

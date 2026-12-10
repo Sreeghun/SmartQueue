@@ -4,9 +4,26 @@ import type {Dependent, Slot} from "../../../packages/schedule-client/index.ts";
 const endpoint="/account/dependents";
 
 export async function listDependents(base:string,token:string,signal?:AbortSignal){
-  const result=await request<{items:Dependent[]}>(base,endpoint,{token,signal});
-  if(!Array.isArray(result?.items))throw new Error("Could not load dependent profiles.");
-  return result.items;
+  return readDependentProfiles(await request<unknown>(base,endpoint,{token,signal}));
+}
+
+export function readDependentProfiles(result:unknown):Dependent[]{
+  if(result===null||typeof result!=="object"||!("items" in result)||!Array.isArray(result.items)||result.items.length>10){
+    throw new Error("Could not load dependent profiles.");
+  }
+  const seen=new Set<string>();
+  const profiles:Dependent[]=[];
+  for(const row of result.items){
+    const id:unknown=row?.id, name:unknown=row?.name;
+    if(typeof id!=="string"||!/^[a-zA-Z0-9_-]{1,128}$/.test(id)||seen.has(id)
+      ||typeof name!=="string"||!name.trim()||Array.from(name).length>80
+      ||Array.from(name).some(char=>{const n=char.charCodeAt(0);return n<32||n===127||n===8232||n===8233;})){
+      throw new Error("Could not load dependent profiles.");
+    }
+    seen.add(id);
+    profiles.push({id,name});
+  }
+  return profiles;
 }
 
 export function createDependent(base:string,token:string,name:string,signal?:AbortSignal){

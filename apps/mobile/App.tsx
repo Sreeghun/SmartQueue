@@ -691,10 +691,11 @@ function ProfileDependents({token}:{token:string}){
   const [archiving,setArchiving]=useState("");
   const [message,setMessage]=useState("");
   const [busy,setBusy]=useState(false);
+  const [retryFocused,setRetryFocused]=useState(false);
   const write=useRef<AbortController|null>(null);
   useEffect(()=>()=>write.current?.abort(),[]);
   async function update(id?:string){
-    if(write.current||!profiles||(!id&&(!authority||!name.trim())))return;
+    if(write.current||!profiles||(id?!profiles.some(profile=>profile.id===id):!authority||!name.trim()))return;
     const controller=new AbortController();
     write.current=controller;setBusy(true);setMessage("");
     try{
@@ -708,8 +709,8 @@ function ProfileDependents({token}:{token:string}){
       if(controller.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401){a.expire(token);return;}
       if(!(e instanceof ApiFailure)||e.status>=500||e.status===408){
-        setArchiving("");
-        setMessage("The change was not confirmed. Check the profile list before retrying.");
+        setArchiving("");setName("");setAuthority(false);
+        setMessage("The change was not confirmed. Check the profile list before making it again.");
         await load();
       }else setMessage(errorText(e));
     }finally{
@@ -721,8 +722,15 @@ function ProfileDependents({token}:{token:string}){
     <Copy size={22} weight="700">Dependent profiles</Copy>
     <Copy muted>Add someone you have permission to book for. Use a name only, without contact or medical information.</Copy>
     {!!message&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{message}</Text>}
-    {error?<><Copy muted>{error}</Copy><Button secondary disabled={busy} onPress={()=>void load()}>Retry profiles</Button></>:
-      !profiles?<Copy muted>Loading dependent profiles.</Copy>:<>
+    {!!error&&<Text accessibilityRole="alert" style={{color:colors.text}}>Dependent profiles are unavailable.</Text>}
+    {!error&&!profiles&&<Copy muted>Loading dependent profiles.</Copy>}
+    {(!!error||retryFocused)&&<Pressable accessibilityRole="button" aria-busy={!error&&!profiles}
+      onFocus={()=>setRetryFocused(true)} onBlur={()=>setRetryFocused(false)}
+      onPress={()=>{if(!busy&&(error||profiles))void load();}}
+      style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>
+      <Copy weight="700">Retry profiles</Copy>
+    </Pressable>}
+    {profiles&&<>
       {!profiles.length&&<Copy muted>No active dependent profiles.</Copy>}
       {profiles.map(profile=><View key={profile.id} style={styles.stack}>
         <Copy weight="700">{profile.name}</Copy>
@@ -731,7 +739,7 @@ function ProfileDependents({token}:{token:string}){
           <Button disabled={busy} onPress={()=>void update(profile.id)}>Confirm archive</Button></>:
           <Button secondary disabled={busy} onPress={()=>setArchiving(profile.id)}>Archive {profile.name}</Button>}
       </View>)}
-      <Field label="Dependent name" value={name} onChange={setName} maxLength={80}/>
+      <Field label="Dependent name" value={name} onChange={value=>{if(!busy)setName(value);}} maxLength={80}/>
       <Pressable accessibilityRole="checkbox" accessibilityLabel="I confirm I have permission to book appointments for this person." accessibilityState={{checked:authority,disabled:busy}} disabled={busy}
         onPress={()=>setAuthority(value=>!value)} style={[styles.button,{borderColor:authority?colors.primary:colors.border}]}>
         <Copy>{authority?"✓ ":""}I confirm I have permission to book appointments for this person.</Copy>

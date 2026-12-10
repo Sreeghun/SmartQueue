@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {archiveDependent, appointmentInput, appointmentRiskReview, createDependent, listDependents} from "../lib/dependents-api.ts";
+import {archiveDependent, appointmentInput, appointmentRiskReview, createDependent, listDependents, readDependentProfiles} from "../lib/dependents-api.ts";
 
 test("booking payload defaults to self and includes a dependent only when selected",()=>{
   const self={slot_id:"slot",deadline:null,accept_risk:false};
@@ -48,4 +48,15 @@ test("deadline risk review is specific to the attendee, deadline and displayed e
   assert.notEqual(appointmentRiskReview(original,"2026-12-08T14:06:00+05:30","customer"),review);
   assert.equal(appointmentRiskReview(original,"2026-12-08T14:15:00+05:30","customer"),null);
   assert.equal(appointmentRiskReview({...original,available:false},deadline,"customer"),null);
+});
+
+test("dependent profiles only authorize complete bounded readable snapshots",()=>{
+  const valid={id:"sample-one",name:"సింథటిక్"};
+  assert.deepEqual(readDependentProfiles({items:[]}),[]);
+  assert.deepEqual(readDependentProfiles({items:[{...valid,private_note:"ignored"}]}),[valid]);
+  for(const payload of [null,[],{}, {items:[null]}, {items:[valid,valid]},
+    {items:[{id:"different",name:{}}]}, {items:[{id:"with/slash",name:"Example"}]},
+    {items:[{...valid,name:"line\nbreak"}]}, {items:Array.from({length:11},(_,n)=>({...valid,id:"id-"+n}))}]){
+    assert.throws(()=>readDependentProfiles(payload),/Could not load dependent profiles/);
+  }
 });

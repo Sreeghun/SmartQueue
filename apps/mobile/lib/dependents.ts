@@ -2,24 +2,34 @@ import {useCallback,useEffect,useRef,useState} from "react";
 import type {Dependent} from "../../../packages/schedule-client/index";
 import {listDependents} from "./dependents-api";
 
+type Read = {scope:string; profiles:Dependent[]|null; error:string};
 export function useDependents(base:string,token?:string){
-  const [data,setData]=useState<{token:string;profiles:Dependent[]|null;error:string}|null>(null);
-  const read=useRef<AbortController|null>(null);
+  const scope=JSON.stringify([base,token]);
+  const [data,setData]=useState<Read|null>(null);
+  const read=useRef<{scope:string;controller:AbortController}|null>(null);
   const load=useCallback(async()=>{
-    if(!base||!token)return;
-    read.current?.abort();
+    if(!base||!token||read.current?.scope===scope)return;
+    read.current?.controller.abort();
     const controller=new AbortController();
-    read.current=controller;
+    read.current={scope,controller};
+    setData({scope,profiles:null,error:""});
     try{
       const profiles=await listDependents(base,token,controller.signal);
-      if(!controller.signal.aborted)setData({token,profiles,error:""});
+      if(!controller.signal.aborted)setData({scope,profiles,error:""});
     }catch(e){
-      if(!controller.signal.aborted)setData({token,profiles:null,error:e instanceof Error?e.message:"Could not load dependent profiles."});
-    }finally{if(read.current===controller)read.current=null;}
-  },[base,token]);
+      if(!controller.signal.aborted)setData({scope,profiles:null,error:e instanceof Error?e.message:"Could not load dependent profiles."});
+    }finally{if(read.current?.controller===controller)read.current=null;}
+  },[base,token,scope]);
   useEffect(()=>{
     const timeout=setTimeout(()=>void load(),0);
-    return()=>{clearTimeout(timeout);read.current?.abort();};
-  },[load]);
-  return {profiles:token&&data?.token===token?data.profiles:null,error:token&&data?.token===token?data.error:"",load};
+    return()=>{
+      clearTimeout(timeout);
+      if(read.current?.scope===scope){
+        read.current.controller.abort();
+        read.current=null;
+      }
+    };
+  },[load,scope]);
+  const current=token&&data?.scope===scope?data:null;
+  return {profiles:current?.profiles??null,error:current?.error??"",load};
 }

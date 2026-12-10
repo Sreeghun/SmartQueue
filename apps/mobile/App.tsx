@@ -11,7 +11,7 @@ import { sessionVault } from "./lib/native-session";
 import { nativeSessionStorage } from "./lib/native-session-storage";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { AccessibilityInfo, AppState, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from "react-native";
+import { AccessibilityInfo, AppState, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import {readMobileCatalog,readSavedBusiness,unreadableAvailability} from "./lib/availability-response";
 import {orderDiscovery,type DiscoveryOrder} from "./lib/discovery-order";
@@ -759,6 +759,8 @@ function Profile(){const a=useApp();const focused=useIsFocused();const token=a.s
 function NavIcon({name,color}:{name:keyof AppTabs;color:string}){const circle={width:16,height:16,borderColor:color,borderWidth:2,borderRadius:8};if(name==="Explore")return <View style={{width:25,height:24,alignItems:"center",justifyContent:"center"}}><View style={circle}/><View style={{position:"absolute",bottom:1,right:2,width:8,height:2,backgroundColor:color,transform:[{rotate:"45deg"}]}}/></View>;if(name==="Home")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center"}}><View style={{width:14,height:14,borderLeftWidth:2,borderTopWidth:2,borderColor:color,transform:[{rotate:"45deg"}],position:"absolute",top:3}}/><View style={{width:16,height:11,borderWidth:2,borderTopWidth:0,borderColor:color,position:"absolute",bottom:2}}/></View>;if(name==="Profile")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center",gap:2}}><View style={{...circle,width:9,height:9}}/><View style={{width:17,height:9,borderWidth:2,borderColor:color,borderTopLeftRadius:10,borderTopRightRadius:10}}/></View>;if(name==="Notifications")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center",gap:2}}><View style={{width:15,height:14,borderWidth:2,borderColor:color,borderTopLeftRadius:9,borderTopRightRadius:9}}/><View style={{width:5,height:3,borderRadius:2,backgroundColor:color}}/></View>;return <View style={{width:20,height:14,borderWidth:2,borderColor:color,borderRadius:3,justifyContent:"center",alignItems:"center"}}><View style={{width:2,height:8,backgroundColor:color}}/></View>}
 function AppNavigator({isDark}:{isDark:boolean}){
   const {bottom}=useSafeAreaInsets();
+  const {fontScale}=useWindowDimensions();
+  const scaledHeight=Platform.OS==="web"?60:Math.max(60,34+Math.ceil(16*fontScale*(fontScale>1.7?3:1)));
   const palette=isDark?dark:light;
   const baseTheme=isDark?DarkTheme:DefaultTheme;
   const theme={...baseTheme,colors:{...baseTheme.colors,background:palette.background,border:palette.border,
@@ -769,19 +771,23 @@ function AppNavigator({isDark}:{isDark:boolean}){
       headerShown:false,
       animation:"none",
       tabBarLabelPosition:"below-icon",
-      tabBarStyle:{height:60+bottom,paddingTop:2,paddingBottom:bottom+2,backgroundColor:palette.surface,
+      tabBarStyle:{height:scaledHeight+bottom,paddingTop:2,paddingBottom:bottom+2,backgroundColor:palette.surface,
         borderTopWidth:1,borderTopColor:palette.border,borderTopLeftRadius:22,borderTopRightRadius:22,elevation:8},
       tabBarActiveBackgroundColor:isDark?"#221a38":"#efe9fb",
       tabBarItemStyle:{flex:route.name==="My Token"?1.2:1,borderRadius:15},
       tabBarInactiveTintColor:palette.muted,
-      tabBarLabelStyle:{fontSize:12,lineHeight:16,fontWeight:"600"},
+      tabBarAccessibilityLabel:route.name,
+      tabBarLabel:({color})=><Text dataSet={{wfTabLabel:""}}
+        style={{color,fontWeight:"600",textAlign:"center",maxWidth:"100%",
+          ...Platform.select({web:{},default:{fontSize:12}})}}>
+        {route.name==="Notifications"?"Updates":route.name}
+      </Text>,
       tabBarIcon:({color})=><NavIcon name={route.name} color={color}/>,
     })}>
       <Tab.Screen name="Home" component={Home}/>
       <Tab.Screen name="Explore" component={Explore}/>
       <Tab.Screen name="My Token" component={MyToken}/>
-      <Tab.Screen name="Notifications" component={Notifications}
-        options={{tabBarLabel:"Updates",tabBarAccessibilityLabel:"Notifications"}}/>
+      <Tab.Screen name="Notifications" component={Notifications}/>
       <Tab.Screen name="Profile" component={Profile}/>
     </Tab.Navigator>
   </NavigationContainer><BrandIntro/></Store></>;

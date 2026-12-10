@@ -1,3 +1,31 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Text zoom can grow the labelled task bar without obscuring the current screen. */
+[role="tab"] [data-wf-tab-label] {
+  font-size: .75rem;
+  line-height: 1.25;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+div:has(> [role="tablist"] [data-wf-tab-label]) {
+  container-type: inline-size;
+  height: auto;
+  min-height: calc(35px + 1rem);
+}
+[role="tablist"]:has([data-wf-tab-label]) > div { min-width: 0; }
+[role="tablist"] [role="tab"]:has([data-wf-tab-label]) {
+  min-height: 44px;
+  padding-inline: 3px;
+}
+@container (max-width: 19rem) {
+  [role="tablist"]:has([data-wf-tab-label]) {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  [role="tablist"]:has([data-wf-tab-label]) > div { grid-column: span 2; }
+  [role="tablist"]:has([data-wf-tab-label]) > div:nth-child(n+4) { grid-column: span 3; }
+}

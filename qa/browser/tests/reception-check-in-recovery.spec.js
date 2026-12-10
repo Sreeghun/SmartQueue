@@ -5,9 +5,9 @@ for(const width of [320,390]){
     await page.setViewportSize({width,height:760});
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.addInitScript(()=>{
-      let paths=0;
+      window.denyFixtureCamera=false;
       Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:()=>{
-        if(++paths===1)return new Promise(()=>{});
+        if(!window.denyFixtureCamera)return new Promise(()=>{});
         return Promise.reject(new DOMException('Synthetic denial','NotAllowedError'));
       }}});
     });
@@ -52,6 +52,7 @@ for(const width of [320,390]){
     await expect(panel.getByRole('button',{name:'Close camera'})).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(open).toBeFocused();
+    await page.evaluate(()=>{window.denyFixtureCamera=true;});
     await page.keyboard.press('Enter');
     await expect(panel.getByRole('status')).toContainText('Camera permission was denied.');
     await expect(codeField).toBeFocused();

@@ -82,8 +82,8 @@ for(const [width,height,zoom] of [[320,710,200],[390,844,175],[768,740,200],[128
     expect(await hitControl(close)).toBe(true);
     expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     expect(await dialog.locator("section").evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
-    // This leaf must add no overflow beyond the inert /book background.
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(Math.max(width,backgroundWidth));
+    expect(backgroundWidth).toBeLessThanOrEqual(width);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if(width===320)await page.screenshot({path:info.outputPath("winterfell-reschedule-close-200.png"),animations:"disabled",style:"nextjs-portal{display:none}"});
     await close.click();
     await expect(dialog).toHaveCount(0);

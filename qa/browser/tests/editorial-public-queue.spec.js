@@ -26,3 +26,15 @@ test('public queue screens keep the design legible and avoid motion when request
     await page.screenshot({path:info.outputPath('winterfell-'+route+'.png'),animations:'disabled'});
   }
 });
+
+test('production uses the editorial fallback without exposing test reviewer screens',async({page})=>{
+  await page.setViewportSize({width:320,height:740});
+  for(const route of ['/nowhere-winterfell','/platform-verification','/platform-professional-verification','/platform-rating-moderation']){
+    const response=await page.goto(route);
+    expect(response.status()).toBe(404);
+    const heading=page.getByRole('heading',{name:'Page not found'});
+    await expect(heading).toHaveCSS('font-family',/Georgia/);
+    await expect(page.getByRole('link',{name:'Return to customer view'})).toHaveAttribute('href','/book');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  }
+});

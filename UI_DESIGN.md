@@ -91,3 +91,10 @@ An individual visit cancellation opens a review in its card with the service, re
 ### Customer discovery motion and visual hierarchy
 
 Use the shared black/violet identity with restrained champagne details, editorial serif headings, and one obvious primary action. On booking web, the copy settles in once and the decorative appointment mark lifts once (550–720 ms). Mobile Home and Explore reveal the masthead with a 6 px rise (240 ms). No looping masthead motion or delayed controls. Respect reduced motion in both themes; touch and keyboard access must not depend on hover. This pass covers customer discovery, not all booking or staff screens.
+
+### Product-wide editorial finish
+
+- Customer site and app: editorial headings, ink-violet surfaces, restrained champagne accents, one primary action at a time. Use plain, task-oriented copy for appointments, updates and account access. Booking and QR steps should never wait on animation.
+- Business tools and reviewer views: keep current workspace or decision prominent. Keep status labels, keyboard focus, safe confirmation and account/tenant boundaries intact; color is supplementary. No animation on changing counts or on review evidence.
+- Service floor: a fixed high-contrast dark presentation supports kiosk, waiting-room display and walk-in ticket status. Use room-readable tabular numbers, prominent touch targets, existing translations and token-only public information. Kiosk/status panels receive a short entrance only; live queue changes do not restart decorative motion.
+- Every feature's new screens and states should follow this direction; future Phase 2/3 routes, all device sizes, and a full visual/accessibility audit are not signed off by this pass.

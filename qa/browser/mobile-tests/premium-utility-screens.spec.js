@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("premium mobile utilities remain reachable and readable in reduced motion", async ({ page }) => {
+test("premium mobile utilities remain reachable and readable in reduced motion", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.route("**/api/v1/**", route => route.fulfill({ json: [] }));
@@ -17,5 +17,6 @@ test("premium mobile utilities remain reachable and readable in reduced motion",
     await expect(heading).toHaveCSS("font-family", /Georgia/);
     await expect(page.getByText(detail, { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    if (tab === "My Token") await page.screenshot({path:info.outputPath("winterfell-app-appointments.png"),animations:"disabled"});
   }
 });

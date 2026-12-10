@@ -1,6 +1,7 @@
 import {expect,test} from '@playwright/test';
 
-test('mobile customer explicitly opens and hides an advance check-in QR',async({page})=>{
+test('mobile customer explicitly opens and hides an advance check-in QR',async({page},info)=>{
+  await page.emulateMedia({colorScheme:'dark'});
   const now=Date.now();
   const visit=new Date(now+2*86400000);
   visit.setUTCHours(8,0,0,0);
@@ -46,6 +47,7 @@ test('mobile customer explicitly opens and hides an advance check-in QR',async({
   const advance=page.getByRole('button',{name:'Get QR for appointment day',exact:true});
   await expect(advance).toBeVisible();
   expect(writes).toEqual([]);
+  await page.screenshot({path:info.outputPath('winterfell-app-sample-appointment.png'),animations:'disabled'});
   await advance.click();
   await expect(page.getByLabel('Appointment check-in QR code')).toBeVisible();
   await expect(page.getByText(/Show this one-time code at reception on your appointment day/)).toBeVisible();

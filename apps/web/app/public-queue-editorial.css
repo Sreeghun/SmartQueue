@@ -1,5 +1,5 @@
 /* Public service-floor views: shared identity, high contrast, no session-state animation. */
-.wf-public-queue:is(.wf-kiosk,.wf-display,.wf-ticket-status) {
+.wf-public-queue:is(.wf-kiosk,.wf-display,.wf-ticket-status,.wf-missing-page) {
   --wf-floor-ink: #f8f2fd;
   --wf-floor-muted: #d5cce0;
   --wf-floor-metal: #e2c9a3;
@@ -62,3 +62,7 @@
   .wf-public-queue :is(a,button):focus-visible {outline-color:Highlight}
   .wf-public-queue .sq-outline[aria-pressed="true"] {border-width:2px;border-color:Highlight}
 }
+
+.wf-missing-page .wf-auth-gate-card{background:var(--wf-floor-panel);border-color:var(--wf-floor-border);border-radius:24px}
+.wf-missing-page .wf-floor-brand{justify-content:flex-start}
+.wf-missing-page .wf-auth-gate-card p:not(.wf-floor-brand){color:var(--wf-floor-muted)}

@@ -285,3 +285,7 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 
 - Premium customer discovery: booking web and mobile Home/Explore have a consistent new visual hierarchy and a single reduced-motion-aware reveal. Booking rules and access controls are unchanged. Native-device appearance remains unverified.
 - Staff waitlist: closed offers and direct replacement status are now readable after reload, scoped to the selected business. Includes no recipient details and performs no booking writes.
+
+### Product-wide premium design pass
+
+Visual refinements cover web discovery, public business/professional/branch profiles, account, Operations, Queue Command, kiosk, waiting room, ticket status, and shared test-only reviewer presentation. Mobile Home, Explore, My Token, Updates, Profile and the appointment picker share the same look. No access or workflow changes. New routes, release accessibility audit and physical devices remain separate.

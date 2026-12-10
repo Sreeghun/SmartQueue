@@ -16,26 +16,31 @@ class OpeningInterval(ApiSchema):
 
     @model_validator(mode="after")
     def check_order(self) -> "OpeningInterval":
-        if self.opens_at >= self.closes_at:
-            raise ValueError("Opening time must be before closing time on the same day.")
+        if self.opens_at == self.closes_at:
+            raise ValueError("Opening and closing times must differ.")
         return self
 
 
 
+def clock_minutes(value: str) -> int:
+    return int(value[:2]) * 60 + int(value[3:])
+
+
 def sort_opening_hours(hours: list[OpeningInterval]) -> list[OpeningInterval]:
     ordered = sorted(hours, key=lambda entry: (entry.weekday, entry.opens_at))
-    previous: OpeningInterval | None = None
-    per_day = 0
+    per_day: dict[int, int] = {}
+    spans: list[tuple[int, int]] = []
     for entry in ordered:
-        if previous is None or previous.weekday != entry.weekday:
-            per_day = 1
-        else:
-            per_day += 1
-            if per_day > 2:
-                raise ValueError("At most two intervals per weekday can be published.")
-            if previous.closes_at > entry.opens_at:
-                raise ValueError("Opening hours for a weekday must not overlap.")
-        previous = entry
+        per_day[entry.weekday] = per_day.get(entry.weekday, 0) + 1
+        if per_day[entry.weekday] > 2:
+            raise ValueError("At most two intervals can start per weekday.")
+        start = entry.weekday * 1440 + clock_minutes(entry.opens_at)
+        end = entry.weekday * 1440 + clock_minutes(entry.closes_at)
+        spans.append((start, end if end > start else end + 1440))
+    if spans:
+        next_starts = [span[0] for span in spans[1:]] + [spans[0][0] + 7 * 1440]
+        if any(end > next_start for (_, end), next_start in zip(spans, next_starts, strict=True)):
+            raise ValueError("Opening hours must not overlap, including after midnight.")
     return ordered
 
 

@@ -85,7 +85,9 @@ test('real owner publishes branch hours and archives resources before the branch
     await hourForm.getByRole('button',{name:'Save branch opening hours'}).click();
     await expect(hourForm.getByRole('alert')).toContainText('ranges cannot overlap');
     expect((await branches()).items.find(item=>item.id===branch.id).version).toBe(1);
-    await hourForm.getByLabel('Tuesday second opening').fill('14:00');
+    await hourForm.getByLabel('Tuesday second opening').fill('22:00');
+    await hourForm.getByLabel('Tuesday second closing').fill('02:00');
+    await expect(hourForm.getByText('Closes the next day at 02:00.')).toBeVisible();
     await hourForm.getByRole('button',{name:'Save branch opening hours'}).click();
     await expect(panel.getByText('Branch opening hours saved.',{exact:true})).toBeVisible();
     const guest=await browser.newPage();
@@ -99,7 +101,7 @@ test('real owner publishes branch hours and archives resources before the branch
       const hours=guest.getByRole('region',{name:'Branch opening hours'});
       await expect(hours.getByText('Tuesday',{exact:true})).toBeVisible();
       await expect(hours.getByText('10:15–12:30',{exact:true})).toBeVisible();
-      await expect(hours.getByText('14:00–16:45',{exact:true})).toBeVisible();
+      await expect(hours.getByText('22:00–02:00 (next day)',{exact:true})).toBeVisible();
       await expect(guest.getByText('Inventory QA service',{exact:false}).first()).toBeVisible();
       await expect(hours.getByText(/Asia\/Kolkata/)).toBeVisible();
       await hours.scrollIntoViewIfNeeded();

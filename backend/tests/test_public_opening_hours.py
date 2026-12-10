@@ -48,7 +48,7 @@ def test_publish_clear_and_preserve_hours_without_changing_slots(schedule_client
                 [monday, afternoon | {"opens_at": "16:00"}],
                 [monday, afternoon, afternoon | {"opens_at": "21:00", "closes_at": "22:00"}], [monday | {"weekday": "0"}], [monday | {"weekday": True}],
                 [monday | {"opens_at": "9:00"}], [monday | {"closes_at": "24:00"}],
-                [monday | {"closes_at": "07:00"}], [monday | {"staff_id": "private"}]):
+                [monday | {"closes_at": "09:00"}], [monday | {"staff_id": "private"}]):
         assert c.post(write, headers=owner, json=profile | {"opening_hours": bad}).status_code == 422
     assert c.get(public).json()["opening_hours"] == [monday, afternoon, friday]
     assert c.post(write, headers=owner, json=profile | {"opening_hours": []}).status_code == 200
@@ -75,3 +75,24 @@ def test_role_without_profile_permissions_cannot_publish_hours(schedule_client: 
                   json={"description": "", "locality": "", "opening_hours": []}).status_code == 403
     assert c.post("/api/v1/businesses/profile", headers=login(c) | {"X-Tenant-ID": owner["X-Tenant-ID"]},
                   json={"description": "", "locality": "", "opening_hours": []}).status_code == 404
+
+
+def test_overnight_hours_are_explicitly_next_day_without_overlap(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    profile = {"locality": "", "description": ""}
+    sunday = {"weekday": 6, "opens_at": "22:00", "closes_at": "02:00"}
+    monday = {"weekday": 0, "opens_at": "02:00", "closes_at": "05:00"}
+    write = "/api/v1/businesses/profile"
+    public = f"/api/v1/businesses/{owner['X-Tenant-ID']}/profile"
+    accepted = c.post(write, headers=owner, json=profile | {"opening_hours": [sunday, monday]})
+    assert accepted.status_code == 200, accepted.text
+    assert c.get(public).json()["opening_hours"] == [monday, sunday]
+    for invalid in (
+        [sunday, monday | {"opens_at": "01:59"}],
+        [sunday | {"weekday": 1}, monday | {"weekday": 2, "opens_at": "01:00"}],
+        [sunday, sunday | {"opens_at": "23:00"}],
+        [sunday | {"closes_at": "22:00"}],
+    ):
+        assert c.post(write, headers=owner, json=profile | {"opening_hours": invalid}).status_code == 422
+        assert c.get(public).json()["opening_hours"] == [monday, sunday]

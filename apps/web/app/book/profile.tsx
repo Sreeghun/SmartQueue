@@ -156,7 +156,7 @@ export function BusinessProfileStudio({tenant,session}:{tenant:Tenant;session:Se
       if(busy||!loaded)return;
       setMessage("");setError("");
       if(!listedHoursValid(hours)){
-        setError("Enter up to two same-day time ranges per day. Opening must come before closing, and ranges cannot overlap.");return;
+        setError("Enter up to two ranges starting per day. Opening and closing must differ, and ranges cannot overlap.");return;
       }
       setBusy(true);
       try{

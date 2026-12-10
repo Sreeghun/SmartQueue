@@ -230,7 +230,7 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 
 - Customer cancellation: the web card now explicitly reviews the visit and keeps unrelated group appointments unchanged. Confirmed in a real browser with the disposable scheduler database.
 
-- Business discovery opening hours: public web profiles show explicit business-local hours maintained by authorized managers or owners. Unlisted hours remain unknown; neither customer appointment slots nor internal schedules are republished as hours. Later local verification covers split daily hours on web and Expo web for business and branch listings. Overnight hours and physical-device acceptance remain open.
+- Business discovery opening hours: public web profiles show explicit business-local hours maintained by authorized managers or owners. Unlisted hours remain unknown; neither customer appointment slots nor internal schedules are republished as hours. Later local verification covers split daily hours on web and Expo web for business and branch listings. See later overnight-hours coverage; physical-device acceptance remains open.
 
 - Mobile opening-hours parity: Explore reads listed hours only when requested, without credentials or booking writes. Expo web and the real PostgreSQL-backed API verified the explicit hours, error recovery and unchanged time-picker access. Earlier Android/iOS bundle export passed. See later split-hours verification for branch coverage; physical-device acceptance remains open.
 
@@ -296,5 +296,9 @@ Visual refinements cover web discovery, public business/professional/branch prof
 
 
 ### Split public hours and whole-group cancellation acceptance
-- Owners and managers can publish up to two non-overlapping ranges per weekday for both a business and a branch, such as morning and afternoon hours with a lunch break. Web and Expo web group both ranges under one weekday, use the listed local timezone and never infer appointment hours. The API rejects overlap, a third range, and overnight ranges; existing single-range entries are unchanged. This is public display metadata, not an availability or reservation rule. No new migration.
+- Owners and managers can publish up to two non-overlapping ranges per weekday for both a business and a branch, such as morning and afternoon hours with a lunch break. Web and Expo web group both ranges under one weekday, use the listed local timezone and never infer appointment hours. At this slice the API rejected overlap, a third range, and overnight ranges. The later overnight-hours update retains overlap and range-count validation. This is public display metadata, not an availability or reservation rule. No new migration.
 - Real Expo web cancellation verifies the Keep action is read-only and explicit confirmation cancels all reviewed group members in one version-checked request; an unrelated booking retains its time and status. This adds verification, not a new cancellation policy.
+
+
+### Overnight public opening hours
+Business and branch listings can show a range that closes after midnight. The editor previews when the range closes the next day, and customer web profiles and mobile Explore label next-day closing. The API rejects equal times, overlaps across adjacent days and across the Sunday–Monday boundary, and more than two starts on one weekday. Adjacent intervals may touch. The business or branch timezone remains authoritative for the displayed hours; this metadata does not define appointment availability or take booking capacity. No migration or new API field.

@@ -494,3 +494,6 @@ Two Expo web tests passed against disposable PostgreSQL: explicit cancellation o
 
 ### Split business and branch opening hours
 Business Workspace can list two separate same-day ranges, and public web profiles and mobile Explore render both under the weekday. Overlaps and third ranges are rejected. Availability and existing bookings stay independent. Overnight hours are not included. Five backend PostgreSQL tests, two production web Chromium journeys and two Expo web Chromium journeys passed on disposable databases. The latter include real whole-group cancellation that preserved a separate booking. Web production build, 48 web and 71 mobile unit tests, mobile lint/types and Expo web export passed. Web lint retained the existing unused Clock3 warning. No physical device or production acceptance.
+
+### Overnight public opening hours
+An owner or manager can publish business or branch hours that close the next day. Web and mobile label this explicitly, and the server excludes overlapping ranges even at the weekly boundary. Opening hours remain independent of actual slots. Six focused PostgreSQL cases, two production-web Chromium journeys and one real Expo web Chromium journey passed. Web build, Expo web export, mobile lint/types and 73 mobile units passed; no physical-device or production acceptance.

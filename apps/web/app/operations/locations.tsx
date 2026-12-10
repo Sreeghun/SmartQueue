@@ -50,7 +50,7 @@ function BranchHoursForm({branch,disabled,save}:{branch:Branch;disabled:boolean;
       }}/>
       <button type="submit" className="sq-outline">Save branch opening hours</button>
     </fieldset>
-    {invalid&&<p role="alert" className="sq-error">Enter up to two same-day time ranges per day. Opening must come before closing, and ranges cannot overlap.</p>}
+    {invalid&&<p role="alert" className="sq-error">Enter up to two ranges starting per day. Opening and closing must differ, and ranges cannot overlap.</p>}
   </form>;
 }
 

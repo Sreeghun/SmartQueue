@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 
-test('an owner can list and remove hours that a guest can see on the business profile',async({page,playwright})=>{
+test('an owner can list and remove hours that a guest can see on the business profile',async({page,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   const base='http://127.0.0.1:8188/api/v1';
   const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
@@ -46,20 +46,23 @@ test('an owner can list and remove hours that a guest can see on the business pr
     };
     await openEditor();
     await page.getByRole('checkbox',{name:'List Monday hours'}).check();
-    await page.getByLabel('Monday opens').fill('09:00');
-    await page.getByLabel('Monday closes').fill('17:30');
+    await page.getByLabel('Monday opens').fill('22:00');
+    await page.getByLabel('Monday closes').fill('02:00');
+    await expect(page.getByText('Closes the next day at 02:00.')).toBeVisible();
     await save();
 
     owner=false;
     await page.goto('/business/'+business);
     const hours=page.getByRole('region',{name:'Opening hours'});
     await expect(hours.getByText('Monday')).toBeVisible();
-    await expect(hours.getByText('09:00–17:30')).toBeVisible();
+    await expect(hours.getByText('22:00–02:00 (next day)')).toBeVisible();
     await expect(hours.getByText(/Asia\/Kolkata/)).toBeVisible();
     await expect(hours.getByText('Tuesday')).toHaveCount(0);
+    await hours.scrollIntoViewIfNeeded();
+    await page.screenshot({path:testInfo.outputPath('overnight-business-hours.png'),animations:'disabled'});
 
     await openEditor();
-    await expect(page.getByLabel('Monday opens')).toHaveValue('09:00');
+    await expect(page.getByLabel('Monday opens')).toHaveValue('22:00');
     await page.getByRole('checkbox',{name:'List Monday hours'}).uncheck();
     await save();
     owner=false;

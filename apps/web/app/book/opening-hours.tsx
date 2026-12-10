@@ -14,7 +14,7 @@ export function OpeningHours({hours,timezone,branch=false}:{hours:OpeningInterva
         const ranges=hours.filter(row=>row.weekday===day);
         return ranges.length>0&&<div key={name}>
           <dt><strong>{name}</strong></dt>
-          {ranges.map(({opens_at,closes_at})=><dd key={opens_at}>{opens_at}–{closes_at}</dd>)}
+          {ranges.map(({opens_at,closes_at})=><dd key={opens_at}>{opens_at}–{closes_at}{closes_at<opens_at?" (next day)":""}</dd>)}
         </div>;
       })}</dl>
     </>:<p>This {branch?"branch":"business"} hasn’t published opening hours. You can still check appointment availability.</p>}
@@ -36,6 +36,7 @@ export function OpeningHoursFields({hours,onChange}:{hours:OpeningInterval[];onC
           value={row.opens_at} onChange={e=>setTime(index,"opens_at",e.target.value)}/></label>
         <label>{index===0?"Closes":"Second closing"}<input type="time" aria-label={index===0?`${name} closes`:`${name} second closing`} required
           value={row.closes_at} onChange={e=>setTime(index,"closes_at",e.target.value)}/></label>
+        {row.opens_at&&row.closes_at&&row.closes_at<row.opens_at&&<p>Closes the next day at {row.closes_at}.</p>}
       </div>)}
       {rows.length===1&&<button type="button" className="sq-outline" aria-label={`Add a second time range for ${name}`}
         onClick={()=>onChange(weekday,[...rows,emptyInterval(weekday)])}>Add a second time range</button>}
@@ -47,9 +48,13 @@ export function OpeningHoursFields({hours,onChange}:{hours:OpeningInterval[];onC
 
 export function listedHoursValid(hours:OpeningInterval[]){
   if(hours.some(row=>!Number.isInteger(row.weekday)||row.weekday<0||row.weekday>6||
-      !clock.test(row.opens_at)||!clock.test(row.closes_at)||row.opens_at>=row.closes_at)) return false;
-  return weekdays.every((_,day)=>{
-    const ranges=hours.filter(row=>row.weekday===day).sort((a,b)=>a.opens_at.localeCompare(b.opens_at));
-    return ranges.length<2||(ranges.length===2&&ranges[0].closes_at<=ranges[1].opens_at);
-  });
+      row.opens_at.length!==5||row.closes_at.length!==5||!clock.test(row.opens_at)||
+      !clock.test(row.closes_at)||row.opens_at===row.closes_at)) return false;
+  const minutes=(value:string)=>Number(value.slice(0,2))*60+Number(value.slice(3));
+  if(weekdays.some((_,day)=>hours.filter(row=>row.weekday===day).length>2)) return false;
+  const spans=hours.map(row=>{
+    const day=row.weekday*1440,start=day+minutes(row.opens_at),end=day+minutes(row.closes_at);
+    return {start,end:end>start?end:end+1440};
+  }).sort((a,b)=>a.start-b.start);
+  return spans.every((span,index)=>span.end<=(spans[index+1]?.start??spans[0].start+7*1440));
 }

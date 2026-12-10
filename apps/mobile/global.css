@@ -14,7 +14,7 @@
 div:has(> [role="tablist"] [id^="wf-tab-label-"]) {
   container-type: inline-size;
   height: auto !important;
-  min-height: calc(35px + 1rem);
+  min-height: max(60px, calc(35px + 1rem));
 }
 [role="tablist"]:has([id^="wf-tab-label-"]) { flex: 0 0 auto; }
 [role="tablist"]:has([id^="wf-tab-label-"]) > div { min-width: 0; }

@@ -18,6 +18,7 @@ for(const [width,height,scale] of [[320,740,200],[390,844,175],[768,900,200]]){
     const initial=await select("Explore").getByText("Explore",{exact:true}).evaluate(node=>parseFloat(getComputedStyle(node).fontSize));
     const originalRows=await bar.getByRole("tab").evaluateAll(nodes=>new Set(nodes.map(node=>Math.round(node.getBoundingClientRect().top))).size);
     expect(originalRows).toBe(1);
+    expect((await bar.locator("..").boundingBox()).height).toBeGreaterThanOrEqual(60);
     await page.addStyleTag({content:`html{font-size:${scale}%}`});
     const proof=await bar.evaluate((list,paths)=>paths.map(([name,label])=>{
       const tab=[...list.querySelectorAll('[role="tab"]')].find(node=>node.getAttribute("aria-label")===name||node.textContent===label);

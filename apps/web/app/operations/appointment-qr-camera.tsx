@@ -6,10 +6,17 @@ import styles from "./appointment-check-in.module.css";
 export const appointmentCode=/^Appointment [A-Za-z0-9_-]{43}$/;
 
 export function AppointmentQrCamera({onCode,onClose}:{onCode:(code:string)=>void;onClose:(reason?:string)=>void}){
+  const closeButton=useRef<HTMLButtonElement>(null);
   const video=useRef<HTMLVideoElement>(null);
   const [ready,setReady]=useState(false);
   const decoded=useEffectEvent(onCode);
   const close=useEffectEvent(onClose);
+  useEffect(()=>{
+    const frame=window.requestAnimationFrame(()=>{
+      if(document.activeElement===document.body)closeButton.current?.focus();
+    });
+    return ()=>window.cancelAnimationFrame(frame);
+  },[]);
   useEffect(()=>{
     let active=true,stream:MediaStream|undefined,timer:number|undefined;
     const target=video.current;
@@ -63,7 +70,7 @@ export function AppointmentQrCamera({onCode,onClose}:{onCode:(code:string)=>void
     <div className={styles.viewfinder}><video ref={video} muted playsInline aria-label="Live QR camera preview"/>
       {ready&&<span aria-hidden="true"/>}</div>
     <p role="status">{ready?"Keep the full QR in the guide.":"Waiting for camera permission…"}</p>
-    <button type="button" className="sq-outline" onClick={()=>onClose()}>Close camera</button>
+    <button type="button" ref={closeButton} className="sq-outline" onClick={()=>onClose()}>Close camera</button>
     <small>Only the QR code is sent. Camera frames stay on this device.</small>
   </div>;
 }

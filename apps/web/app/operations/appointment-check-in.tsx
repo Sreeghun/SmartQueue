@@ -9,6 +9,17 @@ import {AppointmentQrCamera,appointmentCode} from "./appointment-qr-camera";
 import styles from "./appointment-check-in.module.css";
 
 type Preview={token_number:number;service:string;starts_at:string;timezone:string};
+function previewVisit(value:unknown):Preview{
+  if(typeof value!=="object"||value===null)throw new Error("Could not verify this appointment. Review the code again.");
+  const row=value as Partial<Preview>;
+  if(typeof row.token_number!=="number"||!Number.isSafeInteger(row.token_number)||row.token_number<1||
+     typeof row.service!=="string"||typeof row.starts_at!=="string"||!Number.isFinite(Date.parse(row.starts_at))||
+     typeof row.timezone!=="string"||!row.timezone)throw new Error("Could not verify this appointment. Review the code again.");
+  try {new Intl.DateTimeFormat("en-IN",{timeZone:row.timezone});}
+  catch {throw new Error("Could not verify this appointment. Review the code again.");}
+  return row as Preview;
+}
+
 const endpoint="/schedule/appointment-check-in";
 
 export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOpenReservations}:{
@@ -22,14 +33,27 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
   const [camera,setCamera]=useState(false);
   const [cameraNote,setCameraNote]=useState("");
   const [result,setResult]=useState<Booking|null>(null);
+  const cameraButton=useRef<HTMLButtonElement>(null),cameraPanel=useRef<HTMLDivElement>(null);
+  const alert=useRef<HTMLParagraphElement>(null);
+  const focusAfter=useRef<"camera"|"field"|"error"|null>(null);
   const field=useRef<HTMLInputElement>(null),review=useRef<HTMLHeadingElement>(null),success=useRef<HTMLParagraphElement>(null);
   useEffect(()=>{if(preview)review.current?.focus();},[preview]);
   useEffect(()=>{if(result)success.current?.focus();},[result]);
+  useEffect(()=>{
+    if(busy||camera||!focusAfter.current)return;
+    const target=focusAfter.current;
+    focusAfter.current=null;
+    const current=document.activeElement;
+    if(current!==document.body&&current!==cameraButton.current&&current!==field.current)return;
+    if(target==="camera")cameraButton.current?.focus();
+    else if(target==="field")field.current?.focus();
+    else alert.current?.focus();
+  },[busy,camera,cameraNote,error]);
   const active=useRef<AbortController|null>(null);
   useEffect(()=>()=>active.current?.abort(),[]);
 
   async function submit(action:"preview"|"check_in"|"start",scanned=code){
-    if(active.current||!appointmentCode.test(scanned.trim()))return;
+    if(active.current||!appointmentCode.test(scanned.trim())||(action!=="preview"&&!preview))return;
     const controller=new AbortController();
     active.current=controller;
     setBusy(true);
@@ -45,21 +69,31 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
         setResult(booking);
         onCheckedIn();
       }else{
-        const result=await request<Preview>(apiBase,`${endpoint}/preview`,options);
-        if(!controller.signal.aborted)setPreview(result);
+        const result=await request<unknown>(apiBase,`${endpoint}/preview`,options);
+        if(!controller.signal.aborted)setPreview(previewVisit(result));
       }
     }catch(failure){
       if(controller.signal.aborted)return;
-      if(failure instanceof ApiFailure&&failure.status===401)onExpired();
+      if(failure instanceof ApiFailure&&failure.status===401){onExpired();return;}
+      focusAfter.current="error";
       if(failure instanceof ApiFailure&&failure.code==="CHECK_IN_UNAVAILABLE"){
         setCode("");
         setPreview(null);
+        focusAfter.current="field";
       }
       setError(failure instanceof Error?failure.message:"Unable to update this appointment.");
     }finally{
       active.current=null;
       if(!controller.signal.aborted)setBusy(false);
     }
+  }
+
+  function closeCamera(reason?:string){
+    const current=document.activeElement;
+    if(current===document.body||cameraPanel.current?.contains(current)){
+      focusAfter.current=reason?"field":"camera";
+    }
+    setCamera(false);setCameraNote(reason??"");
   }
 
   function reset(){
@@ -77,10 +111,12 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
         aria-current={(result?2:preview?1:0)===i?"step":undefined}><span>{i+1}</span>{label}</li>)}
     </ol>
     {!preview&&!result&&<div className={styles.entry}>
-      {camera?<AppointmentQrCamera onClose={reason=>{setCamera(false);setCameraNote(reason??"");}}
-        onCode={read=>{setCode(read);void submit("preview",read);}}/>:<>
+      {camera?<div ref={cameraPanel} className={styles.camera} onKeyDown={event=>{
+        if(event.key==="Escape"){event.preventDefault();closeCamera();}
+      }}><AppointmentQrCamera onClose={closeCamera}
+        onCode={read=>{setCode(read);void submit("preview",read);}}/></div>:<>
         <div className={styles.intro}><div><strong>Scan with this device</strong><p>Read the QR live. No photo or upload.</p></div>
-          <button type="button" className="sq-primary" disabled={busy} onClick={()=>{setCamera(true);setCameraNote("");setError("");}}>
+          <button type="button" ref={cameraButton} className="sq-primary" disabled={busy} onClick={()=>{setCamera(true);setCameraNote("");setError("");}}>
             <Camera size={18} aria-hidden="true"/> Open camera
           </button></div>
         {cameraNote&&<p role="status">{cameraNote}</p>}
@@ -114,7 +150,7 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
       <div className={styles.intro}><button type="button" className="sq-primary" onClick={onOpenReservations}>Open Reservations</button>
         <button type="button" className="sq-outline" onClick={reset}>Scan next</button></div>
     </div></div>}
-    {error&&<p role="alert" className="sq-error">{error}</p>}
+    {error&&<p ref={alert} tabIndex={-1} role="alert" className="sq-error">{error}</p>}
     {!result&&<p className={styles.fallback}>No QR? <button type="button" onClick={onOpenReservations}>Open Reservations</button> for manual check-in.</p>}
   </section>;
 }

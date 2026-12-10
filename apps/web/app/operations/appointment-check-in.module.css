@@ -29,3 +29,6 @@
 .receipt .intro{justify-content:flex-start}
 .fallback button{min-height:32px;background:none;border:0;padding:0;color:var(--sq-accent);text-decoration:underline;cursor:pointer}
 @media(max-width:520px){.choices{grid-template-columns:1fr}.intro>button,.manual>button{width:100%}.steps{column-gap:.55rem}}
+.panel [tabindex="-1"]:focus,
+.panel button:focus-visible,
+.panel input:focus-visible{outline:2px solid var(--sq-accent);outline-offset:3px}

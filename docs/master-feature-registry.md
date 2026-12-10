@@ -369,3 +369,9 @@ Branch booking hands off a verified location and date if the limited public prev
 
 ### Updates proposal retry and sanitized gallery lifecycle
 Mobile Updates distinguishes verified no pending changes from a failed check, keeps one read-only retry, and does not bypass the server's cooldown on tab return. Local gallery verification uses a real image decoder and synthetic scanner responses to show that only reviewed sanitized bytes are published by the owner, and withdrawal blocks public reads. Production scanning, independently verified scanner identity, storage, and native delivery acceptance remain open.
+
+### Mobile dependent profiles and staff kiosk controls: response recovery
+
+Mobile Profile now rejects incomplete or malformed dependent lists without showing them as empty or permitting a change against them. The same private list decoder protects Explore. Expo web add/archive with disposable PostgreSQL and a focused retry, account isolation and uncertain-write fixtures passed; 86 mobile unit tests, lint and TypeScript passed. Physical native acceptance remains open.
+
+Staff kiosk management now clears an expired or unconfirmed link, requires a fresh status check before another change, and never automatically repeats issuance or revocation. Production webpack build and scoped lint passed; 320/390 px browser fixtures, adjacent kiosk language coverage and the real disposable PostgreSQL one-ticket/revocation path passed. Five targeted database tests passed across dependents and kiosk with no migration drift. No change to kiosk authorization, grant expiry, ticket allocation or production access.

@@ -1,11 +1,21 @@
 import { useId } from "react";
 import styles from "./platform-admin-insights.module.css";
 
+export type VerificationWorkload = {
+  periodStart:string;
+  asOf:string;
+  completedInPeriod:number;
+  medianTurnaroundSeconds:number|null;
+  pendingAsOfEnd:number;
+  oldestPendingSeconds:number|null;
+};
+
 export type PlatformAdminOverview = {
   registeredBusinesses: number;
   verification: {verified:number;pending:number;rejected:number;notSubmitted:number};
   registrationTrend: readonly {day:string;count:number}[];
   subscriptions?: {active:number;grace:number;expired:number}|null;
+  verificationWorkload?: VerificationWorkload|null;
 };
 
 const statuses = [
@@ -117,6 +127,40 @@ function StatusBreakdown({values,empty}:{values:readonly Segment[];empty:string}
   </>;
 }
 
+const utcDateTime=new Intl.DateTimeFormat("en-GB",{
+  day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23",timeZone:"UTC",
+});
+
+function duration(seconds:number){
+  if(seconds===0)return "0 seconds";
+  if(seconds<1)return "Less than 1 second";
+  const whole=Math.floor(seconds);
+  const parts=[
+    {amount:Math.floor(whole/86400),unit:"day"},
+    {amount:Math.floor(whole%86400/3600),unit:"hour"},
+    {amount:Math.floor(whole%3600/60),unit:"minute"},
+    {amount:whole%60,unit:"second"},
+  ].filter(part=>part.amount>0);
+  return parts.map(({amount,unit})=>`${number.format(amount)} ${unit}${amount===1?"":"s"}`).join(", ");
+}
+
+function Workload({value}:{value:VerificationWorkload|null}){
+  return <section className={`${styles.card} ${styles.workload}`} aria-label="Verification workload">
+    <h3>Verification workload</h3>
+    {!value?<p className={styles.muted}>Verification workload is unavailable.</p>:<>
+      <p className={styles.period}>Reporting period (UTC): <time dateTime={value.periodStart}>{utcDateTime.format(Date.parse(value.periodStart))}</time>
+        {" to "}<time dateTime={value.asOf}>{utcDateTime.format(Date.parse(value.asOf))}</time>.</p>
+      <dl className={`${styles.metrics} ${styles.workloadMetrics}`}>
+        <div><dt>Completed in period</dt><dd>{number.format(value.completedInPeriod)}</dd></div>
+        <div><dt>Median review turnaround</dt><dd>{value.medianTurnaroundSeconds===null?"No completed reviews":duration(value.medianTurnaroundSeconds)}</dd></div>
+        <div><dt>Pending at period end</dt><dd>{number.format(value.pendingAsOfEnd)}</dd></div>
+        <div><dt>Oldest pending review</dt><dd>{value.oldestPendingSeconds===null?"No pending reviews":duration(value.oldestPendingSeconds)}</dd></div>
+      </dl>
+      <p className={styles.muted}>Turnaround measures completed reviews. Oldest pending shows how long the longest-waiting open review had been waiting at period end.</p>
+    </>}
+  </section>;
+}
+
 export function PlatformAdminInsights({overview}:{overview:PlatformAdminOverview|null}){
   const heading=useId();
   const data=checkedOverview(overview);
@@ -132,6 +176,7 @@ export function PlatformAdminInsights({overview}:{overview:PlatformAdminOverview
         <div><dt>Verified businesses</dt><dd>{number.format(data.overview.verification.verified)}</dd></div>
         <div><dt>Awaiting verification</dt><dd>{number.format(data.overview.verification.pending)}</dd></div>
       </dl>
+      <Workload value={data.overview.verificationWorkload??null}/>
       <div className={styles.charts}>
         <section className={styles.card} aria-label="Registration trend">
           <h3>Registration trend</h3>

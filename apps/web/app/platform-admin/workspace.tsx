@@ -3,7 +3,7 @@
 import Link from "next/link";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {ShieldCheck} from "lucide-react";
-import {PlatformAdminInsights,type PlatformAdminOverview} from "../../components/platform-admin-insights";
+import {PlatformAdminInsights,type PlatformAdminOverview,type VerificationWorkload} from "../../components/platform-admin-insights";
 import {ApiFailure,request} from "../../lib/schedule-api";
 import {useSession} from "../session-provider";
 import styles from "./workspace.module.css";
@@ -15,6 +15,22 @@ const object=(value:unknown):value is Record<string,unknown>=>Boolean(value)&&ty
 const count=(value:unknown):value is number=>typeof value==="number"&&Number.isSafeInteger(value)&&value>=0;
 const day=(value:unknown):value is string=>typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
   Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+const instant=(value:unknown):value is string=>typeof value==="string"&&value.length<=40&&
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(value)&&
+  Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,19)===value.slice(0,19);
+const elapsed=(value:unknown):value is number=>typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=Number.MAX_SAFE_INTEGER;
+
+function decodeWorkload(raw:unknown):VerificationWorkload|null{
+  if(!object(raw))return null;
+  const {periodStart,asOf,completedInPeriod,medianTurnaroundSeconds,pendingAsOfEnd,oldestPendingSeconds}=raw;
+  if(!instant(periodStart)||!instant(asOf)||Date.parse(periodStart)>=Date.parse(asOf)||
+    !count(completedInPeriod)||!count(pendingAsOfEnd)||
+    (medianTurnaroundSeconds!==null&&!elapsed(medianTurnaroundSeconds))||
+    (oldestPendingSeconds!==null&&!elapsed(oldestPendingSeconds))||
+    (completedInPeriod===0)!==(medianTurnaroundSeconds===null)||
+    (pendingAsOfEnd===0)!==(oldestPendingSeconds===null))return null;
+  return {periodStart,asOf,completedInPeriod,medianTurnaroundSeconds,pendingAsOfEnd,oldestPendingSeconds};
+}
 function decode(payload:unknown):PlatformAdminOverview|null {
   if(!object(payload)||!count(payload.registeredBusinesses)||!object(payload.verification)||
     !Array.isArray(payload.registrationTrend)||payload.registrationTrend.length>90||payload.subscriptions!==null)return null;
@@ -32,7 +48,7 @@ function decode(payload:unknown):PlatformAdminOverview|null {
     total+=point.count;
   }
   if(!Number.isSafeInteger(total))return null;
-  return {registeredBusinesses,verification:{verified,pending,rejected,notSubmitted},registrationTrend:rows,subscriptions:null};
+  return {registeredBusinesses,verification:{verified,pending,rejected,notSubmitted},registrationTrend:rows,subscriptions:null,verificationWorkload:decodeWorkload(payload.verificationWorkload)};
 }
 
 export function PlatformAdminWorkspace(){

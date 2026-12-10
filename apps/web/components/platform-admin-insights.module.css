@@ -48,3 +48,8 @@
 @media (max-width: 740px) {
   .charts { grid-template-columns: minmax(0,1fr); }
 }
+
+.workload { gap: .75rem; }
+.workloadMetrics { grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); }
+.workloadMetrics > div { background: #191322; }
+.workloadMetrics dd { margin-block-start: .22rem; font-size: clamp(1rem,2.5vw,1.5rem); line-height: 1.28; }

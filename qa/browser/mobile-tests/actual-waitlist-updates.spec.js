@@ -103,6 +103,10 @@ test('mobile Updates shows a real staff offer but reserves only after explicit a
     let current=(await call(waitlist,'GET',undefined,headers)).items.find(x=>x.day===joinDay);
     expect(current).toMatchObject({status:'waiting',service_id:service.id});
     await cancel.click();
+    await expect(page.getByText(/Existing appointments are not cancelled/)).toBeVisible();
+    expect((await call(waitlist,'GET',undefined,headers)).items.find(x=>x.day===joinDay)?.status).toBe('waiting');
+    await page.getByRole('button',{name:'Confirm waitlist cancellation',exact:true}).click();
+    await expect(page.getByText('Waitlist entry cancelled.',{exact:true})).toBeVisible();
     await expect(cancel).toHaveCount(0);
     current=(await call(waitlist,'GET',undefined,headers)).items.find(x=>x.day===joinDay);
     expect(current?.status).toBe('cancelled');

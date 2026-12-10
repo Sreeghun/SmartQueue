@@ -72,6 +72,7 @@ test("390px unconfirmed cancellation stays read-only until verified reload; sele
   await page.getByRole("button",{name:"2 Jan 2027",exact:true}).click();
   const cancel=page.getByRole("button",{name:/Cancel waitlist entry for Consultation/});
   await cancel.click();
+  await page.getByRole("button",{name:"Confirm waitlist cancellation",exact:true}).click();
   await expect(page.getByText(/The change was not confirmed/)).toBeVisible();
   await expect(cancel).toBeDisabled();
   await expect(page.getByRole("button",{name:"Join waitlist",exact:true})).toBeDisabled();
@@ -81,4 +82,30 @@ test("390px unconfirmed cancellation stays read-only until verified reload; sele
   await expect(page.getByRole("button",{name:"Join waitlist",exact:true})).toBeEnabled();
   expect(fixture.writes).toEqual([{method:"PATCH",body:{expected_version:1}}]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+for(const width of [320,390])test("Reviewing a waitlist cancellation keeps keyboard focus and does not write at "+width,async({page})=>{
+  await page.setViewportSize({width,height:800});
+  const fixture=await setup(page,()=>({json:{items:[entry],next_after:null}}));
+  const cancel=page.getByRole("button",{name:/Cancel waitlist entry for Consultation/});
+  const keep=page.getByRole("button",{name:"Keep waitlist entry",exact:true});
+  const confirm=page.getByRole("button",{name:"Confirm waitlist cancellation",exact:true});
+  await expect(cancel).toBeVisible();
+  await page.addStyleTag({content:'[role="button"] > * {font-size:26px!important;line-height:1.35!important}'});
+  await cancel.focus();
+  await page.keyboard.press("Enter");
+  await expect(keep).toBeFocused();
+  await expect(page.getByText(/Consultation on 2 Jan 2027\?/)).toBeVisible();
+  await expect(page.getByText(/Existing appointments are not cancelled/)).toBeVisible();
+  for(const control of [keep,confirm]){
+    const box=await control.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  }
+  expect(fixture.writes).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(cancel).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  expect(fixture.writes).toEqual([]);
 });

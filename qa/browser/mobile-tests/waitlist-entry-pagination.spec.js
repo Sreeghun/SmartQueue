@@ -58,6 +58,7 @@ test('mobile waitlist keeps the current page on failure, retries older entries a
   await expect(firstLabel).toHaveCount(1);
   await expect(load).toHaveCount(0);
   await page.getByRole('button',{name:/Cancel waitlist entry for Consultation/}).click();
+  await page.getByRole('button',{name:'Confirm waitlist cancellation',exact:true}).click();
   await expect(page.getByText('Waitlist entry cancelled.')).toBeVisible();
   await expect(olderLabel).toHaveCount(0);
   await expect.poll(()=>calls).toEqual([null,first.id,first.id,null]);

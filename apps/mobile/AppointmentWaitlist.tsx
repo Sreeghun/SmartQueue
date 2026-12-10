@@ -1,6 +1,6 @@
 import {useTheme} from "@react-navigation/native";
 import {useCallback, useEffect, useRef, useState} from "react";
-import {Pressable, ScrollView, StyleSheet, Text, View} from "react-native";
+import {Platform, Pressable, ScrollView, StyleSheet, Text, View} from "react-native";
 import {ApiFailure, request} from "../../packages/schedule-client/index";
 import {waitlistPath, waitlistPageSize, waitlistOptionsPath, waitlistCancelPath, waitlistDays, waitlistEntriesPath, waitlistEntryCursor, appendWaitlistEntries, readWaitlistOptions, readWaitlistEntries, readWaitlistEntry, type WaitlistOption as Option, type WaitlistEntry as Entry, type WaitlistEntriesPage} from "./lib/appointment-waitlist";
 
@@ -10,11 +10,11 @@ const dateLabel = (day: string) => new Date(day + "T12:00:00Z").toLocaleDateStri
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
 });
 
-function Action({label, onPress, disabled = false, selected, busy = false}: {
-  label: string; onPress: () => void; disabled?: boolean; selected?: boolean; busy?: boolean;
+function Action({label, onPress, disabled = false, selected, busy = false, buttonRef}: {
+  label: string; onPress: () => void; disabled?: boolean; selected?: boolean; busy?: boolean; buttonRef?: React.Ref<View>;
 }) {
   const {colors} = useTheme();
-  return <Pressable accessibilityRole="button" accessibilityState={{disabled, selected}}
+  return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityState={{disabled, selected}}
     disabled={disabled} aria-busy={busy} onPress={()=>{if(!busy)onPress();}}
     style={[styles.action, {backgroundColor:selected ? "#6846c4" : colors.background,
       borderColor:selected ? "#a78bfa" : colors.border, opacity:disabled ? 0.5 : 1}]}>
@@ -41,6 +41,21 @@ function ScopedWaitlist({base, token}: Props) {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const pending = useRef<AbortController | null>(null);
+  const [cancelReview,setCancelReview]=useState<{id:string;version:number}|null>(null);
+  const followFocus=useRef<{id:string;target:"keep"|"cancel";from:Element}|null>(null);
+  function reviewCancellation(entry:Entry,open:boolean){
+    if(busy||(open&&!canMutate))return;
+    const from=Platform.OS==="web"?document.activeElement:null;
+    followFocus.current=from?.getAttribute("role")==="button"||from?.tagName==="BUTTON"
+      ?{id:entry.id,target:open?"keep":"cancel",from}:null;
+    setCancelReview(open?{id:entry.id,version:entry.version}:null);
+  }
+  function focusReview(id:string,target:"keep"|"cancel",node:View|null){
+    const request=followFocus.current;
+    if(Platform.OS!=="web"||!node||request?.id!==id||request.target!==target)return;
+    followFocus.current=null;
+    if(document.activeElement===document.body||document.activeElement===request.from)node.focus();
+  }
   const canMutate=ready&&!busy&&!failure;
   const selected = options.find(option => option.service_id === serviceId);
   const dates = selected ? waitlistDays(selected.timezone) : [];
@@ -72,6 +87,7 @@ function ScopedWaitlist({base, token}: Props) {
   const replaceEntries = useCallback((page: WaitlistEntriesPage<Entry>) => {
     const first = appendWaitlistEntries([], page.items);
     setEntries(first);
+    setCancelReview(null);
     setEntryCursor(waitlistEntryCursor(page));
   }, []);
 
@@ -148,7 +164,7 @@ function ScopedWaitlist({base, token}: Props) {
   }
 
   function cancel(entry: Entry) {
-    if(!canMutate||!entries.some(row=>row.id===entry.id&&row.version===entry.version&&row.status==="waiting"))return;
+    if(!canMutate||cancelReview?.id!==entry.id||cancelReview.version!==entry.version||!entries.some(row=>row.id===entry.id&&row.version===entry.version&&row.status==="waiting"))return;
     void run("mutation",async signal => {
       const updated=readWaitlistEntry(await request<unknown>(base,waitlistCancelPath(entry.id),{
         method:"PATCH",token,signal,body:{expected_version:entry.version},
@@ -195,8 +211,13 @@ function ScopedWaitlist({base, token}: Props) {
       {entries.map(entry => <View key={entry.id} style={[styles.entry,{borderColor:colors.border}]}>
         <Text style={copy}>{entry.business} / {entry.service}</Text>
         <Text style={copy}>{dateLabel(entry.day)} · {entry.status === "waiting" ? "Waiting" : entry.status === "expired" ? "Expired" : entry.status === "fulfilled" ? "Booked" : "Cancelled"}</Text>
-        {entry.status === "waiting" && <Action disabled={!canMutate} label={"Cancel waitlist entry for " + entry.service + " on " + dateLabel(entry.day)}
-          onPress={() => cancel(entry)}/>}
+        {entry.status==="waiting"&&(cancelReview?.id===entry.id&&cancelReview.version===entry.version&&!failure?<>
+          <Text style={copy}>Leave the waitlist for {entry.service} on {dateLabel(entry.day)}? You may lose your place. Existing appointments are not cancelled.</Text>
+          <Action label="Keep waitlist entry" disabled={busy} onPress={()=>reviewCancellation(entry,false)}
+            buttonRef={node=>focusReview(entry.id,"keep",node)}/>
+          <Action label="Confirm waitlist cancellation" busy={busy} onPress={()=>cancel(entry)}/>
+        </>:<Action disabled={!canMutate} label={"Cancel waitlist entry for " + entry.service + " on " + dateLabel(entry.day)}
+          onPress={()=>reviewCancellation(entry,true)} buttonRef={node=>focusReview(entry.id,"cancel",node)}/>)}
       </View>)}
       {entryCursor && <Action label="Load older waitlist entries" disabled={!!failure&&failure!=="entries"} busy={busy} onPress={moreEntries}/>}
     </View>}

@@ -750,9 +750,8 @@ function ProfileDependents({token}:{token:string}){
 }
 function Profile(){const a=useApp();const focused=useIsFocused();const token=a.session?.access_token;return <Screen heading="Your account" kicker="Profile" detail="Manage your sign-in, devices, and people you book for."><SignIn/>{base&&token&&focused&&<AccountSessions key={"account-sessions:"+token} base={base} token={token} onExpired={()=>a.expire(token)}/>}{base&&token&&<ProfileDependents key={token} token={token}/>}<Copy muted>{Platform.OS==="web"?"Browser sessions are held in memory.":nativeVault.enabled?"Native devices use secure storage when available.":"This sign-in is held in memory. An approved HTTPS API is required for secure persistence."}</Copy></Screen>}
 function NavIcon({name,color}:{name:keyof AppTabs;color:string}){const circle={width:16,height:16,borderColor:color,borderWidth:2,borderRadius:8};if(name==="Explore")return <View style={{width:25,height:24,alignItems:"center",justifyContent:"center"}}><View style={circle}/><View style={{position:"absolute",bottom:1,right:2,width:8,height:2,backgroundColor:color,transform:[{rotate:"45deg"}]}}/></View>;if(name==="Home")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center"}}><View style={{width:14,height:14,borderLeftWidth:2,borderTopWidth:2,borderColor:color,transform:[{rotate:"45deg"}],position:"absolute",top:3}}/><View style={{width:16,height:11,borderWidth:2,borderTopWidth:0,borderColor:color,position:"absolute",bottom:2}}/></View>;if(name==="Profile")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center",gap:2}}><View style={{...circle,width:9,height:9}}/><View style={{width:17,height:9,borderWidth:2,borderColor:color,borderTopLeftRadius:10,borderTopRightRadius:10}}/></View>;if(name==="Notifications")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center",gap:2}}><View style={{width:15,height:14,borderWidth:2,borderColor:color,borderTopLeftRadius:9,borderTopRightRadius:9}}/><View style={{width:5,height:3,borderRadius:2,backgroundColor:color}}/></View>;return <View style={{width:20,height:14,borderWidth:2,borderColor:color,borderRadius:3,justifyContent:"center",alignItems:"center"}}><View style={{width:2,height:8,backgroundColor:color}}/></View>}
-function AppNavigator(){
+function AppNavigator({isDark}:{isDark:boolean}){
   const {bottom}=useSafeAreaInsets();
-  const isDark=useColorScheme()!=="light";
   const palette=isDark?dark:light;
   const baseTheme=isDark?DarkTheme:DefaultTheme;
   const theme={...baseTheme,colors:{...baseTheme.colors,background:palette.background,border:palette.border,
@@ -782,7 +781,10 @@ function AppNavigator(){
 }
 
 export default function App(){
-  return <SafeAreaProvider><AppNavigator/></SafeAreaProvider>;
+  const isDark=useColorScheme()!=="light";
+  return <SafeAreaProvider style={{backgroundColor:(isDark?dark:light).background}}>
+    <AppNavigator isDark={isDark}/>
+  </SafeAreaProvider>;
 }
 
 const styles=StyleSheet.create({screen:{padding:20,paddingBottom:32,gap:20,width:"100%",maxWidth:860,alignSelf:"center"},stack:{gap:6},panel:{padding:16,borderWidth:1,borderRadius:24,gap:14},button:{minHeight:48,borderWidth:1,borderRadius:13,padding:12,alignItems:"center",justifyContent:"center"},input:{minHeight:48,padding:12,borderWidth:1,borderRadius:12},pill:{paddingVertical:10,paddingHorizontal:16,borderWidth:1,borderRadius:20},art:{height:184,borderRadius:16,overflow:"hidden",justifyContent:"flex-end",backgroundColor:"#211733"},artLabel:{alignSelf:"flex-start",margin:10,paddingHorizontal:10,paddingVertical:6,borderRadius:12,backgroundColor:"#151321dd"},tokenHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:8},tokenBadge:{paddingVertical:7,paddingHorizontal:12,borderRadius:12,backgroundColor:"#6846c4"},tokenBadgeText:{color:"#fff",fontWeight:"700",letterSpacing:1},discoverCard:{width:246,padding:12,borderWidth:1,borderRadius:20,gap:8},professional:{width:148,padding:12,borderWidth:1,borderRadius:16,gap:7},avatar:{width:40,height:40,borderRadius:20,alignItems:"center",justifyContent:"center",backgroundColor:"#6846c4"},backdrop:{flex:1,backgroundColor:"#0008",justifyContent:"flex-end"},sheet:{maxHeight:"92%",borderTopLeftRadius:24,borderTopRightRadius:24},handle:{height:4,width:38,borderRadius:3,alignSelf:"center",backgroundColor:"#88839a"}});

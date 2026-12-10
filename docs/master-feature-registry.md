@@ -517,3 +517,13 @@ The staff API regression now checks the saved missed time against the configured
 Customer-facing branch pages now distinguish a verified branch booking link from general browsing. Mobile booking for a dependent separates pending eligibility from confirmed removal, keeps retry keyboard access, and clears a stale deadline acknowledgment after a definitive rejection. There is no silent substitution or auto-booking. Targeted checks: 25 production-mode Chromium, four Expo Chromium, 54 web units and 93 mobile units. The changed web production build, mobile web export, focused lint and type checks passed. No production or native verification.
 
 Local backend regression on the 2506d16 baseline: 335 passed, 32 skipped, zero failed, and no Alembic drift with a disposable PostgreSQL database using Asia/Kolkata. Skip reasons: privileged MFA/reviewer configurations, optional Pillow/ClamAV adapters, and the opt-in waitlist worker lifecycle. The new missed-walk-in boundary was separately verified on the updated source; skips are not evidence of completion.
+
+### Dedicated local verification and MFA tests
+
+The dedicated disposable PostgreSQL cluster ran the 22 previously skipped business-verification and privileged-MFA tests (reviewer routing, enrollment, step-up state and backup-code storage). All 22 passed, with no skips or failures in that separate run. The enforced production identity and staff recovery gates remain open.
+
+### Automatic waitlist withdrawal across startup
+
+A fresh opt-in worker lifecycle test verifies that after a staff withdrawal, application startup and a completed sweep do not restore the offer, hold its slot, or create any booking. An ordinary booking then claims the original slot. All four opt-in lifecycle cases and adjacent offer tests passed (16 total) on isolated PostgreSQL. No live notifications or external services were used.
+
+Staff exact-reference lookup now removes old results/actions as soon as a different reference is drafted and keeps Clear keyboard-reachable. Mobile single-appointment rescheduling rejects unverified dates and requires a new manual selection after definite slot loss. Four production web and two Expo Chromium fixtures passed; production web build, mobile web export, targeted lint and type checks passed. Fixture actions did not modify bookings. No native or production verification.

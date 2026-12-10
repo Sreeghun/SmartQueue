@@ -1,11 +1,12 @@
 import { useTheme } from "@react-navigation/native";
+import { editorialTypeface, useEditorialPalette } from "./PremiumHeading";
 import { useEffect, useRef } from "react";
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 type Props = { onExplore?: () => void; reduced: boolean };
 
 export function DiscoveryMasthead({ onExplore, reduced }: Props) {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const rise = useRef(new Animated.Value(0)).current;
   const hasEntered = useRef(false);
   useEffect(() => {
@@ -24,10 +25,7 @@ export function DiscoveryMasthead({ onExplore, reduced }: Props) {
       rise.setValue(0);
     };
   }, [reduced, rise]);
-  const accent = dark ? "#E3CDAE" : "#775636";
-  const surface = dark ? "#221933" : "#F3ECFA";
-  const edge = dark ? "#574568" : "#D8CAE5";
-  const supporting = dark ? "#E2D7EE" : "#493A57";
+  const { gold: accent, tint: surface, edge, supporting } = useEditorialPalette();
   return (
     <Animated.View style={[styles.masthead, { backgroundColor: surface, borderColor: edge, transform: [{ translateY: rise }] }]}>
       <View style={styles.signature}>
@@ -67,7 +65,7 @@ const styles = StyleSheet.create({
   rule: { width: 23, height: 1, flexShrink: 0 },
   eyebrow: { flexShrink: 1, fontSize: 11, fontWeight: "700", letterSpacing: 2 },
   headline: {
-    fontFamily: Platform.select({ android: "serif", ios: "Georgia", default: "Georgia, serif" }),
+    fontFamily: editorialTypeface,
     fontSize: 38,
     letterSpacing: -0.8,
   },

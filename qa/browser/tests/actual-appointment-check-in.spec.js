@@ -84,7 +84,8 @@ test('customer QR decodes to a reception code and starts the appointment through
     expect(Boolean(scanned&&/^Appointment [A-Za-z0-9_-]{43}$/.test(scanned))).toBe(true);
 
     const reception=await screen(owner);
-    await reception.setViewportSize({width:390,height:844});
+    await reception.setViewportSize({width:320,height:790});
+    await reception.emulateMedia({reducedMotion:'reduce'});
     await reception.addInitScript(pixels=>{
       let attempts=0;
       Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async options=>{
@@ -106,6 +107,7 @@ test('customer QR decodes to a reception code and starts the appointment through
     },raster);
     await reception.goto('/operations?tab=reception');
     const panel=reception.getByRole('region',{name:'Appointment QR at reception'});
+    await reception.addStyleTag({content:'html{font-size:150%}'});
     await panel.getByRole('button',{name:'Open camera'}).click();
     await expect(panel.getByRole('status').filter({hasText:'Camera permission was denied'})).toBeVisible();
     const field=reception.getByRole('textbox',{name:'Scan or paste the appointment code'});
@@ -116,7 +118,18 @@ test('customer QR decodes to a reception code and starts the appointment through
     expect(await bookingStatus()).toBe('confirmed');
     await expect.poll(()=>reception.evaluate(()=>window.receptionQrTestTrack?.readyState)).toBe('ended');
     await expect(panel.getByRole('heading',{name:'Synthetic visit'})).toBeFocused();
-    await expect(reception.getByRole('button',{name:'Check in only'})).toBeVisible();
+    const arrivalOnly=panel.getByRole('button',{name:'Check in only'});
+    await expect(arrivalOnly).toBeVisible();
+    for(const control of [confirm,arrivalOnly]){
+      const box=await control.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x+box.width).toBeLessThanOrEqual(321);
+      await control.click({trial:true});
+    }
+    const [a,b]=await Promise.all([confirm.boundingBox(),arrivalOnly.boundingBox()]);
+    expect(a.x+a.width<=b.x+1||b.x+b.width<=a.x+1||
+      a.y+a.height<=b.y+1||b.y+b.height<=a.y+1).toBe(true);
+    expect(await bookingStatus()).toBe('confirmed');
     await expect.poll(()=>Date.now(),{timeout:30000,intervals:[250,500,1000]}).toBeGreaterThanOrEqual(Date.parse(slot.starts_at));
     await confirm.click();
     await expect(reception.getByRole('status').filter({hasText:'appointment started.'})).toBeVisible();

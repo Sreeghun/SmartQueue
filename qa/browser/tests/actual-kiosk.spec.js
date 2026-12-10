@@ -86,6 +86,11 @@ test('real kiosk recovers one ticket after a lost response and stops when revoke
     screen=opened;
     await screen.bringToFront();
     await expect(screen.getByRole('heading',{name:'Walk-in check-in'})).toBeVisible();
+    if(!demo){
+      await screen.setViewportSize({width:320,height:790});
+      await screen.emulateMedia({reducedMotion:'reduce'});
+      await screen.addStyleTag({content:'html{font-size:150%}'});
+    }
     await screen.getByRole('button',{name:'Get a walk-in ticket'}).click();
     await screen.getByRole('button',{name:'Try again'}).click();
     await expect.poll(()=>attempts.map(entry=>entry.status)).toEqual([201,201]);
@@ -94,6 +99,14 @@ test('real kiosk recovers one ticket after a lost response and stops when revoke
     const number=attempts[0].body.token_number;
     const ticket=screen.getByText('WF-'+String(number).padStart(4,'0'),{exact:true});
     await expect(ticket).toBeVisible();
+    if(!demo){
+      const done=screen.getByRole('button',{name:/Done.*next visitor/});
+      const box=await done.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x+box.width).toBeLessThanOrEqual(321);
+      await done.click({trial:true});
+      expect(await screen.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    }
     expect((await call(lanePath+'/tokens','GET',tenantHeaders)).map(row=>row.token_number)).toEqual([number]);
     if(demo)await new Promise(resolve=>setTimeout(resolve,25000));
 

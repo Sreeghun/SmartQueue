@@ -50,6 +50,17 @@ for(const [width,height,zoom] of [[320,790,200],[390,844,175],[768,900,200],[128
     const directions=page.getByRole("button",{name:"Search in Google Maps",exact:true});
     const booking=page.getByRole("link",{name:"Go to appointment booking",exact:true});
     const reachable={target:true,hit:true,inViewport:true,words:true,contained:true};
+    const shellNav=page.getByRole("banner");
+    const brand=shellNav.getByRole("link",{name:/WINTERFELL.*BOOKING/});
+    const theme=shellNav.getByRole("button",{name:"Use light mode",exact:true});
+    expect(await measureAction(brand)).toEqual(reachable);
+    expect(await measureAction(theme)).toMatchObject({target:true,hit:true,inViewport:true});
+    await theme.focus();await page.keyboard.press("Enter");
+    const useDark=shellNav.getByRole("button",{name:"Use dark mode",exact:true});
+    await expect(useDark).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(theme).toBeFocused();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     expect(await measureAction(directions)).toEqual(reachable);
     const scopedAddress=page.getByText(address,{exact:true});
     await expect(scopedAddress).toBeVisible();

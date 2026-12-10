@@ -1,23 +1,33 @@
-import {useIsFocused} from "@react-navigation/native";
-import {useEffect,useState} from "react";
+import {useIsFocused,useTheme} from "@react-navigation/native";
+import {useEffect,useRef,useState} from "react";
 import type {ReactNode} from "react";
-import {AppState,Platform} from "react-native";
+import {AppState,Platform,Pressable,StyleSheet,Text,View} from "react-native";
 import {ApiFailure,request} from "../../packages/schedule-client/index";
-import {latestProposalExpiry,proposalPath} from "./lib/reschedule-proposals";
+import {readProposalExpiry,proposalPath} from "./lib/reschedule-proposals";
 
 const pollMs=20_000;
+type Scope={base:string;token:string};
+type ProposalState=Scope&({phase:"ready";expiry:number|null}|{phase:"checking"|"failed"|"limited"|"signed-out"});
 
 export function ProposalUpdate({base,token,children}:{
   base:string;token:string;children:(expiresAt:number)=>ReactNode;
 }){
   const focused=useIsFocused();
-  const [expiry,setExpiry]=useState<number|null>(null);
+  const {colors}=useTheme();
+  const [state,setState]=useState<ProposalState|null>(null);
+  const [manual,setManual]=useState<Scope|null>(null);
+  const retry=useRef<(()=>void)|null>(null);
+  const snapshot=state?.base===base&&state.token===token?state:null;
+  const usedRetry=manual?.base===base&&manual.token===token;
+
   useEffect(()=>{
     if(!focused)return;
+    const scope={base,token};
     const web=Platform.OS==="web"&&typeof document!=="undefined";
     const visible=()=>web?!document.hidden:AppState.currentState==="active";
     let stopped=false;
     let notBefore=0;
+    let throttleUntil=0;
     let pollTimer:ReturnType<typeof setTimeout>|undefined;
     let expiryTimer:ReturnType<typeof setTimeout>|undefined;
     let current:AbortController|undefined;
@@ -26,25 +36,40 @@ export function ProposalUpdate({base,token,children}:{
       if(!stopped&&visible()&&!current)
         pollTimer=setTimeout(()=>void poll(),Math.max(0,notBefore-Date.now()));
     }
-    async function poll(){
-      if(stopped||!visible()||current)return;
+    async function poll(user=false){
+      if(stopped||!visible()||current||Date.now()<throttleUntil)return;
+      clearTimeout(pollTimer);
       const controller=new AbortController();
       current=controller;
+      if(user){
+        setManual(scope);
+        setState({...scope,phase:"checking"});
+      }
       const timeout=setTimeout(()=>controller.abort(),8000);
       let delay=pollMs;
       try{
         const data=await request<unknown>(base,proposalPath,{token,signal:controller.signal});
         if(stopped||current!==controller||!visible())return;
-        if(controller.signal.aborted){setExpiry(null);return;}
+        if(controller.signal.aborted)throw new Error("Proposal read timed out.");
         clearTimeout(expiryTimer);
-        const next=latestProposalExpiry(data,Date.now());
-        setExpiry(next);
-        if(next!==null)expiryTimer=setTimeout(()=>{setExpiry(null);},Math.min(2147483647,Math.max(0,next-Date.now())));
+        const expiry=readProposalExpiry(data,Date.now());
+        if(expiry===undefined)throw new Error("Invalid proposal preview.");
+        setState({...scope,phase:"ready",expiry});
+        if(expiry!==null)expiryTimer=setTimeout(()=>{
+          setState(old=>old?.base===base&&old.token===token&&old.phase==="ready"&&old.expiry===expiry
+            ?{...scope,phase:"ready",expiry:null}:old);
+        },Math.min(2147483647,Math.max(0,expiry-Date.now())));
       }catch(cause){
         if(stopped||current!==controller||!visible())return;
-        setExpiry(null);
-        if(cause instanceof ApiFailure&&cause.status===401)stopped=true;
-        if(cause instanceof ApiFailure&&cause.status===429)delay=Math.max(pollMs,(cause.retryAfter??20)*1000);
+        clearTimeout(expiryTimer);
+        if(cause instanceof ApiFailure&&cause.status===401){
+          stopped=true;
+          setState({...scope,phase:"signed-out"});
+        }else if(cause instanceof ApiFailure&&cause.status===429){
+          delay=Math.max(pollMs,(cause.retryAfter??20)*1000);
+          throttleUntil=Date.now()+delay;
+          setState({...scope,phase:"limited"});
+        }else setState({...scope,phase:"failed"});
       }finally{
         clearTimeout(timeout);
         if(current===controller){current=undefined;notBefore=Date.now()+delay;schedule();}
@@ -53,17 +78,46 @@ export function ProposalUpdate({base,token,children}:{
     function onVisibility(){
       if(visible()){schedule();return;}
       clearTimeout(pollTimer);clearTimeout(expiryTimer);
-      current?.abort();current=undefined;setExpiry(null);
+      current?.abort();current=undefined;setState(null);
     }
+    retry.current=()=>void poll(true);
     if(web)document.addEventListener("visibilitychange",onVisibility);
     const subscription=web?undefined:AppState.addEventListener("change",onVisibility);
     schedule();
     return ()=>{
-      stopped=true;clearTimeout(pollTimer);clearTimeout(expiryTimer);
+      stopped=true;retry.current=null;clearTimeout(pollTimer);clearTimeout(expiryTimer);
       current?.abort();current=undefined;
       if(web)document.removeEventListener("visibilitychange",onVisibility);
-      subscription?.remove();setExpiry(null);
+      subscription?.remove();setState(null);
     };
   },[base,focused,token]);
-  return focused&&expiry!==null ? <>{children(expiry)}</> : null;
+
+  if(!focused)return null;
+  const expiry=snapshot?.phase==="ready"&&snapshot.expiry!==null&&snapshot.expiry>Date.now()?snapshot.expiry:null;
+  const message=snapshot?.phase==="failed"?"Could not check appointment changes.":
+    snapshot?.phase==="limited"?"Appointment changes will be checked again shortly.":
+    snapshot?.phase==="signed-out"?"Sign in again to check appointment changes.":
+    snapshot?.phase==="ready"&&expiry===null?"No pending appointment changes.":
+    snapshot?.phase==="checking"?"Checking appointment changes.":null;
+  const checking=snapshot?.phase==="checking";
+  const retryDisabled=checking||snapshot?.phase==="limited"||!snapshot;
+  const showRetry=snapshot?.phase==="failed"||(usedRetry&&snapshot?.phase!=="signed-out");
+  return <>
+    {expiry!==null&&children(expiry)}
+    {(message||showRetry)&&<View style={styles.recovery}>
+      {message&&<Text accessibilityRole={snapshot?.phase==="failed"?"alert":undefined} accessibilityLiveRegion="polite"
+        style={{color:colors.text}}>{message}</Text>}
+      {showRetry&&<Pressable accessibilityRole="button" accessibilityState={{busy:checking,disabled:retryDisabled}}
+        aria-busy={checking} onPress={()=>{if(!retryDisabled)retry.current?.();}}
+        style={[styles.retry,{borderColor:colors.border,backgroundColor:colors.card}]}>
+        <Text style={{color:colors.text,fontWeight:"600"}}>
+          {checking?"Checking changes…":snapshot?.phase==="failed"?"Retry appointment changes":"Check appointment changes"}
+        </Text>
+      </Pressable>}
+    </View>}
+  </>;
 }
+const styles=StyleSheet.create({
+  recovery:{gap:8},
+  retry:{minHeight:44,justifyContent:"center",borderWidth:1,borderRadius:14,paddingHorizontal:12},
+});

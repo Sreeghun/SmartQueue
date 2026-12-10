@@ -1,0 +1,94 @@
+import {expect,test} from "@playwright/test";
+
+const endpoint="/api/v1/schedule/reschedule-proposals";
+const session={access_token:"updates-private-synthetic-token",user_id:"synthetic-account",expires_at:"2026-12-11T10:00:00Z"};
+const current={id:"original-slot",tenant_id:"synthetic-studio",business:"Synthetic studio",professional:"Sample stylist",
+  service:"Sample haircut",timezone:"UTC",starts_at:"2026-12-12T11:00:00Z",ends_at:"2026-12-12T11:30:00Z",
+  estimated_finish:"2026-12-12T11:30:00Z",upper_finish:"2026-12-12T11:40:00Z"};
+const proposal={id:"proposal-fixture",booking_id:"booking-fixture",current,
+  replacement:{...current,id:"replacement-slot",starts_at:"2026-12-12T12:00:00Z",ends_at:"2026-12-12T12:30:00Z",
+    estimated_finish:"2026-12-12T12:30:00Z",upper_finish:"2026-12-12T12:40:00Z"},
+  status:"pending",expires_at:"2026-12-10T10:45:00Z"};
+
+async function setup(page,respond){
+  await page.clock.install({time:new Date("2026-12-10T10:00:00Z")});
+  const reads=[],writes=[];
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path==="/api/v1/auth/login")return route.fulfill({json:{challenge_id:"synthetic-challenge"}});
+    if(path==="/api/v1/auth/verify-otp")return route.fulfill({json:session});
+    if(req.method()!=="GET")writes.push(path);
+    if(path===endpoint){
+      expect(req.headers().authorization).toBe("Bearer "+session.access_token);
+      reads.push(path);
+      return route.fulfill(await respond(reads.length));
+    }
+    if(path==="/api/v1/appointment-waitlist/offers"||path==="/api/v1/appointment-waitlist")
+      return route.fulfill({json:{items:[]}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Profile"}).click();
+  await page.getByRole("textbox",{name:"Email",exact:true}).fill("synthetic-user@example.test");
+  await page.getByRole("button",{name:"Request code",exact:true}).click();
+  await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+  await page.getByRole("button",{name:"Verify",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"Notifications"}).click();
+  return {reads,writes};
+}
+
+test.use({reducedMotion:"reduce"});
+
+test("320px Updates retries invalid proposal reads in place, distinguishes verified empty and never changes a booking",async({page},info)=>{
+  await page.setViewportSize({width:320,height:790});
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  const {reads,writes}=await setup(page,n=>n===1?{json:[proposal,null]}:n===2?held:{json:[proposal]});
+  const review=page.getByRole("button",{name:"Review appointment change",exact:true});
+  const retry=page.getByRole("button",{name:"Retry appointment changes",exact:true});
+  await expect(page.getByRole("alert").filter({hasText:"Could not check appointment changes."})).toBeVisible();
+  await expect(page.getByText("No pending appointment changes.")).toHaveCount(0);
+  await expect(review).toHaveCount(0);
+  await retry.focus();
+  expect((await retry.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await retry.locator("..").screenshot({path:info.outputPath("winterfell-updates-recovery.png"),animations:"disabled"});
+  try{
+    await page.keyboard.press("Enter");
+    const checking=page.getByRole("button",{name:"Checking changes…",exact:true});
+    await expect(checking).toBeFocused();
+    await expect(checking).toHaveAttribute("aria-busy","true");
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>reads.length).toBe(2);
+  }finally{release({json:[]});}
+  await expect(page.getByText("No pending appointment changes.",{exact:true})).toBeVisible();
+  const check=page.getByRole("button",{name:"Check appointment changes",exact:true});
+  await expect(check).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(review).toBeVisible();
+  await review.click();
+  await expect(page.getByText("Your appointments",{exact:true})).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("390px Updates clears old action on rate limit and honors Retry-After while foregrounded",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const {reads,writes}=await setup(page,n=>n===1?{json:[proposal]}:
+    n===2?{status:429,headers:{"Retry-After":"60"},json:{code:"RATE_LIMIT"}}:{json:[]});
+  const review=page.getByRole("button",{name:"Review appointment change",exact:true});
+  await expect(review).toBeVisible();
+  await page.clock.fastForward(20_000);
+  await expect(page.getByText("Appointment changes will be checked again shortly.")).toBeVisible();
+  await expect(review).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Retry appointment changes"})).toHaveCount(0);
+  await page.clock.fastForward(55_000);
+  expect(reads).toHaveLength(2);
+  await page.clock.fastForward(6000);
+  await expect(page.getByText("No pending appointment changes.",{exact:true})).toBeVisible();
+  expect(reads).toHaveLength(3);
+  await page.getByRole("tab",{name:"Home"}).click();
+  await page.clock.fastForward(60_000);
+  expect(reads).toHaveLength(3);
+  expect(writes).toEqual([]);
+});

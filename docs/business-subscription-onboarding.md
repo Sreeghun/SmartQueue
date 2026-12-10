@@ -30,3 +30,15 @@ does not call a provider, and does not count revenue or unlock business access.
 The future ledger must enforce provider-event and capture uniqueness, lock the
 invoice and atomically record reconciliation, audit and entitlement extension.
 Provider authentication and tax handling remain separate rollout gates.
+
+### Reminder deduplication and last-moment recheck
+
+The local planning rules key a notice by business, verified paid-through
+instant and milestone. Only the latest applicable milestone is eligible.
+An existing queued or retryable notice is processed through its original key,
+not re-enqueued. Rechecking against the current verified subscription suppresses
+a notice if the business renewed, the period ended, the business became
+ineligible, or the reminder was superseded. The reminder includes the exact
+72-hour grace cutoff. This is not yet a persistent outbox or provider delivery:
+database uniqueness and claiming, provider idempotency, opt-in routing and
+operational acceptance remain open. No messages were sent.

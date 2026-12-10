@@ -53,11 +53,17 @@ test('mobile Updates shows a real staff offer but reserves only after explicit a
     const headers={Authorization:'Bearer '+customerToken};
     await call(waitlist,'POST',{service_id:service.id,day},headers,201);
     const offer=await create(waitlist+'/staff/offers',{slot_id:slot.id},tenant.id);
+    await page.setViewportSize({width:320,height:790});
+    await page.addStyleTag({content:'html{font-size:150%}'});
     await page.getByRole('tab',{name:'Notifications'}).click();
     await page.getByRole('button',{name:'See appointment offers'}).click();
     await page.getByRole('button',{name:'Review offer for Consultation'}).click();
     expect(await call('/schedule/bookings','GET',undefined,headers)).toEqual([]);
-    await page.getByRole('button',{name:'Confirm appointment for Consultation'}).click();
+    const confirm=page.getByRole('button',{name:'Confirm appointment for Consultation'});
+    const box=await confirm.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(321);
+    await confirm.click();
     await expect(page.getByText('Appointment confirmed. Check My Token for your booking.')).toBeVisible();
     expect(await call('/schedule/bookings','GET',undefined,headers)).toEqual([
       expect.objectContaining({status:'confirmed',slot:expect.objectContaining({id:slot.id})}),

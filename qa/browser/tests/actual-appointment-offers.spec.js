@@ -83,7 +83,12 @@ test('real staff can recover an active offer after reload and withdraw it withou
     expect(await call(customer.api,'/schedule/bookings','GET',customer.auth)).toEqual([]);
 
     await relay(page,owner,publicApi);
+    if(!demo){
+      await page.setViewportSize({width:320,height:790});
+      await page.emulateMedia({reducedMotion:'reduce'});
+    }
     await page.goto('/operations?tab=waitlist');
+    if(!demo)await page.addStyleTag({content:'html{font-size:150%}'});
     const staff=page.getByRole('region',{name:'Offer an appointment from the waitlist'});
     if(demo)await expect(page.getByRole('button',{name:'Skip intro'})).toBeHidden({timeout:10000});
     await staff.scrollIntoViewIfNeeded();
@@ -94,6 +99,14 @@ test('real staff can recover an active offer after reload and withdraw it withou
     await slotPicker.selectOption({value:slot.id},{timeout:actionTimeout});
     await staff.getByRole('button',{name:'Preview next eligible offer'}).click();
     await expect(staff.getByText('An eligible applicant is currently available.',{exact:true})).toBeVisible();
+    if(!demo){
+      const send=staff.getByRole('button',{name:'Create temporary offer'});
+      const box=await send.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x+box.width).toBeLessThanOrEqual(321);
+      await send.click({trial:true});
+      expect((await call(firstCustomer.api,offers,'GET',firstCustomer.auth)).items).toEqual([]);
+    }
     const [issued]=await Promise.all([
       page.waitForResponse(response=>response.request().method()==='POST'&&
         new URL(response.url()).pathname==='/api/v1'+waitlist+'/staff/offers',{timeout:actionTimeout}),

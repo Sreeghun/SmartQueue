@@ -1,0 +1,153 @@
+import { useId } from "react";
+import styles from "./platform-admin-insights.module.css";
+
+export type PlatformAdminOverview = {
+  registeredBusinesses: number;
+  verification: {verified:number;pending:number;rejected:number;notSubmitted:number};
+  registrationTrend: readonly {day:string;count:number}[];
+  subscriptions?: {active:number;grace:number;expired:number}|null;
+};
+
+const statuses = [
+  {key:"verified", label:"Verified", color:"#e9cb97"},
+  {key:"pending", label:"Awaiting verification", color:"#b398e9"},
+  {key:"rejected", label:"Verification rejected", color:"#f0a6a5"},
+  {key:"notSubmitted", label:"Not submitted", color:"#756886"},
+] as const;
+
+const subscriptionStatuses = [
+  {key:"active",label:"Active",color:"#e9cb97"},
+  {key:"grace",label:"In grace period",color:"#b398e9"},
+  {key:"expired",label:"Expired",color:"#f0a6a5"},
+] as const;
+type Segment={key:string;label:string;color:string;value:number};
+
+const number = new Intl.NumberFormat("en-IN");
+const shortDate = new Intl.DateTimeFormat("en-IN", {day:"numeric", month:"short",timeZone:"UTC"});
+const exactDate = new Intl.DateTimeFormat("en-IN", {day:"numeric", month:"long",year:"numeric",timeZone:"UTC"});
+const count = (value:unknown):value is number => typeof value==="number"&&Number.isSafeInteger(value)&&value>=0;
+const validDay = (value:unknown):value is string => typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
+  Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+
+function checkedOverview(overview:PlatformAdminOverview|null){
+  if(!overview||!count(overview.registeredBusinesses)||!overview.verification||!Array.isArray(overview.registrationTrend)
+    ||overview.registrationTrend.length>90)return null;
+  const values=statuses.map(status=>overview.verification[status.key]);
+  if(!values.every(count)||values.reduce((sum,value)=>sum+value,0)!==overview.registeredBusinesses)return null;
+  const observed=new Set<string>();
+  for(const point of overview.registrationTrend){
+    if(!point||!validDay(point.day)||!count(point.count)||observed.has(point.day))return null;
+    observed.add(point.day);
+  }
+  const trend=[...overview.registrationTrend].sort((a,b)=>a.day.localeCompare(b.day));
+  const registrationTotal=trend.reduce((sum,point)=>sum+point.count,0);
+  if(!Number.isSafeInteger(registrationTotal))return null;
+  const subscriptionSnapshot=overview.subscriptions;
+  const subscriptionSegments=subscriptionSnapshot
+    ?subscriptionStatuses.map(status=>({...status,value:subscriptionSnapshot[status.key]})):null;
+  const subscriptions=subscriptionSegments?.every(segment=>count(segment.value))&&
+    Number.isSafeInteger(subscriptionSegments.reduce((sum,segment)=>sum+segment.value,0))
+    ?subscriptionSegments:null;
+  return {overview,trend,registrationTotal,subscriptions};
+}
+
+function RegistrationTrend({points,total}:{points:PlatformAdminOverview["registrationTrend"];total:number}){
+  const gradient=useId();
+  if(!points.length)return <p className={styles.muted}>Daily registration data is not available for this overview.</p>;
+  const first=points[0].day, last=points[points.length-1].day;
+  const firstAt=Date.parse(first), span=Date.parse(last)-firstAt;
+  const largest=Math.max(1,...points.map(point=>point.count));
+  const plot=points.map(point=>({
+    x:span?12+288*(Date.parse(point.day)-firstAt)/span:156,
+    y:100-80*point.count/largest,
+  }));
+  const line=plot.map(({x,y},index)=>`${index?"L":"M"} ${x} ${y}`).join(" ");
+  const fill=`${line} L ${plot.at(-1)?.x} 100 L ${plot[0].x} 100 Z`;
+  return <>
+    <p className={styles.muted}>{number.format(total)} {total===1?"registration":"registrations"} across {number.format(points.length)} reported {points.length===1?"day":"days"}.</p>
+    {total===0?<p className={styles.empty}>No registrations on the reported dates.</p>:
+      <svg className={styles.trend} viewBox="0 0 312 112" aria-hidden="true" focusable="false">
+        <defs><linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox">
+          <stop stopColor="#e9cb97" stopOpacity=".26"/><stop offset="1" stopColor="#e9cb97" stopOpacity="0"/>
+        </linearGradient></defs>
+        {[20,46,73,100].map(y=><path key={y} d={`M 12 ${y} H 300`} stroke="#665677" strokeWidth=".8"/>)}
+        {plot.length>1&&<path d={fill} fill={`url(#${gradient})`}/>}
+        <path d={line} fill="none" stroke="#efd4a4" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/>
+        {plot.length===1&&<circle cx={plot[0].x} cy={plot[0].y} r="4" fill="#efd4a4"/>}
+        {plot.length>1&&<circle cx={plot.at(-1)?.x} cy={plot.at(-1)?.y} r="3.5" fill="#efd4a4"/>}
+      </svg>}
+    <p className={styles.period}>{first===last?exactDate.format(Date.parse(first)):
+      `${shortDate.format(Date.parse(first))} to ${exactDate.format(Date.parse(last))}`}</p>
+    <details className={styles.table}>
+      <summary>View daily registration counts</summary>
+      <dl>{points.map(point=><div key={point.day}>
+        <dt><time dateTime={point.day}>{exactDate.format(Date.parse(point.day))}</time></dt>
+        <dd>{number.format(point.count)}</dd>
+      </div>)}</dl>
+    </details>
+  </>;
+}
+
+function StatusBreakdown({values,empty}:{values:readonly Segment[];empty:string}){
+  const total=values.reduce((sum,segment)=>sum+segment.value,0);
+  const fraction=(value:number)=>total?value*100/total:0;
+  const segments=values.map((status,index)=>({
+    ...status,
+    share:fraction(status.value),
+    offset:fraction(values.slice(0,index).reduce((sum,segment)=>sum+segment.value,0)),
+  }));
+  return <>
+    {total===0?<p className={styles.empty}>{empty}</p>:
+      <div className={styles.donut} aria-hidden="true">
+        <svg viewBox="0 0 128 128" focusable="false">
+          <circle cx="64" cy="64" r="50" fill="none" stroke="#413452" strokeWidth="14"/>
+          {segments.filter(segment=>segment.share>0).map(segment=><circle key={segment.key}
+            cx="64" cy="64" r="50" fill="none" stroke={segment.color} strokeWidth="14" pathLength="100"
+            strokeDasharray={`${segment.share} ${100-segment.share}`} strokeDashoffset={-segment.offset}
+            transform="rotate(-90 64 64)"/>)}
+        </svg>
+        <span className={styles.donutTotal}><strong>{number.format(total)}</strong> total</span>
+      </div>}
+    <ul className={styles.legend}>
+      {segments.map(segment=><li key={segment.key}>
+        <svg aria-hidden="true" focusable="false" width="10" height="10"><circle cx="5" cy="5" r="4" fill={segment.color}/></svg>
+        <span>{segment.label}</span><strong>{number.format(segment.value)}</strong>
+      </li>)}
+    </ul>
+  </>;
+}
+
+export function PlatformAdminInsights({overview}:{overview:PlatformAdminOverview|null}){
+  const heading=useId();
+  const data=checkedOverview(overview);
+  return <section className={styles.insights} aria-labelledby={heading}>
+    <header className={styles.header}>
+      <p className={styles.kicker}>Platform overview</p>
+      <h2 id={heading}>Business insights</h2>
+      <p className={styles.muted}>Verify registrations and business approval separately from subscriptions. No payment amounts are shown.</p>
+    </header>
+    {!data?<p className={styles.empty} role="status">Business insights are unavailable. No figures are shown.</p>:<>
+      <dl className={styles.metrics}>
+        <div><dt>Registered businesses</dt><dd>{number.format(data.overview.registeredBusinesses)}</dd></div>
+        <div><dt>Verified businesses</dt><dd>{number.format(data.overview.verification.verified)}</dd></div>
+        <div><dt>Awaiting verification</dt><dd>{number.format(data.overview.verification.pending)}</dd></div>
+      </dl>
+      <div className={styles.charts}>
+        <section className={styles.card} aria-label="Registration trend">
+          <h3>Registration trend</h3>
+          <RegistrationTrend points={data.trend} total={data.registrationTotal}/>
+        </section>
+        <section className={styles.card} aria-label="Verification breakdown">
+          <h3>Verification breakdown</h3>
+          <StatusBreakdown values={statuses.map(status=>({...status,value:data.overview.verification[status.key]}))}
+            empty="No registered businesses to break down."/>
+        </section>
+        <section className={styles.card} aria-label="Subscription status">
+          <h3>Subscription status</h3>
+          {data.subscriptions?<StatusBreakdown values={data.subscriptions} empty="No subscriptions are shown in this overview."/>:
+            <p className={styles.empty}>Subscription status unavailable.</p>}
+        </section>
+      </div>
+    </>}
+  </section>;
+}

@@ -123,3 +123,43 @@ def test_travel_disable_racing_group_checkout_has_one_serial_effect(schedule_cli
     else:
         assert result.status_code == 409 and result.json()["code"] == "GROUP_BRANCH_CHANGE", result.text
         assert counts(c, owner) == (0, 0, 0)
+
+
+def test_changed_travel_rejects_risk_consent_without_moving_any_group_member(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    customer = login(c)
+    east, west = [_branch(c, owner, name)["id"] for name in ("East", "West")]
+    start = datetime.now(UTC) + timedelta(days=3)
+    slots = [
+        slot(c, owner, ids | {"branch_id": branch}, start + timedelta(hours=index))
+        for index, branch in enumerate((east, east, east, west))
+    ]
+    deadline = start + timedelta(hours=3, minutes=10)
+    original = group(c, customer, slots[:2], deadline=deadline.isoformat())
+    path = f"{GROUPS}/{original['id']}"
+    leg = f"{TRAVEL}/{east}/{west}"
+    assert c.put(leg, headers=owner, json=settings(minutes=20)).status_code == 200
+    payload = move(original, slots[2:])
+    estimate = c.post(f"{path}/reschedule/preview", headers=customer, json=payload)
+    assert estimate.status_code == 200, estimate.text
+    assert estimate.json()["requires_risk_acceptance"] is True
+
+    # A longer route still has current branch versions. Finish-by consent
+    # does not permit an infeasible itinerary even after a successful quote.
+    assert c.put(leg, headers=owner, json=settings(version=1, minutes=45)).status_code == 200
+    confirm_path = f"{path}/reschedule"
+    confirmation = key(customer)
+    refused = c.post(confirm_path, headers=confirmation, json=payload | {"accept_risk": True})
+    assert (refused.status_code, refused.json()["code"]) == (409, "GROUP_TRAVEL_TIME_CONFLICT")
+    assert c.get(path, headers=customer).json() == original
+    assert counts(c, owner) == (2, 1, 2)
+
+    assert c.put(leg, headers=owner, json=settings(version=2, minutes=20)).status_code == 200
+    no_consent = c.post(confirm_path, headers=key(customer), json=payload)
+    assert (no_consent.status_code, no_consent.json()["code"]) == (409, "DEADLINE_RISK")
+    assert c.get(path, headers=customer).json() == original
+    moved = c.post(confirm_path, headers=confirmation, json=payload | {"accept_risk": True})
+    assert moved.status_code == 201, moved.text
+    assert [member["slot"]["id"] for member in moved.json()["items"]] == slots[2:]
+    assert counts(c, owner) == (4, 1, 4)

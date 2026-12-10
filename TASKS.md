@@ -475,3 +475,6 @@ The browser sends an approval grant only on an exact authorized counter-assignme
 ### Operational follow-up and mobile discovery
 Disruption proposal status is a private, paginated read of existing issuance records and customer decisions. The Counter Workspace can update an in-progress walk-in's finish estimate while preserving subsequent appointments that use the same shared resource. Mobile Explore professional summaries use only the current public catalog and open filtered availability without choosing a time or booking.
 Verified 11 combined PostgreSQL cases (including shared equipment, consent and incident status), an eight-case counter/MFA slice, 48 web and 69 mobile units, lint/types/build, all-platform Expo exports, three web Chromium checks and a real Expo web/API/PostgreSQL professional-summary journey. Migration 0068 adds a scoped index; upgrade/downgrade/upgrade and schema-drift checks passed in isolation.
+
+### Opt-in local acceptance coverage
+The repeatable runner passed 22 dedicated security/verification tests and one real waitlist-worker lifecycle test on separate disposable PostgreSQL instances. These cases are normally skipped without explicit local setup. The runner also verified rejection of a non-loopback test target without connecting. Production identity, external notifications and physical-device checks remain separate.

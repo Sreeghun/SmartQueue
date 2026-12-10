@@ -7,13 +7,14 @@ type Copy = {
   yours: string;
   ticket: string;
   date: string;
+  retry: string;
   messages: Record<"loading" | "closed" | "offline", string>;
   states: Record<TicketStatus, readonly [string,string]>;
 };
 
 export const ticketText: Record<KioskLanguage,Copy> = {
   en: {
-    heading: "Ticket status", language: "Language", yours: "Your walk-in ticket", ticket: "Walk-in ticket", date: "Business date",
+    heading: "Ticket status", language: "Language", yours: "Your walk-in ticket", ticket: "Walk-in ticket", date: "Business date", retry: "Check again",
     messages: {
       loading: "Checking your ticket.",
       closed: "This ticket link is unavailable. Ask reception for help.",
@@ -30,7 +31,7 @@ export const ticketText: Record<KioskLanguage,Copy> = {
     },
   },
   te: {
-    heading: "టికెట్ స్థితి", language: "భాష", yours: "మీ వాక్-ఇన్ టికెట్", ticket: "వాక్-ఇన్ టికెట్", date: "వ్యాపార తేదీ",
+    heading: "టికెట్ స్థితి", language: "భాష", yours: "మీ వాక్-ఇన్ టికెట్", ticket: "వాక్-ఇన్ టికెట్", date: "వ్యాపార తేదీ", retry: "మళ్లీ తనిఖీ చేయండి",
     messages: {
       loading: "మీ టికెట్‌ను తనిఖీ చేస్తున్నాం.",
       closed: "ఈ టికెట్ లింక్ అందుబాటులో లేదు. సహాయం కోసం రిసెప్షన్‌ను అడగండి.",
@@ -47,7 +48,7 @@ export const ticketText: Record<KioskLanguage,Copy> = {
     },
   },
   hi: {
-    heading: "टिकट की स्थिति", language: "भाषा", yours: "आपका वॉक-इन टिकट", ticket: "वॉक-इन टिकट", date: "व्यवसाय की तारीख",
+    heading: "टिकट की स्थिति", language: "भाषा", yours: "आपका वॉक-इन टिकट", ticket: "वॉक-इन टिकट", date: "व्यवसाय की तारीख", retry: "फिर से जाँचें",
     messages: {
       loading: "आपका टिकट जाँचा जा रहा है।",
       closed: "यह टिकट लिंक उपलब्ध नहीं है। मदद के लिए रिसेप्शन से पूछें।",

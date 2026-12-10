@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiBase, tokenLabel } from "../../lib/schedule-api";
 
 import { kioskLanguages, type KioskLanguage } from "../kiosk/copy";
@@ -23,63 +23,91 @@ export function TicketStatusScreen() {
   const [language, setLanguage] = useState<KioskLanguage>("en");
   const copy = ticketText[language];
   const [view, setView] = useState<View>({ phase: "loading" });
+  const heading = useRef<HTMLHeadingElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const retry = useRef<(() => void) | null>(null);
   useEffect(() => {
     let epoch = 0;
     let repeat: ReturnType<typeof setTimeout> | undefined;
     let active: AbortController | undefined;
-    const start = () => {
-      const version = ++epoch;
+    let reference = "";
+    const closedReferences = new Set<string>();
+    let phase: View["phase"] = "loading";
+
+    function show(next: View) {
+      if (next.phase !== "offline" && retryButton.current && document.activeElement === retryButton.current)
+        heading.current?.focus({ preventScroll: true });
+      phase = next.phase;
+      setView(next);
+    }
+    async function poll() {
+      if (active || document.hidden || phase === "closed") return;
+      clearTimeout(repeat);
+      const version = epoch;
+      const controller = new AbortController();
+      active = controller;
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      try {
+        // Only transmit the fragment reference in this first-party API header.
+        const response = await fetch(api, {
+          headers: { Authorization: "Ticket " + reference },
+          signal: controller.signal, credentials: "omit", cache: "no-store",
+          redirect: "error", referrerPolicy: "no-referrer",
+        });
+        if (version !== epoch) return;
+        if ([401, 403, 404, 410].includes(response.status)) {
+          closedReferences.add(reference);
+          show({ phase: "closed" });
+          return;
+        }
+        if (!response.ok) throw new Error("Unavailable");
+        const ticket = readTicket(await response.json());
+        if (!ticket) throw new Error("Invalid response");
+        if (version === epoch) show({ phase: "ticket", ticket });
+      } catch {
+        if (version === epoch) show({ phase: "offline" });
+      } finally {
+        clearTimeout(timeout);
+        if (active === controller) active = undefined;
+      }
+      if (version === epoch) repeat = setTimeout(() => void poll(), 5000);
+    }
+    function start() {
+      epoch++;
       clearTimeout(repeat);
       active?.abort();
-      // A fragment never travels in the page request; send the reference only
-      // in this first-party API header, never with the staff session.
-      const reference = window.location.hash.slice(1);
-      if (!/^[A-Za-z0-9_-]{43}$/.test(reference)) {
-        setView({ phase: "closed" });
+      active = undefined;
+      reference = window.location.hash.slice(1);
+      if (!/^[A-Za-z0-9_-]{43}$/.test(reference) || closedReferences.has(reference)) {
+        show({ phase: "closed" });
         return;
       }
-      setView({ phase: "loading" });
-      if (document.hidden) return;
-      const poll = async () => {
-        const controller = new AbortController();
-        active = controller;
-        const timeout = setTimeout(() => controller.abort(), 8000);
-        try {
-          const response = await fetch(api, {
-            headers: { Authorization: "Ticket " + reference },
-            signal: controller.signal, credentials: "omit", cache: "no-store",
-            redirect: "error", referrerPolicy: "no-referrer",
-          });
-          if (version !== epoch) return;
-          if ([401, 403, 404, 410].includes(response.status)) {
-            setView({ phase: "closed" });
-            return;
-          }
-          if (!response.ok) throw new Error("Unavailable");
-          const ticket = readTicket(await response.json());
-          if (!ticket) throw new Error("Invalid response");
-          if (version === epoch) setView({ phase: "ticket", ticket });
-        } catch {
-          if (version === epoch) setView({ phase: "offline" });
-        } finally {
-          clearTimeout(timeout);
-        }
-        if (version === epoch) repeat = setTimeout(() => void poll(), 5000);
-      };
+      show({ phase: "loading" });
       void poll();
-    };
+    }
+    function recover() {
+      if (phase !== "offline" || active || document.hidden || window.location.hash.slice(1) !== reference) return;
+      show({ phase: "loading" });
+      void poll();
+    }
+
+    retry.current = recover;
     const initial = setTimeout(() => {
       const chosen = new URLSearchParams(window.location.search).get("lang");
       if (chosen === "te" || chosen === "hi") setLanguage(chosen);
       start();
     }, 0);
     window.addEventListener("hashchange", start);
+    window.addEventListener("online", recover);
     document.addEventListener("visibilitychange", start);
     return () => {
       epoch++;
-      clearTimeout(initial); clearTimeout(repeat);
+      retry.current = null;
+      clearTimeout(initial);
+      clearTimeout(repeat);
       active?.abort();
       window.removeEventListener("hashchange", start);
+      window.removeEventListener("online", recover);
       document.removeEventListener("visibilitychange", start);
     };
   }, []);
@@ -92,7 +120,7 @@ export function TicketStatusScreen() {
           <button type="button" className="sq-outline" key={option} lang={option}
             aria-pressed={language===option} onClick={()=>setLanguage(option)}>{kioskLanguages[option]}</button>)}
       </nav>
-      <h1>{copy.heading}</h1>
+      <h1 ref={heading} tabIndex={-1}>{copy.heading}</h1>
     </header>
     <section aria-label={copy.yours} aria-live="polite" aria-atomic="true" className="wf-ticket-status-card">
       {view.phase === "ticket" ? <>
@@ -102,6 +130,8 @@ export function TicketStatusScreen() {
         <p>{copy.states[view.ticket.status][1]}</p>
         <p className="wf-ticket-status-date">{copy.date} <time dateTime={view.ticket.business_date}>{view.ticket.business_date}</time></p>
       </> : <p>{copy.messages[view.phase]}</p>}
+      {view.phase === "offline" && <button ref={retryButton} type="button" className="sq-outline wf-ticket-retry"
+        onClick={() => retry.current?.()}>{copy.retry}</button>}
     </section>
   </main>;
 }

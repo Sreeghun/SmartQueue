@@ -21,3 +21,4 @@
 .wf-ticket-languages {display:flex;flex-wrap:wrap;justify-content:center;gap:.55rem;margin-block:1rem}
 .wf-ticket-languages button {min-height:44px}
 .wf-ticket-languages button[aria-pressed="true"] {border-color:#e5ceff;background:#46345f;color:white}
+.wf-ticket-status .wf-ticket-retry {min-height:44px;margin:.65rem auto 0;border-color:#aa93c8;color:#fbf5ff}

@@ -336,3 +336,6 @@ Website discovery and the appointment picker reject malformed catalog snapshots 
 
 ### Public profile and staff Overview recovery after cloud restore
 Business, branch and professional pages validate returned public business facts and preserve the difference between unavailable and genuinely missing. Staff Overview distinguishes pending or unavailable counts from actual zeros without disabling quick links. Retry is read-only; no booking, permission, or API behavior changes.
+
+### Public preview and Reservations recovery after cloud restore
+Public branch and appointment previews validate and retry independently and do not enable a booking from unavailable data. Staff Reservations keeps exact lookup readable during a failed or pending board read, but service actions and existing cancellation/no-show reviews require a fresh matching booking version. No API, permission, or data changes.

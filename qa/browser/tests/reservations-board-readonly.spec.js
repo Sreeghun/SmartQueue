@@ -50,6 +50,7 @@ test('reservation review pauses on a failed board read while exact lookup remain
   release();
   await expect(dialog.getByRole('status')).toContainText('Reservations are unavailable.');
   await expect(confirm).toBeDisabled();
+  await expect(confirm).toHaveCSS('cursor','not-allowed');
   await dialog.screenshot({path:info.outputPath('reservations-readonly-390.png'),animations:'disabled'});
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);

@@ -549,3 +549,6 @@ The reconstructed website guards invalid discovery and availability data. At 320
 
 ### 2026-12-10: Public profiles and staff Overview in parallel
 Integrated independent worker patches from the same cloud revision. Initial Chromium run passed 19 of 22; three new profile fixtures also selected Next's route announcer. Scoped the assertions to the profile and reran all four new cases successfully. Both real API/disposable PostgreSQL flows passed (profile proposal consent and staff missed-call rejoin). Scoped ESLint, production build and 50 web units passed. No API, schema, laptop or deployment change.
+
+### 2026-12-10: Public preview and Reservations recovery
+Independent worker changes were integrated on the restored cloud checkout. Scoped lint, 50 web units and production build passed. The first browser pass was 25 of 26; the professional preview assertion also matched Next's route announcer, which was excluded by scoping the assertion to the profile. The three preview fixtures passed on rerun. Three real API/disposable PostgreSQL checks passed: public contextual consent, branch hours and guarded archival, and staff missed-call rejoin. The final 390 px Reservations fixture also verifies that disabled confirmation is visually distinct while focus and read-only lookup remain usable. No laptop, production or schema changes.

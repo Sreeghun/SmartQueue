@@ -74,7 +74,7 @@ test("malformed branch appointment times never hide valid branch facts or become
 test("malformed professional availability distinguishes retry from the true unlisted state",async({page})=>{
   const {reads,writes}=await setup(page,{appointments:[[{...time,professional:{label:"Render risk"}}],[]]});
   await page.goto(`/business/${id}/professionals/${professional}`);
-  await expect(page.getByRole("alert")).toHaveText("Could not load appointments right now.");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("Could not load appointments right now.");
   await expect(page.getByRole("heading",{name:"Professional not currently listed"})).toHaveCount(0);
   await page.getByRole("button",{name:"Retry availability"}).click();
   await expect(page.getByRole("heading",{name:"Professional not currently listed"})).toBeVisible();

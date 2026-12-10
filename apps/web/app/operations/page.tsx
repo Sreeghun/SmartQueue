@@ -70,7 +70,7 @@ function ReservationStatusReview({review,available,pending,current,onRetry,onClo
         <button type="button" className="sq-outline" aria-disabled={pending} onClick={()=>{if(!pending)onRetry();}}>
           Refresh reservation board
         </button>
-        <button type="button" className="sq-primary" aria-disabled={!available||!current}
+        <button type="button" className={"sq-primary "+styles.reviewConfirm} aria-disabled={!available||!current}
           onClick={()=>{if(available&&current)onConfirm();}}>
           {cancellation?"Confirm cancellation":"Confirm no-show"}
         </button>

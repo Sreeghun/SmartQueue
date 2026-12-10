@@ -534,3 +534,6 @@ Restored validation and a keyboard-accessible same-date retry before rendering a
 
 ## Phase 1: Parallel reconstruction of profile and Overview recovery
 Public profiles recover in place after an invalid business response. Staff Overview shows unavailable instead of zero when a board request fails. Twenty-two distinct Chromium cases passed across integration and the focused rerun, including actual disposable PostgreSQL profile/consent and missed-call flows. Fifty units, scoped lint and production build passed.
+
+## Phase 1: Parallel reconstruction of public previews and Reservations
+Restored independent read retry for public profile previews and blocked staff reservation writes during failed or pending board reads. The audit includes narrow keyboard recovery, scoped reference lookup, and adjacent local API/PostgreSQL profile consent, location and shift cases. Device and production acceptance remain open.

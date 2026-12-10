@@ -1,0 +1,18 @@
+/* Business dates are separate controls; each gets its own row when space runs out. */
+.dateFilters:global(.wf-queue-filters) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: end;
+}
+
+.dateFilters:global(.wf-queue-filters) label {
+  display: grid;
+  gap: .35rem;
+  min-width: 0;
+  max-width: 27rem;
+}
+
+.dateFilters :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}

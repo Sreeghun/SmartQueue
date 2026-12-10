@@ -1,4 +1,6 @@
 "use client";
+
+import styles from "./queue-filters.module.css";
 import { Activity, ArrowUpRight, CalendarDays, CheckCircle2, Clock3, Layers3, Moon, RefreshCw, Sun, Ticket, Users } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -94,7 +96,7 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
     <QueueFairnessMonitor key={tenant.id+":"+session.session_id} tenant={tenant} session={session} onExpired={onExpired}/>
     <WalkInIntake session={session} tenant={tenant} disabled={pending} onIssued={()=>void refresh()} onExpired={onExpired}/>
     <section className="wf-floor"><div className="wf-floor-head"><div><p className="sq-kicker">Live service floor</p><h2>Reservations & tokens</h2><p>Business timezone: {tenant.timezone} · up to 100 records · refreshes every 10 seconds.</p></div><Link className="sq-outline" href="/operations">Scheduling studio <ArrowUpRight size={16}/></Link></div>
-      <div className="wf-queue-filters">
+      <div className={"wf-queue-filters "+styles.dateFilters}>
         <label>Reservation date <select value={day} disabled={pending} onChange={event=>{
           const next = event.target.value as QueueDay;
           changeWindow(next,next==="date" ? selectedDate||localDate(new Date().toISOString(),tenant.timezone) : "");

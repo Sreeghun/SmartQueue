@@ -461,3 +461,9 @@ Verified 17 PostgreSQL checks plus migration backfill on an existing dated group
 ### Incident-specific recovery from the affected list
 Authorized staff can use the recorded reason to find alternatives directly from an affected booking. Exact lookup and incident scope are rechecked; the read does not reserve anything. A new proposal requires explicit staff review, and the booking can move only after customer acceptance.
 Verified 11 PostgreSQL checks, 47 web units, three Chromium checks and the production web build. The real browser scenario used a backup station and confirmed that the original booking moved only after the customer's explicit acceptance. No schema change.
+
+### Estimated finish-by search across businesses
+The catalog accepts a selected date plus an optional conservative local finish cutoff. Desktop discovery can carry the cutoff into the business's appointment picker without creating a booking. Forecast bounds return a clear failure instead of an incomplete result.
+
+### Test-only MFA for adding counter assignments
+The isolated owner MFA flow verifies the precise member and counter and commits one use with the assignment. Normal operations and production enforcement remain unchanged.

@@ -306,3 +306,11 @@ Both private group reschedule endpoints (preview and confirmation) accept an opt
 ### Review recovery from a recorded disruption
 
 Private impact rows include the booking's numbered reference for exact staff lookup, not the customer's identity. The existing staff recovery-options read accepts an optional `incident_id`. The incident must still be active, within the selected business, with the matching reason and an actual overlap with the original appointment's affected assignment. The staff proposal write accepts that same incident ID and rechecks the incident and suggested alternative before creating a new proposal. It does not hold the replacement or move the original. An already-issued proposal continues to follow normal customer acceptance and capacity rules after a disruption is resolved.
+
+### Business-local finish-by discovery
+
+Add `finish_by=HH:MM` to the public catalog only with `visit_day=YYYY-MM-DD`. The same local clock is interpreted independently in each business's timezone. Only a uniquely resolved time with a current buffered estimate at or before the cutoff qualifies. Qualification runs before choosing one result per business and before the response limit. Searches over the candidate or active workload safety limits return `503 CATALOG_FINISH_LIMIT` rather than silently dropping results. This query neither reserves a slot nor sets a booking deadline.
+
+### Test-only counter assignment approval
+
+The isolated MFA test configuration can enable `SMARTQUEUE_TEST_REQUIRE_COUNTER_ASSIGNMENT_STEP_UP` for adding a counter assignment. An owner may issue an exact-task grant via `POST /api/v1/queue/counters/{counter_id}/assignments/{member_id}/step-up` and consume it atomically through the existing assignment PUT with `X-Winterfell-Staff-Approval`. Grants cannot cross counter, member, user, tenant, sign-in or action boundaries. Existing default assignment roles, removal, counter operations and production activation are unchanged.

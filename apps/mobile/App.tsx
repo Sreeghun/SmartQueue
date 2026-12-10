@@ -496,7 +496,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   })}</ScrollView>
   {business&&businessInfo&&<ProfessionalDiscovery key={JSON.stringify([business,browseDay,detailPath,location,service,finishClock])}
     rows={finishClock?eligible.filter(slot=>finishCutoff!==null&&fitsEstimatedFinish(slot,finishCutoff)):eligible}
-    tenant={business} timezone={businessInfo.timezone} day={browseDay} disabled={busy}
+    tenant={business} timezone={businessInfo.timezone} day={browseDay} disabled={busy||!!detailError||detailFreshness?.path!==detailPath}
     receivedAt={!detailError&&detailFreshness?.path===detailPath&&detailFreshness?.rows===detail?detailFreshness.receivedAt:0}
     onSelect={id=>{
       if(busy||detailError||!detailFreshness||detailFreshness.rows!==detail||detailFreshness.path!==detailPath||

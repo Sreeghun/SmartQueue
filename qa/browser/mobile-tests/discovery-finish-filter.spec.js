@@ -4,8 +4,8 @@ const day=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
 const row=(id,business,timezone,starts,finish,upper)=>({
   id,tenant_id:id,business,category:'salon',service:'Haircut',service_id:'cut',professional:'Sample Stylist',
   professional_id:'pro',specialty:'Styling',timezone,available:true,published:true,allocation:'appointment',
-  starts_at:day+'T'+starts+'Z',ends_at:day+'T'+finish+'Z',estimated_start:day+'T'+starts+'Z',duration_min:30,buffer_min:0,
-  estimated_finish:day+'T'+finish+'Z',upper_finish:day+'T'+upper+'Z',
+  starts_at:day+'T'+starts+':00Z',ends_at:day+'T'+finish+':00Z',estimated_start:day+'T'+starts+':00Z',duration_min:30,buffer_min:0,
+  estimated_finish:day+'T'+finish+':00Z',upper_finish:day+'T'+upper+':00Z',
 });
 const match=row('sample-india','Sample India Studio','Asia/Kolkata','08:00','08:30','09:00');
 const late=row('sample-utc','Sample Later Studio','UTC','14:00','14:25','14:31');

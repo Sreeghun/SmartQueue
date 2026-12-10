@@ -339,3 +339,6 @@ Business, branch and professional pages validate returned public business facts 
 
 ### Public preview and Reservations recovery after cloud restore
 Public branch and appointment previews validate and retry independently and do not enable a booking from unavailable data. Staff Reservations keeps exact lookup readable during a failed or pending board read, but service actions and existing cancellation/no-show reviews require a fresh matching booking version. No API, permission, or data changes.
+
+### Mobile availability and management grant time recovery
+Mobile Explore validates appointment data before browse, search, the date picker and the Saved business entry; retry keeps scope and preserves explicit booking consent. Kiosk and waiting-room management consistently return the same UTC expiry on creation and read, without changing lifetime, authorization or public visibility.

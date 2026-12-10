@@ -537,3 +537,6 @@ Public profiles recover in place after an invalid business response. Staff Overv
 
 ## Phase 1: Parallel reconstruction of public previews and Reservations
 Restored independent read retry for public profile previews and blocked staff reservation writes during failed or pending board reads. The audit includes narrow keyboard recovery, scoped reference lookup, and adjacent local API/PostgreSQL profile consent, location and shift cases. Device and production acceptance remain open.
+
+## Phase 1: Reconstructed mobile availability and grant timestamp handling
+The Expo Explore date picker retries safely, and professional summaries remain unavailable until valid availability arrives. Seven Expo Chromium cases, 80 Node unit tests, lint, typecheck and Android/iOS/web bundle exports passed. Nine local PostgreSQL cases and two additional real-browser kiosk/display cases passed, with no migration drift. Native device acceptance remains open.

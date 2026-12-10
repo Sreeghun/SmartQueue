@@ -28,7 +28,7 @@ test("Expo rejects malformed discovery and foreign details, then safely retries 
   await expect(page.getByRole("alert").filter({hasText:"Appointments could not be read."})).toBeVisible();
   await expect(page.getByText("No available appointments found.",{exact:true})).toHaveCount(0);
   await page.getByRole("button",{name:"Retry appointments",exact:true}).click();
-  await expect(page.getByText(slot.business,{exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Explore availability",exact:true})).toBeVisible();
   await page.getByRole("textbox",{name:"Search by service"}).fill("Sample");
   await page.getByRole("button",{name:"Find service"}).click();
   await expect(page.getByText("Next available service: Sample cut")).toBeVisible();

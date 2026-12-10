@@ -45,7 +45,10 @@ test('public professional summaries narrow real mobile availability without sele
     await expect(page.getByLabel('Search',{exact:true})).toBeVisible();
     await page.getByLabel('Search',{exact:true}).fill('Cedar Discovery Studio');
     await page.getByRole('button',{name:'Explore availability',exact:true}).click();
-    await page.getByRole('button',{name:'View professional summaries'}).click();
+    const summaries=page.getByRole('button',{name:'View professional summaries'});
+    await expect(page.getByRole('button',{name:/Sample Mira · Consultation/})).toBeVisible();
+    await summaries.scrollIntoViewIfNeeded();
+    await summaries.click();
     await page.getByRole('button',{name:'About Sample Mira'}).click();
     await expect(page.getByText('Services: Consultation',{exact:true})).toBeVisible();
     await expect(page.getByText('Appointment locations: Sample Main Branch',{exact:true})).toBeVisible();

@@ -2,16 +2,14 @@ import {expect,test} from '@playwright/test';
 
 test('Expo Explore keeps the budget on another day and never starts a booking',async({page},info)=>{
   const day=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
-  const createSlot=(id,service,price)=>{
-    const start=day+'T08:00:00Z', finish=day+'T08:30:00Z';
+  const createSlot=(id,service,price,date=day)=>{
+    const start=date+'T08:00:00Z', finish=date+'T08:30:00Z';
     return {id,tenant_id:'budget-business',business:'Sample Budget Studio',category:'salon',timezone:'UTC',
       service,service_id:id+'-service',professional:'Sample Stylist',professional_id:'stylist',specialty:'Styling',
       price_minor:price,price_currency:price===null?null:'INR',
       starts_at:start,ends_at:finish,estimated_start:start,estimated_finish:finish,upper_finish:finish,
       duration_min:30,buffer_min:0,allocation:'appointment',published:true,available:true};
   };
-  const affordable=createSlot('haircut','Haircut',37550);
-  const unpriced=createSlot('style','Style consultation',null);
   const queries=[], writes=[];
   await page.route('**/api/v1/**',route=>{
     const req=route.request(),url=new URL(req.url());
@@ -19,6 +17,9 @@ test('Expo Explore keeps the budget on another day and never starts a booking',a
     if(url.pathname.endsWith('/schedule/catalog')){
       const params=url.searchParams;
       queries.push({tenant:params.get('tenant_id'),date:params.get('day'),budget:params.get('max_price_minor')});
+      const date=params.get('day')??day;
+      const affordable=createSlot('haircut','Haircut',37550,date);
+      const unpriced=createSlot('style','Style consultation',null,date);
       return route.fulfill({json:params.has('tenant_id')&&!params.has('max_price_minor')?[affordable,unpriced]:[affordable]});
     }
     return route.fulfill({status:404,json:{code:'RESOURCE_NOT_FOUND'}});

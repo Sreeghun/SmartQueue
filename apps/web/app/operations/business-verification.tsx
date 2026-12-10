@@ -153,7 +153,7 @@ function VerificationTestEvidence({ tenant, sessionRef, onExpired }: {
 
   return <div role="group" aria-label="Synthetic verification evidence">
     <p>Test only. Use a made-up registry reference, never a real registration number or document.</p>
-    {error && !checking && <p className="sq-error" role="alert">{error}</p>}
+    {error && <p className="sq-error" role="alert">{error}</p>}
     {saved ? <p role="status">Reference recorded: {saved}</p>
       : saved === "" ? <form className="sq-form" onSubmit={event => void submit(event)}>
         <label>Synthetic registry reference

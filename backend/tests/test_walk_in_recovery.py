@@ -100,17 +100,31 @@ def test_shift_competing_counters_customer_booking_and_missed_call(schedule_clie
     assert saved_policy.json() == {"window_minutes": 5, "version": 2}
     assert c.put(policy_path, headers=owner, json={"window_minutes": 0, "expected_version": 1}).status_code == 409
 
+    with Session(c.app.state.engine) as db:
+        persisted = db.get(LiveQueueToken, UUID(first["id"]))
+        assert persisted is not None and persisted.skipped_at is not None
+        cutoff = persisted.skipped_at + timedelta(minutes=5)
+
     class RejoinClock(datetime):
+        stamp: datetime
+
         @classmethod
         def now(cls, tz=None):
-            return (now + timedelta(minutes=7)).astimezone(tz)
+            return cls.stamp.astimezone(tz)
 
     with monkeypatch.context() as scoped:
         scoped.setattr(live_queue_api, "datetime", RejoinClock)
+        RejoinClock.stamp = cutoff - timedelta(microseconds=1)
+        before_cutoff, = c.get(path+"/skipped-tokens", headers=owner).json()
+        assert before_cutoff["rejoin_block"] is None
+        RejoinClock.stamp = cutoff
         missed_rows = c.get(path+"/skipped-tokens", headers=owner).json()
         assert missed_rows[0]["rejoin_block"] == "window_expired"
         late = c.patch(rejoin_path, headers=owner, json={"expected_version": listing[0]["version"]})
         assert (late.status_code, late.json()["code"]) == (409, "REJOIN_WINDOW_CLOSED")
+        still_missed, = c.get(path+"/skipped-tokens", headers=owner).json()
+        assert still_missed["version"] == before_cutoff["version"]
+        assert still_missed["token_number"] == before_cutoff["token_number"]
         assert [t["id"] for t in c.get(path+"/tokens", headers=owner).json()] == [second["id"]]
     assert c.put(policy_path, headers=owner, json={"window_minutes": 0, "expected_version": 2}).status_code == 200
     disabled = c.patch(rejoin_path, headers=owner, json={"expected_version": listing[0]["version"]})

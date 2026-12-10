@@ -4,7 +4,7 @@
 Run with the project's pinned backend dependencies and PostgreSQL binaries:
     python scripts/verify-demo-database-routing.py --pg-bin /usr/lib/postgresql/17/bin
 
-Creates a fresh PostgreSQL cluster on loopback:55478 and pre-binds two ephemeral
+Creates a fresh PostgreSQL cluster on loopback:55479 and pre-binds two ephemeral
 loopback HTTP ports. Uses only local test-mode OTP and disposable synthetic data.
 Does not implement or validate production routing, infrastructure or full backup.
 """
@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 from contextlib import ExitStack
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 import http.client
 import json
 import os
@@ -25,13 +25,14 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import MappingProxyType
 from uuid import uuid4
 
 import psycopg
 from psycopg import sql
 
 HOST = "127.0.0.1"
-PG_PORT = 55478
+PG_PORT = 55479
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = {"Origin": "https://winterfell.test", "X-Winterfell-Web": "1"}
 OTP = "640625"
@@ -53,12 +54,16 @@ class Instance:
 
 
 @dataclass(frozen=True)
-class Receipt:
+class PublishedSlot:
     tenant: str
     slot: str
-    booking: str
     owner: dict[str, str]
     customer: dict[str, str]
+
+
+@dataclass(frozen=True)
+class Receipt(PublishedSlot):
+    booking: str
 
 
 def confirm(condition: bool, message: str) -> None:
@@ -81,6 +86,26 @@ def request(port: int, path: str, method: str = "GET", *, headers=None, data=Non
         connection.close()
 
 
+class DemoCatalog:
+    """Closed, script-local registry; site keys never decide the host or request path."""
+
+    def __init__(self, coral_port: int, marigold_port: int):
+        ports = (coral_port, marigold_port)
+        confirm(all(type(port) is int and 1024 <= port <= 65535 for port in ports) and len(set(ports)) == 2,
+                "Dedicated demo APIs must have distinct pre-bound ports")
+        self._ports = MappingProxyType({"coral-demo": coral_port, "marigold-demo": marigold_port, "paused-demo": None})
+
+    def target(self, site: str) -> int | None:
+        return self._ports.get(site)
+
+    def read(self, site: str, visit_day: date):
+        port = self.target(site)
+        if port is None:
+            return None
+        result, _ = request(port, "/api/v1/schedule/catalog?visit_day=" + visit_day.isoformat())
+        return result
+
+
 def login(port: int, email: str) -> dict[str, str]:
     challenge, _ = request(port, "/api/v1/auth/register", "POST", data={"channel": "email", "identifier": email},
                            status=202)
@@ -91,7 +116,7 @@ def login(port: int, email: str) -> dict[str, str]:
     return {**ORIGIN, "Cookie": "; ".join(cookies), "X-Winterfell-Session": session["session_id"]}
 
 
-def seed(port: int, tag: str, suffix: str, starts: str) -> Receipt:
+def seed(port: int, tag: str, suffix: str, starts: str) -> PublishedSlot:
     # Both dedicated databases admit the same globally unique slug and account
     # identifiers independently. Booking/service labels reveal the concrete route.
     owner = login(port, f"routing-owner-{suffix}@example.com")
@@ -109,13 +134,14 @@ def seed(port: int, tag: str, suffix: str, starts: str) -> Receipt:
         "service_id": service["id"], "professional_id": professional["id"], "starts_at": starts,
         "allocation": "appointment", "published": True, "buffer_min": 0,
     })
-    catalog, _ = request(port, "/api/v1/schedule/catalog?visit_day=" + starts[:10])
-    confirm([(row["tenant_id"], row["id"]) for row in catalog] == [(tenant["id"], slot["id"])],
-            f"Demo {tag} public catalog route returned unexpected data")
-    booking, _ = request(port, "/api/v1/schedule/bookings", "POST", status=201,
-                         headers={**customer, "Idempotency-Key": str(uuid4())}, data={"slot_id": slot["id"]})
-    return Receipt(tenant["id"], slot["id"], booking["id"], owner, customer)
+    return PublishedSlot(tenant["id"], slot["id"], owner, customer)
 
+
+def book(port: int, published: PublishedSlot) -> Receipt:
+    booking, _ = request(port, "/api/v1/schedule/bookings", "POST", status=201,
+                         headers={**published.customer, "Idempotency-Key": str(uuid4())},
+                         data={"slot_id": published.slot})
+    return Receipt(published.tenant, published.slot, published.owner, published.customer, booking["id"])
 
 def assert_history(port: int, local: Receipt) -> None:
     tenant_rows, _ = request(port, "/api/v1/tenants", headers=local.owner)
@@ -261,8 +287,20 @@ def run() -> None:
             print(f"PASS: Demo {item.tag.upper()} ready, scoped database {item.db}, role {item.runtime}, revision {revision}")
 
         suffix = uuid4().hex
-        starts = (datetime.now(UTC) + timedelta(days=2)).isoformat()
-        result = [seed(port, item.tag, suffix, starts) for port, item in zip(ports, instances, strict=True)]
+        starts = datetime.now(UTC) + timedelta(days=2)
+        published = [seed(port, item.tag, suffix, starts.isoformat())
+                     for port, item in zip(ports, instances, strict=True)]
+        dispatcher = DemoCatalog(*ports)
+        for site, slot in zip(("coral-demo", "marigold-demo"), published, strict=True):
+            catalog = dispatcher.read(site, starts.date())
+            confirm(isinstance(catalog, list) and [(row["tenant_id"], row["id"]) for row in catalog]
+                    == [(slot.tenant, slot.slot)], f"Mapped site {site} returned data outside its dedicated database")
+        for site in ("paused-demo", "unknown-demo", "Coral-demo", "coral-demo "):
+            confirm(dispatcher.target(site) is None and dispatcher.read(site, starts.date()) is None,
+                    "Unknown, disabled, or noncanonical site unexpectedly selected a target")
+        print("PASS: coral-demo and marigold-demo map to separate live public catalogs; no default route")
+
+        result = [book(port, slot) for port, slot in zip(ports, published, strict=True)]
         confirm(len({item.tenant for item in result}) == 2 and len({item.booking for item in result}) == 2,
                 "Synthetic business/booking records indistinguishable")
         for port, local in zip(ports, result, strict=True):

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
+import styles from "./counter-workspace.module.css";
 
 type Ticket = {id:string;number:number;version:number};
 type Station = {
@@ -153,7 +154,7 @@ export function CounterWorkspace({session,tenant,onExpired}:{
       const destinations=stations.filter(candidate=>candidate.id!==row.id&&!candidate.active&&
         candidate.session_status==="open"&&candidate.session_id===row.session_id);
       const configured=choices&&matchesReview(choices,row)?choices.data:null;
-      return <section key={row.id} className="sq-panel sq-form" aria-label={row.name}>
+      return <section key={row.id} className={`sq-panel sq-form ${styles.station}`} aria-label={row.name}>
         <div><p className="sq-kicker">{row.service}</p><h2>{row.name}</h2>
           <p>{row.waiting} waiting · {row.session_status==="open"?"Queue open":row.session_status==="paused"?"Queue paused":"No open queue"}</p></div>
         {active?<><p><strong>{tokenLabel(active.number)}</strong> · {active.status==="serving"?"In service":active.call_held?"On hold · service not started":(active.call_repeated?"Called again · ":"Called · ")+formatTime(active.starts_at,tenant.timezone)}</p>

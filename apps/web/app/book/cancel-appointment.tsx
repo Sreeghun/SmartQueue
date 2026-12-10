@@ -58,8 +58,9 @@ export function CancelAppointment({booking,sessionRef,snapshotAt,onCancelled,onE
         <button ref={keepButton} type="button" className="sq-outline" disabled={busy} onClick={()=>{
           setOpen(false);openButton.current?.focus();
         }}>Keep appointment</button>
-        <button type="button" className="sq-outline" disabled={busy||stale} onClick={()=>void cancel()}>
-          {busy?"Cancelling…":"Confirm cancellation"}
+        <button type="button" className="sq-outline" aria-disabled={busy||stale} aria-busy={busy}
+          onClick={()=>{if(!busy&&!stale)void cancel();}}>
+          Confirm cancellation
         </button>
       </div>
       {error&&<p className="sq-error" role="alert">{error}</p>}

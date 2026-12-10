@@ -11,6 +11,8 @@ test('customer reviews one visit, can back out, and confirms only after a fresh 
       upper_finish:new Date(now+88800000).toISOString()}};
   let current=booking;
   const writes=[];
+  let releaseFirst;
+  const holdFirst=new Promise(resolve=>{releaseFirst=resolve;});
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(path==='/api/v1/auth/web/session')return route.fulfill({json:{session_id:'cancel-session',user_id:'sample-user',
@@ -20,7 +22,7 @@ test('customer reviews one visit, can back out, and confirms only after a fresh 
       expect(req.method()).toBe('PATCH');
       expect(req.headers()['x-winterfell-session']).toBe('cancel-session');
       writes.push(req.postDataJSON());
-      if(writes.length===1)return route.fulfill({status:503,json:{message:'Unavailable'}});
+      if(writes.length===1){await holdFirst;return route.fulfill({status:503,json:{message:'Unavailable'}});}
       current={...booking,status:'cancelled',version:2};
       return route.fulfill({json:current});
     }
@@ -45,9 +47,19 @@ test('customer reviews one visit, can back out, and confirms only after a fresh 
   await expect(cancel).toBeFocused();
   expect(writes).toEqual([]);
   await cancel.click();
-  await confirm.click();
+  await confirm.focus();
+  try{
+    await confirm.press('Enter');
+    await expect(confirm).toBeFocused();
+    await expect(confirm).toHaveAttribute('aria-busy','true');
+    await confirm.press('Enter');
+    await expect.poll(()=>writes.length).toBe(1);
+  }finally{releaseFirst();}
   await expect(confirm).toBeDisabled();
+  await expect(confirm).toBeFocused();
   await expect(review.getByRole('alert')).toContainText('Refresh the appointment');
+  await confirm.press('Enter');
+  expect(writes).toHaveLength(1);
   await bookings.getByRole('button',{name:'Refresh',exact:true}).click();
   await expect(confirm).toBeEnabled();
   await confirm.click();

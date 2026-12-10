@@ -138,3 +138,41 @@
 }
 
 .wf-editorial-booking #discover .wf-discovery-order {width:min(100%,24rem);gap:.35rem;margin-top:1rem}
+
+/* Keep the booking exit outside the scroll region, including under text zoom. */
+dialog.wf-booking-sheet[open] {
+  display:grid;
+  grid-template-rows:auto minmax(0,1fr);
+  overflow:hidden;
+  padding:0;
+}
+.wf-booking-sheet .wf-booking-toolbar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:.4rem .8rem;
+  padding:.5rem clamp(.9rem,3vw,2rem);
+  border-bottom:1px solid var(--sq-line);
+  background:var(--sq-surface);
+  font-weight:650;
+}
+.wf-booking-sheet .wf-booking-toolbar button{
+  margin-inline-start:auto;
+  min-width:44px;
+  min-height:44px;
+}
+.wf-booking-sheet .wf-booking-body{
+  min-width:0;
+  min-height:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  padding:clamp(.9rem,3vw,2rem);
+  scroll-padding-block:.75rem;
+}
+.wf-booking-sheet .wf-booking-cover{padding-inline-end:0}
+.wf-booking-sheet .wf-booking-cover h2{overflow-wrap:anywhere}
+.wf-booking-sheet .wf-review-jump{min-height:44px;white-space:normal;text-align:start}
+.wf-booking-sheet .wf-review-jump svg{flex:none}
+.wf-booking-sheet .wf-booking-review:focus-visible{outline:2px solid var(--sq-accent);outline-offset:-2px}

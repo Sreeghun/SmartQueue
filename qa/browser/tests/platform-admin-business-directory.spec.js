@@ -35,7 +35,7 @@ for(const [width,zoom] of [[320,150],[390,150],[1280,100]])test(`explicit direct
   const long='SampleStudio'.repeat(12);
   const {directory,reads,writes}=await layout(page,(query,index)=>{
     if(index===1)return pageOf([row(long,'verified')]);
-    if(index===2)return pageOf([row('Sample verified studio','verified')],'test_cursor-2');
+    if(index===2)return pageOf([row('Sample verified studio','verified')],'test_cursor-2==');
     if(index===3)return pageOf([row('Sample page two','verified')]);
     return pageOf([]);
   },{noOverview:width===320});
@@ -77,7 +77,7 @@ for(const [width,zoom] of [[320,150],[390,150],[1280,100]])test(`explicit direct
   await directory.getByRole('button',{name:'Close list'}).click();
   await expect(all).toBeFocused();
   expect(reads.map(read=>read.fields)).toEqual([{limit:'20'},{limit:'20',status:'verified'},
-    {limit:'20',status:'verified',cursor:'test_cursor-2'},{limit:'20',status:'pending'}]);
+    {limit:'20',status:'verified',cursor:'test_cursor-2=='},{limit:'20',status:'pending'}]);
   expect(reads.every(read=>read.ref==='directory-admin')).toBe(true);
   expect(writes).toEqual([]);
 });
@@ -131,4 +131,20 @@ test('an open directory drops names while hidden and checks authorization again 
   await expect(directory.getByText('Previous visible business')).toHaveCount(0);
   expect(reads).toHaveLength(2);
   expect(writes).toEqual([]);
+});
+
+
+test('an expired next-page cursor requires returning to the first page',async({page})=>{
+  const {directory,reads}=await layout(page,(_query,index)=>index===2
+    ?{status:422,json:{code:'INVALID_CURSOR'}}
+    :pageOf([row('First page studio','verified')],'padded_cursor=='));
+  await directory.getByRole('button',{name:'All businesses',exact:true}).click();
+  await expect(directory.getByText('First page studio')).toBeVisible();
+  await directory.getByRole('button',{name:'Next page'}).click();
+  await expect(directory.getByRole('alert')).toHaveText('This list page expired or changed. Return to the first page.');
+  await expect(directory.getByText('First page studio')).toHaveCount(0);
+  await expect(directory.getByRole('button',{name:'Refresh list'})).toBeDisabled();
+  await directory.getByRole('button',{name:'First page'}).click();
+  await expect(directory.getByText('First page studio')).toBeVisible();
+  expect(reads.map(read=>read.fields)).toEqual([{limit:'20'},{limit:'20',cursor:'padded_cursor=='},{limit:'20'}]);
 });

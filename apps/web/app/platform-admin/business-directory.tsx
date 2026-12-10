@@ -16,7 +16,7 @@ type Verification=Exclude<Filter,"all">;
 type Item={name:string;category:string;registeredAt:string;verification:Verification};
 type Page={items:Item[];nextCursor:string|null};
 type Query={filter:Filter;cursor:string|null;page:number};
-type View={phase:"loading"|"unavailable"|"denied"|"unsupported"}|{phase:"ready";data:Page};
+type View={phase:"loading"|"unavailable"|"denied"|"unsupported"|"cursorExpired"}|{phase:"ready";data:Page};
 const endpoint="/platform/admin/businesses";
 const limit=20;
 const labels=Object.fromEntries(filters.map(({value,label})=>[value,label])) as Record<Filter,string>;
@@ -30,7 +30,7 @@ const instant=(value:unknown):value is string=>typeof value==="string"&&value.le
 
 function decode(body:unknown,query:Query):Page|null {
   if(!record(body)||!Array.isArray(body.items)||body.items.length>limit||
-    (body.nextCursor!==null&&(!bounded(body.nextCursor,2048)||!/^[-_A-Za-z0-9.~]+$/.test(body.nextCursor)||
+    (body.nextCursor!==null&&(!bounded(body.nextCursor,512)||!/^[-_A-Za-z0-9]+={0,2}$/.test(body.nextCursor)||
     body.nextCursor===query.cursor||!body.items.length)))return null;
   const items:Item[]=[];
   for(const raw of body.items as unknown[]){
@@ -82,6 +82,7 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
         if(error.status===401){onExpired(sessionRef);return;}
         if(error.status===403){setView({phase:"denied"});return;}
         if([404,405,501].includes(error.status)){setView({phase:"unsupported"});return;}
+        if(next.cursor&&error.status===422&&error.code==="INVALID_CURSOR"){setView({phase:"cursorExpired"});return;}
       }
       setView({phase:"unavailable"});
     }finally{
@@ -134,6 +135,7 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
         {busy&&<p role="status">Loading verification records…</p>}
         {view.phase==="denied"&&<p role="alert">This account cannot view the verification directory.</p>}
         {view.phase==="unsupported"&&<p role="alert">The verification directory isn’t available in this environment.</p>}
+        {view.phase==="cursorExpired"&&<p role="alert">This list page expired or changed. Return to the first page.</p>}
         {view.phase==="unavailable"&&<p role="alert">The verification records couldn’t be verified. Refresh to try again.</p>}
         {ready&&<p role="status">{ready.items.length===0?"No businesses match this filter.":`${ready.items.length} ${ready.items.length===1?"business":"businesses"} on page ${query.page}.`}</p>}
         {Boolean(ready?.items.length)&&<ul className={styles.list} aria-label="Verification records">
@@ -144,7 +146,7 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
           </li>)}
         </ul>}
         <div className={styles.toolbar} role="group" aria-label="Verification list navigation">
-          <button type="button" aria-disabled={busy} onClick={()=>{if(!busy)void load(query);}}>Refresh list</button>
+          <button type="button" aria-disabled={busy||view.phase==="cursorExpired"} onClick={()=>{if(!busy&&view.phase!=="cursorExpired")void load(query);}}>Refresh list</button>
           <button type="button" aria-disabled={busy||query.page===1}
             onClick={()=>{if(!busy&&query.page>1)void load({filter:query.filter,cursor:null,page:1});}}>First page</button>
           <button type="button" aria-disabled={busy||!nextCursor||query.page>=Number.MAX_SAFE_INTEGER}

@@ -148,6 +148,30 @@ export function GroupCheckout({ session, candidate, busy, setBusy, onExpired, on
   </section>;
 }
 
+const receiptStatuses=new Set(["confirmed","checked_in","serving","completed","cancelled","no_show","skipped"]);
+const receiptRisks=new Set(["none","on_track","tight","at_risk"]);
+const receiptId=(value:unknown):value is string=>typeof value==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(value);
+
+function verifiedReceipts(value:unknown):value is GroupBookingReceipt[]{
+  if(!isGroupReceiptList(value))return false;
+  const groups=new Set<string>(),members=new Set<string>();
+  return value.every(group=>{
+    if(!receiptId(group.id)||groups.has(group.id)||!receiptRisks.has(group.risk))return false;
+    groups.add(group.id);
+    const business=group.items[0].slot.tenant_id;
+    if(!receiptId(business))return false;
+    return group.items.every(item=>{
+      if(!receiptId(item.id)||members.has(item.id)||!receiptStatuses.has(item.status)||
+        item.slot.tenant_id!==business||(item.slot.service_id!==undefined&&!receiptId(item.slot.service_id)))return false;
+      members.add(item.id);
+      return true;
+    });
+  });
+}
+
+type ReceiptScope={sessionRef:string;revision:number;reload:number;recent:GroupBookingReceipt|null};
+type ReceiptSnapshot=ReceiptScope&({phase:"ready";rows:GroupBookingReceipt[]}|{phase:"failed"});
+
 export function PrivateGroupReceipts({ session, recent, revision, onExpired, onChanged }: {
   session: Session;
   recent: GroupBookingReceipt | null;
@@ -155,54 +179,89 @@ export function PrivateGroupReceipts({ session, recent, revision, onExpired, onC
   onExpired: () => void;
   onChanged: () => void;
 }) {
-  const [opened, setOpened] = useState(false);
-  const [groups, setGroups] = useState<GroupBookingReceipt[] | null>(null);
-  const [error, setError] = useState("");
-  const [reload, setReload] = useState(0);
-  const expired = useEffectEvent(onExpired);
-  const visible = opened || recent !== null;
-  const sessionRef = session.session_id;
-  useEffect(() => {
-    if (!visible) return;
-    const controller = new AbortController();
-    request<unknown>(apiBase, bookingGroupsPath, { sessionRef, signal: controller.signal })
-      .then(rows => {
-        if (controller.signal.aborted) return;
-        if(!isGroupReceiptList(rows))throw new Error("Invalid group receipt response.");
-        setGroups(rows);
-        setError("");
-      })
-      .catch(cause => {
-        if (controller.signal.aborted) return;
-        setGroups(null);
-        if (cause instanceof ApiFailure && cause.status === 401) expired();
-        else setError("Could not load group bookings.");
-      });
-    return () => controller.abort();
-  }, [visible, sessionRef, revision, reload, recent]);
+  const [opened,setOpened]=useState<{recent:GroupBookingReceipt|null;visible:boolean}|null>(null);
+  const [snapshot,setSnapshot]=useState<ReceiptSnapshot|null>(null);
+  const [reload,setReload]=useState(0);
+  const [expanded,setExpanded]=useState<ReadonlySet<string>>(()=>new Set());
+  const control=useRef<HTMLButtonElement>(null);
+  const region=useRef<HTMLElement>(null);
+  const expired=useEffectEvent(onExpired);
+  const visible=opened?.recent===recent?opened.visible:recent!==null;
+  const sessionRef=session.session_id;
+  const scoped=snapshot?.sessionRef===sessionRef?snapshot:null;
+  const current=scoped?.revision===revision&&scoped.reload===reload&&scoped.recent===recent?scoped:null;
+  const loading=visible&&!current;
+  const failed=current?.phase==="failed";
+  const displayed=visible&&current?.phase==="ready"?current.rows:null;
+  const pendingConfirmation=loading&&!scoped&&reload===0&&recent!==null&&verifiedReceipts([recent])?recent:null;
 
-  const displayed = error ? null : recent && !groups?.some(group => group.id === recent.id) ? [recent, ...(groups ?? [])] : groups;
-  return <section aria-label="Private group receipts" className="sq-panel sq-form">
+  useEffect(()=>{
+    if(!visible)return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    const scope={sessionRef,revision,reload,recent};
+    const timeout=setTimeout(()=>{
+      if(signal.aborted)return;
+      setSnapshot({...scope,phase:"failed"});
+      controller.abort();
+    },12000);
+    void request<unknown>(apiBase,bookingGroupsPath,{sessionRef,signal})
+      .then(rows=>{
+        if(signal.aborted)return;
+        if(!verifiedReceipts(rows))throw new Error("Invalid group receipt response.");
+        setSnapshot({...scope,phase:"ready",rows});
+      }).catch(cause=>{
+        if(signal.aborted)return;
+        setSnapshot({...scope,phase:"failed"});
+        if(cause instanceof ApiFailure&&cause.status===401)expired();
+      }).finally(()=>clearTimeout(timeout));
+    return()=>{controller.abort();clearTimeout(timeout);};
+  },[visible,sessionRef,revision,reload,recent]);
+
+  function changed(){
+    if(region.current?.contains(document.activeElement))control.current?.focus({preventScroll:true});
+    setReload(value=>value+1);
+    onChanged();
+  }
+
+  return <section ref={region} aria-label="Private group receipts" className="sq-panel sq-form">
     <h3>Group bookings</h3>
-    {!visible && <button type="button" className="sq-outline" onClick={() => setOpened(true)}>View group bookings</button>}
-    {visible && <>
-      {error && <p role="alert" className="sq-error">{error} <button type="button" className="sq-outline" onClick={() => setReload(n => n + 1)}>Retry group bookings</button></p>}
-      {!displayed && !error && <p role="status">Loading group bookings…</p>}
-      {displayed?.length === 0 && <p>No group appointments booked yet.</p>}
-      {displayed?.map(group => {
-        const first = group.items[0];
-        if (!first) return null;
-        return <details key={group.id} className="wf-config-card">
-          <summary>{first.slot.business} · {group.items.length} appointments · {tokenLabel(first.token_number)}</summary>
+    <button ref={control} type="button" className="sq-outline" style={{minHeight:44}}
+      aria-disabled={loading} onClick={()=>{
+        if(loading)return;
+        if(failed){setReload(value=>value+1);return;}
+        const next=!visible;
+        setOpened({recent,visible:next});
+        if(next)setReload(value=>value+1);
+      }}>{!visible?"View group bookings":failed?"Retry group bookings":loading?"Checking group bookings":"Hide group bookings"}</button>
+    {loading&&<p role="status">Loading group bookings…</p>}
+    {failed&&<p role="alert" className="sq-error">Could not load group bookings.</p>}
+    {displayed?.length===0&&<p>No group appointments booked yet.</p>}
+    {pendingConfirmation&&<p>Group booking confirmed: {pendingConfirmation.items.length} appointments · {tokenLabel(pendingConfirmation.items[0].token_number)}. Checking your receipt.</p>}
+    {displayed?.map(group=>{
+        const first=group.items[0];
+        return <details key={group.id} className="wf-config-card" open={expanded.has(group.id)} onToggle={event=>{
+          const open=event.currentTarget.open;
+          setExpanded(previous=>{
+            if(previous.has(group.id)===open)return previous;
+            const next=new Set(previous);
+            if(open)next.add(group.id);else next.delete(group.id);
+            return next;
+          });
+        }}>
+          <summary style={{overflowWrap:"anywhere"}}>{first.slot.business} · {group.items.length} appointments · {tokenLabel(first.token_number)}</summary>
           <FinishEstimate estimate={group} timezone={first.slot.timezone}/>
-          <ul className="sq-list">{[...group.items].sort(byStart).map(item => <li key={item.id}>
+          <ul className="sq-list">{[...group.items].sort(byStart).map(item=><li key={item.id}>
             <strong>{item.slot.service} · {item.dependent?.name ?? "Myself"}</strong>
             <p>{formatTime(item.slot.starts_at, item.slot.timezone)}{item.slot.branch_name && ` · ${item.slot.branch_name}`}</p>
             <p>{tokenLabel(item.token_number)} · {item.status.replaceAll("_", " ")}</p>
           </li>)}</ul>
-          <GroupCancellation key={group.items.map(item=>item.id+":"+item.version).join("|")} group={group} sessionRef={sessionRef} onExpired={onExpired} onCancelled={()=>{setReload(n=>n+1);onChanged();}}/><GroupRescheduleAction key={"move:"+group.items.map(item=>item.id+":"+item.version).join("|")} group={group} sessionRef={sessionRef} onExpired={onExpired} onMoved={receipt=>{setGroups(rows=>rows?.map(row=>row.id===receipt.id?receipt:row)??[receipt]);setReload(n=>n+1);onChanged();}}/><p>To change or cancel just one time, use that appointment in My bookings.</p>
+          <GroupCancellation key={group.items.map(item=>item.id+":"+item.version).join("|")} group={group}
+            sessionRef={sessionRef} onExpired={onExpired} onCancelled={changed}/>
+          <GroupRescheduleAction key={"move:"+group.items.map(item=>item.id+":"+item.version).join("|")} group={group}
+            sessionRef={sessionRef} onExpired={onExpired} onMoved={changed}/>
+          <p>To change or cancel just one time, use that appointment in My bookings.</p>
         </details>;
-      })}
-    </>}
+    })}
   </section>;
 }

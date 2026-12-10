@@ -327,3 +327,6 @@ Account validates the private saved-business list before rendering controls. An 
 
 ### Booking waitlist response recovery after cloud restore
 Invalid waitlist option, entry or offer payloads no longer reach state used by booking screens. Read retries recover in place, a real empty list remains distinguishable, and a stale offer confirmation is closed. Confirmed and uncertain mutation receipts keep their existing handling. No endpoint, booking action, storage or authorization changed.
+
+### Walk-in ticket reconnect recovery after cloud restore
+Ticket status offers localized manual recovery and immediately rechecks after browser reconnection. Recovery reuses the current read, clears stale display during outages and does not retry a closed reference. The existing private fragment, credential-free read, and terminal and booking policies are unchanged.

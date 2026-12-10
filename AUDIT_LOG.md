@@ -540,3 +540,6 @@ Reconstructed the cloud-only Saved businesses fix. Initial browser fixtures inco
 
 ### 2026-12-10: Rebuild waitlist and offers read recovery
 Reconstructed validation for successful-but-malformed waitlist responses. Malformed and valid list fixtures verified absence of writes and stale confirmation. Canonical production web build, scoped ESLint, 50 units and five Chromium checks passed, plus the 320 px rerun. Existing local PostgreSQL scenarios verified account-private waitlist joining and existing staff offer withdrawal without changing bookings. No API, schema, laptop or deployment changes.
+
+### 2026-12-10: Rebuild walk-in ticket reconnect recovery
+Rebuilt recovery with EN/HI/TE copy, no duplicate read on simultaneous reconnect and action, preserved language focus, and no retry after a terminal response. Chromium verified 320/390 px recovery, stale-request isolation, language switching, real disposable-PostgreSQL QR status/cancellation, and duplicate-safe kiosk retry/revocation. Six Chromium cases, 50 web units, scoped lint and production web build passed. No laptop, production, database schema, or ticket authorization changes.

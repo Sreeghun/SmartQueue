@@ -525,3 +525,6 @@ Restored malformed-response handling, aborted late account requests, and safe re
 
 ## Phase 1: Reconstructed booking waitlist response recovery
 The booking page stays usable when waitlist data is unavailable or malformed. Read retry does not book an appointment or accept an offer. Five integrated Chromium checks passed, including two actual API/disposable PostgreSQL flows and adjacent booking-history/expiry coverage. The focused case was rerun at 320 px with reduced motion. Production web build, scoped lint and 50 web unit tests passed.
+
+## Phase 1: Reconstructed walk-in ticket reconnect recovery
+Restored localized Check again and immediate browser reconnect in the private ticket status. Six Chromium checks passed including two real API/disposable PostgreSQL kiosk and QR cases, 50 web units, scoped lint and the production build. Physical camera acceptance stays open.

@@ -116,3 +116,15 @@ Verified in Expo Chromium at 320 and 390 px with 26 px labels and 44 px controls
 six targeted unit and six browser checks passed, including a disposable
 PostgreSQL test for retaining the waitlist during review, confirmed cancellation,
 and preserving an existing booked appointment. Native device behavior was not tested.
+
+### Mobile My Token: appointment check-in validity
+
+My Token shows the server-owned expiry for a same-day code and both endpoints
+of an advance appointment-day window. Advance credentials are only displayed
+for the verified local appointment date; the window cannot extend into a
+different date (the exclusive midnight end is permitted). Malformed responses
+show a retry/reception explanation without exposing the credential. Expiry
+hides the code without automatically generating another. Expo export,
+lint/types, two units and five Chromium fixture cases passed, including
+320/390 px, enlarged labels and timeout/late-response/hide recovery. This
+change has not been verified on a physical phone.

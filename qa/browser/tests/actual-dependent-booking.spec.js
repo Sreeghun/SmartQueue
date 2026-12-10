@@ -49,16 +49,20 @@ test('real dependent booking stays private and archiving does not cancel it',asy
         {method:req.method(),headers,...(body?{data:body}:{}),maxRedirects:0});
       await route.fulfill({status:response.status(),contentType:'application/json',body:await response.body()});
     });
+    const dependentName='Sample dependent with a long synthetic name for the narrow account test';
+    await page.setViewportSize({width:320,height:790});
+    await page.emulateMedia({reducedMotion:'reduce'});
     await page.goto('/account#dependents');
+    await page.addStyleTag({content:'html{font-size:150%}'});
     await page.getByText('Dependent profiles',{exact:true}).click();
-    await page.getByRole('textbox',{name:'Dependent name'}).fill('Sample dependent');
+    await page.getByRole('textbox',{name:'Dependent name'}).fill(dependentName);
     const add=page.getByRole('button',{name:'Add dependent'});
     await expect(add).toBeDisabled();
     await page.getByRole('checkbox',{name:/I confirm I have permission/}).check();
     await add.click();
     await expect(page.getByText('Dependent profile added.',{exact:true})).toBeVisible();
     const [profile]= (await call(customer.api,'/account/dependents','GET',customer.auth)).items;
-    expect(profile.name).toBe('Sample dependent');
+    expect(profile.name).toBe(dependentName);
     await page.goto('/book');
     await page.getByRole('textbox',{name:'Search by service'}).fill(serviceName);
     await page.getByRole('button',{name:'Find service'}).click();
@@ -70,7 +74,7 @@ test('real dependent booking stays private and archiving does not cancel it',asy
     await expect(choice).toHaveValue('');
     await choice.selectOption(profile.id);
     await dialog.getByRole('button',{name:'Confirm appointment'}).click();
-    await expect(page.getByText('Booked for Sample dependent',{exact:true})).toBeVisible();
+    await expect(page.getByText('Booked for '+dependentName,{exact:true})).toBeVisible();
 
     const booking=(await call(customer.api,'/schedule/bookings','GET',customer.auth)).find(row=>row.slot.id===slot.id);
     expect(booking).toMatchObject({dependent:profile,status:'confirmed'});
@@ -78,9 +82,16 @@ test('real dependent booking stays private and archiving does not cancel it',asy
     expect(staff.status).toBe('confirmed');
     expect(staff).not.toHaveProperty('dependent');
     await page.goto('/account#dependents');
+    await page.addStyleTag({content:'html{font-size:150%}'});
     await page.getByText('Dependent profiles',{exact:true}).click();
-    await page.getByRole('button',{name:'Archive Sample dependent'}).click();
-    await page.getByRole('button',{name:'Confirm archive'}).click();
+    const archive=page.getByRole('button',{name:'Archive '+dependentName,exact:true});
+    await archive.click();
+    const confirm=page.getByRole('button',{name:'Confirm archive'});
+    await expect(confirm).toBeVisible();
+    const box=await confirm.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(321);
+    await confirm.click();
     await expect(page.getByText('Profile archived. Existing appointments were not changed.',{exact:true})).toBeVisible();
     expect(await call(customer.api,'/account/dependents','GET',customer.auth)).toEqual({items:[]});
     expect((await call(customer.api,'/schedule/bookings','GET',customer.auth)).find(row=>row.id===booking.id))

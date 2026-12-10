@@ -89,9 +89,22 @@ test('real counter repeats, holds and moves an anonymous call before resuming it
     const [screen]=await Promise.all([context.waitForEvent('page'),link.click()]);
     await screen.bringToFront();
     await expect(screen.getByRole('heading',{name:'Waiting room'})).toBeVisible();
+    if(!demo){
+      await screen.setViewportSize({width:320,height:790});
+      await screen.emulateMedia({reducedMotion:'reduce'});
+      await screen.addStyleTag({content:'html{font-size:175%}'});
+    }
     const ticket=screen.getByText('WF-'+String(token.token_number).padStart(4,'0'),{exact:true});
     await expect(ticket).toBeVisible();
     await expect(screen.getByText('Counter 1',{exact:true})).toBeVisible();
+    if(!demo){
+      for(const item of [ticket,screen.getByText('Counter 1',{exact:true})]){
+        const r=await item.boundingBox();
+        expect(r.x).toBeGreaterThanOrEqual(0);
+        expect(r.x+r.width).toBeLessThanOrEqual(321);
+      }
+      expect(await screen.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    }
     await expect(screen.getByText('Synthetic staff member',{exact:true})).toHaveCount(0);
     await expect(screen.getByText('Staff-only front desk label',{exact:true})).toHaveCount(0);
     expect(boardRequests.length).toBeGreaterThan(0);

@@ -1,7 +1,7 @@
 import {isGroupReceiptList} from "../../packages/schedule-client/group-receipt-list";
 import { useTheme } from "@react-navigation/native";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ApiFailure, bookingGroupsPath, formatTime, localDate, request, tokenLabel } from "../../packages/schedule-client/index";
 import type { Dependent, GroupBookingPreview, GroupBookingReceipt, GroupBookingRequest, Slot } from "../../packages/schedule-client/index";
 import { canAddGroupAppointment, groupBookingInput, maxGroupAppointments } from "./lib/group-booking";
@@ -14,15 +14,16 @@ import { groupCanMove } from "./lib/group-reschedule";
 
 type CheckoutAttempt = { body: GroupBookingRequest; key: string };
 
-function GroupButton({ label, onPress, disabled = false, primary = false, selected }: {
+function GroupButton({ label, onPress, disabled = false, primary = false, selected, buttonRef }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
   primary?: boolean;
   selected?: boolean;
+  buttonRef?: React.Ref<View>;
 }) {
   const { colors } = useTheme();
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled, selected }} disabled={disabled}
+  return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityState={{ disabled, selected }} disabled={disabled}
     onPress={onPress} style={({ pressed }) => [styles.button, {
       borderColor: selected ? colors.primary : colors.border,
       backgroundColor: primary ? "#6846c4" : colors.background,
@@ -89,6 +90,17 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
   const [receipt, setReceipt] = useState<GroupBookingReceipt | null>(null);
   const pending = useRef<AbortController | null>(null);
   const attempt = useRef<CheckoutAttempt | null>(null);
+  const reviewButton = useRef<View>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const reviewFocus = useRef<Element | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== "web" || !preview || !reviewFocus.current) return;
+    const origin = reviewFocus.current;
+    reviewFocus.current = null;
+    if (document.activeElement === origin || document.activeElement === document.body) {
+      reviewHeading.current?.focus();
+    }
+  }, [preview]);
   useEffect(() => () => pending.current?.abort(), []);
 
   const locked = working || uncertain;
@@ -134,6 +146,9 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
 
   function review() {
     if (locked || items.length < 2 || !validDeadline) return;
+    reviewFocus.current = Platform.OS === "web" &&
+      document.activeElement === (reviewButton.current as unknown as Element)
+      ? document.activeElement : null;
     void run(async signal => {
       resetReview();
       const body = groupBookingInput(items, deadline, false);
@@ -226,8 +241,12 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
           {deadlineResult&&!deadlineResult.ok&&<Text accessibilityRole="alert" style={text}>{deadlineResult.message}</Text>}
         </>}
       </>}
-      <GroupButton label="Review group availability" disabled={locked || items.length < 2 || !validDeadline} onPress={review}/>
+      <GroupButton label="Review group availability" buttonRef={reviewButton} disabled={locked || items.length < 2 || !validDeadline} onPress={review}/>
       {preview && <>
+        {Platform.OS === "web"
+          ? <h3 ref={reviewHeading} tabIndex={-1} style={{ margin: 0, color: colors.text, fontSize: "1em" }}>Group availability review</h3>
+          : <Text accessibilityRole="header" accessibilityLiveRegion="polite"
+              style={[styles.emphasis, text]}>Group availability review</Text>}
         <FinishEstimate preview={preview} timezone={items[0].slot.timezone}/>
         {risk && <GroupButton label={acceptRisk ? "Deadline risk accepted" : "Accept estimated deadline risk"}
           disabled={locked} selected={acceptRisk} onPress={() => setAcceptRisk(value => !value)}/>}

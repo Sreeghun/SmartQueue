@@ -1,5 +1,5 @@
 from datetime import UTC, datetime, time, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
@@ -66,3 +66,46 @@ def test_rolling_rules_scope_refresh_and_catalog(schedule_client: TestClient) ->
     assert c.post(stop, headers=other).status_code == 404
     assert c.post(stop, headers=owner).json()["active"] is False
     assert {s["id"] for s in c.get(catalog, params=params).json()} == before
+
+
+def test_rolling_resume_obeys_local_midnight_closure_and_preserves_booking(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    customer = login(c)
+    zone = ZoneInfo("Asia/Kolkata")
+    day = datetime.now(zone).date() + timedelta(days=2)
+    next_day = day + timedelta(days=1)
+    path = "/api/v1/schedule"
+    closures = path + "/appointment-closures"
+
+    def catalog(local_day):
+        return c.get(path + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": local_day.isoformat()}).json()
+
+    assert c.put(closures, headers=owner, json={"day": next_day.isoformat()}).status_code == 200
+    created = c.post(path + "/recurring", headers=owner, json=ids | {
+        "first_date": day.isoformat(), "opens": "00:15", "closes": "01:15",
+        "weekdays": list(range(7)), "buffer_min": 0, "horizon_days": 7,
+    })
+    assert created.status_code == 201, created.text
+    rule = created.json()
+    available = catalog(day)
+    assert len(available) == 2
+    assert not catalog(next_day)
+    expected = datetime.combine(day, time(0, 15), zone).astimezone(UTC)
+    assert expected.date() < day
+    first = next(row for row in available if datetime.fromisoformat(row["starts_at"]) == expected)
+    booked = c.post(path + "/bookings", headers=customer | {"Idempotency-Key": uuid4().hex},
+                    json={"slot_id": first["id"]})
+    assert booked.status_code == 201, booked.text
+    state = f"{path}/recurring/{rule['id']}"
+    assert c.post(state + "/stop", headers=owner).json()["active"] is False
+    assert c.put(closures, headers=owner, json={"day": day.isoformat()}).status_code == 200
+    resumed = c.post(state + "/resume", headers=owner)
+    assert resumed.status_code == 200 and resumed.json()["active"] is True, resumed.text
+    assert resumed.json()["created"] == 0
+    assert resumed.json()["skipped_days"] == 2
+    assert not catalog(day) and not catalog(next_day)
+    retained, = c.get(path + "/bookings", headers=customer).json()
+    assert (retained["id"], retained["status"], retained["slot"]["id"]) == (
+        booked.json()["id"], "confirmed", first["id"],
+    )

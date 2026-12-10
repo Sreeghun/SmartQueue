@@ -56,7 +56,7 @@ function OwnerResult({path,tenant,sessionRef,onExpired}:Omit<Scope,"professional
       });
       if(c.signal.aborted)return;
       if(data===null){setMessage("No private test decision has been recorded.");return;}
-      if(!validUtc(data?.decided_at)||
+      if(!Number.isFinite(Date.parse(data?.decided_at))||
         !(data.decision==="approved"&&data.reason==="details_confirmed")&&
         !(data.decision==="rejected"&&["details_mismatch","insufficient_evidence"].includes(data.reason)))
         throw new Error("Invalid test decision");

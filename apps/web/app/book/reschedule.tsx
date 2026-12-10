@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import {ApiFailure,apiBase,catalogDayPath,formatTime,localDate,request,serviceKey,tokenLabel} from "../../lib/schedule-api";
 import type {Booking,Session,Slot} from "../../lib/schedule-api";
 import {deadlineFieldValue,resolveBookingDeadline} from "./business-local-deadline";
+import styles from "./reschedule.module.css";
 
 export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
   booking:Booking;session:Session;onClose:()=>void;onChanged:(next:Booking)=>void;onExpired:()=>void;
@@ -19,6 +20,7 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
   const [error,setError]=useState("");
   const [loadError,setLoadError]=useState("");
   const [reload,setReload]=useState(0);
+  const [retryFocused,setRetryFocused]=useState(false);
   const modal=useRef<HTMLDialogElement>(null);
   const requestKey=useRef<{body:string;key:string}|null>(null);
   const submitLock=useRef(false);
@@ -62,11 +64,18 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
       setError(e instanceof Error?e.message:"Could not confirm the change. Try again with the same selection.");
     }finally{submitLock.current=false;setBusy(false);}
   }
-  return <dialog ref={modal} className="sq-sheet wf-booking-sheet wf-premium-sheet" aria-label="Change appointment time"
-    onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
-    <button type="button" className="sq-close" aria-label="Close rescheduling" disabled={busy} onClick={onClose}>x</button>
-    <section className="sq-section">
+  function close(){
+    if(busy)return;
+    modal.current?.close();
+    onClose();
+  }
+  return <dialog ref={modal} className={"sq-sheet wf-booking-sheet wf-premium-sheet "+styles.sheet} aria-label="Change appointment time"
+    onCancel={event=>{event.preventDefault();close();}}>
+    <div className={styles.toolbar}>
       <h2>Change appointment time</h2>
+      <button type="button" className="sq-outline" aria-label="Close rescheduling" disabled={busy} onClick={close}>Close</button>
+    </div>
+    <section className={styles.content}>
       <p>{original.service} at {original.business}</p>
       <p>Current booking {tokenLabel(booking.token_number)}: {formatTime(original.starts_at,original.timezone)}{original.branch_name?" at "+original.branch_name:""}.</p>
       <p>Your current time stays booked unless a new time is confirmed. A successful change issues a new booking reference.</p>
@@ -74,7 +83,11 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
         <label>New appointment date<input type="date" required min={today} value={day} disabled={busy} onChange={e=>{
           const value=e.target.value;setDay(value);setSelected("");setOptions([]);setEditedDeadline(null);setError("");setLoadError("");setLoading(!!value&&value>=today);setRisk(false);
         }}/></label>
-        {loading?<p role="status">Loading available times.</p>:loadError?<><p role="alert">{loadError}</p><button type="button" className="sq-outline" disabled={busy} onClick={()=>{setLoadError("");setLoading(true);setReload(n=>n+1);}}>Retry availability</button></>:day&&options.length===0?<p>No replacement times for that date. Choose another day.</p>:null}
+        {loading?<p role="status">Loading available times.</p>:loadError?<p role="alert">{loadError}</p>:
+          day&&options.length===0?<p>No replacement times for that date. Choose another day.</p>:null}
+        {(loadError||retryFocused)&&<button type="button" className="sq-outline" aria-disabled={busy||loading}
+          onFocus={()=>setRetryFocused(true)} onBlur={()=>setRetryFocused(false)}
+          onClick={()=>{if(!busy&&!loading){setLoadError("");setLoading(true);setReload(n=>n+1);}}}>Retry availability</button>}
         {!loading&&options.length>0&&<label>New appointment time<select required value={selected} disabled={busy} onChange={e=>{setSelected(e.target.value);setEditedDeadline(null);setRisk(false);setError("");}}>
           <option value="">Select a time</option>
           {options.map(s=><option key={s.id} value={s.id}>{formatTime(s.starts_at,s.timezone)} · {s.professional}{s.branch_name?" · "+s.branch_name:""}</option>)}

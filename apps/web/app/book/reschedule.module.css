@@ -1,0 +1,46 @@
+/* The close control is an independent row, not an overlay on the form. */
+.sheet[open] {
+  display:grid;
+  grid-template-rows:auto minmax(0,1fr);
+  padding:0;
+  overflow:hidden;
+}
+.toolbar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:.4rem .8rem;
+  border-bottom:1px solid var(--sq-line);
+  padding:.5rem clamp(.75rem,3vw,1.25rem);
+  background:var(--sq-surface);
+}
+.toolbar h2 {
+  font-size:1rem;
+  font-weight:700;
+  min-inline-size:0;
+  overflow-wrap:anywhere;
+}
+.toolbar button {
+  min-height:44px;
+  min-width:44px;
+  margin-inline-start:auto;
+}
+.content {
+  display:grid;
+  gap:.65rem;
+  min-width:0;
+  min-height:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+  scroll-padding-block:.65rem;
+  padding:clamp(.75rem,3vw,1.25rem);
+  overflow-wrap:anywhere;
+}
+.content form,.content label { min-width:0; }
+.content :is(button,input,select) { max-inline-size:100%; }
+.content button {
+  min-block-size:44px;
+  white-space:normal;
+  text-align:center;
+}

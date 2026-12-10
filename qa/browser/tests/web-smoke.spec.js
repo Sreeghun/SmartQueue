@@ -222,7 +222,8 @@ test('customer-only account cannot open staff workspace or load tenant data', as
   });
   await page.goto('/book');
   await expect(page.getByRole('button',{name:'Sign out'})).toBeVisible();
-  await expect(page.getByRole('link',{name:'Business',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('link',{name:'For businesses',exact:true})).toHaveAttribute('href','/business');
+  await expect(page.getByRole('link',{name:'Business workspace',exact:true})).toHaveCount(0);
   await expect(page.getByRole('link',{name:'Staff queue'})).toHaveCount(0);
   await page.goto('/operations');
   await expect(page.getByRole('heading',{name:'Business access required'})).toBeVisible();

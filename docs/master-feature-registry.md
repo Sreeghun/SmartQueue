@@ -537,3 +537,11 @@ The actual installed Pillow decoder and a fresh disposable PostgreSQL database r
 Each of two assigned counters tried to call the same FIFO ticket against one automatic-capacity budget. Exactly one call used capacity, the next ticket stayed in line, and the existing confirmed appointment remained unchanged. The prior same-key concurrent replay case still passes; eight targeted disposable PostgreSQL tests passed altogether.
 
 Kiosk focus stays reachable during issuance and returns safely on ticket reset. Mobile proposal review disables new decisions when the read can't be verified and requires fresh consent when the proposed details change, even for the same proposal. Six production Chromium and three Expo Chromium fixtures passed; the production web build, Expo web export, focused lint and types passed. No deployment or physical checks performed.
+
+### Business subscription foundation (owner priority)
+
+The approved Business entry sells a ₹999/month business plan with a three-day renewal grace period and pre-expiry reminders. Paying WINTERFELL is separate from a business's customer-payment QR, UPI ID or bank details. See [Business subscription and onboarding](business-subscription-onboarding.md) for the owner setup sequence, required payment verification, privacy boundaries and open rollout gates. Complete test-mode billing integration, scoped authorization and safe suspension before calling this live.
+
+Platform operator dashboard is an explicit owner requirement: registration and verification totals, protected verification work queues, audited grant/suspend/restore, billing and delivery status, and scoped support. Existing review tools are local-only; no live platform admin access has been granted. See [Platform Admin dashboard](platform-admin-dashboard.md).
+
+Verified in the cloud: the Business website entry and six-step no-write setup preview, including QR/UPI/bank guidance; 35 local policy tests for price/grace/access/reminder timing and 21 tests for separate platform-admin capabilities and target-bound step-up. Existing test reviewer paths are unchanged. Policy tests are not evidence of live enforcement, payment reconciliation, user onboarding, grant persistence, or reminder delivery.

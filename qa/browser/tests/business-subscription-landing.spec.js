@@ -47,3 +47,45 @@ for(const width of [320,390,1280])test(`business subscription preview separates 
   }
   expect(writes).toEqual([]);
 });
+
+test('public Business onboarding explains payment setup without collecting or sending details',async({page},info)=>{
+  await page.setViewportSize({width:390,height:880});
+  const writes=[];
+  await page.route('**/api/v1/**',route=>{
+    const request=route.request();
+    if(request.method()!=='GET') writes.push(request.method());
+    return route.fulfill({status:401,json:{}});
+  });
+  await page.goto('/business');
+  await page.getByRole('button',{name:'Skip intro'}).click();
+  await page.addStyleTag({content:'html{font-size:150% !important;}'});
+  const steps=page.getByRole('navigation',{name:'Business onboarding steps'});
+  const first=steps.getByRole('button',{name:'Business details'});
+  await expect(first).toHaveAttribute('aria-current','step');
+  const payment=steps.getByRole('button',{name:'Payment setup'});
+  const rows=await steps.getByRole('button').evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().top));
+  expect(new Set(rows).size).toBe(6);
+  await payment.focus();
+  await page.keyboard.press('Enter');
+  const heading=page.getByRole('heading',{name:'Payment setup',exact:true});
+  await expect(heading).toBeFocused();
+  await expect(payment).toHaveAttribute('aria-current','step');
+  await expect(page.getByText('Your business’s payment QR or UPI ID',{exact:true})).toBeVisible();
+  await expect(page.getByText(/Bank details.*private by default/)).toBeVisible();
+  await expect(page.getByText(/separate from paying for the ₹999 WINTERFELL subscription/)).toBeVisible();
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  const next=page.getByRole('button',{name:'Next step'});
+  await next.scrollIntoViewIfNeeded();
+  const geometry=await next.evaluate(el=>{
+    const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+    return {inside:r.x>=0&&r.right<=innerWidth,height:r.height,hit:el.contains(hit)};
+  });
+  expect(geometry).toEqual(expect.objectContaining({inside:true,hit:true}));
+  expect(geometry.height).toBeGreaterThanOrEqual(44);
+  await heading.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+  await page.screenshot({path:info.outputPath('payment-setup-preview.png'),animations:'disabled'});
+  await next.click();
+  await expect(page.getByRole('heading',{name:'Review and publish',exact:true})).toBeFocused();
+  await expect(page.getByText(/business is not verified or published/)).toBeVisible();
+  expect(writes).toEqual([]);
+});

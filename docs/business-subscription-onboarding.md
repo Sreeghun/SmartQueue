@@ -1,0 +1,20 @@
+# WINTERFELL Business subscription and onboarding
+
+## Owner-approved direction
+
+- Add a public **Business** entry to explain the service and start owner onboarding. An ordinary customer can see the offer but must not gain access to any business workspace or API by visiting the page. Existing authenticated business roles remain scoped to their own business. Only a verified owner should manage billing or payment details.
+- Price: **₹999 each month (INR 99,900 minor units)**. A verified monthly renewal extends the paid-through instant. An existing business stays eligible for three days (72 hours) after its verified paid period ends, then normal staff access is locked. Missing/unverified payment does not confer an initial grace period. Customer access is independent of subscription.
+- Notify the owner before expiry. Recommended defaults: 7, 3 and 1 day before the verified paid-through instant, with a renewal link and the exact access cutoff. Use durable delivery, retries, unique keys for business/period/milestone, recheck renewal before sending, and suppress old reminders rather than replaying a backlog.
+- Onboarding sequence: basic business details → branch/address and hours → services and prices → staff and capacity → business payment setup → review and verification. Use validated, resumable drafts when persistence ships. A draft isn't public; publishing requires explicit owner action and applicable verification.
+
+## Two distinct payment flows
+
+1. **Business pays WINTERFELL** for the monthly workspace subscription. The server owns price, currency, entitlement and paid-through time. Use an approved provider in test mode first; activation/renewal requires verified events reconciled to the exact invoice and tenant, with replay protection, audit, and a stable retry path. Do not trust redirect success, a screenshot, account-details edits or customer self-reporting.
+2. **A customer pays a business** for the business's service. The business may configure its receiving QR, UPI ID and bank details. Keep bank data private by default, masked after save, tenant-scoped, audited and encrypted at rest; avoid retaining full details if a provider token suffices. Any customer-visible payment method needs explicit owner approval, verification and limited projection; never advertise a bank account or raw credentials in public listings. Changes require sensitive-action authorization and a clear review. Never ask for PINs, OTPs, card security codes or internet-banking passwords. Image-based QR intake follows the existing safe media review path. A QR display or claimed transfer cannot itself confirm a payment.
+
+## Rollout gates
+
+- Current cloud slice is a public preview and policy foundation. It does not take payment, store or publish payment details, persist onboarding drafts, send reminders, or change the existing business access rules.
+- Implement authoritative billing records in the platform store, not the per-business booking database. Wire the paid entitlement as an additional server-side check on business routes/worker paths without relaxing membership, roles, tenant isolation, MFA or business verification. Keep an authenticated owner-only renewal pathway open after lock.
+- Preserve existing bookings, receipts and records across suspension or renewal. Before enabling suspension, decide how already-confirmed visits are fulfilled with restricted access and whether to stop accepting new public bookings while suspended. Do not silently cancel appointments or delete business data.
+- No production activation, change to existing business access, purchase, transfer or notifications until their relevant integrations and tests are ready. Confirm checkout tax presentation with the selected provider before showing a live total.

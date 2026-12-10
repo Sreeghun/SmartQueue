@@ -360,3 +360,6 @@ Appointment history validates new data before enabling actions. The existing Ref
 
 ### Mobile booking recovery and date-scoped staff Calendar
 My Token retries just private appointments, keeps verified cards read-only after failure and prevents an earlier account from restoring rows after sign-out. Staff Calendar retries the date in place with the same view/filter and does not change appointments. A real disposable-database test confirmed a staff proposal leaves the original booking untouched until customer acceptance. Device and production sign-off remain open.
+
+### Account dependent profile recovery
+The dependent profile list only reports empty after a valid authenticated response. Failed or malformed reads show one retry and no stale profile actions. Browser recovery and real dependent booking/archival passed against a disposable database; physical device and production sign-off remain open.

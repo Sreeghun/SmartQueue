@@ -558,3 +558,6 @@ My bookings keeps its single Refresh control. When appointment history cannot be
 
 ## Phase 1: Mobile My Token and Calendar recovery
 My Token keeps one appointment-only Refresh action, last-known cards read-only after failure, and old private responses isolated on account switch. Staff Calendar retries the selected date without losing its view or capacity filter. Twelve production Chromium and Expo-browser checks, 137 web/mobile units, both builds, lint and types passed. No physical device was used.
+
+## Phase 1: Account dependent profile recovery
+The existing dependent disclosure reloads on open, hides an unverified list and editing actions, and offers one keyboard-friendly retry. Real booking/archive behavior remains unchanged. Three production Chromium checks passed (one with disposable PostgreSQL), along with 53 units, build and scoped lint.

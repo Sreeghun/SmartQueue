@@ -24,6 +24,19 @@ type Attempt = {slot: Slot; key: string; autoReoffer: boolean};
 const staffRoles = new Set(["owner", "manager", "receptionist"]);
 const reofferRoles = new Set(["owner", "manager"]);
 
+function readPreview(value: unknown): Preview | null {
+  if (!value || typeof value !== "object") return null;
+  const {status, expired_offers, other_closed_offers, history_capped}=value as Record<string, unknown>;
+  if ((status!=="eligible"&&status!=="empty"&&status!=="unavailable") ||
+    typeof expired_offers!=="number" || !Number.isSafeInteger(expired_offers) || expired_offers<0 ||
+    typeof other_closed_offers!=="number" || !Number.isSafeInteger(other_closed_offers) || other_closed_offers<0 ||
+    typeof history_capped!=="boolean") return null;
+  const total=expired_offers+other_closed_offers;
+  // The advisory endpoint reports at most the latest 100 closed offers.
+  if (total>100 || (history_capped&&total!==100)) return null;
+  return {status, expired_offers, other_closed_offers, history_capped};
+}
+
 async function catalog(tenant: Tenant, day: string, signal: AbortSignal): Promise<Slots> {
   const params = new URLSearchParams({tenant_id: tenant.id, day, limit: "100"});
   const rows = await request<Slot[]>(apiBase, "/schedule/catalog?" + params, {signal});
@@ -365,14 +378,18 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     const controller=new AbortController();
     pending.current=controller;
     setTask("preview");
+    setReviewSlot(slotId);
     setAutoReoffer(false);
     setPreview(null);
     setError("");
     try {
-      const result=await request<Preview>(apiBase, "/appointment-waitlist/staff/offers/preview?"+new URLSearchParams({slot_id:slotId}), {
+      const result=await request<unknown>(apiBase, "/appointment-waitlist/staff/offers/preview?"+new URLSearchParams({slot_id:slotId}), {
         tenant:tenant.id, sessionRef:session.session_id, signal:controller.signal,
       });
-      if (!controller.signal.aborted) setPreview(result);
+      if (controller.signal.aborted) return;
+      const reviewed=readPreview(result);
+      if (!reviewed) throw new Error("Invalid eligibility preview");
+      setPreview(reviewed);
     } catch (cause) {
       if (controller.signal.aborted) return;
       if (cause instanceof ApiFailure && cause.status===401) {onExpired(); return;}
@@ -485,7 +502,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
           </option>)}
         </select>
       </label>
-      {!uncertain&&reviewSlot===slotId&&Boolean(reviewSlot)&&!preview&&<p>Preview eligibility before sending another offer. Reviewing does not reserve the slot.</p>}
+      {!uncertain&&reviewSlot===slotId&&Boolean(reviewSlot)&&!preview&&<p>Preview eligibility before sending an offer. Reviewing does not reserve the slot.</p>}
       {!uncertain&&<button type="button" className="sq-outline" disabled={task!==null||!currentSlot} onClick={()=>void checkPreview()}>
         {task==="preview"?"Checking eligibility":"Preview next eligible offer"}
       </button>}

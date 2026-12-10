@@ -9,7 +9,7 @@ type Ticket = {id:string;number:number;version:number};
 type Station = {
   id:string;name:string;service:string;session_id:string|null;session_status:string|null;
   waiting:number;next_token:Ticket|null;
-  active:(Ticket & {status:"checked_in"|"serving";starts_at:string;call_repeated?:boolean;call_held?:boolean})|null;
+  active:(Ticket & {status:"checked_in"|"serving";starts_at:string;call_repeated?:boolean;call_held?:boolean;expected_end?:string|null})|null;
 };
 type Available = {counters:{id:string}[];slots:{id:string;professional:string;starts_at:string}[];timezone:string;auto_reserve_version?:number|null};
 
@@ -106,6 +106,19 @@ export function CounterWorkspace({session,tenant,onExpired}:{
       return tokenLabel(result.token_number)+" called to "+row.name+".";
     },true);
   }
+  function adjustEstimate(event:FormEvent<HTMLFormElement>,row:Station){
+    event.preventDefault();
+    const token=row.active;
+    const minutes=Number(new FormData(event.currentTarget).get("remaining"));
+    if(!token||token.status!=="serving"||busy||reading.current||
+      !Number.isSafeInteger(minutes)||minutes<1||minutes>1440)return;
+    void perform(async()=>{
+      await request(apiBase,"/schedule/reception-bookings/"+encodeURIComponent(token.id),{
+        ...scope,method:"PATCH",body:{action:"extend",expected_version:token.version,remaining_min:minutes},
+      });
+      return tokenLabel(token.number)+" finish estimate updated. Later appointments were not moved.";
+    },true);
+  }
   function advance(row:Station,action:"start"|"complete"|"cancel"|"skip"|"recall"|"hold_call"|"resume_call"|"transfer_call",destination?:Station){
     const token=row.active;
     if(!token||busy||reading.current)return;
@@ -156,6 +169,13 @@ export function CounterWorkspace({session,tenant,onExpired}:{
               <button className="sq-outline" disabled={busy} onClick={()=>advance(row,"cancel")}>Cancel call</button>
             </>:<button className="sq-primary" disabled={busy} onClick={()=>advance(row,"complete")}>Complete service</button>}
           </div>
+          {active.status==="serving"&&<form className="sq-form" key={active.id+":"+active.version} onSubmit={event=>adjustEstimate(event,row)}>
+            {active.expected_end&&<p>Current estimated finish: {formatTime(active.expected_end,tenant.timezone)}</p>}
+            <label>Minutes still needed<input type="number" name="remaining" inputMode="numeric" min="1" max="1440" step="1"
+              required disabled={busy||refreshing}/></label>
+            <small>Updates the estimate, not the booked start. Protected appointments stay in place.</small>
+            <button className="sq-outline" disabled={busy||refreshing}>Update finish estimate</button>
+          </form>}
           {active.call_held&&destinations.length>0&&<form className="sq-form" onSubmit={event=>{
             event.preventDefault();
             const next=new FormData(event.currentTarget).get("destination");

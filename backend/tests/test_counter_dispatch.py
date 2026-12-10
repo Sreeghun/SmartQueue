@@ -194,3 +194,59 @@ def test_walk_ins_wait_for_working_capacity_without_taking_appointments(schedule
     assert waiting() == [second["id"]]
     assert guidance() == {"state": "no_free_staffed_counter", "earliest_reserve_at": None}
     assert c.get("/api/v1/schedule/bookings", headers=customer).json() == [reserved]
+
+
+def test_counter_finish_estimate_preserves_appointment_on_shared_equipment(schedule_client, monkeypatch):
+    from test_locations import _branch, _resource
+
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    customer = login(c)
+
+    def create(path, data, actor=owner):
+        result = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=data)
+        assert result.status_code == 201, result.text
+        return result.json()
+
+    alternate = create("/api/v1/schedule/professionals", {"name": "Other professional", "specialty": "Care"})
+    branch = _branch(c, owner, "Shared-equipment branch")
+    equipment = _resource(c, owner, branch["id"], "Shared station")
+    assignment = ids | {"branch_id": branch["id"], "resource_id": equipment["id"], "buffer_min": 0}
+    reserve = create("/api/v1/schedule/slots", assignment | {
+        "starts_at": (now + timedelta(minutes=20)).isoformat(), "allocation": "walk_in",
+    })
+    protected = create("/api/v1/schedule/slots", assignment | {
+        "professional_id": alternate["id"], "starts_at": (now + timedelta(minutes=60)).isoformat(),
+        "allocation": "appointment", "published": True,
+    })
+    appointment = create("/api/v1/schedule/bookings", {"slot_id": protected["id"]}, customer)
+    counter = create("/api/v1/queue/counters", {"name": "Front counter", "service_id": ids["service_id"]})
+    owner_id = next(row["user_id"] for row in c.get("/api/v1/queue/counter-staff", headers=owner).json()
+                    if row["role"] == "owner")
+    assert c.put(f"/api/v1/queue/counters/{counter['id']}/assignments/{owner_id}",
+                 headers=owner, json={"assigned": True}).status_code == 200
+    lane = create("/api/v1/queue/sessions", {"service_id": ids["service_id"]})
+    path = f"/api/v1/queue/sessions/{lane['id']}"
+    token = create(path+"/tokens", {})
+    walk_in = create(path+"/call-next", {"counter_id": counter["id"], "expected_token_id": token["id"],
+                                       "expected_version": token["version"], "slot_id": reserve["id"]})
+    action = f"/api/v1/schedule/reception-bookings/{walk_in['id']}"
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (now + timedelta(minutes=21)).astimezone(tz)
+
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    assert c.patch(action, headers=owner, json={"action": "start", "expected_version": 1}).status_code == 200
+    more = {"action": "extend", "expected_version": 2, "remaining_min": 45}
+    rejected = c.patch(action, headers=owner, json=more)
+    assert rejected.status_code == 409 and rejected.json()["code"] == "PROTECTED_APPOINTMENT"
+    saved = c.patch(action, headers=owner, json=more | {"remaining_min": 10})
+    assert saved.status_code == 200 and saved.json()["version"] == 3
+    assert saved.json()["slot"]["id"] == reserve["id"]
+    station = c.get("/api/v1/queue/my-counters", headers=owner).json()[0]["active"]
+    assert datetime.fromisoformat(station["expected_end"]) == now + timedelta(minutes=31)
+    current = c.get("/api/v1/schedule/bookings", headers=customer).json()[0]
+    assert current["id"] == appointment["id"] and current["status"] == "confirmed"

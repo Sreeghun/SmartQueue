@@ -1945,8 +1945,13 @@ def install_schedule_routes(app: FastAPI) -> None:
         def protect_counter_appointments(projected_end: datetime) -> None:
             if b.counter_id is None:
                 return
+            protected_assignment = ScheduleSlot.professional_id == slot.professional_id
+            if slot.resource_id is not None:
+                protected_assignment = protected_assignment | (
+                    (ScheduleSlot.resource_id == slot.resource_id) & (ScheduleSlot.branch_id == slot.branch_id)
+                )
             next_slot = select(ScheduleSlot.id).where(
-                ScheduleSlot.tenant_id == selected_tenant, ScheduleSlot.professional_id == slot.professional_id,
+                ScheduleSlot.tenant_id == selected_tenant, protected_assignment,
                 ScheduleSlot.allocation == "appointment", ScheduleSlot.starts_at > slot.starts_at,
                 ScheduleSlot.starts_at < projected_end,
                 ScheduleSlot.published | exists().where(

@@ -13,6 +13,7 @@ from sqlalchemy.sql.selectable import Exists
 
 from .appointment_closures import appointment_block_for_slot
 from .appointment_waitlist_api import APPOINTMENT_MODES, PATH, _user_lock_hash
+from .mobile_push import stage_push
 from .models import (
     AppointmentOffer, AppointmentWaitlist, BusinessBranch, Professional, ScheduleBooking, ScheduleSlot, Service, Tenant,
 )
@@ -212,6 +213,7 @@ def _stage_next_offer(db: Session, tenant: Tenant, slot: ScheduleSlot, service: 
                            request_digest=request_digest, status="offered", version=1, auto_reoffer=auto_reoffer,
                            created_at=now, expires_at=min(slot.starts_at, now + timedelta(minutes=OFFER_MINUTES)))
     db.add(row)
+    stage_push(db, "waitlist", row.id, row.customer_id, row.expires_at)
     audit(db, tenant.id, actor_id, "appointment_offer_issued", row.id,
           {"slot_id": str(slot.id), "auto_reoffer": auto_reoffer})
     return row

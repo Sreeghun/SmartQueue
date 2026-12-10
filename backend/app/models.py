@@ -877,3 +877,26 @@ class BusinessTestGalleryItem(Base):
     position: Mapped[int] = mapped_column(primary_key=True)
     media_id: Mapped[UUID] = mapped_column()
     review_revision: Mapped[int] = mapped_column()
+
+
+class MobilePushRegistration(Base):
+    __tablename__ = "mobile_push_registrations"
+    session_id: Mapped[UUID] = mapped_column(ForeignKey("access_sessions.id", ondelete="CASCADE"), primary_key=True)
+    address_digest: Mapped[str] = mapped_column(String(64), unique=True)
+    address_ciphertext: Mapped[str] = mapped_column(String(384))
+    enabled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MobilePushAlert(Base):
+    __tablename__ = "mobile_push_alerts"
+    __table_args__ = (
+        CheckConstraint("kind IN ('proposal', 'waitlist')", name="ck_mobile_push_kind"),
+        Index("ix_mobile_push_unclaimed", "expires_at", postgresql_where=text("claimed_at IS NULL")),
+    )
+    session_id: Mapped[UUID] = mapped_column(
+        ForeignKey("mobile_push_registrations.session_id", ondelete="CASCADE"), primary_key=True,
+    )
+    kind: Mapped[str] = mapped_column(String(10), primary_key=True)
+    source_id: Mapped[UUID] = mapped_column(primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

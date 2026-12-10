@@ -23,6 +23,7 @@ from .group_booking_policy import (
 )
 from .live_queue_api import require_queue_service
 from .service_capacity import allocation_allowed, effective_walk_in_frequency
+from .mobile_push import stage_push
 from .models import (
     AppointmentWaitlist, BusinessBranch, BusinessProfile, CounterAssignment, DependentProfile, LiveQueueSession, LiveQueueToken,
     Professional, RecurringSchedule, RescheduleProposal, ScheduleBooking, ScheduleBookingGroup,
@@ -1769,6 +1770,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                                  slot_id=replacement.id, booking_version=original.version,
                                  status="pending", expires_at=expires_at)
         db.add(row)
+        stage_push(db, "proposal", row.id, original.customer_id, row.expires_at)
         audit(db, tenant_id, user_id, "reschedule_proposal_issued", row.id, {"booking_id": str(original.id)})
         result = proposal_view(db, row, original)
         db.commit()

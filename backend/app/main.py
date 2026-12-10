@@ -126,6 +126,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             except TimeoutError:
                 pass
 
+    async def mobile_push_worker() -> None:
+        from .mobile_push_worker import dispatch_push
+        while not stop.is_set():
+            try:
+                await asyncio.to_thread(dispatch_push, app.state.engine, app.state.secret)
+            except SQLAlchemyError:
+                logging.getLogger(__name__).warning("Mobile push sweep unavailable")
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=15)
+            except TimeoutError:
+                pass
+
+    from .mobile_push import push_configured
+    push_task = (asyncio.create_task(mobile_push_worker())
+                 if environment != "test" and push_configured() else None)
     worker = asyncio.create_task(rolling_worker()) if environment != "test" else None
     reoffer_task = asyncio.create_task(reoffer_worker()) if reoffer_enabled else None
     try:
@@ -136,6 +151,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await worker
         if reoffer_task is not None:
             await reoffer_task
+        if push_task is not None:
+            await push_task
         app.state.engine.dispose()
 
 
@@ -650,6 +667,7 @@ def configure_schedule() -> None:
     from .locations_api import install_location_routes
     from .media_cover_api import install_media_cover_routes
     from .media_gallery_api import install_test_gallery_routes
+    from .mobile_push import install_mobile_push_routes
     from .media_intake_api import install_media_intake_routes
     from .media_purge_api import install_test_purge_route
     from .media_review_api import install_private_media_review_routes
@@ -674,6 +692,7 @@ def configure_schedule() -> None:
     install_live_queue_routes(app)
     install_location_routes(app)
     install_media_intake_routes(app)
+    install_mobile_push_routes(app)
     install_private_media_review_routes(app)
     install_media_cover_routes(app)
     install_test_gallery_routes(app)

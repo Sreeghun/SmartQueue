@@ -446,3 +446,6 @@ An assigned operator can show “Called again” once for the same already-calle
 
 ### Mobile Updates: proposed appointment change
 Customers see a pending proposal in Updates and open the existing My Token review. Viewing the alert is read-only, and the current appointment stays booked until the replacement is explicitly accepted. Verified with 62 mobile unit tests, lint and type checks, Android/iOS/web exports, and six Chromium scenarios including real proposal and waitlist acceptance against disposable PostgreSQL.
+
+### Native push pilot
+Updates provides an opt-in for appointment changes and waitlist offers on a configured native build. The server encrypts device registrations, suppresses sends after session expiry, and keeps details inside the signed-in app. Dispatch is off by default; physical delivery, persistent consent across sign-ins, and provider receipt monitoring remain open.

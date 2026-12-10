@@ -26,6 +26,7 @@ import { RescheduleBooking } from "./RescheduleBooking";
 import { AppointmentCheckIn } from "./AppointmentCheckIn";
 import {localDeadline,type DeadlineChoice} from "./lib/local-deadline";
 import { appointmentQrMode } from "../../packages/schedule-client/appointment-qr";
+import { PushPreference } from "./PushPreference";
 import { ProposalUpdate } from "./ProposalUpdate";
 import { RescheduleProposals } from "./RescheduleProposals";
 import { canReschedule } from "./lib/reschedule";
@@ -508,7 +509,7 @@ function Notifications({navigation}:BottomTabScreenProps<AppTabs,"Notifications"
       <Copy>Your current appointment is still booked. Review the proposed time in My Token.</Copy>
       <Button onPress={()=>{if(Date.now()<expiresAt)navigation.navigate("My Token");}}>Review appointment change</Button>
     </Panel>}</ProposalUpdate>}
-  {risky.length?risky.map(b=><Panel key={b.id}><Copy weight="700">Deadline may be at risk</Copy><Copy>{b.slot.service} · {b.slot.business}</Copy><Copy muted>Estimated finish {formatTime(b.slot.estimated_finish,b.slot.timezone)}</Copy></Panel>):<Panel><Copy>No active deadline warnings.</Copy></Panel>}<Copy muted>In-app estimates refresh while the app is open. Push and WhatsApp notifications are not connected yet.</Copy></Screen>}
+  {risky.length?risky.map(b=><Panel key={b.id}><Copy weight="700">Deadline may be at risk</Copy><Copy>{b.slot.service} · {b.slot.business}</Copy><Copy muted>Estimated finish {formatTime(b.slot.estimated_finish,b.slot.timezone)}</Copy></Panel>):<Panel><Copy>No active deadline warnings.</Copy></Panel>}{base&&token&&<PushPreference key={"mobile-push:"+token} base={base} token={token}/>}<Copy muted>In-app estimates refresh while the app is open.</Copy></Screen>}
 function ProfileDependents({token}:{token:string}){
   const {colors}=useTheme();
   const a=useApp();

@@ -1,0 +1,65 @@
+import {expect,test} from '@playwright/test';
+
+for(const width of [320,390])test('staff kiosk requires fresh status after uncertain link issuance at '+width+'px',async({page},info)=>{
+  await page.setViewportSize({width,height:760});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const now=new Date('2030-01-07T12:00:00Z').getTime();
+  await page.clock.install({time:new Date(now)});
+  const business={id:'kiosk-staff-fixture',name:'Sample Studio',role:'owner',timezone:'Asia/Kolkata',status:'active'};
+  const session={session_id:'kiosk-staff-fixture',expires_at:'2099-01-01T00:00:00Z',can_use_operations:true,can_use_queue:true};
+  const service={id:'counter-service',name:'Consultation',active:true};
+  const lane={id:'kiosk-lane',service_id:service.id,business_date:'2030-01-07',status:'open',version:1};
+  const expires_at=new Date(now+15000).toISOString();
+  const synthetic='x'.repeat(43);
+  const calls=[];
+  await page.route('**/api/v1/**',async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname.replace('/api/v1','');
+    if(path==='/auth/web/session')return route.fulfill({json:session});
+    if(path==='/tenants')return route.fulfill({json:{items:[business]}});
+    if(path==='/services')return route.fulfill({json:{items:[service]}});
+    if(path==='/queue/sessions')return route.fulfill({json:[lane]});
+    if(path==='/queue/sessions/kiosk-lane/kiosk'){
+      expect(req.headers()['x-tenant-id']).toBe(business.id);
+      expect(req.headers()['x-winterfell-session']).toBe(session.session_id);
+      const method=req.method();
+      calls.push(method);
+      if(calls.length===1)return route.fulfill({json:{enabled:false,expires_at:null}});
+      if(calls.length===2)return route.fulfill({status:503,json:{message:'Private fixture failure'}});
+      if(calls.length===3)return route.fulfill({json:{enabled:true,expires_at}});
+      if(calls.length===4)return route.fulfill({json:{enabled:true,expires_at,kiosk_key:synthetic}});
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto('/queue');
+  await page.getByText('Service queue sessions',{exact:true}).click();
+  await page.getByText('Walk-in kiosk',{exact:true}).click();
+  const panel=page.locator('details').filter({has:page.getByText('Walk-in kiosk',{exact:true})}).last();
+  const check=panel.getByRole('button',{name:'Check kiosk',exact:true});
+  const enable=panel.getByRole('button',{name:'Enable kiosk',exact:true});
+  const link=panel.getByRole('link',{name:'Open kiosk'});
+  await expect(enable).toBeDisabled();
+  expect(calls).toEqual([]);
+  await check.focus();
+  await page.keyboard.press('Enter');
+  await expect(enable).toBeEnabled();
+  await enable.click();
+  await expect(panel.getByRole('alert')).toContainText('Could not confirm the change.');
+  await expect(enable).toBeDisabled();
+  await expect(link).toHaveCount(0);
+  await expect(check).toBeFocused();
+  await panel.screenshot({path:info.outputPath('kiosk-staff-status-'+width+'.png'),animations:'disabled'});
+  await page.keyboard.press('Enter');
+  const replace=panel.getByRole('button',{name:'Replace kiosk link'});
+  await expect(replace).toBeEnabled();
+  await expect(link).toHaveCount(0);
+  page.once('dialog',async dialog=>await dialog.accept());
+  await replace.click();
+  await expect(link).toHaveAttribute('href',new RegExp('/kiosk#'+synthetic+'$'));
+  await link.focus();
+  await page.clock.fastForward(16000);
+  await expect(panel.getByRole('status')).toContainText('The kiosk link expired.');
+  await expect(link).toHaveCount(0);
+  await expect(enable).toBeDisabled();
+  await expect(check).toBeFocused();
+  expect(calls).toEqual(['GET','POST','GET','POST']);
+});

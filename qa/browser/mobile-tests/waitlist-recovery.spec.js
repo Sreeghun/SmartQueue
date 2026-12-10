@@ -4,9 +4,9 @@ const id="ab123456-1234-4234-8234-123456789abc", serviceId="cd123456-1234-4234-8
 const option={service_id:serviceId,business:"Synthetic Studio",service:"Consultation",timezone:"UTC"};
 const entry={...option,id,day:"2027-01-02",status:"waiting",version:1};
 const endpoint="/api/v1/appointment-waitlist";
-const account={access_token:"waitlist-profile-fixture",user_id:"sample-user",expires_at:"2027-02-02T10:00:00Z"};
+const account={access_token:"waitlist-profile-fixture",user_id:"sample-user",expires_at:"2027-01-03T10:00:00Z"};
 async function setup(page,respond){
-  await page.clock.install({time:new Date("2027-01-02T10:00:00Z")});
+  await page.clock.setFixedTime(new Date("2027-01-02T10:00:00Z"));
   let reads=0;const writes=[];
   await page.route("**/api/v1/**", async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
@@ -21,7 +21,7 @@ async function setup(page,respond){
       writes.push({method:req.method(),body:req.postDataJSON()});
       return route.fulfill({status:503,json:{detail:"Synthetic write failure"}});
     }
-    if(path.includes("/schedule/"))return route.fulfill({json:[]});
+    if(path.includes("/schedule/")||path.endsWith("/account/favorites"))return route.fulfill({json:[]});
     return route.fulfill({json:{items:[]}});
   });
   await page.goto("/");
@@ -32,7 +32,8 @@ async function setup(page,respond){
   await page.getByRole("button",{name:"Verify",exact:true}).click();
   await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
   await page.getByRole("tab",{name:"Explore"}).click();
-  await page.getByRole("button",{name:"Open appointment waitlist"}).click();
+  await page.getByRole("button",{name:"Open appointment waitlist",exact:true}).press("Enter");
+  await expect(page.getByRole("button",{name:"Hide appointment waitlist",exact:true})).toBeVisible();
   return {reads:()=>reads,writes};
 }
 

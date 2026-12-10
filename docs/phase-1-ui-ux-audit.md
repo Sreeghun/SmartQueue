@@ -128,3 +128,13 @@ hides the code without automatically generating another. Expo export,
 lint/types, two units and five Chromium fixture cases passed, including
 320/390 px, enlarged labels and timeout/late-response/hide recovery. This
 change has not been verified on a physical phone.
+
+### Mobile Account security: expired session list
+
+The verified active-session list and any open revoke review disappear when the
+earliest displayed session expires. A read returning an expired snapshot is
+rejected. No automatic list read or revoke is triggered; the customer can
+manually recheck, and keyboard focus returns to the recheck only if a removed
+control held it. Nine focused Node checks, five Expo Chromium fixtures
+(including 320/390 px at enlarged text with expiry during review), Expo export,
+lint and types passed. Native and physical checks remain unverified.

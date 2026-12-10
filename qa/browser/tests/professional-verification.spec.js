@@ -219,6 +219,7 @@ for(const width of [320,390]){
         }
         return route.fulfill({json:{status:"not_requested",submitted_at:null}});
       }
+      if(path==="/businesses/synthetic-studio/profile")return route.fulfill({json:{description:"Sample studio",locality:"Test locality"}});
       if(path==="/business-verification/request")return route.fulfill({json:{status:"not_requested",submitted_at:null}});
       return route.fulfill({json:["/services","/branches","/resources"].includes(path)?{items:[]}:[]});
     });

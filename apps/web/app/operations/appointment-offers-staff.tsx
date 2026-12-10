@@ -46,14 +46,16 @@ function offerError(cause: ApiFailure): string {
   return "The offer could not be created. Try again after loading the available slots.";
 }
 
-function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview}: {
-  offer: Offer; tenant: string; sessionRef: string; onExpired: () => void; onReview?: () => void;
+function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview, optedIn}: {
+  offer: Offer; tenant: string; sessionRef: string; onExpired: () => void; onReview?: () => void; optedIn: boolean;
 }) {
   const [status, setStatus] = useState<OfferStatus | null>(offer.status);
+  const [replacement, setReplacement] = useState<OfferStatus | null>(null);
   const [checking, setChecking] = useState(false);
   const [autoPaused, setAutoPaused] = useState(false);
   const terminal = useRef(offer.status !== "offered");
   const automaticChecks = useRef(0);
+  const replacementPhase = useRef(false);
   const refresh = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -79,17 +81,29 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview}: {
       setChecking(true);
       const timeout = window.setTimeout(() => controller.abort(), 8_000);
       try {
-        const result = await request<{status: OfferStatus}>(apiBase,
+        const result = await request<{status: OfferStatus; replacement_status?: OfferStatus | null}>(apiBase,
           `/appointment-waitlist/staff/offers/${encodeURIComponent(offer.id)}/status`,
           {tenant, sessionRef, signal: controller.signal});
         if (pending !== controller || controller.signal.aborted) return;
         if (!offerStatuses.includes(result?.status)) throw new Error("Invalid offer status");
-        terminal.current = result.status !== "offered";
+        const successor = result.replacement_status ?? null;
+        if (successor !== null && !offerStatuses.includes(successor)) throw new Error("Invalid replacement status");
+        const closedForReoffer = optedIn && (result.status === "declined" || result.status === "expired");
+        if (closedForReoffer && !replacementPhase.current) {
+          replacementPhase.current = true;
+          automaticChecks.current = 0;
+          setAutoPaused(false);
+        }
+        const until = Math.min(Date.parse(offer.starts_at), Date.parse(offer.expires_at) + 15 * 60_000);
+        terminal.current = result.status !== "offered" && (!closedForReoffer ||
+          (successor ? successor !== "offered" : !(Date.now() < until)));
         if (terminal.current) setAutoPaused(false);
         setStatus(result.status);
+        setReplacement(closedForReoffer ? successor : null);
       } catch (cause) {
         if (pending !== controller) return;
         setStatus(null);
+        setReplacement(null);
         if (cause instanceof ApiFailure && cause.status === 401) {
           terminal.current = true;
           onExpired();
@@ -101,6 +115,7 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview}: {
           setChecking(false);
           if (automatic && !terminal.current && automaticChecks.current >= maxAutomaticChecks) {
             setStatus(null);
+            setReplacement(null);
           }
           schedule();
         }
@@ -120,7 +135,7 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview}: {
       } else {
         cancelCheck();
         setChecking(false);
-        if (!terminal.current) setStatus(null);
+        if (!terminal.current) {setStatus(null);setReplacement(null);}
       }
     }
 
@@ -131,7 +146,7 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview}: {
       cancelCheck();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [offer.id, tenant, sessionRef, onExpired]);
+  }, [offer.id, offer.expires_at, offer.starts_at, optedIn, tenant, sessionRef, onExpired]);
   const deadline = Date.parse(offer.expires_at);
   const [deadlinePassed, setDeadlinePassed] = useState(() => Number.isFinite(deadline) && Date.now() >= deadline);
   useEffect(() => {
@@ -159,6 +174,9 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview}: {
         {offer.service} at {formatTime(offer.starts_at, offer.timezone)}. Hold deadline:{" "}
         {localDate(offer.expires_at, offer.timezone)} at {formatTime(offer.expires_at, offer.timezone)} ({offer.timezone}).
       </p>
+      {replacement && <p><strong>{`Automatic replacement status: ${replacement}.`}</strong> The original receipt above is unchanged.</p>}
+      {optedIn && !replacement && (status === "declined" || status === "expired") &&
+        <p>No automatic replacement has been confirmed. It may not be enabled or no eligible customer may remain.</p>}
       {needsRefresh && <p>Current offer status is unconfirmed. The customer may already have accepted.</p>}
       {status === null && !needsRefresh && <p>Could not confirm the current offer status.</p>}
       {autoPaused && <p>Automatic refresh ended. Use Refresh offer status to check again.</p>}
@@ -166,7 +184,7 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview}: {
     <button type="button" className="sq-outline" disabled={checking} onClick={() => refresh.current()}>
       {checking ? "Checking offer status" : "Refresh offer status"}
     </button>
-    {onReview && (status === "expired" || status === "declined" || status === "revoked") &&
+    {onReview && replacement !== "offered" && replacement !== "accepted" && (status === "expired" || status === "declined" || status === "revoked") &&
       <button type="button" className="sq-outline" disabled={checking} onClick={onReview}>Review same slot for next offer</button>}
   </div>;
 }
@@ -366,7 +384,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     </form>}
     {error&&<p role="alert" className="sq-error">{error}</p>}
     {offer&&receiptOptIn&&<p>One replacement offer authorized for this receipt, subject to server configuration and current eligibility.</p>}
-    {offer&&<OfferReceipt key={offer.id+":"+offer.version} offer={offer} tenant={tenant.id} sessionRef={session.session_id} onExpired={onExpired}
+    {offer&&<OfferReceipt key={offer.id+":"+offer.version} offer={offer} tenant={tenant.id} sessionRef={session.session_id} onExpired={onExpired} optedIn={receiptOptIn}
       onReview={validDay&&task===null&&!uncertain?()=>void load(offer.slot_id):undefined}/>}
     {refreshError&&<p role="alert">The offer was confirmed. Could not refresh availability; load the available slots again.</p>}
   </section>;

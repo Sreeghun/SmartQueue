@@ -185,7 +185,7 @@ test('a closed receipt guides staff to a fresh preview without issuing a new off
   expect(keys[1]).not.toBe(keys[0]);
 });
 
-test('manager reoffer opt-in requires preview and survives same-key retry; receptionist cannot opt in',async({page})=>{
+test('manager reoffer opt-in requires preview and survives same-key retry; receptionist cannot opt in',async({page},testInfo)=>{
   const now=Date.now();
   const tenant={id:'opt-in-tenant',name:'Synthetic studio',role:'manager',timezone:'UTC',status:'active'};
   const reception={...tenant,id:'reception-tenant',name:'Reception studio',role:'receptionist'};
@@ -193,6 +193,7 @@ test('manager reoffer opt-in requires preview and survives same-key retry; recep
   const slot={id:'opt-in-slot',tenant_id:tenant.id,service:'Cut',professional:'Synthetic professional',published:true,
     available:true,allocation:'appointment',starts_at:new Date(now+86400000).toISOString(),timezone:'UTC'};
   const writes=[];
+  let staffStatus={status:"offered"};
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(),path=new URL(req.url()).pathname.replace('/api/v1','');
     if(path==='/appointment-waitlist/staff/offers/preview') return route.fulfill({json:{status:'eligible',expired_offers:0,other_closed_offers:0,history_capped:false}});
@@ -202,7 +203,7 @@ test('manager reoffer opt-in requires preview and survives same-key retry; recep
       return route.fulfill({status:201,json:{id:'opt-in-offer',slot_id:slot.id,service:slot.service,status:'offered',version:1,
         starts_at:slot.starts_at,timezone:'UTC',expires_at:new Date(now+900000).toISOString()}});
     }
-    if(path==='/appointment-waitlist/staff/offers/opt-in-offer/status')return route.fulfill({json:{status:'offered'}});
+    if(path==='/appointment-waitlist/staff/offers/opt-in-offer/status')return route.fulfill({json:staffStatus});
     const responses={'/auth/web/session':session,'/tenants':{items:[tenant,reception]},'/services':{items:[]},
       '/schedule/professionals':[],'/schedule/slots':[],'/schedule/reception-bookings':[],
       '/schedule/catalog':[{...slot,tenant_id:new URL(req.url()).searchParams.get('tenant_id')}]};
@@ -229,6 +230,23 @@ test('manager reoffer opt-in requires preview and survives same-key retry; recep
   expect(writes).toHaveLength(2);
   expect(writes[0].body).toEqual({slot_id:slot.id,auto_reoffer:true});
   expect(writes[1]).toEqual(writes[0]);
+  const refresh=panel.getByRole('button',{name:'Refresh offer status'});
+  const review=panel.getByRole('button',{name:'Review same slot for next offer'});
+  staffStatus={status:'declined',replacement_status:null};
+  await refresh.click();
+  await expect(panel.getByText('Offer status: declined.')).toBeVisible();
+  await expect(panel.getByText(/No automatic replacement has been confirmed/)).toBeVisible();
+  await expect(review).toBeEnabled();
+  staffStatus={status:'declined',replacement_status:'offered'};
+  await refresh.click();
+  await expect(panel.getByText('Automatic replacement status: offered.')).toBeVisible();
+  await expect(review).toHaveCount(0);
+  await panel.screenshot({path:testInfo.outputPath('staff-replacement-status.png'),animations:'disabled'});
+  staffStatus={status:'declined',replacement_status:'accepted'};
+  await refresh.click();
+  await expect(panel.getByText('Automatic replacement status: accepted.')).toBeVisible();
+  await expect(review).toHaveCount(0);
+  expect(writes).toHaveLength(2);
   await page.getByLabel('Active business').selectOption(reception.id);
   await load();
   await panel.getByRole('button',{name:'Preview next eligible offer'}).click();

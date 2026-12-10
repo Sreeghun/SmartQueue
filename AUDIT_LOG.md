@@ -504,3 +504,7 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 ### Walk-in status language
 - 47 web unit tests, lint and production build passed. Four Chromium scenarios passed: kiosk language handoff and one issuance; stale ticket response rejection; actual kiosk lost-response recovery/revocation; and the real PostgreSQL reception QR showing a Telugu status transition while keeping the same private reference and ticket number.
 - The ticket API still receives neither locale nor reference in its URL; requests omit cookies and referrers. No schema, authorization, queue-order or production change.
+
+### Staff visibility of automatic waitlist replacements
+- 12 PostgreSQL regressions passed and the separately enabled lifespan check passed on a fresh loopback PostgreSQL database. The actual development worker offered once after decline; the staff status changed from offered to accepted only when the second customer explicitly booked. Tenant scoping, no customer identifiers, exact receipt shape for ordinary offers and concurrent no-duplicate behavior were exercised.
+- 47 web unit tests, lint, typechecked production build, and six Chromium scenarios passed. The managed replacement display was exercised with synthetic browser data and real manual offer review and acceptance remained functional. No production activation, schema change or external notification.

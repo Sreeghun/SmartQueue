@@ -249,3 +249,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Mobile Explore displays branch-local opening hours on demand for a named appointment location. It looks up the exact branch without authentication, never substitutes business-wide hours, and keeps appointment selection independent of hours. Native hardware acceptance is separate.
 
 - The kiosk's English/Telugu/Hindi selection now carries into its walk-in status QR and link. The status view translates all six queue states and recovery messages. Locale selection is presentation-only; it does not issue a ticket, change queue priority, or attach staff credentials.
+
+- Waitlist staff receipts distinguish the original offer outcome from the single automatic replacement's confirmed state, with no customer identity or new action. The local worker's opt-in and transactional consent protections are unchanged. Production operation and outbound notifications are not enabled.

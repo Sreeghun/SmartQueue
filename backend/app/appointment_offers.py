@@ -57,6 +57,7 @@ class OfferView(ApiSchema):
 
 class StaffOfferStatus(ApiSchema):
     status: OfferStatus
+    replacement_status: OfferStatus | None = None
 
 
 class OfferList(ApiSchema):
@@ -207,6 +208,10 @@ def _stage_next_offer(db: Session, tenant: Tenant, slot: ScheduleSlot, service: 
     return row
 
 
+def reoffer_digest(prior_id: UUID) -> str:
+    return hashlib.sha256(b"winterfell:appointment-auto-reoffer:v1:" + prior_id.bytes).hexdigest()
+
+
 def stage_appointment_reoffer(db: Session, tenant_id: UUID, actor_id: UUID,
                               prior_id: UUID) -> UUID | None:
     """One authorized worker attempt in a fresh transaction; no booking or delivery.
@@ -222,7 +227,7 @@ def stage_appointment_reoffer(db: Session, tenant_id: UUID, actor_id: UUID,
         AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.id == prior_id))
     if prior is None or not prior.auto_reoffer or prior.created_by != actor_id:
         return None
-    digest = hashlib.sha256(b"winterfell:appointment-auto-reoffer:v1:" + prior.id.bytes).hexdigest()
+    digest = reoffer_digest(prior.id)
     existing = db.scalar(select(AppointmentOffer.id).where(
         AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.request_digest == digest))
     if existing is not None:
@@ -273,17 +278,27 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
             raise hidden()
         return row
 
-    @app.get(PATH + "/staff/offers/{offer_id}/status", responses=SERVICE_ERRORS)
+    @app.get(PATH + "/staff/offers/{offer_id}/status", responses=SERVICE_ERRORS, response_model_exclude_unset=True)
     def staff_appointment_offer_status(offer_id: UUID, user_id: Principal,
                                        db: Database, tenant_id: TenantSelector) -> StaffOfferStatus:
         if service_role(db, tenant_id, user_id, lock=False) not in ISSUING_ROLES:
             raise ApiError(403, "PERMISSION_DENIED", "Only appointment staff may read offer status.")
-        row = db.execute(select(AppointmentOffer.status, AppointmentOffer.expires_at).where(
-            AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.id == offer_id,
-        )).one_or_none()
+        row = db.execute(select(
+            AppointmentOffer.status, AppointmentOffer.expires_at, AppointmentOffer.slot_id, AppointmentOffer.auto_reoffer,
+        ).where(AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.id == offer_id)).one_or_none()
         if row is None:
             raise hidden()
-        return StaffOfferStatus(status=effective_offer_status(row.status, row.expires_at, datetime.now(UTC)))
+        now = datetime.now(UTC)
+        status = effective_offer_status(row.status, row.expires_at, now)
+        if not row.auto_reoffer or status not in {"declined", "expired"}:
+            return StaffOfferStatus(status=status)
+        replacement = db.execute(select(AppointmentOffer.status, AppointmentOffer.expires_at).where(
+            AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.slot_id == row.slot_id,
+            AppointmentOffer.request_digest == reoffer_digest(offer_id),
+        )).one_or_none()
+        return StaffOfferStatus(status=status, replacement_status=(
+            effective_offer_status(replacement.status, replacement.expires_at, now) if replacement else None
+        ))
 
     @app.post(PATH + "/staff/offers", status_code=201, responses=SERVICE_ERRORS)
     def issue_appointment_offer(payload: IssueOffer, key: IssueKey, user_id: Principal,

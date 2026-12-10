@@ -425,3 +425,6 @@ The location selection exposes a separate, expandable branch-hours card. If only
 
 ### Walk-in ticket status language
 Kiosk QR links open ticket status in the selected English, Telugu or Hindi language. Visitors can change language on the status page without getting a new ticket or signing in. The language hint is optional and the ticket reference remains in the private fragment.
+
+### Staff waitlist replacement status
+The issuing receipt now shows the direct automatic replacement separately from the original decline or expiry. Status checks are bounded, and manual reissue is not offered while the replacement is active or accepted. This does not activate the development-only worker in production, send notifications, or book for either customer.

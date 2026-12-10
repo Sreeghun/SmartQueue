@@ -306,6 +306,7 @@ def test_periodic_reoffer_sweep_reuses_consent_and_stops_at_one(schedule_client:
 
     c = schedule_client
     owner, ids = setup(c, timezone="UTC")
+    unrelated_owner, _ = setup(c, timezone="UTC")
     first, second, third = (login(c) for _ in range(3))
     start = datetime.now(UTC) + timedelta(days=1)
     slot = _slot(c, owner, ids, start)
@@ -315,8 +316,13 @@ def test_periodic_reoffer_sweep_reuses_consent_and_stops_at_one(schedule_client:
                     json={"slot_id": slot, "auto_reoffer": True})
     assert issued.status_code == 201, issued.text
     prior = issued.json()
+    staff_status = f"{STAFF}/{prior['id']}/status"
+    assert c.get(staff_status, headers=owner).json() == {"status": "offered"}
+    assert c.get(staff_status, headers=unrelated_owner).status_code == 404
+    assert c.get(staff_status).status_code == 401
     assert c.patch(f"{OFFERS}/{prior['id']}/decline", headers=first,
                    json={"expected_version": 1}).status_code == 200
+    assert c.get(staff_status, headers=owner).json() == {"status": "declined", "replacement_status": None}
     # Scan just past the predecessor's preceding UUID: independent of unrelated
     # synthetic test tenants that may remain in the disposable database.
     cursor = UUID(int=UUID(prior["id"]).int - 1)
@@ -324,10 +330,14 @@ def test_periodic_reoffer_sweep_reuses_consent_and_stops_at_one(schedule_client:
         list(pool.map(lambda _: sweep_due_reoffers(c.app.state.engine, cursor), range(2)))
     replacement, = c.get(OFFERS, headers=second).json()["items"]
     assert replacement["slot_id"] == slot and replacement["status"] == "offered"
+    offered = c.get(staff_status, headers=owner)
+    assert offered.status_code == 200
+    assert offered.json() == {"status": "declined", "replacement_status": "offered"}
     assert c.get("/api/v1/schedule/bookings", headers=second).json() == []
     assert c.patch(f"{OFFERS}/{replacement['id']}/decline", headers=second,
                    json={"expected_version": 1}).status_code == 200
     sweep_due_reoffers(c.app.state.engine, cursor)
+    assert c.get(staff_status, headers=owner).json() == {"status": "declined", "replacement_status": "declined"}
     assert c.get(OFFERS, headers=third).json() == {"items": []}
 
 

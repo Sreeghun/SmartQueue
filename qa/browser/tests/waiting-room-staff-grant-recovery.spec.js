@@ -1,0 +1,78 @@
+import {expect,test} from '@playwright/test';
+
+for(const width of [320,390])test('staff display hides unverifiable links and recovers in place at '+width+'px',async({page},info)=>{
+  await page.setViewportSize({width,height:760});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const now=new Date('2030-01-07T12:00:00Z').getTime();
+  await page.clock.install({time:new Date(now)});
+  await page.addInitScript(()=>{
+    window.fixtureClipboardWrites=0;
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{window.fixtureClipboardWrites++;}}});
+  });
+  const business={id:'display-staff-fixture',name:'Sample Studio',role:'owner',timezone:'Asia/Kolkata',status:'active'};
+  const session={session_id:'display-staff-fixture',expires_at:'2099-01-01T00:00:00Z',can_use_operations:true,can_use_queue:true};
+  const service={id:'display-service',name:'Consultation',active:true};
+  const lane={id:'display-lane',service_id:service.id,business_date:'2030-01-07',status:'open',version:1};
+  const expires_at=new Date(now+45000).toISOString();
+  const stations=[{counter:'Counter 1',internal_name:'Sample desk'}];
+  const synthetic='s'.repeat(43);
+  const calls=[];
+  await page.route('**/api/v1/**',route=>{
+    const req=route.request(),path=new URL(req.url()).pathname.replace('/api/v1','');
+    if(path==='/auth/web/session')return route.fulfill({json:session});
+    if(path==='/tenants')return route.fulfill({json:{items:[business]}});
+    if(path==='/services')return route.fulfill({json:{items:[service]}});
+    if(path==='/queue/sessions')return route.fulfill({json:[lane]});
+    if(path==='/queue/sessions/display-lane/display'){
+      expect(req.headers()['x-tenant-id']).toBe(business.id);
+      expect(req.headers()['x-winterfell-session']).toBe(session.session_id);
+      calls.push(req.method());
+      if(calls.length===1)return route.fulfill({json:{enabled:false,expires_at:null,stations}});
+      if(calls.length===2||calls.length===6)return route.fulfill({json:{enabled:true,expires_at,stations,display_key:synthetic}});
+      if(calls.length===3||calls.length===5)return route.fulfill({json:{enabled:true,expires_at,stations}});
+      if(calls.length===4)return route.fulfill({json:{enabled:true,expires_at:'2030-02-31T12:00:00Z',stations,display_key:synthetic}});
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto('/queue');
+  await page.getByText('Service queue sessions',{exact:true}).click();
+  await page.getByText('Waiting-room display',{exact:true}).click();
+  const panel=page.locator('details').filter({has:page.getByText('Waiting-room display',{exact:true})}).last();
+  const check=panel.getByRole('button',{name:'Check display',exact:true});
+  const enable=panel.getByRole('button',{name:'Enable display',exact:true});
+  const replace=panel.getByRole('button',{name:'Replace display link'});
+  const link=panel.getByRole('link',{name:'Open waiting-room display'});
+  const copy=panel.getByRole('button',{name:'Copy link'});
+  const replaceOnce=async()=>{page.once('dialog',dialog=>dialog.accept());await replace.click();};
+  await expect(enable).toBeDisabled();
+  expect(calls).toEqual([]);
+  await check.click();
+  await enable.click();
+  await expect(link).toBeVisible();
+  await copy.click();
+  expect(await page.evaluate(()=>window.fixtureClipboardWrites)).toBe(1);
+  await check.click();
+  await expect(panel.getByRole('status')).toContainText('Checking status does not reveal its link.');
+  await expect(link).toHaveCount(0);
+  await expect(copy).toHaveCount(0);
+  await replaceOnce();
+  await expect(panel.getByRole('alert')).toContainText('Could not confirm the change.');
+  await expect(link).toHaveCount(0);
+  await expect(copy).toHaveCount(0);
+  await expect(enable).toBeDisabled();
+  await expect(check).toBeFocused();
+  expect(await panel.evaluate(element=>element.scrollWidth<=element.clientWidth+1)).toBe(true);
+  await panel.screenshot({path:info.outputPath('waiting-room-display-recovery-'+width+'.png'),animations:'disabled'});
+  await page.keyboard.press('Enter');
+  await replaceOnce();
+  await expect(link).toBeVisible();
+  await copy.focus();
+  await page.clock.fastForward(46000);
+  await expect(panel.getByRole('status')).toContainText('The display link expired.');
+  await expect(link).toHaveCount(0);
+  await expect(copy).toHaveCount(0);
+  await expect(check).toBeFocused();
+  await expect(enable).toBeDisabled();
+  expect(await page.evaluate(()=>window.fixtureClipboardWrites)).toBe(1);
+  expect(calls).toEqual(['GET','POST','GET','POST','GET','POST']);
+});

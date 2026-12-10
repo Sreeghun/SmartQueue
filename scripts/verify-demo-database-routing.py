@@ -4,9 +4,9 @@
 Run with the project's pinned backend dependencies and PostgreSQL binaries:
     python scripts/verify-demo-database-routing.py --pg-bin /usr/lib/postgresql/17/bin
 
-Creates a fresh PostgreSQL cluster on loopback:55479 and pre-binds two ephemeral
+Creates a fresh PostgreSQL cluster on loopback:55480 and pre-binds two ephemeral
 loopback HTTP ports. Uses only local test-mode OTP and disposable synthetic data.
-Does not implement or validate production routing, infrastructure or full backup.
+Rehearses a single owned API stop/restart; not production routing, HA or backup.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ import psycopg
 from psycopg import sql
 
 HOST = "127.0.0.1"
-PG_PORT = 55479
+PG_PORT = 55480
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = {"Origin": "https://winterfell.test", "X-Winterfell-Web": "1"}
 OTP = "640625"
@@ -59,6 +59,8 @@ class PublishedSlot:
     slot: str
     owner: dict[str, str]
     customer: dict[str, str]
+    service: str
+    professional: str
 
 
 @dataclass(frozen=True)
@@ -86,6 +88,10 @@ def request(port: int, path: str, method: str = "GET", *, headers=None, data=Non
         connection.close()
 
 
+class DemoUnavailable(RuntimeError):
+    """A mapped endpoint was unreachable; do not choose another site."""
+
+
 class DemoCatalog:
     """Closed, script-local registry; site keys never decide the host or request path."""
 
@@ -102,7 +108,10 @@ class DemoCatalog:
         port = self.target(site)
         if port is None:
             return None
-        result, _ = request(port, "/api/v1/schedule/catalog?visit_day=" + visit_day.isoformat())
+        try:
+            result, _ = request(port, "/api/v1/schedule/catalog?visit_day=" + visit_day.isoformat())
+        except (ConnectionError, TimeoutError) as exc:
+            raise DemoUnavailable(f"Mapped demo {site} is unavailable") from exc
         return result
 
 
@@ -134,14 +143,15 @@ def seed(port: int, tag: str, suffix: str, starts: str) -> PublishedSlot:
         "service_id": service["id"], "professional_id": professional["id"], "starts_at": starts,
         "allocation": "appointment", "published": True, "buffer_min": 0,
     })
-    return PublishedSlot(tenant["id"], slot["id"], owner, customer)
+    return PublishedSlot(tenant["id"], slot["id"], owner, customer, service["id"], professional["id"])
 
 
 def book(port: int, published: PublishedSlot) -> Receipt:
     booking, _ = request(port, "/api/v1/schedule/bookings", "POST", status=201,
                          headers={**published.customer, "Idempotency-Key": str(uuid4())},
                          data={"slot_id": published.slot})
-    return Receipt(published.tenant, published.slot, published.owner, published.customer, booking["id"])
+    return Receipt(published.tenant, published.slot, published.owner, published.customer, published.service,
+                   published.professional, booking["id"])
 
 def assert_history(port: int, local: Receipt) -> None:
     tenant_rows, _ = request(port, "/api/v1/tenants", headers=local.owner)
@@ -149,9 +159,9 @@ def assert_history(port: int, local: Receipt) -> None:
     customer, _ = request(port, "/api/v1/schedule/bookings", headers=local.customer)
     staff, _ = request(port, "/api/v1/schedule/reception-bookings",
                        headers={**local.owner, "X-Tenant-ID": local.tenant})
-    expected = [(local.booking, local.tenant, "confirmed")]
+    expected = [(local.booking, local.tenant, local.slot, "confirmed")]
     for history in (customer, staff):
-        confirm([(row["id"], row["slot"]["tenant_id"], row["status"]) for row in history] == expected,
+        confirm([(row["id"], row["slot"]["tenant_id"], row["slot"]["id"], row["status"]) for row in history] == expected,
                 "Booking history returned data outside the local demo")
 
 
@@ -221,8 +231,50 @@ def run() -> None:
                 admin.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}")
                               .format(sql.Identifier(item.db), sql.Identifier(item.runtime)))
 
-        ports = []
-        for item in instances:
+        def stop_api(proc: subprocess.Popen) -> None:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+
+        def bind_listener(port: int = 0) -> socket.socket:
+            listener = cleanup.enter_context(socket.socket())
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind((HOST, port))
+            return listener
+
+        def start_api(item: Instance, listener: socket.socket, secret: str) -> subprocess.Popen:
+            port, fd = listener.getsockname()[1], listener.fileno()
+            listener.listen()
+            with (work / f"uvicorn-{item.tag}.log").open("ab") as log:
+                proc = subprocess.Popen(
+                    [sys.executable, "-m", "uvicorn", "app.main:app", "--fd", str(fd), "--no-access-log"],
+                    cwd=ROOT / "backend", pass_fds=(fd,), stdout=log, stderr=log,
+                    env=pg_env({
+                        "DATABASE_URL": URL(item.db, item.runtime, item.runtime_password), "SMARTQUEUE_ENV": "test",
+                        "SMARTQUEUE_ENABLE_MOCK_OTP": "true", "SMARTQUEUE_MOCK_OTP_CODE": OTP,
+                        "SMARTQUEUE_SECRET": secret,
+                    }),
+                )
+            cleanup.callback(stop_api, proc)
+            listener.close()  # Only the owned server keeps a listening FD.
+            for _ in range(60):
+                confirm(proc.poll() is None, f"Demo {item.tag} local API failed to start")
+                try:
+                    request(port, "/readyz")
+                    return proc
+                except (OSError, RuntimeError, http.client.HTTPException):
+                    time.sleep(0.15)
+            raise RuntimeError(f"Demo {item.tag} local API did not become ready")
+
+        listeners = [bind_listener() for _ in instances]
+        ports = [listener.getsockname()[1] for listener in listeners]
+        secrets_for_restart = [secrets.token_hex(32) for _ in instances]
+        processes = []
+        for item, listener, secret in zip(instances, listeners, secrets_for_restart, strict=True):
             migration_url = URL(item.db, item.owner, item.owner_password)
             subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=ROOT / "backend",
                            env=pg_env({"DATABASE_URL": migration_url}), check=True, timeout=90,
@@ -249,41 +301,7 @@ def run() -> None:
                     "SELECT has_table_privilege(current_user,'public.alembic_version','UPDATE')"
                 ).fetchone()[0], "Runtime can alter the migration ledger")
 
-            with socket.socket() as listener, (work / f"uvicorn-{item.tag}.log").open("wb") as log:
-                listener.bind((HOST, 0))
-                listener.listen()
-                port = listener.getsockname()[1]
-                fd = listener.fileno()
-                process = subprocess.Popen(
-                    [sys.executable, "-m", "uvicorn", "app.main:app", "--fd", str(fd), "--no-access-log"],
-                    cwd=ROOT / "backend", pass_fds=(fd,), stdout=log, stderr=log,
-                    env=pg_env({
-                        "DATABASE_URL": URL(item.db, item.runtime, item.runtime_password), "SMARTQUEUE_ENV": "test",
-                        "SMARTQUEUE_ENABLE_MOCK_OTP": "true", "SMARTQUEUE_MOCK_OTP_CODE": OTP,
-                        "SMARTQUEUE_SECRET": secrets.token_hex(32),
-                    }),
-                )
-
-                def stop_api(proc=process):
-                    if proc.poll() is None:
-                        proc.terminate()
-                        try:
-                            proc.wait(timeout=8)
-                        except subprocess.TimeoutExpired:
-                            proc.kill()
-                            proc.wait(timeout=5)
-
-                cleanup.callback(stop_api)
-                ports.append(port)
-            for _ in range(60):
-                confirm(process.poll() is None, f"Demo {item.tag} local API failed to start")
-                try:
-                    request(port, "/readyz")
-                    break
-                except (OSError, RuntimeError, http.client.HTTPException):
-                    time.sleep(0.15)
-            else:
-                raise RuntimeError(f"Demo {item.tag} local API did not become ready")
+            processes.append(start_api(item, listener, secret))
             print(f"PASS: Demo {item.tag.upper()} ready, scoped database {item.db}, role {item.runtime}, revision {revision}")
 
         suffix = uuid4().hex
@@ -306,7 +324,44 @@ def run() -> None:
         for port, local in zip(ports, result, strict=True):
             assert_history(port, local)
         print("PASS: one scoped public slot and one real booking per demo; both customer and staff histories stay local")
-        print("Scope: fixed two-instance local rehearsal only; production routing and backups not verified.")
+        # Use distinct, unbooked slots as positive public evidence during the
+        # outage: an empty catalog is not proof that the other site stayed scoped.
+        spare_start = starts + timedelta(hours=1)
+        spare_slots = []
+        for port, local in zip(ports, result, strict=True):
+            slot, _ = request(port, "/api/v1/schedule/slots", "POST", status=201,
+                              headers={**local.owner, "X-Tenant-ID": local.tenant}, data={
+                                  "professional_id": local.professional, "service_id": local.service,
+                                  "starts_at": spare_start.isoformat(), "allocation": "appointment",
+                                  "published": True, "buffer_min": 0,
+                              })
+            spare_slots.append(slot["id"])
+
+        stop_api(processes[0])
+        # Reserve the same loopback address without listening. If another
+        # process claimed it, bind fails before any request can be sent to it.
+        restart_listener = bind_listener(ports[0])
+        try:
+            dispatcher.read("coral-demo", spare_start.date())
+        except DemoUnavailable:
+            pass
+        else:
+            raise RuntimeError("Stopped coral-demo did not report explicit unavailability")
+        print("PASS: stopped coral-demo reports explicit unavailability without routing to marigold-demo")
+
+        assert_history(ports[1], result[1])
+        catalog = dispatcher.read("marigold-demo", spare_start.date())
+        confirm(isinstance(catalog, list) and [(row["tenant_id"], row["id"]) for row in catalog]
+                == [(result[1].tenant, spare_slots[1])], "Marigold public catalog lost scope during Coral outage")
+        print("PASS: marigold-demo retained its authenticated booking and its own public slot during Coral outage")
+
+        start_api(instances[0], restart_listener, secrets_for_restart[0])
+        assert_history(ports[0], result[0])
+        catalog = dispatcher.read("coral-demo", spare_start.date())
+        confirm(isinstance(catalog, list) and [(row["tenant_id"], row["id"]) for row in catalog]
+                == [(result[0].tenant, spare_slots[0])], "Restarted Coral public catalog lost its original scope")
+        print("PASS: coral-demo restarted on its original route and retained its exact booking and public slot")
+        print("Scope: fixed two-instance local rehearsal only; production routing, failover and backups not verified.")
 
 
 if __name__ == "__main__":

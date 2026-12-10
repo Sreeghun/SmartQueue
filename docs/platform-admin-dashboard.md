@@ -35,3 +35,14 @@ Use a midnight-violet background, ivory type and restrained gold highlights; use
 ## Cloud verification checkpoint
 
 The presentational chart module accepts supplied overview data and shows KPIs, a registration trend with keyboard-accessible daily values, and separate verification and subscription breakdowns. Missing subscription data is unavailable, not zero. Three production-build Chromium fixtures passed at 320/390 px with larger text and at desktop width. Fixture data and the temporary page were not committed. The platform policy and same-cohort funnel calculation are tested separately. No protected overview route, platform grants, analytics reporting database or actual payment/subscription reporting is enabled.
+
+### Verification workload calculation
+
+The pure workload metric counts decisions by their completion instant in a
+half-open UTC window. A pending attempt is one submitted before the report end
+without a decision before that end. It reports the pending count and age of the
+oldest pending attempt separately from the sample size and median time to
+decision. Exact duplicate attempt records count once; conflicting records are
+rejected. A measured zero-second decision is not treated as unavailable.
+Ten focused tests passed. This calculation is not yet wired into a data source
+or displayed on the dashboard.

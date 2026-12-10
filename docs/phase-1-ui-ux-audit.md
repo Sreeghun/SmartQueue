@@ -104,3 +104,15 @@ On each updated surface, check at 320/390 CSS px, tablet and desktop. Look for c
 | Public kiosk → issue and reset keyboard focus | At 320/390 px and 150% text, the pending issue button keeps keyboard focus and repeated Enter does not send another request. If still focused at successful issuance, focus moves to Done; manual and 30-second reset return focus from ticket controls to the heading. Six production Chromium checks verified adjacent privacy and translated controls. | Physical kiosk and assistive-technology validation. |
 | Mobile My Token → review a proposed appointment | 320/390 px Expo Chromium at enlarged label sizes verified that loading or failed rechecks disable new decisions, inconsistent slot details are not displayed, and changed details under the same proposal require fresh consent. Browsing and recovery never accept a proposal automatically. Three browser tests and four focused unit tests passed. | Native accessibility and real API check for this UI recovery variant. |
 | Public Business → pricing and owner onboarding preview | Production Chromium verified visible ₹999 monthly plan and three-day wording at 320/390/1280 px with 150% text, with checkout disabled. The six steps and payment setup are keyboard reachable; narrow enlarged labels use one column. Payment info is explained, never entered or transmitted, and customer-only accounts retain no staff access. | Billing, owner onboarding persistence, payout/payment detail storage, and subscription enforcement are not connected. |
+
+### Mobile waitlist cancellation review
+
+Cancellation now prompts with the selected service and date before any write,
+and explains that the waitlist place may be lost without cancelling booked
+visits. Keyboard focus moves to Keep and returns to the original action when
+the review is dismissed. Only explicit confirmation submits the reviewed
+entry version. Existing uncertain-response reconciliation remains read-only.
+Verified in Expo Chromium at 320 and 390 px with 26 px labels and 44 px controls;
+six targeted unit and six browser checks passed, including a disposable
+PostgreSQL test for retaining the waitlist during review, confirmed cancellation,
+and preserving an existing booked appointment. Native device behavior was not tested.

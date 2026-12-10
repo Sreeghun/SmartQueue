@@ -4,7 +4,7 @@
 Run with the project's pinned backend dependencies and PostgreSQL binaries:
     python scripts/verify-demo-database-routing.py --pg-bin /usr/lib/postgresql/17/bin
 
-Creates a fresh PostgreSQL cluster on loopback:55480 and pre-binds two ephemeral
+Creates a fresh PostgreSQL cluster on loopback:55481 and pre-binds two ephemeral
 loopback HTTP ports. Uses only local test-mode OTP and disposable synthetic data.
 Rehearses a single owned API stop/restart; not production routing, HA or backup.
 """
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 import http.client
 import json
@@ -32,7 +32,7 @@ import psycopg
 from psycopg import sql
 
 HOST = "127.0.0.1"
-PG_PORT = 55480
+PG_PORT = 55481
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = {"Origin": "https://winterfell.test", "X-Winterfell-Web": "1"}
 OTP = "640625"
@@ -153,15 +153,16 @@ def book(port: int, published: PublishedSlot) -> Receipt:
     return Receipt(published.tenant, published.slot, published.owner, published.customer, published.service,
                    published.professional, booking["id"])
 
-def assert_history(port: int, local: Receipt) -> None:
+def assert_history(port: int, local: Receipt, *further: Receipt) -> None:
     tenant_rows, _ = request(port, "/api/v1/tenants", headers=local.owner)
     confirm([item["id"] for item in tenant_rows["items"]] == [local.tenant], "Owner tenant history crossed instances")
     customer, _ = request(port, "/api/v1/schedule/bookings", headers=local.customer)
     staff, _ = request(port, "/api/v1/schedule/reception-bookings",
                        headers={**local.owner, "X-Tenant-ID": local.tenant})
-    expected = [(local.booking, local.tenant, local.slot, "confirmed")]
+    expected = sorted((receipt.booking, receipt.tenant, receipt.slot, "confirmed")
+                      for receipt in (local, *further))
     for history in (customer, staff):
-        confirm([(row["id"], row["slot"]["tenant_id"], row["slot"]["id"], row["status"]) for row in history] == expected,
+        confirm(sorted((row["id"], row["slot"]["tenant_id"], row["slot"]["id"], row["status"]) for row in history) == expected,
                 "Booking history returned data outside the local demo")
 
 
@@ -355,12 +356,23 @@ def run() -> None:
                 == [(result[1].tenant, spare_slots[1])], "Marigold public catalog lost scope during Coral outage")
         print("PASS: marigold-demo retained its authenticated booking and its own public slot during Coral outage")
 
+        # Book the exact scoped slot a customer was just able to discover, using
+        # Marigold's ordinary web session while Coral is still stopped.
+        outage_booking = book(ports[1], replace(published[1], slot=spare_slots[1]))
+        confirm(outage_booking.booking not in {receipt.booking for receipt in result},
+                "Marigold's outage booking did not create a distinct receipt")
+        assert_history(ports[1], result[1], outage_booking)
+        confirm(dispatcher.read("marigold-demo", spare_start.date()) == [],
+                "Newly booked Marigold slot is still publicly available")
+        print("PASS: marigold-demo also created a booking during Coral outage; both histories contain exactly its two bookings")
+
         start_api(instances[0], restart_listener, secrets_for_restart[0])
         assert_history(ports[0], result[0])
         catalog = dispatcher.read("coral-demo", spare_start.date())
         confirm(isinstance(catalog, list) and [(row["tenant_id"], row["id"]) for row in catalog]
                 == [(result[0].tenant, spare_slots[0])], "Restarted Coral public catalog lost its original scope")
-        print("PASS: coral-demo restarted on its original route and retained its exact booking and public slot")
+        assert_history(ports[1], result[1], outage_booking)
+        print("PASS: Coral restarted with its original booking and public slot; Marigold kept both bookings")
         print("Scope: fixed two-instance local rehearsal only; production routing, failover and backups not verified.")
 
 

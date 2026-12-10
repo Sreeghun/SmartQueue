@@ -71,7 +71,7 @@ test("320px malformed or failed reads keep last-known history read-only until ex
     await expect.poll(fixture.historyReads).toBe(3);
     await expect(cancel).toHaveCount(0);
   }finally{release({status:503,json:{message:"Synthetic history outage."}});}
-  await expect(failure).toContainText("Synthetic history outage.");
+  await expect(failure).toHaveText("Could not refresh appointments. Refresh before making changes.");
   await page.keyboard.press("Enter");
   await expect(history.getByText("No appointments booked yet.")).toBeVisible();
   await expect(refresh).toBeFocused();

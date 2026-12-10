@@ -315,3 +315,6 @@ Signed-in web and mobile users can request older entries without losing the curr
 
 ### Explicit public branch address
 Owners and managers can publish or remove a branch street address. A new location starts without an address, omitted updates preserve it, explicit removal unlists it, and archiving clears it so reactivation never republishes it implicitly. Only the existing eligible public branch read exposes the explicitly entered text. Web and mobile label it as business-provided, without verified directions, coordinates or third-party lookups. No appointment availability, hours, capacity or role changes. Migration 0070 adds one nullable column.
+
+### Optional map search for a published address
+The branch detail pages offer an explicit Google Maps search for the visible, business-published address. The shared formatter uses the fixed Maps search host and encodes only that address. WINTERFELL does not request device location, provide an origin, call a maps API, add tracking parameters, or open an external service before a customer acts. No action appears for unlisted, invalid or overlong addresses. This is not a verified map pin, in-app routing, booking integration or travel estimate. [Maps URL contract](https://developers.google.com/maps/documentation/urls/get-started).

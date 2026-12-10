@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { apiBase, ApiFailure, formatTime, request } from "../../../lib/schedule-api";
 import type { Slot } from "../../../lib/schedule-api";
 import { useSession } from "../../session-provider";
+import { publicAddressMapsUrl } from "../../../../../packages/schedule-client/public-address-maps";
 import { BusinessFavorite } from "../../book/profile";
 import { BusinessArt } from "../../book/visuals";
 import { profileBookingHref } from "../../book/profile-booking-context";
@@ -265,6 +266,7 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
     <p>No eligible published appointments are listed for this branch right now.</p>
   </section>;
   const publicAddress=publishedAddress(branch.public_address);
+  const mapsUrl=publicAddressMapsUrl(publicAddress);
   return <section className={"sq-panel "+styles.panel}>
     <p className="sq-kicker">Branch · {business.name}</p>
     <h1>{branch.name}</h1>
@@ -272,7 +274,13 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
     <p><strong>Next published appointment: </strong><time dateTime={branch.next_appointment}>{formatTime(branch.next_appointment,branch.timezone)}</time></p>
     {publicAddress?<div className={styles.branchAddress}>
       <dl><dt>Business-provided address</dt><dd>{publicAddress}</dd></dl>
-      <p className={styles.muted}>This address was published by the business. Map coordinates and directions have not been verified. Availability can change.</p>
+      <p className={styles.muted}>The business published this address. Verify the destination before travelling.</p>
+      {mapsUrl&&<div className="sq-actions">
+        <button type="button" className="sq-outline" onClick={()=>window.open(mapsUrl,"_blank","noopener,noreferrer")}>
+          Search in Google Maps
+        </button>
+        <small className={styles.muted}>Opens a separate service. WINTERFELL does not share your location.</small>
+      </div>}
     </div>:<p className={styles.muted}>Availability can change. No street address or directions have been verified for this branch.</p>}
     <OpeningHours hours={branch.opening_hours} timezone={branch.timezone} branch/>
     <BranchAppointments business={business} branch={branch}/>

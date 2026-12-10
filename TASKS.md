@@ -509,3 +509,6 @@ Web and mobile load older waitlist entries on demand, keeping active requests fi
 
 ### Published branch address
 Business Workspace lets an owner or manager explicitly publish or remove an address. Customers see only the selected branch's public text, labeled as business-provided. Archiving clears the published address and reopening does not restore it. The dedicated PostgreSQL runner passed seven tests and the migration upgrade/downgrade/reapply and schema drift checks. Six web and one Expo web Chromium checks passed, including publish, remove, exact branch switching, and unchanged appointment availability. Web production build, Expo web export, 48 web and 77 mobile unit tests passed. This adds no maps provider, live directions, private data inference, or physical-device acceptance.
+
+### User-initiated map search
+Web and mobile branch details can open an external Google Maps search using only the published address. The handoff is absent without a valid published address, sends no origin or customer identifiers, and never opens automatically. Six web checks and one Expo web check passed, intercepting the map launch locally with no external request; 50 web and 77 mobile unit tests and the web build and Expo web export passed. No server API, billing, in-app routing or physical-device verification.

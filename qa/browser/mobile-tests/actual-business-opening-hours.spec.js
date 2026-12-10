@@ -64,6 +64,10 @@ test('Expo shows published branch address with split and overnight hours without
       const result=await api.get(base+url.pathname.slice('/api/v1'.length)+url.search);
       await route.fulfill({status:result.status(),contentType:'application/json',body:await result.body()});
     });
+    await page.addInitScript(()=>{
+      window.wfMapOpens=[];
+      window.open=(...args)=>{window.wfMapOpens.push(args);return null;};
+    });
     await page.goto('/');
     await page.getByRole('tab',{name:'Explore'}).click();
     await page.getByLabel('Search',{exact:true}).fill(tenant.name);
@@ -97,6 +101,17 @@ test('Expo shows published branch address with split and overnight hours without
     await expect(page.getByText('Tuesday',{exact:true})).toHaveCount(1);
     await expect(page.getByText('Business-provided address',{exact:true})).toBeVisible();
     await expect(page.getByText(eastAddress,{exact:true})).toBeVisible();
+    const mapSearch=page.getByRole('link',{name:'Search in Google Maps',exact:true});
+    await expect(mapSearch).toBeVisible();
+    expect(await page.evaluate(()=>window.wfMapOpens)).toEqual([]);
+    await mapSearch.click();
+    const actions=await page.evaluate(()=>window.wfMapOpens);
+    expect(actions).toHaveLength(1);
+    const [url,target,features]=actions[0];
+    const maps=new URL(url);
+    expect(maps.origin+maps.pathname).toBe('https://www.google.com/maps/search/');
+    expect([...maps.searchParams]).toEqual([['api','1'],['query',eastAddress]]);
+    expect([target,features]).toEqual(['_blank','noopener,noreferrer']);
     await page.getByText('14:00–16:45',{exact:true}).scrollIntoViewIfNeeded();
     await page.screenshot({path:testInfo.outputPath('mobile-branch-opening-hours.png'),animations:'disabled'});
     await page.getByRole('button',{name:'West Branch',exact:true}).click();
@@ -106,6 +121,7 @@ test('Expo shows published branch address with split and overnight hours without
     await expect(page.getByText('22:30–02:00 (next day)',{exact:true})).toBeVisible();
     await expect(page.getByText(eastAddress,{exact:true})).toHaveCount(0);
     await expect(page.getByText('Business-provided address',{exact:true})).toHaveCount(0);
+    await expect(mapSearch).toHaveCount(0);
     expect(branchRequests).toEqual(['East & Central','East & Central','West Branch']);
     await page.getByRole('button',{name:'Close',exact:true}).click();
     await expect(page.getByText('09:00–12:00',{exact:true})).toHaveCount(0);

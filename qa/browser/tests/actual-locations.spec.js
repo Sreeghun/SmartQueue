@@ -98,6 +98,10 @@ test('real owner publishes branch hours and archives resources before the branch
     await expect(panel.getByText('Public branch address saved.',{exact:true})).toBeVisible();
     const guest=await browser.newPage();
     try{
+      await guest.addInitScript(()=>{
+        window.wfMapOpens=[];
+        window.open=(...args)=>{window.wfMapOpens.push(args);return null;};
+      });
       await guest.route('**/api/v1/**',async route=>{
         const url=new URL(route.request().url());
         const response=await guest.request.get(backend+url.pathname+url.search,{headers:web});
@@ -117,7 +121,19 @@ test('real owner publishes branch hours and archives resources before the branch
       const publishedAddress=guest.getByText(publicAddress,{exact:true});
       await expect(publishedAddress).toBeVisible();
       await publishedAddress.scrollIntoViewIfNeeded();
+      const mapSearch=guest.getByRole('button',{name:'Search in Google Maps',exact:true});
+      await expect(mapSearch).toBeVisible();
+      expect(await guest.evaluate(()=>window.wfMapOpens)).toEqual([]);
       await guest.screenshot({path:testInfo.outputPath('branch-public-address.png'),animations:'disabled'});
+      await mapSearch.click();
+      const actions=await guest.evaluate(()=>window.wfMapOpens);
+      expect(actions).toHaveLength(1);
+      const [url,target,features]=actions[0];
+      expect(target).toBe('_blank');
+      expect(features).toBe('noopener,noreferrer');
+      const maps=new URL(url);
+      expect(maps.origin+maps.pathname).toBe('https://www.google.com/maps/search/');
+      expect([...maps.searchParams]).toEqual([['api','1'],['query',publicAddress]]);
 
       await panel.getByText('Public branch address (listed)',{exact:true}).click();
       await addressForm.getByRole('button',{name:'Remove public address',exact:true}).click();
@@ -126,6 +142,7 @@ test('real owner publishes branch hours and archives resources before the branch
       await expect(hours.getByText('10:15–12:30',{exact:true})).toBeVisible();
       await expect(guest.getByText(/No street address or directions have been verified/)).toBeVisible();
       await expect(guest.getByText(publicAddress,{exact:true})).toHaveCount(0);
+      await expect(mapSearch).toHaveCount(0);
     }finally{await guest.close();}
 
     await panel.getByLabel('Branch for resources').selectOption(branch.id);

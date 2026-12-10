@@ -511,3 +511,6 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 
 ### Mobile cancellation review
 - 59 mobile unit tests, lint, typecheck, Android/iOS/web exports and two Expo Chromium flows passed. The cancellation flow used disposable PostgreSQL, checked that dismissing does not write, injected a stale response to verify refresh and re-review, then cancelled exactly one booking by expected version and verified the other group member was still confirmed. The finish-by scenario was also rerun after fixing its asynchronous test teardown. No native device, production service or schema changes.
+
+### Mobile Updates waitlist offers
+- 61 mobile unit tests, lint, typecheck, Android/iOS/web exports, and five Expo Chromium scenarios passed. Four fixture scenarios checked expiry, malformed snapshots, returning from another tab, and same-key uncertain retry. A disposable PostgreSQL scenario confirmed Updates displayed an actual staff offer, opening and reviewing created no booking, and explicit acceptance booked exactly the held slot. No physical-device run, database migration, production switch or external notification.

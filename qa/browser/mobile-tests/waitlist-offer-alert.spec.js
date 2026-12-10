@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test';
 
-async function setup(page,{lost=false}={}){
+async function setup(page,{lost=false,invalidRead=null}={}){
   const now=Date.now();
   await page.clock.install({time:new Date(now)});
   const session={access_token:'sample-mobile-offer-token',user_id:'customer',expires_at:new Date(now+3600000).toISOString()};
@@ -19,7 +19,9 @@ async function setup(page,{lost=false}={}){
     if(path==='/api/v1/auth/logout')return route.fulfill({status:204});
     if(path==='/api/v1/appointment-waitlist/offers'){
       expect(req.headers().authorization).toBe('Bearer '+session.access_token);
-      return route.fulfill({json:{items:++reads>=2&&!writes.length?[offer]:[]}});
+      reads++;
+      const item=reads===invalidRead?{...offer,timezone:'Invalid/Zone'}:offer;
+      return route.fulfill({json:{items:reads>=2&&!writes.length?[item]:[]}});
     }
     if(path===`/api/v1/appointment-waitlist/offers/${offer.id}/accept`){
       expect(req.headers().authorization).toBe('Bearer '+session.access_token);
@@ -78,4 +80,35 @@ test('mobile keeps an uncertain acceptance bound to the same request after expir
   expect(model.writes).toHaveLength(2);
   expect(model.writes[0].key).toBeTruthy();
   expect(model.writes[0]).toEqual(model.writes[1]);
+});
+
+test('mobile Updates shows an eligible offer and opens Explore review without booking',async({page},info)=>{
+  const model=await setup(page);
+  await page.getByRole('tab',{name:'Notifications'}).click();
+  await expect(page.getByText('You have an appointment offer.')).toBeVisible();
+  await page.screenshot({path:info.outputPath('mobile-updates-appointment-offer.png'),animations:'disabled'});
+  await page.getByRole('button',{name:'See appointment offers'}).click();
+  await expect(page.getByText('Discover your next visit',{exact:true})).toBeVisible();
+  const review=page.getByRole('button',{name:'Review offer for Consultation'});
+  await review.click();
+  await expect(page.getByRole('button',{name:'Confirm appointment for Consultation'})).toBeVisible();
+  expect(model.writes).toEqual([]);
+  await page.getByRole('tab',{name:'Notifications'}).click();
+  await page.getByRole('button',{name:'See appointment offers'}).click();
+  await expect(review).toBeVisible();
+  await expect(page.getByRole('button',{name:'Confirm appointment for Consultation'})).toHaveCount(0);
+  await page.getByRole('tab',{name:'Notifications'}).click();
+  await page.clock.fastForward(42000);
+  await expect(page.getByText('You have an appointment offer.')).toHaveCount(0);
+  expect(model.writes).toEqual([]);
+});
+
+test('mobile Updates omits malformed offer snapshots and recovers on the next read',async({page})=>{
+  const model=await setup(page,{invalidRead:2});
+  await page.getByRole('tab',{name:'Notifications'}).click();
+  await expect.poll(()=>model.reads()).toBe(2);
+  await expect(page.getByRole('button',{name:'See appointment offers'})).toHaveCount(0);
+  await page.clock.fastForward(21000);
+  await expect(page.getByRole('button',{name:'See appointment offers'})).toBeVisible();
+  expect(model.writes).toEqual([]);
 });

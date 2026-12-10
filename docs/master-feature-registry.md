@@ -253,3 +253,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Waitlist staff receipts distinguish the original offer outcome from the single automatic replacement's confirmed state, with no customer identity or new action. The local worker's opt-in and transactional consent protections are unchanged. Production operation and outbound notifications are not enabled.
 
 - Mobile My Token now shows the exact service, appointment reference, business-local time and dependent, when present, before individual cancellation. Keep appointment does not write. Stale or uncertain responses require refreshed history; the existing version-checked API changes only the confirmed visit, not its other group members.
+
+- Mobile Updates shows a foreground-only alert for valid active waitlist offers. It opens the existing Explore review, preserving explicit acceptance and exact retry behavior. Malformed snapshots do not produce alerts or offer actions. This is not background, push, SMS, or WhatsApp delivery.

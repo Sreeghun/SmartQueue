@@ -431,3 +431,6 @@ The issuing receipt now shows the direct automatic replacement separately from t
 
 ### Mobile appointment cancellation review
 My Token reviews a single visit before sending the cancellation. The review identifies the appointment and attendee, explains that other group visits stay booked, and requires a fresh review after an uncertain or stale response. The existing server permissions and version check are unchanged.
+
+### Mobile Updates: waitlist offers
+Signed-in customers can discover appointment offers in Updates without searching Explore. The alert opens the existing offer review and does not book; expired or unreadable offers do not show an alert.

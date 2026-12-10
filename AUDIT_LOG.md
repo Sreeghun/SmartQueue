@@ -517,3 +517,6 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 
 ### Staff waitlist offer withdrawal
 - 14 focused PostgreSQL tests, Ruff, mypy, 47 web unit tests, lint, production build and five Chromium scenarios passed. A real browser and disposable database verified that cancelling the withdrawal review kept the hold active and confirming withdrawal restored availability without touching a separate confirmed booking. PostgreSQL verified access scoping, stale and expired requests, exactly one audit event, no automatic successor, and one winner when acceptance and withdrawal race.
+
+### Recovery of active waitlist receipts
+- 14 focused PostgreSQL tests, Ruff, mypy, 47 web unit tests, lint, production build and five Chromium scenarios passed. The real browser recovered an issued hold after clearing screen state by reloading, rechecked the current receipt, then withdrew it without changing a confirmed booking. PostgreSQL verified tenant and role scoping, no-store and recipient redaction, and exclusion at the exact expiry deadline and after withdrawal.

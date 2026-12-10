@@ -6,7 +6,7 @@ const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 const waitlist='/appointment-waitlist';
 const offers=waitlist+'/offers';
 
-test('real staff can reassign a declined offer and withdraw a separate hold without touching bookings',async({page,browser,baseURL,playwright},testInfo)=>{
+test('real staff can recover an active offer after reload and withdraw it without touching bookings',async({page,browser,baseURL,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   const demo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
   test.setTimeout(demo?120000:60000);
@@ -210,6 +210,14 @@ test('real staff can reassign a declined offer and withdraw a separate hold with
     await slotPicker.selectOption(spare.id);
     await staff.getByRole('button',{name:'Create temporary offer'}).click();
     const withdraw=staff.getByRole('button',{name:'Withdraw temporary offer'});
+    await expect(withdraw).toBeVisible();
+    await page.reload();
+    await expect(withdraw).toHaveCount(0);
+    await staff.getByRole('button',{name:'Find active offers'}).click();
+    const recovered=staff.getByRole('button',{name:/Consultation.*Maple East.*Hold until/});
+    await expect(recovered).toBeVisible();
+    await staff.screenshot({path:testInfo.outputPath('staff-recover-waitlist-offer.png'),animations:'disabled'});
+    await recovered.click();
     await withdraw.click();
     await staff.getByRole('button',{name:'Keep offer active'}).click();
     expect((await catalog()).map(entry=>entry.id)).not.toContain(spare.id);

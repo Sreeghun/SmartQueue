@@ -257,3 +257,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Mobile Updates shows a foreground-only alert for valid active waitlist offers. It opens the existing Explore review, preserving explicit acceptance and exact retry behavior. Malformed snapshots do not produce alerts or offer actions. This is not background, push, SMS, or WhatsApp delivery.
 
 - Business Workspace waitlist receipts let owners and managers withdraw a live temporary offer after review. The action is version-checked, tenant scoped and audited. It releases only the selected hold, races safely with customer acceptance, and neither removes the customer from the waitlist nor creates a replacement offer.
+
+- Business Workspace can find and reopen active waitlist receipts after reload, in earliest-expiry order. Lookup is tenant scoped and read-only, capped at 50, excludes expired or withdrawn offers and never shows customer identity. Existing rules still govern withdrawal and acceptance.

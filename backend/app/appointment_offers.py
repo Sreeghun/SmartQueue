@@ -64,6 +64,15 @@ class OfferList(ApiSchema):
     items: list[OfferView]
 
 
+class StaffActiveOffer(OfferView):
+    auto_reoffer: bool
+
+
+class StaffActiveOfferList(ApiSchema):
+    items: list[StaffActiveOffer]
+    capped: bool
+
+
 def live_offer_for_slot(now: datetime, *, exclude_offer_id: UUID | None = None) -> Exists:
     """A ScheduleSlot-correlated hold predicate, including expiry on every read."""
     live = select(AppointmentOffer.id).where(
@@ -277,6 +286,28 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
         if row is None:
             raise hidden()
         return row
+
+    @app.get(PATH + "/staff/offers", responses=SERVICE_ERRORS)
+    def active_staff_offers(user_id: Principal, db: Database, tenant_id: TenantSelector) -> StaffActiveOfferList:
+        if service_role(db, tenant_id, user_id, lock=False) not in ISSUING_ROLES:
+            raise ApiError(403, "PERMISSION_DENIED", "Only appointment staff may read active offers.")
+        now = datetime.now(UTC)
+        # Join through the selected business; return scheduling details, not recipient data.
+        query = select(AppointmentOffer, ScheduleSlot, Tenant, Service, BusinessBranch.name).join(
+            ScheduleSlot, and_(ScheduleSlot.tenant_id == AppointmentOffer.tenant_id,
+                               ScheduleSlot.id == AppointmentOffer.slot_id)
+        ).join(Tenant, Tenant.id == AppointmentOffer.tenant_id).join(
+            Service, and_(Service.id == AppointmentOffer.service_id, Service.tenant_id == AppointmentOffer.tenant_id)
+        ).outerjoin(BusinessBranch, and_(
+            BusinessBranch.tenant_id == ScheduleSlot.tenant_id, BusinessBranch.id == ScheduleSlot.branch_id,
+        )).where(AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.status == "offered",
+                 AppointmentOffer.expires_at > now).order_by(AppointmentOffer.expires_at, AppointmentOffer.id).limit(51)
+        rows = db.execute(query).all()
+        return StaffActiveOfferList(items=[
+            StaffActiveOffer(**render_offer(row, slot, tenant, service, now, branch).model_dump(),
+                             auto_reoffer=row.auto_reoffer)
+            for row, slot, tenant, service, branch in rows[:50]
+        ], capped=len(rows) > 50)
 
     @app.get(PATH + "/staff/offers/{offer_id}/status", responses=SERVICE_ERRORS, response_model_exclude_unset=True)
     def staff_appointment_offer_status(offer_id: UUID, user_id: Principal,

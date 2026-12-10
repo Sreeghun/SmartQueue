@@ -437,3 +437,6 @@ Signed-in customers can discover appointment offers in Updates without searching
 
 ### Withdraw an unaccepted waitlist hold
 Owners and managers can now review and withdraw a temporary offer from its issuing receipt. The appointment is released only if the hold is still active. Existing bookings and the customer's waitlist entry remain intact; a withdrawn offer does not trigger an automatic replacement.
+
+### Recover an active waitlist receipt
+Staff can find their selected business's active waitlist offers after a reload. The list shows scheduling details and hold deadlines without revealing the recipients. Opening a receipt rechecks status; it neither changes the offer nor books.

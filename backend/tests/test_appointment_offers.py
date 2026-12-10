@@ -168,6 +168,15 @@ def test_staff_offer_status_is_private_read_only_and_uses_server_time(
     offer = issued.json()
     offer_id = UUID(offer["id"])
     path = f"{STAFF}/{offer_id}/status"
+    assert c.get(STAFF).status_code == 401
+    assert c.get(STAFF, headers=counter).status_code == 403
+    assert c.get(STAFF, headers=customer | {"X-Tenant-ID": owner["X-Tenant-ID"]}).status_code == 404
+    assert c.get(STAFF, headers=foreign).json() == {"items": [], "capped": False}
+    for reviewer in (owner, manager, receptionist):
+        recovery = c.get(STAFF, headers=reviewer)
+        assert recovery.status_code == 200
+        assert "no-store" in recovery.headers["Cache-Control"]
+        assert recovery.json() == {"items": [offer | {"auto_reoffer": False}], "capped": False}
     assert c.get(path).status_code == 401
     assert c.get(path, headers=counter).status_code == 403
     tenant = {"X-Tenant-ID": owner["X-Tenant-ID"]}
@@ -197,6 +206,7 @@ def test_staff_offer_status_is_private_read_only_and_uses_server_time(
 
     audit_before = c.get("/api/v1/staff/audit", headers=owner).json()
     Clock.stamp = expiry
+    assert c.get(STAFF, headers=owner).json() == {"items": [], "capped": False}
     expired_withdrawal = c.patch(f"{STAFF}/{offer_id}/withdraw", headers=owner, json={"expected_version": 1})
     assert expired_withdrawal.status_code == 409 and expired_withdrawal.json()["code"] == "OFFER_NOT_ACTIVE"
     assert c.get(path, headers=owner).json() == {"status": "expired"}
@@ -390,6 +400,7 @@ def test_manager_can_withdraw_only_live_scoped_hold_without_reoffer(schedule_cli
     assert c.patch(path, headers=manager, json={"expected_version": 999}).json()["code"] == "STALE_VERSION"
     result = c.patch(path, headers=manager, json=expected)
     assert result.status_code == 200 and result.json() == {"status": "revoked"}
+    assert c.get(STAFF, headers=manager).json() == {"items": [], "capped": False}
     assert c.patch(path, headers=manager, json=expected).status_code == 409
     assert c.get(OFFERS, headers=first).json() == {"items": [offer | {"status": "revoked", "version": 2}]}
     assert c.get(OFFERS, headers=second).json() == {"items": []}

@@ -570,3 +570,5 @@ Updates distinguishes unavailable proposal data from a verified empty list and r
 
 ## Phase 1: Responsive overlap acceptance
 Added geometry and interaction checks for the customer booking sheet, staff workspace navigation and Expo web booking dates. Native text sizing and the remaining screen matrix are still open.
+
+Queue Command date/search/rail and enlarged-text app tab checks are implemented. The 320 px waiting-ticket confirmation runs with the opt-in disposable API integration test. Real phone scaling and the remaining screen matrix are open.

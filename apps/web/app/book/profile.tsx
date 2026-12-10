@@ -223,12 +223,6 @@ function SavedBusinessesForSession({sessionRef}: {sessionRef:string}) {
   </section>;
 }
 
-export function RateVisit({ booking, session }: {booking:string;session:Session}) {
-  const [stars,setStars]=useState(0);const [loaded,setLoaded]=useState(false);const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");
-  useEffect(()=>{const c=new AbortController();void request<{stars:number|null}>(apiBase,`/account/ratings/${booking}`,{sessionRef:session.session_id,signal:c.signal}).then(r=>{if(!c.signal.aborted){setStars(r.stars??0);setLoaded(true);}}).catch(()=>{if(!c.signal.aborted)setMessage("Rating unavailable.");});return()=>c.abort();},[booking,session.session_id]);
-  return <form className="sq-form" onSubmit={async e=>{e.preventDefault();if(!loaded||busy||stars<1)return;setBusy(true);setMessage("");try{await request(apiBase,`/account/ratings/${booking}`,{method:"POST",sessionRef:session.session_id,body:{stars}});setMessage("Verified rating saved.");}catch(e){setMessage(e instanceof Error?e.message:"Rating failed.");}finally{setBusy(false);}}}><label>Rate completed visit<select value={stars} disabled={busy||!loaded} onChange={e=>setStars(Number(e.target.value))}><option value={0}>Choose rating</option>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n} / 5</option>)}</select></label><button className="sq-outline" disabled={!loaded||busy||stars===0}>Save rating</button>{message&&<p role="status">{message}</p>}</form>;
-}
-
 export function BusinessProfileStudio({tenant,session}:{tenant:Tenant;session:Session}){
   const [description,setDescription]=useState("");
   const [locality,setLocality]=useState("");

@@ -488,3 +488,7 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 ### Web self-reschedule finish-by
 - 47 web unit tests, lint and production build passed. Three Chromium tests passed: fixture conflict/retry with the unchanged exact deadline; a real Los Angeles browser against an India business on disposable PostgreSQL covering local edits, rejected risk without booking movement, successful reschedule and clearing the deadline; and the real group checkout regression.
 - No API, migration, production, security control or physical-device changes.
+
+### Mobile self-reschedule finish-by
+- 58 mobile unit tests, lint, typecheck and all Expo exports (Android, iOS and web) passed. Three final Chromium flows passed, including real PostgreSQL self-rescheduling from a Los Angeles browser for a business in India. Verification covered preserving the old booking on risk rejection, renewed consent after editing, exact persisted time and explicitly clearing the deadline. Group receipt and lost-response regressions also passed. Initial browser reruns corrected observation timing and scoped redundant modal text without weakening assertions on the request or database.
+- No API, schema, physical device or production changes.

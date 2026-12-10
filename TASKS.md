@@ -413,3 +413,6 @@ Single and group checkout interpret manually entered times in the displayed busi
 
 ### Website self-reschedule finish-by
 The customer can keep the existing finish-by instant, enter a new time in the replacement appointment's timezone, or explicitly clear it. Changing the deadline or replacement selection resets any risk acceptance. The original booking is retained until the server confirms the replacement. Native and group reschedule editors are unchanged.
+
+### Mobile self-reschedule finish-by
+My Token now lets a customer keep, edit, or clear the finish-by preference when replacing an individual appointment. A custom deadline is entered in the replacement appointment's timezone and editing it resets prior risk acceptance. The app does not change a booking until confirmation succeeds. Physical Android/iOS acceptance is separate.

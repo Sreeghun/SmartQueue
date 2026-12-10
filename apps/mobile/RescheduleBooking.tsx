@@ -1,10 +1,11 @@
 import {useTheme} from "@react-navigation/native";
 import {useEffect,useRef,useState} from "react";
-import {Modal,Pressable,ScrollView,StyleSheet,Text,View} from "react-native";
+import {Modal,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {ApiFailure,calendarDays,catalogDayPath,formatTime,localDate,request,serviceKey,tokenLabel} from "../../packages/schedule-client/index";
 import type {Booking,Slot} from "../../packages/schedule-client/index";
 import {mobileRescheduleRequest} from "./lib/reschedule";
+import {localDeadline} from "./lib/local-deadline";
 
 type Props={booking:Booking;base:string;token:string;reduced:boolean;onClose:()=>void;onExpired:()=>void;onChanged:(next:Booking)=>void};
 
@@ -29,7 +30,7 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
   const [loadError,setLoadError]=useState("");
   const [error,setError]=useState("");
   const [reload,setReload]=useState(0);
-  const [clearDeadline,setClearDeadline]=useState(false);
+  const [deadlineChoice,setDeadlineChoice]=useState<"keep"|"clear"|{date:string;clock:string}>("keep");
   const [acceptRisk,setAcceptRisk]=useState(false);
   const pending=useRef<AbortController|null>(null);
   const replay=useRef<{payload:string;key:string}|null>(null);
@@ -43,13 +44,22 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
     return ()=>ctrl.abort();
   },[day,reload,base,original]);
   const selected=slots.find(s=>s.id===slotId);
+  const timezone=selected?.timezone??original.timezone;
+  const edited=selected&&typeof deadlineChoice==="object"
+    ?localDeadline(selected.starts_at,timezone,{...deadlineChoice,kind:"custom",nextDay:false}):null;
+  const hasDeadline=deadlineChoice==="keep"?!!booking.deadline:deadlineChoice!=="clear";
+  const deadlineValue=deadlineChoice==="clear"?null:edited?.ok?edited.value:undefined;
+  const keptTooEarly=!!(selected&&deadlineChoice==="keep"&&booking.deadline&&Date.parse(booking.deadline)<=Date.parse(selected.starts_at));
+  function chooseDeadline(choice:typeof deadlineChoice){
+    setDeadlineChoice(choice);setAcceptRisk(false);setError("");
+  }
   function moveDate(value:string){
     if(busy||value===day)return;
-    setDay(value);setSlots([]);setSlotId("");setLoadError("");setError("");setAcceptRisk(false);setLoading(true);
+    setDay(value);setSlots([]);setSlotId("");setLoadError("");chooseDeadline("keep");setLoading(true);
   }
   async function confirm(){
-    if(!selected||busy||pending.current||loading)return;
-    const {path,body}=mobileRescheduleRequest(booking,selected.id,clearDeadline,acceptRisk);
+    if(!selected||busy||pending.current||loading||keptTooEarly||(edited&&!edited.ok))return;
+    const {path,body}=mobileRescheduleRequest(booking,selected.id,deadlineValue,hasDeadline&&acceptRisk);
     const payload=JSON.stringify(body);
     if(replay.current?.payload!==payload)replay.current={payload,key:"move-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2)};
     const ctrl=new AbortController();pending.current=ctrl;setBusy(true);setError("");
@@ -66,7 +76,7 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
     }
   }
   const text={color:colors.text};
-  const deadline=booking.deadline&&!clearDeadline?formatTime(booking.deadline,original.timezone):null;
+  const deadline=booking.deadline?formatTime(booking.deadline,timezone):null;
   return <Modal animationType={reduced?"none":"slide"} onRequestClose={()=>{if(!busy)onClose();}}>
     <SafeAreaView style={{flex:1,backgroundColor:colors.background}}>
       <ScrollView contentContainerStyle={styles.screen}>
@@ -84,12 +94,34 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
         {loading&&<Text accessibilityLiveRegion="polite" style={text}>Loading available times.</Text>}
         {loadError!==""&&<><Text accessibilityRole="alert" style={text}>{loadError}</Text><Choice label="Retry availability" disabled={busy} onPress={()=>{setLoading(true);setLoadError("");setReload(n=>n+1);}}/></>}
         {!loading&&!loadError&&!slots.length&&<Text style={text}>No replacement times for this date. Choose another day.</Text>}
-        {slots.map(s=><Choice key={s.id} label={formatTime(s.starts_at,s.timezone)+" · "+s.professional+(s.branch_name?" · "+s.branch_name:"")} disabled={busy} selected={slotId===s.id} onPress={()=>{setSlotId(s.id);setAcceptRisk(false);setError("");}}/>)}
-        {booking.deadline&&<><Text style={text}>{deadline?"Finish-by time: "+deadline:"No finish-by time for the new booking."}</Text>
-          <Choice label={clearDeadline?"Keep the original finish-by time":"Clear the finish-by time"} disabled={busy} onPress={()=>{setClearDeadline(v=>!v);setAcceptRisk(false);}}/>
-          {!clearDeadline&&<Choice label="Accept that the visit may finish after the deadline" selected={acceptRisk} disabled={busy} onPress={()=>setAcceptRisk(v=>!v)}/>}</>}
+        {slots.map(s=><Choice key={s.id} label={formatTime(s.starts_at,s.timezone)+" · "+s.professional+(s.branch_name?" · "+s.branch_name:"")} disabled={busy} selected={slotId===s.id} onPress={()=>{if(s.id===slotId)return;setSlotId(s.id);chooseDeadline("keep");}}/>)}
+        {selected&&<>
+          <Text accessibilityRole="header" style={text}>Finish-by time · {timezone.replaceAll("_"," ")}</Text>
+          {deadlineChoice==="keep"&&deadline&&<Text style={text}>Keeping {deadline}.</Text>}
+          {!hasDeadline&&<Text style={text}>No finish-by time for the replacement.</Text>}
+          <View style={styles.row}>
+            {deadlineChoice!=="keep"&&<Choice label={deadline?"Keep original finish-by time":"Use no finish-by time"} disabled={busy} onPress={()=>chooseDeadline("keep")}/>}
+            {typeof deadlineChoice!=="object"&&<Choice label={hasDeadline?"Change finish-by time":"Set a finish-by time"} disabled={busy}
+              onPress={()=>chooseDeadline({date:localDate(selected.starts_at,timezone),clock:""})}/>}
+            {hasDeadline&&(!!deadline||typeof deadlineChoice!=="object")&&<Choice label="Clear finish-by time" disabled={busy} onPress={()=>chooseDeadline("clear")}/>}
+          </View>
+          {typeof deadlineChoice==="object"&&<>
+            <Text style={text}>Finish-by date (YYYY-MM-DD)</Text>
+            <TextInput accessibilityLabel="New finish-by date" placeholder="YYYY-MM-DD" autoCorrect={false}
+              maxLength={10} value={deadlineChoice.date} editable={!busy} style={[styles.button,text,{borderColor:colors.border}]}
+              onChangeText={date=>chooseDeadline({...deadlineChoice,date})}/>
+            <Text style={text}>Finish-by time (HH:MM)</Text>
+            <TextInput accessibilityLabel="New finish-by time" placeholder="14:30" autoCorrect={false}
+              maxLength={5} value={deadlineChoice.clock} editable={!busy} style={[styles.button,text,{borderColor:colors.border}]}
+              onChangeText={clock=>chooseDeadline({...deadlineChoice,clock})}/>
+          </>}
+          {keptTooEarly&&<Text accessibilityRole="alert" style={text}>The original finish-by time is before or at the new start. Change or clear it.</Text>}
+          {edited&&!edited.ok&&<Text accessibilityRole="alert" style={text}>{edited.message}</Text>}
+          {hasDeadline&&!keptTooEarly&&(!edited||edited.ok)&&<Choice label="Accept that the visit may finish after the deadline" selected={acceptRisk}
+            disabled={busy} onPress={()=>{setAcceptRisk(v=>!v);setError("");}}/>}
+        </>}
         {error!==""&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
-        <Choice label={busy?"Confirming...":"Confirm new time"} disabled={!selected||busy||loading} primary onPress={()=>void confirm()}/>
+        <Choice label={busy?"Confirming...":"Confirm new time"} disabled={!selected||busy||loading||keptTooEarly||!!(edited&&!edited.ok)} primary onPress={()=>void confirm()}/>
       </ScrollView>
     </SafeAreaView>
   </Modal>;

@@ -13,9 +13,15 @@ test('only upcoming confirmed self-booked appointments can be changed',()=>{
   assert.equal(canReschedule({...booking,slot:{...booking.slot,allocation:'walk_in'}},before),false);
 });
 test('rescheduling is version-scoped and keeps a deadline unless explicitly cleared',()=>{
-  const request=mobileRescheduleRequest(booking,'new-slot',false,true);
+  const request=mobileRescheduleRequest(booking,'new-slot',undefined,true);
   assert.equal(request.path,'/schedule/bookings/opaque%20%2F%20id/reschedule');
   assert.deepEqual(request.body,{slot_id:'new-slot',expected_version:3,accept_risk:true});
-  assert.deepEqual(mobileRescheduleRequest(booking,'new-slot',true,false).body,
+  assert.deepEqual(mobileRescheduleRequest(booking,'new-slot',null,false).body,
     {slot_id:'new-slot',expected_version:3,accept_risk:false,deadline:null});
+});
+
+test('rescheduling sends the chosen instant and never derives one from the device timezone',()=>{
+  const deadline='2027-01-02T12:45:00.000Z';
+  assert.deepEqual(mobileRescheduleRequest(booking,'new-slot',deadline,true).body,
+    {slot_id:'new-slot',expected_version:3,deadline,accept_risk:true});
 });

@@ -241,3 +241,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Web finish-by booking UX: single and group checkout use the displayed business timezone, including when the visitor is in another timezone. The server still receives an absolute instant and enforces booking and risk rules. Single-visit consent expires when its displayed forecast or attendee changes. Existing appointment dates and reschedule inputs are unaffected.
 
 - Web individual reschedule displays the existing deadline in the replacement appointment's timezone without rounding the stored instant. Edits use that timezone and invalidate prior risk acceptance; customers can explicitly clear the preference. This does not change staff proposal rules or native/group reschedule screens.
+
+- Mobile individual rescheduling accepts a custom replacement-local date and time. Omitting the edit preserves the prior instant, clearing it sends an explicit null, and changes require a fresh risk decision where the server detects risk. Existing group and staff proposal rules are unchanged.

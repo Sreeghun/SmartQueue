@@ -3,6 +3,7 @@
 import {useEffect,useEffectEvent,useRef,useState} from "react";
 import {apiBase,ApiFailure,formatTime,request,tokenLabel} from "../../lib/schedule-api";
 import type {Booking,Session,Slot} from "../../lib/schedule-api";
+import styles from "./reschedule-proposals.module.css";
 
 type Proposal={id:string;booking_id:string;current:Slot;replacement:Slot;expires_at:string;status:string};
 type Attempt={proposal:Proposal;key:string;risk:boolean};
@@ -107,28 +108,30 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
 
   if(!items?.length&&!loadError&&!notice&&!uncertain)return null;
   return <section className="sq-section" aria-labelledby="proposed-appointment-heading">
-    <div className="sq-section-head"><h2 id="proposed-appointment-heading">Proposed appointment changes</h2>
+    <div className={"sq-section-head "+styles.heading}><h2 id="proposed-appointment-heading">Proposed appointment changes</h2>
       <button type="button" className="sq-outline" disabled={busy} onClick={()=>setReload(n=>n+1)}>Refresh proposed changes</button></div>
     <p>Your current appointment stays booked unless you accept a new time.</p>
     {loadError&&<p role="alert" className="sq-error">{loadError}</p>}
     {error&&<p role="alert" className="sq-error">{error}</p>}
     {notice&&<p role="status" className="sq-positive">{notice}</p>}
     {uncertain&&<button type="button" className="sq-outline" disabled={busy} onClick={()=>decide(uncertain.proposal,true,true)}>Check acceptance</button>}
-    <div className="sq-list">{items?.map(proposal=>{
+    <div className={"sq-list "+styles.list}>{items?.map(proposal=>{
       const status=proposal.status==="pending"&&Date.parse(proposal.expires_at)<=clock?"expired":proposal.status;
-      return <article key={proposal.id}><div>
+      const reviewing=review===proposal.id;
+      return <article className={styles.row} key={proposal.id}><div className={styles.content}>
         <p className="sq-kicker">{labels[status]??"No longer available"}</p>
         <h3>{proposal.current.business} · {proposal.current.service}</h3>
         <p>Current: {at(proposal.current)} · {proposal.current.professional}{proposal.current.branch_name?" · "+proposal.current.branch_name:""}</p>
         <p>Proposed: {at(proposal.replacement)} · {proposal.replacement.professional}{proposal.replacement.branch_name?" · "+proposal.replacement.branch_name:""}</p>
         {status==="pending"&&<p>Respond by {formatTime(proposal.expires_at,proposal.replacement.timezone)}. The new time is not held.</p>}
-        {review===proposal.id&&status==="pending"&&<div>
+        {reviewing&&status==="pending"&&<div>
           <p>Accepting replaces your current time only if the new appointment can be confirmed.</p>
           {deadlineRisk(proposal)&&<label className="sq-check"><input type="checkbox" checked={risk} disabled={busy} onChange={e=>setRisk(e.target.checked)}/> I accept that this appointment may finish after my deadline.</label>}
         </div>}
-      </div>{status==="pending"&&<div className="sq-actions">
-        {review===proposal.id?<button type="button" className="sq-primary" disabled={busy||!!uncertain||(deadlineRisk(proposal)&&!risk)} onClick={()=>decide(proposal,true)}>Accept new time</button>
-          :<button type="button" className="sq-outline" disabled={busy||!!uncertain} onClick={()=>{setReview(proposal.id);setRisk(false);}}>Review proposed time</button>}
+      </div>{status==="pending"&&<div className={"sq-actions "+styles.actions}>
+        <button type="button" className="sq-outline" aria-expanded={reviewing} disabled={busy||!!uncertain}
+          onClick={()=>{setReview(reviewing?"":proposal.id);setRisk(false);}}>{reviewing?"Back without deciding":"Review proposed time"}</button>
+        {reviewing&&<button type="button" className="sq-primary" disabled={busy||!!uncertain||(deadlineRisk(proposal)&&!risk)} onClick={()=>decide(proposal,true)}>Accept new time</button>}
         <button type="button" className="sq-outline" disabled={busy||!!uncertain} onClick={()=>decide(proposal,false)}>Decline and keep current appointment</button>
       </div>}</article>;
     })}</div>

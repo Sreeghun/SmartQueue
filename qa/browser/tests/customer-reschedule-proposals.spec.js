@@ -93,3 +93,61 @@ test('customer keeps the original booking when declining and moves only after ex
   expect(mutations[1]).toMatchObject({path:endpoint+'/proposal-32/accept',data:{accept_risk:false},
     key:expect.any(String),session:session.session_id});
 });
+
+for (const [width,height,zoom] of [[320,710,200],[390,844,175],[768,820,175],[1280,900,150]]) {
+  test(`customer can leave proposed-time review without a decision at ${width}px`,async({page})=>{
+    await page.setViewportSize({width,height});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    const now=new Date('2026-12-10T10:00:00Z');
+    await page.clock.setFixedTime(now);
+    const day='2026-12-12',session={session_id:'proposal-review',user_id:'fixture-user',
+      expires_at:'2026-12-13T00:00:00Z',can_use_operations:false,can_use_queue:false};
+    const {booking,proposal}=fixture('Extended appointment and follow-up consultation',42,day,session);
+    booking.deadline=day+'T11:15:00Z';
+    proposal.replacement.branch_name='Central Business Park and East Consultation Centre';
+    const writes=[];
+    await page.route('**/api/v1/**',route=>{
+      const req=route.request(),path=new URL(req.url()).pathname.replace('/api/v1','');
+      if(req.method()!=='GET') {
+        writes.push(path);
+        return route.fulfill({status:405,json:{}});
+      }
+      if(path==='/auth/web/session')return route.fulfill({json:session});
+      if(path==='/schedule/bookings')return route.fulfill({json:[booking]});
+      if(path===endpoint)return route.fulfill({json:[proposal]});
+      if(path.startsWith('/appointment-waitlist'))return route.fulfill({json:{items:[]}});
+      return route.fulfill({json:[]});
+    });
+    await page.goto('/book');
+    await page.addStyleTag({content:`html{font-size:${zoom}%}`});
+    const region=page.getByRole('region',{name:'Proposed appointment changes'});
+    const review=region.getByRole('button',{name:'Review proposed time',exact:true});
+    const back=region.getByRole('button',{name:'Back without deciding',exact:true});
+    const accept=region.getByRole('button',{name:'Accept new time',exact:true});
+    const risk=region.getByRole('checkbox',{name:/may finish after my deadline/});
+    await review.press('Enter');
+    await expect(back).toBeFocused();
+    await expect(back).toHaveAttribute('aria-expanded','true');
+    await expect(accept).toBeDisabled();
+    await risk.check();
+    await expect(accept).toBeEnabled();
+    await back.press('Enter');
+    await expect(review).toBeFocused();
+    await expect(review).toHaveAttribute('aria-expanded','false');
+    await expect(accept).toHaveCount(0);
+    await review.press('Enter');
+    await expect(back).toBeFocused();
+    await expect(risk).not.toBeChecked();
+    await expect(accept).toBeDisabled();
+    for (const control of [back,region.getByRole('button',{name:'Decline and keep current appointment'})]) {
+      await control.scrollIntoViewIfNeeded();
+      expect(await control.evaluate(node=>{
+        const r=node.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+        return r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth+1&&node.contains(hit);
+      })).toBe(true);
+    }
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await expect(page.locator('#my-bookings').getByText('WF-0042',{exact:true})).toBeVisible();
+    expect(writes).toEqual([]);
+  });
+}

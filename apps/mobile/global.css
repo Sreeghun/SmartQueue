@@ -13,9 +13,10 @@
 
 div:has(> [role="tablist"] [id^="wf-tab-label-"]) {
   container-type: inline-size;
-  height: auto;
+  height: auto !important;
   min-height: calc(35px + 1rem);
 }
+[role="tablist"]:has([id^="wf-tab-label-"]) { flex: 0 0 auto; }
 [role="tablist"]:has([id^="wf-tab-label-"]) > div { min-width: 0; }
 [role="tablist"] [role="tab"]:has([id^="wf-tab-label-"]) {
   min-height: max(44px, calc(34px + .9375rem));
@@ -27,6 +28,9 @@ div:has(> [role="tablist"] [id^="wf-tab-label-"]) {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
-  [role="tablist"]:has([id^="wf-tab-label-"]) > div { grid-column: span 2; }
+  [role="tablist"]:has([id^="wf-tab-label-"]) > div {
+    grid-column: span 2;
+    min-height: calc(34px + 1.875rem);
+  }
   [role="tablist"]:has([id^="wf-tab-label-"]) > div:nth-child(n+4) { grid-column: span 3; }
 }

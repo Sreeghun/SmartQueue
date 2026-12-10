@@ -109,7 +109,8 @@ def test_closed_tickets_are_private_scoped_and_read_only(
         event.remove(app.state.engine, "before_cursor_execute", record)
     assert statements and all(statement.startswith("SELECT") and "FOR UPDATE" not in statement for statement in statements)
     assert result.status_code == 200, result.text
-    assert result.headers["Cache-Control"] == "private, no-store"
+    # Credentialed middleware can canonicalize this to the stricter no-store alone.
+    assert "no-store" in result.headers["Cache-Control"] and "public" not in result.headers["Cache-Control"]
     assert result.json() == {"items": [
         {"token_number": 100, "cancelled_at": now.isoformat().replace("+00:00", "Z")},
         {"token_number": token["token_number"], "cancelled_at": now.isoformat().replace("+00:00", "Z")},

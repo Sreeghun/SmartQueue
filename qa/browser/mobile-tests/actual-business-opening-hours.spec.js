@@ -98,6 +98,8 @@ test('Expo shows published branch address with split and overnight hours without
     await page.getByRole('button',{name:'Retry branch opening hours'}).click();
     await expect(page.getByText('10:15–12:30',{exact:true})).toBeVisible();
     await expect(page.getByText('14:00–16:45',{exact:true})).toBeVisible();
+    await expect(page.getByText('Next published appointment',{exact:true})).toBeVisible();
+    await expect(page.getByText(/9:30\s*am.*Asia\/Kolkata/i)).toBeVisible();
     await expect(page.getByText('Tuesday',{exact:true})).toHaveCount(1);
     await expect(page.getByText('Business-provided address',{exact:true})).toBeVisible();
     await expect(page.getByText(eastAddress,{exact:true})).toBeVisible();
@@ -119,6 +121,8 @@ test('Expo shows published branch address with split and overnight hours without
     await expect(page.getByText('14:00–16:45',{exact:true})).toHaveCount(0);
     await viewBranch.click();
     await expect(page.getByText('22:30–02:00 (next day)',{exact:true})).toBeVisible();
+    await expect(page.getByText(/10:30\s*am.*Asia\/Kolkata/i)).toBeVisible();
+    await expect(page.getByText(/(?:,|^)\s*9:30\s*am.*Asia\/Kolkata/i)).toHaveCount(0);
     await expect(page.getByText(eastAddress,{exact:true})).toHaveCount(0);
     await expect(page.getByText('Business-provided address',{exact:true})).toHaveCount(0);
     await expect(mapSearch).toHaveCount(0);

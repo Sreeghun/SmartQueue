@@ -342,3 +342,6 @@ Public branch and appointment previews validate and retry independently and do n
 
 ### Mobile availability and management grant time recovery
 Mobile Explore validates appointment data before browse, search, the date picker and the Saved business entry; retry keeps scope and preserves explicit booking consent. Kiosk and waiting-room management consistently return the same UTC expiry on creation and read, without changing lifetime, authorization or public visibility.
+
+### Explore motion and active-session timestamp parity
+Premium UI now includes scoped, photo-only depth on fine-pointer Explore hover without moving labels, prices or actions. The effect is absent for reduced motion and touch; 320 px simulated touch and real desktop Chromium interactions passed. Native motion remains a separate requirement. Account active-session lists serialize expiry in UTC on both account transports; disposable PostgreSQL confirmed identical instants across UTC and Asia/Kolkata. TTL, roles, storage and cookie policy are unchanged.

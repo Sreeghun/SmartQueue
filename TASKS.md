@@ -540,3 +540,6 @@ Restored independent read retry for public profile previews and blocked staff re
 
 ## Phase 1: Reconstructed mobile availability and grant timestamp handling
 The Expo Explore date picker retries safely, and professional summaries remain unavailable until valid availability arrives. Seven Expo Chromium cases, 80 Node unit tests, lint, typecheck and Android/iOS/web bundle exports passed. Nine local PostgreSQL cases and two additional real-browser kiosk/display cases passed, with no migration drift. Native device acceptance remains open.
+
+## Phase 1: Explore photo depth and active-session expiry
+Desktop Explore cards have restrained, photo-only hover depth. The title, price and booking actions remain stationary; touch and reduced-motion users get no tilt. A narrow search-grid fix removes 320 px horizontal overflow. Active-session lists show UTC expiry on cookie and bearer routes with no lifetime or permission changes. Seven Chromium cases, 50 web units, the production build, and 21 backend tests passed against the integrated checkout.

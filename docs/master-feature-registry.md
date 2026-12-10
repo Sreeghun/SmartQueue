@@ -505,3 +505,5 @@ A separate real PostgreSQL disruption test verifies that failure of backup equip
 Real PostgreSQL moderation regression verified that hiding a rating changes only the affected business's public average/count, editing a hidden rating leaves it hidden, and restoring it recomputes the public summary. Three scoped PostgreSQL tests passed.
 
 Real PostgreSQL group-reschedule regression verifies that accepting deadline risk cannot override newly insufficient directional branch travel after preview. Both original bookings remain unchanged. After the route is restored, explicit consent remains required and both bookings move together. Fifteen focused group and route tests passed.
+
+On disposable PostgreSQL, a Kolkata appointment just after local midnight belongs to the correct business date even when UTC is still yesterday. Resuming a rolling rule after a local closure creates no new closed-day slots and preserves the original confirmed booking and slot. Seven targeted recurring and closure tests passed.

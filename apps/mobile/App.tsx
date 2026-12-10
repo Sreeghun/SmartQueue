@@ -470,7 +470,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       <View accessibilityRole="radiogroup" accessibilityLabel="Sort appointments" style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
         {([["soonest","Soonest available"],["price","Lowest listed service price"]] as const).map(([value,label])=>{
           const checked=discoveryOrder===value;
-          return <Pressable key={value} accessibilityRole="radio" accessibilityState={{checked}} onPress={()=>setDiscoveryOrder(value)}
+          return <Pressable key={value} accessibilityRole="radio" accessibilityState={{checked}} aria-checked={checked} onPress={()=>setDiscoveryOrder(value)}
             style={[styles.pill,{minHeight:44,maxWidth:"100%",justifyContent:"center",backgroundColor:checked?"#6846c4":colors.card,
               borderColor:checked?"#a78bfa":colors.border}]}>
             <Text style={{color:checked?"#fff":colors.text}}>{label}</Text>

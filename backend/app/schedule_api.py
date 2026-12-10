@@ -366,7 +366,8 @@ def install_schedule_routes(app: FastAPI) -> None:
 
     def slot_views(db: Session, rows: list[ScheduleSlot], *,
                    bookings: list[ScheduleBooking] | None = None,
-                   ahead: dict[UUID, int] | None = None) -> list[SlotView]:
+                   ahead: dict[UUID, int] | None = None,
+                   max_provider_rows: int | None = None) -> list[SlotView]:
         # A bounded page uses batched lookups rather than per-slot database queries.
         # The authoritative booking mutation still revalidates availability under lock.
         if not rows:
@@ -381,10 +382,15 @@ def install_schedule_routes(app: FastAPI) -> None:
         )} if branch_ids else {}
         taken = set(db.scalars(select(ScheduleBooking.slot_id).where(
             ScheduleBooking.slot_id.in_({s.id for s in rows}), ScheduleBooking.status.not_in(RELEASED))))
-        provider_rows = db.execute(select(ScheduleBooking, ScheduleSlot).join(
+        provider_query = select(ScheduleBooking, ScheduleSlot).join(
             ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id).where(
             tuple_(ScheduleSlot.tenant_id, ScheduleSlot.professional_id).in_(
-                {(s.tenant_id, s.professional_id) for s in rows}), ScheduleBooking.status.in_(ACTIVE))).all()
+                {(s.tenant_id, s.professional_id) for s in rows}), ScheduleBooking.status.in_(ACTIVE))
+        if max_provider_rows is not None:
+            provider_query = provider_query.limit(max_provider_rows + 1)
+        provider_rows = db.execute(provider_query).all()
+        if max_provider_rows is not None and len(provider_rows) > max_provider_rows:
+            raise error(503, "CATALOG_FINISH_LIMIT", "Too many appointments to estimate safely. Narrow your search.")
         active: dict[tuple[UUID, UUID], list[ForecastItem]] = {}
         serving: set[str] = set()
         for b, s in provider_rows:
@@ -459,7 +465,10 @@ def install_schedule_routes(app: FastAPI) -> None:
                 max_price_minor: Annotated[int | None, Query(ge=0, le=MAX_SERVICE_PRICE_MINOR)] = None,
                 min_rating: Annotated[int | None, Query(ge=1, le=5)] = None,
                 visit_day: date | None = None,
+                finish_by: Annotated[str | None, Query(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")] = None,
                 ) -> list[CatalogSlotView]:
+        if finish_by is not None and visit_day is None:
+            raise error(422, "FINISH_DATE_REQUIRED", "Choose a visit date before filtering by finish time.")
         now = datetime.now(UTC)
         query = (select(ScheduleSlot).join(Tenant, Tenant.id == ScheduleSlot.tenant_id)
                            .join(Service, Service.id == ScheduleSlot.service_id)
@@ -520,6 +529,35 @@ def install_schedule_routes(app: FastAPI) -> None:
                             .group_by(VerifiedRating.tenant_id).having(func.avg(VerifiedRating.stars) >= min_rating)
                             .correlate(ScheduleSlot).exists())
             query = query.where(meets_rating)
+        if finish_by is not None:
+            from .catalog_finish import MAX_FINISH_CANDIDATES, MAX_FINISH_PROVIDER_ROWS, finish_cutoffs
+
+            assert visit_day is not None
+            # Forecast before grouping or applying the result limit. A wider result
+            # cannot be silently truncated without hiding otherwise eligible businesses.
+            rows = db.execute(query.add_columns(Service.price_minor)
+                              .order_by(ScheduleSlot.starts_at, ScheduleSlot.id).limit(MAX_FINISH_CANDIDATES + 1)).all()
+            if len(rows) > MAX_FINISH_CANDIDATES:
+                raise error(503, "CATALOG_FINISH_LIMIT", "Too many appointments to estimate safely. Narrow your search.")
+            prices = {row[0].id: row[1] for row in rows}
+            views = slot_views(db, [row[0] for row in rows], max_provider_rows=MAX_FINISH_PROVIDER_ROWS)
+            cutoffs = finish_cutoffs(visit_day, finish_by, {view.timezone for view in views})
+            matches: list[CatalogSlotView] = []
+            seen: set[UUID] = set()
+            for view in views:
+                cutoff = cutoffs.get(view.timezone)
+                if (not view.available or cutoff is None
+                        or not view.starts_at < view.estimated_finish <= view.upper_finish <= cutoff):
+                    continue
+                if one_per_business and view.tenant_id in seen:
+                    continue
+                seen.add(view.tenant_id)
+                price = prices[view.id]
+                matches.append(CatalogSlotView(**view.model_dump(), price_minor=price,
+                                               price_currency="INR" if price is not None else None))
+                if len(matches) == limit:
+                    break
+            return matches
         if one_per_business:
             # PostgreSQL DISTINCT ON: earliest matching available interval for each business.
             ids = query.with_only_columns(ScheduleSlot.id, ScheduleSlot.tenant_id).distinct(

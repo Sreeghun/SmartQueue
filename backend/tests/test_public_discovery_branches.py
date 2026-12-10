@@ -60,7 +60,7 @@ def test_public_branches_are_tenant_scoped_and_require_active_published_capacity
     assert visible.status_code == 200, visible.text
     rows = visible.json()
     assert len(rows) == 1
-    assert set(rows[0]) == {"name", "timezone", "next_appointment", "opening_hours"}
+    assert set(rows[0]) == {"name", "timezone", "next_appointment", "opening_hours", "public_address"}
     assert rows[0]["opening_hours"] == []
     assert rows[0]["name"] == "Centre & North" and rows[0]["timezone"] == "Asia/Kolkata"
     assert client.get(path, params={"name": "Centre & North"}).json() == rows
@@ -89,3 +89,45 @@ def test_public_branches_are_tenant_scoped_and_require_active_published_capacity
                             json={"slot_id": first})
     assert confirmed.status_code == 201, confirmed.text
     assert client.get(path).json() == []
+
+
+def test_public_address_publish_clear_and_archive_require_explicit_authorized_changes(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    foreign, _ = setup(c)
+    branch = _new_branch(c, owner, "Demo location")
+    patch = f"{BRANCHES}/{branch}"
+    public = f"/api/v1/businesses/{owner['X-Tenant-ID']}/branches"
+    start = datetime.now(UTC) + timedelta(hours=3)
+    slot = c.post("/api/v1/schedule/slots", headers=owner, json=ids | {
+        "starts_at": start.isoformat(), "published": True, "branch_id": branch,
+    })
+    assert slot.status_code == 201, slot.text
+    assert c.get(public).json()[0]["public_address"] is None
+    address = "Demo Plaza, Hanamkonda"
+    payload = {"expected_version": 1, "public_address": address}
+    assert c.patch(patch, json=payload).status_code == 401
+    assert c.patch(patch, headers=foreign, json=payload).status_code == 404
+    for invalid in (" ", "A" * 241, "Demo\nPlaza", "Demo\u2028Plaza", 123):
+        assert c.patch(patch, headers=owner, json=payload | {"public_address": invalid}).status_code == 422
+    confirmed = c.patch(patch, headers=owner, json=payload | {"public_address": f"  {address}  "})
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["public_address"] == address
+    assert c.get(public, params={"name": "Demo location"}).json()[0]["public_address"] == address
+    assert c.get(public.replace("/branches", "/profile")).json().get("public_address") is None
+    assert c.patch(patch, headers=owner, json=payload | {"public_address": None}).status_code == 409
+    changed = c.patch(patch, headers=owner, json={"expected_version": 2, "timezone": "UTC"})
+    assert changed.status_code == 200 and changed.json()["public_address"] == address
+    cleared = c.patch(patch, headers=owner, json={"expected_version": 3, "public_address": None})
+    assert cleared.status_code == 200 and c.get(public).json()[0]["public_address"] is None
+    assert c.patch(patch, headers=owner, json=payload | {"expected_version": 4}).status_code == 200
+    archived = c.patch(patch, headers=owner, json={"expected_version": 5, "active": False})
+    assert archived.status_code == 200 and archived.json()["public_address"] is None
+    assert c.get(public).json() == []
+    assert c.patch(patch, headers=owner, json=payload | {"expected_version": 6, "active": True}).status_code == 409
+    reopened = c.patch(patch, headers=owner, json={"expected_version": 6, "active": True})
+    assert reopened.status_code == 200 and c.get(public).json()[0]["public_address"] is None
+    assert any(row["id"] == slot.json()["id"] and row["available"] for row in
+               c.get("/api/v1/schedule/catalog", params={"tenant_id": owner["X-Tenant-ID"]}).json())

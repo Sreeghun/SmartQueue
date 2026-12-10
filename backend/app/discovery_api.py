@@ -13,6 +13,7 @@ from .models import (
     BusinessBranch, BusinessProfile, BusinessResource, FavoriteBusiness, Professional, ScheduleBooking,
     ScheduleSlot, Service, Tenant, VerifiedRating,
 )
+from .locations_api import PublicAddress
 from .opening_hours import OpeningHours, OpeningInterval
 from .schemas import ApiSchema
 from .staff_api import audit
@@ -37,6 +38,7 @@ class PublicBranch(ApiSchema):
     name: str
     timezone: str
     next_appointment: AwareDatetime
+    public_address: PublicAddress | None = None
     opening_hours: OpeningHours = Field(default_factory=list)
 
 
@@ -105,7 +107,7 @@ def install_discovery_routes(app: FastAPI) -> None:
         )
         query = (
             select(BusinessBranch.name, BusinessBranch.timezone, eligible_slots.c.starts_at,
-                   BusinessBranch.opening_hours)
+                   BusinessBranch.opening_hours, BusinessBranch.public_address)
             .join(eligible_slots, true())
             .where(BusinessBranch.tenant_id == business_id, BusinessBranch.active)
             .order_by(BusinessBranch.name_key)
@@ -113,9 +115,9 @@ def install_discovery_routes(app: FastAPI) -> None:
         )
         if name is not None:
             query = query.where(BusinessBranch.name == name)
-        return [PublicBranch(name=label, timezone=zone, next_appointment=starts_at,
+        return [PublicBranch(name=label, timezone=zone, next_appointment=starts_at, public_address=address,
                              opening_hours=[OpeningInterval.model_validate(entry) for entry in hours])
-                for label, zone, starts_at, hours in db.execute(query)]
+                for label, zone, starts_at, hours, address in db.execute(query)]
 
     @app.post("/api/v1/businesses/profile", responses=SERVICE_ERRORS)
     def save_profile(payload: ProfileInput, user_id: Principal, db: Database,

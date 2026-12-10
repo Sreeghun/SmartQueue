@@ -312,3 +312,6 @@ Queue Command reuses the accessible ticket review for a currently waiting walk-i
 
 ### Customer waitlist history pages
 Signed-in web and mobile users can request older entries without losing the current list. The 25-entry UI page keeps active entries first; the server retains its 100-entry default for other clients. Customer-bound cursors preserve the active-first, newest-first order with a stable ID tie-breaker. A cursor outside the signed-in account returns the same not-found result as an unknown cursor. Loading is read-only, and failed pages do not erase visible entries. This does not change offer eligibility, staff counts, appointment availability or notifications. No schema change.
+
+### Explicit public branch address
+Owners and managers can publish or remove a branch street address. A new location starts without an address, omitted updates preserve it, explicit removal unlists it, and archiving clears it so reactivation never republishes it implicitly. Only the existing eligible public branch read exposes the explicitly entered text. Web and mobile label it as business-provided, without verified directions, coordinates or third-party lookups. No appointment availability, hours, capacity or role changes. Migration 0070 adds one nullable column.

@@ -2,7 +2,7 @@
 import base64
 import binascii
 import hmac
-from typing import Annotated, Self
+from typing import Annotated, ClassVar, Self
 from unicodedata import category, normalize
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -35,7 +35,17 @@ def _timezone(value: str) -> str:
     return value
 
 
+def _public_address(value: object) -> object:
+    if isinstance(value, str) and (
+        len(value) > 240 or any(category(char).startswith("C") or category(char) in {"Zl", "Zp"} for char in value)
+    ):
+        raise ValueError("Use a single line of public address text, at most 240 characters.")
+    return _label(value)
+
+
 Name = Annotated[str, StringConstraints(strict=True, min_length=1, max_length=120), BeforeValidator(_label)]
+PublicAddress = Annotated[str, StringConstraints(strict=True, min_length=1, max_length=240),
+                          BeforeValidator(_public_address)]
 Kind = Annotated[str, StringConstraints(strict=True, min_length=1, max_length=60), BeforeValidator(_label)]
 Timezone = Annotated[str, StringConstraints(strict=True, min_length=1, max_length=128), AfterValidator(_timezone)]
 Active = Annotated[bool, Field(strict=True)]
@@ -50,6 +60,7 @@ class NewBranch(ApiSchema):
 
 class BranchView(NewBranch):
     opening_hours: OpeningHours
+    public_address: PublicAddress | None
     id: UUID
     active: bool
     version: int
@@ -70,6 +81,7 @@ class ResourceView(NewResource):
 
 
 class InventoryChange(ApiSchema):
+    nullable_updates: ClassVar[frozenset[str]] = frozenset()
     expected_version: int = Field(strict=True, ge=1, le=2147483647)
     name: Name | None = None
     active: Active | None = None
@@ -77,12 +89,14 @@ class InventoryChange(ApiSchema):
     @model_validator(mode="after")
     def has_changes(self) -> Self:
         fields = self.model_fields_set - {"expected_version"}
-        if not fields or any(getattr(self, key) is None for key in fields):
+        if not fields or any(getattr(self, key) is None for key in fields - self.nullable_updates):
             raise ValueError("Provide at least one non-null field to change.")
         return self
 
 
 class ChangeBranch(InventoryChange):
+    nullable_updates: ClassVar[frozenset[str]] = frozenset({"public_address"})
+    public_address: PublicAddress | None = None
     timezone: Timezone | None = None
     opening_hours: OpeningHours | None = None
 
@@ -190,7 +204,15 @@ def install_location_routes(app: FastAPI) -> None:
             BusinessResource.tenant_id == tenant_id, BusinessResource.branch_id == branch_id, BusinessResource.active,
         ))):
             raise ApiError(409, "BRANCH_HAS_ACTIVE_RESOURCES", "Deactivate the branch's active resources first.")
+        if payload.public_address is not None and (not row.active or payload.active is False):
+            raise ApiError(409, "BRANCH_INACTIVE", "Publish an address only for an active branch.")
         changes: list[str] = []
+        if payload.active is False and row.public_address is not None:
+            row.public_address = None
+            changes.append("public_address")
+        elif "public_address" in payload.model_fields_set and payload.public_address != row.public_address:
+            row.public_address = payload.public_address
+            changes.append("public_address")
         if payload.name is not None and payload.name != row.name:
             key = payload.name.casefold()
             check_branch_name(db, tenant_id, key, row.id)

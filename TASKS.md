@@ -596,3 +596,5 @@ The demo site registry now maps only ready, explicitly configured keys to a live
 Customer proposed-time review supports keyboard Back without accepting or declining, and repeated kiosk status checks clearly distinguish pending from confirmed data. The fixed-demo rehearsal validates independent API outage and restart; hosted routing, backups and physical device gates remain open.
 
 Independent runs verified native-app proposal review on Expo web, narrow Counter Operator layout and ordinary booking at the unaffected demo during another API's outage. Still open: physical accessibility, production routing, and full backup recovery.
+
+Mobile Explore availability choices reflow without transferring old branch/service/time selections to a different date. Staff closure refresh is retryable by keyboard and does not permit writes from a stale list. PostgreSQL now tests the combined discovery filters and global cap in one journey.

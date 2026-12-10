@@ -553,3 +553,11 @@ in Chromium and disposable PostgreSQL. Subscription and revenue figures remain
 unavailable rather than zero. Production access, actions, and live billing
 remain open. Mobile waitlist cancellation now requires review and explicit
 confirmation (including real disposable API/PostgreSQL acceptance in Expo web).
+
+Local Admin also includes a status-filtered verification directory with
+independent read permission and bounded cursors. It does not approve,
+reject, or grant access. The subscription reconciliation rules enforce the
+₹999 amount and exact verified invoice/payment binding locally; no provider,
+persisted billing event/entitlement, reminders or live collection were enabled.
+The mobile QR presentation now displays the actual expiry and rejects advance
+codes for the wrong business-local appointment day before rendering.

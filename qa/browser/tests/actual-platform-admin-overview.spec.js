@@ -4,9 +4,10 @@ import { expect, test } from '@playwright/test';
 const port = Number(process.env.SMARTQUEUE_GROUP_API_PORT ?? 8188);
 const origin = 'https://winterfell.test';
 const path = '/platform/admin/overview';
+const businesses = '/platform/admin/businesses';
 const web = { Origin: origin, 'X-Winterfell-Web': '1' };
 
-test('local Platform Admin renders real registration totals only for the configured account', async ({browser, playwright}, testInfo) => {
+test('local Platform Admin filters and pages actual registrations only for configured accounts', async ({browser, playwright}, testInfo) => {
   test.skip(process.env.SMARTQUEUE_ACTUAL_PLATFORM_ADMIN !== '1', 'Requires a fresh opt-in loopback PostgreSQL environment.');
   expect(Number.isInteger(port) && port >= 1024 && port <= 65535).toBeTruthy();
   const base = `http://127.0.0.1:${port}/api/v1`;
@@ -44,6 +45,7 @@ test('local Platform Admin renders real registration totals only for the configu
     const owner = await signIn('admin-overview-owner+' + randomUUID() + '@example.com', 'register');
     const denied = await api.get(base + path, {headers:owner.headers});
     expect(denied.status()).toBe(403);
+    expect((await api.get(base + businesses, {headers:owner.headers})).status()).toBe(403);
     const one = await createBusiness(owner, 'Synthetic Pending Review Business');
     await createBusiness(owner, 'Synthetic Not Submitted Business');
     const submitted = await api.post(base + '/business-verification/request', {
@@ -59,8 +61,9 @@ test('local Platform Admin renders real registration totals only for the configu
       const page = await context.newPage();
       await page.route('**/api/v1/**', async route => {
         const req = route.request();
-        const localPath = new URL(req.url()).pathname.slice('/api/v1'.length);
-        if (![path,'/auth/web/session'].includes(localPath) || req.method() !== 'GET') {
+        const requested = new URL(req.url());
+        const localPath = requested.pathname.slice('/api/v1'.length);
+        if (![path,businesses,'/auth/web/session'].includes(localPath) || req.method() !== 'GET') {
           return route.fulfill({status:404,json:{}});
         }
         const incoming = await req.allHeaders();
@@ -68,7 +71,7 @@ test('local Platform Admin renders real registration totals only for the configu
         if (incoming['x-winterfell-session']) {
           headers['X-Winterfell-Session'] = incoming['x-winterfell-session'];
         }
-        const response = await api.get(base + localPath, {headers,maxRedirects:0});
+        const response = await api.get(base + localPath + requested.search, {headers,maxRedirects:0});
         await route.fulfill({status:response.status(),contentType:'application/json',
           headers:{'cache-control':response.headers()['cache-control'] ?? 'no-store'},body:await response.body()});
       });
@@ -87,12 +90,45 @@ test('local Platform Admin renders real registration totals only for the configu
     await expect(successful.page.getByRole('heading', {name:'Business insights'})).toBeVisible();
     await expect(successful.page.getByText('Subscription status unavailable.')).toBeVisible();
     await expect(successful.page.getByText('Synthetic Pending Review Business')).toHaveCount(0);
-    await successful.page.screenshot({path:testInfo.outputPath('platform-admin-db-preview.png'),fullPage:true,animations:'disabled'});
+    const directory = await api.get(base + businesses + '?status=pending&limit=1', {headers:admin.headers});
+    expect(directory.status()).toBe(200);
+    expect(directory.headers()['cache-control']).toContain('no-store');
+    expect(await directory.json()).toEqual({items:[{
+      name:'Synthetic Pending Review Business', category:'salon', registeredAt:expect.any(String),
+      verification:'pending',
+    }],nextCursor:null});
+
+    const visibleDirectory = successful.page.getByRole('region', {name:'Verification directory'});
+    const filteredRead = successful.page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/v1' + businesses && url.searchParams.get('status') === 'pending';
+    }, {timeout:8000});
+    await visibleDirectory.getByRole('button', {name:'Awaiting verification'}).click();
+    expect((await filteredRead).status()).toBe(200);
+    await expect(visibleDirectory.getByText('Synthetic Pending Review Business')).toBeVisible();
+    await expect(visibleDirectory.getByText('Synthetic Not Submitted Business')).toHaveCount(0);
+    await visibleDirectory.screenshot({path:testInfo.outputPath('platform-admin-verification-directory.png'),animations:'disabled'});
+
+    // Fill one complete filtered page so this uses the actual opaque server cursor.
+    for (let i = 1; i <= 20; i++) await createBusiness(owner, 'Synthetic Pagination Business ' + i);
+    await visibleDirectory.getByRole('button', {name:'Not submitted'}).click();
+    await expect(visibleDirectory.getByText('20 businesses on page 1.')).toBeVisible();
+    await expect(visibleDirectory.getByText('Synthetic Not Submitted Business', {exact:true})).toHaveCount(0);
+    await visibleDirectory.getByRole('button', {name:'Next page'}).click();
+    await expect(visibleDirectory.getByText('1 business on page 2.')).toBeVisible();
+    await expect(visibleDirectory.getByText('Synthetic Not Submitted Business', {exact:true})).toBeVisible();
+    await expect(visibleDirectory.getByText('Synthetic Pending Review Business', {exact:true})).toHaveCount(0);
 
     const forbidden = await loadDashboard(owner);
     expect(forbidden.overview.status()).toBe(403);
     await expect(forbidden.page.getByRole('heading', {name:'Business insights'})).toHaveCount(0);
     await expect(forbidden.page.getByText('Registered businesses', {exact:true})).toHaveCount(0);
+    const deniedList = forbidden.page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1' + businesses,
+      {timeout:8000});
+    await forbidden.page.getByRole('region', {name:'Verification directory'})
+      .getByRole('button', {name:'Awaiting verification'}).click();
+    expect((await deniedList).status()).toBe(403);
+    await expect(forbidden.page.getByText('Synthetic Pending Review Business')).toHaveCount(0);
   } finally {
     await Promise.all(contexts.map(context => context.close()));
     await api.dispose();

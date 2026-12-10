@@ -78,3 +78,30 @@ digest and configures that UUID as the only grant; the test creates its two
 synthetic tenant fixtures via the ordinary authenticated API. Production
 provider billing, provisioning actual admin grants, privileged access actions,
 real review evidence, and live verification-workload reporting are still open.
+
+### Protected verification directory
+
+The dashboard offers a separately-authorized, read-only directory. A status
+filter loads a page of names, categories, UTC registration times and local
+test review states. The aggregate permission does not authorize the list and
+the list permission does not authorize the charts. No phone numbers, emails,
+evidence, payment data or IDs are projected. Both routes still default to
+disabled and are blocked in production. No review, access or billing writes
+are exposed in this directory.
+
+The list uses a bounded page with deterministic newest-first ordering. Its
+encrypted cursor is bound to the requesting account and selected status and
+expires after 15 minutes. The UI handles stale/expired pages with a first-page
+recovery, checks open results when returning to the foreground, clears names
+while hidden or changing sessions, and fetches nothing until a filter opens
+the directory. Verified in disposable PostgreSQL and the Chromium matrix at
+320/390 px with enlarged text and at desktop width. No live businesses
+or customer records were used.
+
+Final integration: 32 targeted PostgreSQL/policy/metrics checks and 12
+production-build Chromium checks passed. The local API relay confirmed that a
+configured admin can filter a pending registration and advance across a real
+server-generated cursor for 21 not-submitted registrations without exposing
+other statuses. A signed-in tenant owner was denied both chart and directory
+data. The cursor regression covers a padded token and first-page recovery
+after expiry; no authorization bypass or real record was used.

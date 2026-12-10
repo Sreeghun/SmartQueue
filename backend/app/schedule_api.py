@@ -22,6 +22,7 @@ from .group_booking_policy import (
     MAX_ACTIVE_CUSTOMER_APPOINTMENTS, AttendeeInterval, AttendeeVisit, GroupBookingRequest, GroupItem,
     first_itinerary_conflict, has_attendee_overlap,
 )
+from .incident_proposal_status import effective_proposal_status
 from .live_queue_api import require_queue_service
 from .service_capacity import allocation_allowed, effective_walk_in_frequency
 from .mobile_push import stage_push
@@ -1769,14 +1770,9 @@ def install_schedule_routes(app: FastAPI) -> None:
             replacement = slot_view(db, get_slot(db, proposal.slot_id, proposal.tenant_id))
         else:
             current, replacement = views[proposal.original_slot_id], views[proposal.slot_id]
-        status = proposal.status
-        if status == "pending":
-            now = datetime.now(UTC)
-            if proposal.expires_at <= now:
-                status = "expired"
-            elif (original.version != proposal.booking_version or original.status != "confirmed"
-                  or current.starts_at <= now):
-                status = "superseded"
+        status = effective_proposal_status(proposal.status, proposal.expires_at, original.version,
+                                           proposal.booking_version, original.status, current.starts_at,
+                                           datetime.now(UTC))
         return RescheduleProposalView(
             id=proposal.id, booking_id=proposal.booking_id, current=current,
             replacement=replacement, expires_at=proposal.expires_at,

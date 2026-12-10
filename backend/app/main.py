@@ -642,6 +642,7 @@ def configure_schedule() -> None:
     from .dependent_profiles import install_dependent_routes
     from .schedule_api import install_schedule_routes
     from .schedule_disruptions import install_disruption_routes
+    from .incident_proposal_status import install_incident_proposal_status_routes
     from .schedule_events import install_schedule_event_routes
 
     # Same-origin production deployment remains the default. Only loopback previews
@@ -686,6 +687,7 @@ def configure_schedule() -> None:
     install_appointment_offer_routes(app)
     install_appointment_recovery_routes(app)
     install_disruption_routes(app)
+    install_incident_proposal_status_routes(app)
     install_appointment_closure_routes(app)
     install_staff_routes(app)
     install_counter_routes(app)

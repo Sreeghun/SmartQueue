@@ -522,7 +522,11 @@ class StaffInvitation(CreatedAt, Base):
 
 class WorkspaceAudit(CreatedAt, Base):
     __tablename__ = "workspace_audit"
-    __table_args__ = (Index("ix_workspace_audit_tenant_created", "tenant_id", "created_at", "id"),)
+    __table_args__ = (
+        Index("ix_workspace_audit_tenant_created", "tenant_id", "created_at", "id"),
+        Index("ix_workspace_audit_disruption_proposals", "tenant_id", text("(detail ->> 'incident_id')"),
+              "created_at", "id", postgresql_where=text("action = 'reschedule_proposal_issued'")),
+    )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
     actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))

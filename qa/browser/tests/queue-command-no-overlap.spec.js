@@ -89,7 +89,7 @@ for(const width of [320,390,768,1280]){
     await skip.focus();
     const openSkip=await skipState();
     expect(openSkip.focused).toBe(true);
-    expect(openSkip.top).toBeGreaterThanOrEqual(0);
+    await expect.poll(async()=> (await skipState()).top).toBeGreaterThanOrEqual(0);
     await page.keyboard.press("Enter");
     await expect(page.locator("#wf-main")).toBeFocused();
     // Capture the user's viewport with filters at top; element screenshots can

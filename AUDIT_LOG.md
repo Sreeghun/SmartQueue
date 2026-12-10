@@ -514,3 +514,6 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 
 ### Mobile Updates waitlist offers
 - 61 mobile unit tests, lint, typecheck, Android/iOS/web exports, and five Expo Chromium scenarios passed. Four fixture scenarios checked expiry, malformed snapshots, returning from another tab, and same-key uncertain retry. A disposable PostgreSQL scenario confirmed Updates displayed an actual staff offer, opening and reviewing created no booking, and explicit acceptance booked exactly the held slot. No physical-device run, database migration, production switch or external notification.
+
+### Staff waitlist offer withdrawal
+- 14 focused PostgreSQL tests, Ruff, mypy, 47 web unit tests, lint, production build and five Chromium scenarios passed. A real browser and disposable database verified that cancelling the withdrawal review kept the hold active and confirming withdrawal restored availability without touching a separate confirmed booking. PostgreSQL verified access scoping, stale and expired requests, exactly one audit event, no automatic successor, and one winner when acceptance and withdrawal race.

@@ -434,3 +434,6 @@ My Token reviews a single visit before sending the cancellation. The review iden
 
 ### Mobile Updates: waitlist offers
 Signed-in customers can discover appointment offers in Updates without searching Explore. The alert opens the existing offer review and does not book; expired or unreadable offers do not show an alert.
+
+### Withdraw an unaccepted waitlist hold
+Owners and managers can now review and withdraw a temporary offer from its issuing receipt. The appointment is released only if the hold is still active. Existing bookings and the customer's waitlist entry remain intact; a withdrawn offer does not trigger an automatic replacement.

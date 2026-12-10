@@ -33,7 +33,7 @@ class IssueOffer(ApiSchema):
     auto_reoffer: bool = Field(default=False, strict=True)
 
 
-class DeclineOffer(ApiSchema):
+class OfferVersion(ApiSchema):
     expected_version: int = Field(strict=True, ge=1, le=2147483647)
 
 
@@ -300,6 +300,31 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
             effective_offer_status(replacement.status, replacement.expires_at, now) if replacement else None
         ))
 
+    @app.patch(PATH + "/staff/offers/{offer_id}/withdraw", responses=SERVICE_ERRORS,
+               response_model_exclude_unset=True)
+    def withdraw_appointment_offer(offer_id: UUID, payload: OfferVersion, user_id: Principal,
+                                   db: Database, tenant_id: TenantSelector) -> StaffOfferStatus:
+        if service_role(db, tenant_id, user_id, lock=True) not in REOFFER_ROLES:
+            raise ApiError(403, "PERMISSION_DENIED", "Only appointment managers may withdraw an offer.")
+        lookup = db.scalar(select(AppointmentOffer).where(
+            AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.id == offer_id))
+        if lookup is None:
+            raise hidden()
+        # Match acceptance and expiry/decline transactions: tenant before customer.
+        lock_offer_customer(db, lookup.customer_id)
+        row = offer_booking_snapshot(db, offer_id, lookup.customer_id, tenant_id=tenant_id)
+        if row is None:
+            raise hidden()
+        if row.version != payload.expected_version:
+            raise ApiError(409, "STALE_VERSION", "Refresh the offer before retrying.")
+        if effective_offer_status(row.status, row.expires_at, datetime.now(UTC)) != "offered":
+            raise ApiError(409, "OFFER_NOT_ACTIVE", "This appointment offer is no longer active.")
+        row.status = "revoked"
+        row.version += 1
+        audit(db, tenant_id, user_id, "appointment_offer_withdrawn", row.id, {"slot_id": str(row.slot_id)})
+        db.commit()
+        return StaffOfferStatus(status="revoked")
+
     @app.post(PATH + "/staff/offers", status_code=201, responses=SERVICE_ERRORS)
     def issue_appointment_offer(payload: IssueOffer, key: IssueKey, user_id: Principal,
                                 db: Database, tenant_id: TenantSelector) -> OfferView:
@@ -346,7 +371,7 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
                                 for row, slot, tenant, service, branch_name in db.execute(query)])
 
     @app.patch(PATH + "/offers/{offer_id}/decline", responses=SERVICE_ERRORS)
-    def decline_appointment_offer(offer_id: UUID, payload: DeclineOffer, user_id: Principal,
+    def decline_appointment_offer(offer_id: UUID, payload: OfferVersion, user_id: Principal,
                                   db: Database) -> OfferView:
         lookup = offer_booking_snapshot(db, offer_id, user_id)
         if lookup is None:

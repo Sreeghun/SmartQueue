@@ -46,8 +46,8 @@ function offerError(cause: ApiFailure): string {
   return "The offer could not be created. Try again after loading the available slots.";
 }
 
-function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview, optedIn}: {
-  offer: Offer; tenant: string; sessionRef: string; onExpired: () => void; onReview?: () => void; optedIn: boolean;
+function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview, optedIn, mayWithdraw}: {
+  offer: Offer; tenant: string; sessionRef: string; onExpired: () => void; onReview?: () => void; optedIn: boolean; mayWithdraw: boolean;
 }) {
   const [status, setStatus] = useState<OfferStatus | null>(offer.status);
   const [replacement, setReplacement] = useState<OfferStatus | null>(null);
@@ -57,6 +57,16 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview, optedIn}:
   const automaticChecks = useRef(0);
   const replacementPhase = useRef(false);
   const refresh = useRef<() => void>(() => {});
+  const pauseChecks = useRef<() => void>(() => {});
+  const withdrawal = useRef<AbortController | null>(null);
+  const [reviewWithdrawal, setReviewWithdrawal] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawalError, setWithdrawalError] = useState("");
+  useEffect(() => () => {
+    const pending = withdrawal.current;
+    withdrawal.current = null;
+    pending?.abort();
+  }, []);
 
   useEffect(() => {
     let timer: number | undefined;
@@ -64,7 +74,7 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview, optedIn}:
 
     function schedule(delay = statusIntervalMs) {
       window.clearTimeout(timer);
-      if (terminal.current || document.visibilityState !== "visible") return;
+      if (terminal.current || withdrawal.current || document.visibilityState !== "visible") return;
       if (automaticChecks.current >= maxAutomaticChecks) {
         setAutoPaused(true);
         return;
@@ -73,7 +83,7 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview, optedIn}:
     }
 
     async function check(automatic: boolean) {
-      if (pending || document.visibilityState !== "visible" || (automatic && terminal.current)) return;
+      if (pending || withdrawal.current || document.visibilityState !== "visible" || (automatic && terminal.current)) return;
       window.clearTimeout(timer);
       if (automatic) automaticChecks.current++;
       const controller = new AbortController();
@@ -140,6 +150,7 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview, optedIn}:
     }
 
     refresh.current = () => void check(false);
+    pauseChecks.current = () => {cancelCheck();setChecking(false);};
     schedule(0);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
@@ -166,7 +177,50 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview, optedIn}:
     };
   }, [deadline, offer.status]);
 
+  async function withdraw() {
+    if (!mayWithdraw || !reviewWithdrawal || withdrawal.current || status !== "offered"
+      || !Number.isFinite(deadline) || Date.now() >= deadline) return;
+    const controller = new AbortController();
+    withdrawal.current = controller;
+    pauseChecks.current();
+    const timeout = window.setTimeout(() => controller.abort(), 8_000);
+    setWithdrawing(true);
+    setWithdrawalError("");
+    let reload = true;
+    try {
+      const result = await request<{status: OfferStatus}>(apiBase,
+        `/appointment-waitlist/staff/offers/${encodeURIComponent(offer.id)}/withdraw`, {
+          method: "PATCH", tenant, sessionRef, signal: controller.signal, body: {expected_version: offer.version},
+        });
+      if (withdrawal.current !== controller) return;
+      if (result?.status !== "revoked") throw new Error("Unexpected withdrawal response");
+      reload = false;
+      terminal.current = true;
+      setStatus("revoked");
+      setReplacement(null);
+      setAutoPaused(false);
+    } catch (cause) {
+      if (withdrawal.current !== controller) return;
+      setStatus(null);
+      if (cause instanceof ApiFailure && cause.status === 401) {
+        reload = false;
+        onExpired();
+      } else {
+        setWithdrawalError("Withdrawal was not confirmed. Check the current offer status before trying again.");
+      }
+    } finally {
+      window.clearTimeout(timeout);
+      if (withdrawal.current === controller) {
+        withdrawal.current = null;
+        setWithdrawing(false);
+        setReviewWithdrawal(false);
+        if (reload) refresh.current();
+      }
+    }
+  }
+
   const needsRefresh = deadlinePassed && status === null;
+  const canWithdraw = mayWithdraw && Number.isFinite(deadline) && !deadlinePassed && status === "offered";
   return <div>
     <div role="status">
       <p><strong>{needsRefresh ? "Hold deadline passed." : status
@@ -181,9 +235,20 @@ function OfferReceipt({offer, tenant, sessionRef, onExpired, onReview, optedIn}:
       {status === null && !needsRefresh && <p>Could not confirm the current offer status.</p>}
       {autoPaused && <p>Automatic refresh ended. Use Refresh offer status to check again.</p>}
     </div>
-    <button type="button" className="sq-outline" disabled={checking} onClick={() => refresh.current()}>
+    <button type="button" className="sq-outline" disabled={checking || withdrawing} onClick={() => refresh.current()}>
       {checking ? "Checking offer status" : "Refresh offer status"}
     </button>
+    {canWithdraw && (reviewWithdrawal ? <div className="sq-form" aria-label="Review offer withdrawal">
+      <p>This releases the temporary hold without booking or automatically offering it to anyone else. The customer stays on the waitlist.</p>
+      <div className="sq-actions">
+        <button type="button" className="sq-outline" disabled={withdrawing} onClick={() => setReviewWithdrawal(false)}>Keep offer active</button>
+        <button type="button" className="sq-outline" disabled={withdrawing || checking} onClick={() => void withdraw()}>
+          {withdrawing ? "Withdrawing offer…" : "Confirm withdrawal"}
+        </button>
+      </div>
+    </div> : <button type="button" className="sq-outline" disabled={checking || withdrawing}
+      onClick={() => {setWithdrawalError("");setReviewWithdrawal(true);}}>Withdraw temporary offer</button>)}
+    {withdrawalError && <p role="alert" className="sq-error">{withdrawalError}</p>}
     {onReview && replacement !== "offered" && replacement !== "accepted" && (status === "expired" || status === "declined" || status === "revoked") &&
       <button type="button" className="sq-outline" disabled={checking} onClick={onReview}>Review same slot for next offer</button>}
   </div>;
@@ -384,7 +449,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     </form>}
     {error&&<p role="alert" className="sq-error">{error}</p>}
     {offer&&receiptOptIn&&<p>One replacement offer authorized for this receipt, subject to server configuration and current eligibility.</p>}
-    {offer&&<OfferReceipt key={offer.id+":"+offer.version} offer={offer} tenant={tenant.id} sessionRef={session.session_id} onExpired={onExpired} optedIn={receiptOptIn}
+    {offer&&<OfferReceipt key={offer.id+":"+offer.version} offer={offer} tenant={tenant.id} sessionRef={session.session_id} onExpired={onExpired} optedIn={receiptOptIn} mayWithdraw={canReoffer}
       onReview={validDay&&task===null&&!uncertain?()=>void load(offer.slot_id):undefined}/>}
     {refreshError&&<p role="alert">The offer was confirmed. Could not refresh availability; load the available slots again.</p>}
   </section>;

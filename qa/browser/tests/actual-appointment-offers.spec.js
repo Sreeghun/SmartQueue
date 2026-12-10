@@ -6,7 +6,7 @@ const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 const waitlist='/appointment-waitlist';
 const offers=waitlist+'/offers';
 
-test('real declined offer can be reviewed and reassigned before the next customer explicitly books',async({page,browser,baseURL,playwright},testInfo)=>{
+test('real staff can reassign a declined offer and withdraw a separate hold without touching bookings',async({page,browser,baseURL,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   const demo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
   test.setTimeout(demo?120000:60000);
@@ -197,6 +197,33 @@ test('real declined offer can be reviewed and reassigned before the next custome
       expect.objectContaining({id:booking.id,status:'confirmed',slot:expect.objectContaining({id:slot.id})}),
     ]);
     expect((await catalog()).map(entry=>entry.id)).not.toContain(slot.id);
+
+    // A manager can release a different unaccepted hold without touching the prior booking.
+    const spare=await create(owner,'/schedule/slots',{
+      service_id:service.id,professional_id:professional.id,allocation:'appointment',
+      published:true,buffer_min:0,starts_at:day+'T12:00:00Z',branch_id:branch.id,resource_id:resource.id,
+    },scope);
+    await page.bringToFront();
+    await page.reload();
+    await staff.getByLabel('Offer appointment date (UTC)',{exact:true}).fill(day);
+    await staff.getByRole('button',{name:'Load available slots'}).click();
+    await slotPicker.selectOption(spare.id);
+    await staff.getByRole('button',{name:'Create temporary offer'}).click();
+    const withdraw=staff.getByRole('button',{name:'Withdraw temporary offer'});
+    await withdraw.click();
+    await staff.getByRole('button',{name:'Keep offer active'}).click();
+    expect((await catalog()).map(entry=>entry.id)).not.toContain(spare.id);
+    await withdraw.click();
+    await staff.getByRole('button',{name:'Confirm withdrawal'}).scrollIntoViewIfNeeded();
+    await staff.getByRole('button',{name:'Confirm withdrawal'}).locator('../..').screenshot({
+      path:testInfo.outputPath('staff-withdraw-waitlist-offer.png'),animations:'disabled',
+    });
+    await staff.getByRole('button',{name:'Confirm withdrawal'}).click();
+    await expect(staff.getByText('Offer status: revoked.')).toBeVisible();
+    expect((await catalog()).map(entry=>entry.id)).toContain(spare.id);
+    expect(await call(customer.api,'/schedule/bookings','GET',customer.auth)).toEqual([
+      expect.objectContaining({id:booking.id,status:'confirmed'}),
+    ]);
   }finally{
     await Promise.all(browserContexts.map(context=>context.close()));
     await Promise.all(apiContexts.map(context=>context.dispose()));

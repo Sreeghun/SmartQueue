@@ -567,3 +567,6 @@ When the limited appointment preview omits an eligible branch, its public profil
 
 ## Phase 1: Mobile Updates recovery and sanitized gallery acceptance
 Updates distinguishes unavailable proposal data from a verified empty list and retries with one read-only control. Opening the tab again still honors server retry timing. New disposable-stack coverage verifies publishing exactly the reviewed sanitized photo and taking it offline on withdrawal. Nine Expo-browser, 85 mobile unit and 31 integrated PostgreSQL checks passed.
+
+## Phase 1: Responsive overlap acceptance
+Added geometry and interaction checks for the customer booking sheet, staff workspace navigation and Expo web booking dates. Native text sizing and the remaining screen matrix are still open.

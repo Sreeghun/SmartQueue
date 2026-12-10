@@ -1,0 +1,97 @@
+import {expect,test} from "@playwright/test";
+
+const date="2026-12-11";
+const start=date+"T10:00:00Z", finish=date+"T10:30:00Z";
+const service="Extended consultation and individual treatment planning";
+const current={id:"current-slot",tenant_id:"synthetic-studio",business:"Synthetic Community Studio",
+  service,professional:"Sample professional",branch_name:"Synthetic North and Central Branch",timezone:"UTC",
+  allocation:"appointment",starts_at:start,ends_at:finish,estimated_start:start,estimated_finish:finish,upper_finish:finish,
+  category:"salon",specialty:"Styling",duration_min:30,buffer_min:0,available:true,published:true};
+const replacement={...current,id:"replacement-slot",starts_at:date+"T11:00:00Z",ends_at:date+"T11:30:00Z",
+  estimated_start:date+"T11:00:00Z",estimated_finish:date+"T11:30:00Z",upper_finish:date+"T11:30:00Z"};
+const booking={id:"proposal-visit",token_number:1,status:"confirmed",version:1,source:"self",risk:"none",
+  deadline:date+"T11:10:00Z",ahead:null,slot:current};
+const proposal={id:"proposal-fixture",booking_id:booking.id,current,replacement,expires_at:"2026-12-10T12:00:00Z",status:"pending"};
+const session={access_token:"synthetic-proposal-token",user_id:"fixture-account",expires_at:"2026-12-11T10:00:00Z"};
+const endpoint="/api/v1/schedule/reschedule-proposals";
+
+async function assertReachable(control){
+  await control.evaluate(node=>node.scrollIntoView({block:"center"}));
+  const box=await control.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.width).toBeGreaterThanOrEqual(44);
+  expect(await control.evaluate(node=>{
+    const r=node.getBoundingClientRect();
+    const target=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+    return r.left>=0&&r.right<=innerWidth+1&&!!target&&node.contains(target)&&node.scrollWidth<=node.clientWidth;
+  })).toBe(true);
+}
+
+test.use({hasTouch:true});
+
+test("320px enlarged proposal review preserves keyboard focus and explicit deadline consent",async({page})=>{
+  await page.setViewportSize({width:320,height:720});
+  await page.clock.setFixedTime(new Date("2026-12-10T10:00:00Z"));
+  const writes=[];
+  await page.route("**/api/v1/**",route=>{
+    const req=route.request(), path=new URL(req.url()).pathname;
+    if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture-challenge"}});
+    if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:session});
+    if(path==="/api/v1/schedule/bookings")return route.fulfill({json:[booking]});
+    if(path===endpoint)return route.fulfill({json:[proposal]});
+    if(path.startsWith(endpoint+"/")){
+      writes.push({path,body:req.postDataJSON()});
+      return route.fulfill({status:409,json:{code:"TEST_ONLY"}});
+    }
+    if(path.startsWith("/api/v1/appointment-waitlist"))return route.fulfill({json:{items:[]}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Profile"}).click();
+  await page.getByRole("textbox",{name:"Email",exact:true}).fill("synthetic-user@example.test");
+  await page.getByRole("button",{name:"Request code",exact:true}).click();
+  await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+  await page.getByRole("button",{name:"Verify",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"My Token"}).click();
+  const review=page.getByRole("button",{name:"Review proposed time",exact:true});
+  const back=page.getByRole("button",{name:"Back without changing appointment",exact:true});
+  const risk=page.getByRole("checkbox",{name:"I accept that this appointment may finish after my deadline",exact:true});
+  const accept=page.getByRole("button",{name:"Accept new time",exact:true});
+  const decline=page.getByRole("button",{name:"Decline and keep current appointment",exact:true});
+  await expect(review).toBeVisible();
+  await page.addStyleTag({content:`[aria-label="Review proposed time"] > [dir],
+    [aria-label="Back without changing appointment"] > [dir],
+    [aria-label="Accept new time"] > [dir],
+    [aria-label="Decline and keep current appointment"] > [dir],
+    [role="checkbox"] > [dir]{font-size:26px !important;line-height:1.4 !important}`});
+  await expect(review.locator("[dir]").first()).toHaveCSS("font-size","26px");
+  await assertReachable(review);
+  await review.focus();
+  await page.keyboard.press("Enter");
+  await expect(back).toBeFocused();
+  await expect(risk).toBeVisible();
+  await expect(accept).toBeDisabled();
+  await assertReachable(risk);
+  await assertReachable(decline);
+  await risk.focus();
+  await page.keyboard.press("Space");
+  await expect(risk).toBeChecked();
+  await expect(accept).toBeEnabled();
+  await assertReachable(accept);
+  expect(writes).toEqual([]);
+  await back.focus();
+  await page.keyboard.press("Enter");
+  await expect(review).toBeFocused();
+  await expect(accept).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(risk).not.toBeChecked();
+  await expect(accept).toBeDisabled();
+  await risk.tap();
+  await expect(risk).toBeChecked();
+  await expect(accept).toBeEnabled();
+  await risk.tap();
+  await expect(risk).not.toBeChecked();
+  await expect(accept).toBeDisabled();
+  expect(writes).toEqual([]);
+});

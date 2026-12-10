@@ -1,6 +1,6 @@
 import {useIsFocused,useTheme} from "@react-navigation/native";
 import {useEffect,useRef,useState} from "react";
-import {Pressable,StyleSheet,Text,View} from "react-native";
+import {Platform,Pressable,StyleSheet,Text,View} from "react-native";
 import {ApiFailure,formatTime,request,tokenLabel} from "../../packages/schedule-client/index";
 import type {Booking,Slot} from "../../packages/schedule-client/index";
 import {deadlineRisk,proposalDecision,proposalPath,proposalPending} from "./lib/reschedule-proposals";
@@ -11,9 +11,17 @@ type Attempt={proposal:Proposal;key:string;risk:boolean};
 const labels={pending:"Awaiting your decision",accepted:"Accepted",declined:"Declined",expired:"Expired",superseded:"Booking changed"};
 const slotTime=(slot:Slot)=>formatTime(slot.starts_at,slot.timezone)+" · "+slot.professional+(slot.branch_name?" · "+slot.branch_name:"");
 
-function Action({label,onPress,disabled,primary=false,checked}:{label:string;onPress:()=>void;disabled:boolean;primary?:boolean;checked?:boolean}){
+function Action({label,onPress,disabled,primary=false,checked,buttonRef}:{label:string;onPress:()=>void;disabled:boolean;primary?:boolean;checked?:boolean;buttonRef?:(node:View|null)=>void}){
   const {colors}=useTheme();
-  return <Pressable accessibilityRole={checked===undefined?"button":"checkbox"} accessibilityState={{disabled,checked}} disabled={disabled} onPress={onPress}
+  // React Native Web does not activate a Pressable with role=checkbox from the keyboard.
+  const webKeys=Platform.OS==="web"&&checked!==undefined?{
+    onKeyDown:(event:{key:string;repeat?:boolean;preventDefault:()=>void})=>{
+      if(event.key!==" ")return;
+      event.preventDefault();
+      if(!disabled&&!event.repeat)onPress();
+    },
+  }:{};
+  return <Pressable ref={buttonRef} {...webKeys} aria-checked={checked} accessibilityLabel={label} accessibilityRole={checked===undefined?"button":"checkbox"} accessibilityState={{disabled,checked}} disabled={disabled} onPress={onPress}
     style={[styles.button,{borderColor:checked?colors.primary:colors.border,backgroundColor:primary?"#6846c4":colors.card,opacity:disabled?.48:1}]}>
     <Text style={{color:primary?"#fff":colors.text,fontWeight:"600"}}>{checked===undefined?"":checked?"✓ ":"○ "}{label}</Text>
   </Pressable>;
@@ -36,6 +44,19 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
   const active=useRef<AbortController|null>(null);
   const reading=useRef<AbortController|null>(null);
   const expiration=useRef(onExpired);
+  const followFocus=useRef<{id:string;target:"back"|"review";from:Element}|null>(null);
+  function moveReview(id:string,open:boolean){
+    const from=Platform.OS==="web"?document.activeElement:null;
+    followFocus.current=from?.getAttribute("role")==="button"||from?.tagName==="BUTTON"
+      ?{id,target:open?"back":"review",from}:null;
+    setReview(open?id:"");setRisk(false);setError("");
+  }
+  function focusReview(id:string,target:"back"|"review",node:View|null){
+    const next=followFocus.current;
+    if(Platform.OS!=="web"||!node||next?.id!==id||next.target!==target)return;
+    followFocus.current=null;
+    if(document.activeElement===document.body||document.activeElement===next.from)node.focus();
+  }
   useEffect(()=>{expiration.current=onExpired;},[onExpired]);
   useEffect(()=>()=>active.current?.abort(),[]);
   useEffect(()=>{
@@ -121,9 +142,10 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
           <Text style={text}>Respond by {formatTime(proposal.expires_at,proposal.replacement.timezone)}. The proposed time is not held.</Text>
           {review===proposal.id?<>
             <Text style={text}>Accepting replaces your current time only if the new appointment can be confirmed.</Text>
+            <Action label="Back without changing appointment" disabled={busy} onPress={()=>moveReview(proposal.id,false)} buttonRef={node=>focusReview(proposal.id,"back",node)}/>
             {requireRisk&&<Action label="I accept that this appointment may finish after my deadline" checked={risk} disabled={busy} onPress={()=>setRisk(!risk)}/>}
             <Action label="Accept new time" primary disabled={busy||Boolean(uncertain)||(requireRisk&&!risk)} onPress={()=>void decide(proposal,"accept")}/>
-          </>:<Action label="Review proposed time" disabled={busy||Boolean(uncertain)} onPress={()=>{setReview(proposal.id);setRisk(false);setError("");}}/>}
+          </>:<Action label="Review proposed time" disabled={busy||Boolean(uncertain)} onPress={()=>moveReview(proposal.id,true)} buttonRef={node=>focusReview(proposal.id,"review",node)}/>}
           <Action label="Decline and keep current appointment" disabled={busy||Boolean(uncertain)} onPress={()=>void decide(proposal,"decline")}/>
         </>}
       </View>;

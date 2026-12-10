@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {branchOpeningHours,businessOpeningHours,openingIntervalLabel} from '../lib/business-opening-hours.ts';
+import {branchOpeningHours,businessOpeningHours,branchHintDeadline,openingIntervalLabel} from '../lib/business-opening-hours.ts';
 
 const profile={id:'demo',timezone:'Asia/Kolkata'};
 const monday={weekday:0,opens_at:'09:00',closes_at:'17:30'};
@@ -27,9 +27,9 @@ test('branch hours require an exact, eligible branch and do not fall back to bus
   const now=Date.parse('2027-01-01T12:00:00Z');
   const branch={name:'East & Central',timezone:'Asia/Kolkata',next_appointment:'2027-01-02T12:00:00Z',opening_hours:[friday]};
   assert.deepEqual(branchOpeningHours([branch],branch.name,now),{
-    timezone:'Asia/Kolkata',rows:[{weekday:4,opening:'10:00',closing:'15:00'}],
+    timezone:'Asia/Kolkata',rows:[{weekday:4,opening:'10:00',closing:'15:00'}],nextAppointment:branch.next_appointment,
   });
-  assert.deepEqual(branchOpeningHours([{...branch,opening_hours:[]}],branch.name,now),{timezone:'Asia/Kolkata',rows:[]});
+  assert.deepEqual(branchOpeningHours([{...branch,opening_hours:[]}],branch.name,now),{timezone:'Asia/Kolkata',rows:[],nextAppointment:branch.next_appointment});
   for(const value of [[],[branch,branch],[{...branch,name:'West'}],[{...branch,next_appointment:'2027-01-01T11:00:00Z'}],
     [{...branch,timezone:'Invalid/Zone'}],[{...branch,opening_hours:[friday,friday]}],null])
     assert.equal(branchOpeningHours(value,branch.name,now),null);
@@ -45,7 +45,7 @@ test('split periods are sorted together for both business and branch, including 
   ]};
   assert.deepEqual(businessOpeningHours({...profile,opening_hours},profile.id),expected);
   assert.deepEqual(branchOpeningHours([{name:'East',timezone:profile.timezone,
-    next_appointment:'2027-01-02T12:00:00Z',opening_hours}],'East',Date.parse('2027-01-01T12:00:00Z')),expected);
+    next_appointment:'2027-01-02T12:00:00Z',opening_hours}],'East',Date.parse('2027-01-01T12:00:00Z')),{...expected,nextAppointment:'2027-01-02T12:00:00Z'});
 });
 
 test('hours fail closed on partial overlap, containment, third interval, or oversized payload',()=>{
@@ -71,7 +71,7 @@ test('overnight intervals are labeled next day and may touch the next opening, i
     ['02:00–08:30','22:00–02:00 (next day)','02:00–08:30','22:00–02:00 (next day)']);
   const now=Date.parse('2027-01-01T12:00:00Z');
   assert.deepEqual(branchOpeningHours([{name:'East',timezone:profile.timezone,next_appointment:'2027-01-02T12:00:00Z',
-    opening_hours:entries}],'East',now),result);
+    opening_hours:entries}],'East',now),{...result,nextAppointment:'2027-01-02T12:00:00Z'});
 });
 
 test('overnight overlap is rejected on the following day and on Sunday into Monday',()=>{
@@ -89,7 +89,7 @@ test('only the exact eligible named branch can provide a bounded single-line pub
   const public_address='  42 Test Lane, Hanamkonda  ';
   const withAddress={...branch,public_address};
   assert.deepEqual(branchOpeningHours([withAddress],branch.name,now),
-    {timezone:profile.timezone,rows:[],publicAddress:public_address.trim()});
+    {timezone:profile.timezone,rows:[],publicAddress:public_address.trim(),nextAppointment:branch.next_appointment});
   assert.equal(branchOpeningHours([withAddress],'West',now),null);
   assert.deepEqual(businessOpeningHours({...profile,public_address},profile.id),
     {timezone:profile.timezone,rows:[]});
@@ -97,6 +97,19 @@ test('only the exact eligible named branch can provide a bounded single-line pub
   assert.equal(branchOpeningHours([{...branch,public_address:longest}],branch.name,now)?.publicAddress,longest);
   for(const value of [null,undefined,12,'  ','Line 1\nLine 2','Line 1\tLine 2','Line 1\u2028Line 2','x'.repeat(241)]){
     assert.deepEqual(branchOpeningHours([{...branch,public_address:value,opening_hours:[monday]}],branch.name,now),
-      {timezone:profile.timezone,rows:[{weekday:0,opening:'09:00',closing:'17:30'}]});
+      {timezone:profile.timezone,rows:[{weekday:0,opening:'09:00',closing:'17:30'}],nextAppointment:branch.next_appointment});
+  }
+});
+
+
+test('branch hint requires an aware real date and expires at start or the freshness limit',()=>{
+  const now=Date.parse('2027-01-01T12:00:00Z');
+  const near='2027-01-01T12:00:30Z',far='2027-01-02T17:30:00+05:30';
+  const branch={name:'East',timezone:profile.timezone};
+  assert.equal(branchOpeningHours([{...branch,next_appointment:far}],'East',now)?.nextAppointment,far);
+  assert.equal(branchHintDeadline(near,now),now+30_000);
+  assert.equal(branchHintDeadline(far,now),now+60_000);
+  for(const value of ['2027-01-02T12:00:00','2027-02-30T12:00:00Z','2027-01-01T12:00:00Z','2027-01-02T12:00:00+99:00']){
+    assert.equal(branchOpeningHours([{...branch,next_appointment:value}],'East',now),null);
   }
 });

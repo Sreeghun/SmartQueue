@@ -1,4 +1,5 @@
 "use client";
+import styles from "./reschedule-proposal.module.css";
 
 import {useEffect,useRef,useState} from "react";
 import {ApiFailure,apiBase,catalogDayPath,formatTime,localDate,request,serviceKey,tokenLabel} from "../../lib/schedule-api";
@@ -151,7 +152,7 @@ export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,
     <button type="button" className="sq-close" aria-label="Close proposal" onClick={onClose} disabled={busy}>×</button>
     <section className="sq-section">
       <h2 id="wf-propose-heading">Propose a new time</h2>
-      <p>{tokenLabel(booking.token_number)} · {current.service} · {formatTime(current.starts_at,current.timezone)}</p>
+      <p className={styles.context}>{tokenLabel(booking.token_number)} · {current.service} · {formatTime(current.starts_at,current.timezone)}</p>
       <p>Only the customer can accept this proposal. Their current booking stays confirmed. The new time is not held and will be checked again when they accept.</p>
       {recovery&&<p>{calendarMove?"Calendar move · Review the freshly checked replacement before sending. No appointment has moved.":"Recovery suggestion · Review the freshly checked replacement before sending. No appointment has moved."}</p>}
       {expired&&<p role="alert" className="sq-error">Recovery suggestion expired or changed. Close this proposal and check alternatives again.</p>}

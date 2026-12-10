@@ -1,0 +1,4 @@
+/* Keep the original appointment visible beside the replacement at larger text sizes. */
+.context {
+  overflow-wrap: anywhere;
+}

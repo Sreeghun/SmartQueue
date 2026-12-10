@@ -136,3 +136,5 @@
     transform: perspective(850px) rotateX(3deg) rotateY(-4deg) scale(1.065);
   }
 }
+
+.wf-editorial-booking #discover .wf-discovery-order {width:min(100%,24rem);gap:.35rem;margin-top:1rem}

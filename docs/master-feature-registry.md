@@ -439,3 +439,9 @@ Production webpack/TypeScript and web lint passed. Final targeted Chromium: 17 p
 Account's inline dependent archive review keeps choice labels intact and separates actions on narrow screens. The public waiting room fits unusually long token and counter identifiers to their card without truncating digits, changing normal ticket size or exposing any underlying label. Offline, empty and revoked displays continue clearing private/stale content. No booking changes, permission changes, queue transitions or schema changes were introduced.
 
 Final evidence: production webpack/TypeScript compiled and 15 targeted Chromium cases passed, including two using the real local API and disposable PostgreSQL. In those, archiving the dependent left the confirmed booking and redacted staff projection unchanged, while the public waiting room displayed only numbered tokens and counters, followed a held/moved call and cleared after revocation. No physical device or live service was used.
+
+### Public branch directions and staff proposal layout
+
+Profile directions and booking links remain readable with large text and long addresses. Staff proposal context wraps a long original service name without clipping or horizontal dialog overflow. These are layout fixes only: guest booking entry does not preselect a slot, and a proposal does not move the original booking unless the customer accepts.
+
+Final production webpack/TypeScript and 14 targeted Chromium checks passed, including two with the actual local API and disposable PostgreSQL. Both Calendar and staff recovery proposals preserved the original booking until explicit customer acceptance. Browser fixture coverage included the masthead and theme control before and after scrolling. No physical hardware, external map request, laptop sync or deployment was performed.

@@ -204,6 +204,7 @@ class AppointmentOffer(CreatedAt, Base):
         Index("uq_appointment_offer_waitlist_hold", "tenant_id", "waitlist_id", unique=True,
               postgresql_where=text("status = 'offered'")),
         Index("ix_appointment_offers_customer", "customer_id", "created_at", "id"),
+        Index("ix_appointment_offers_history", "tenant_id", "created_at", "id"),
         Index("ix_appointment_offers_service", "tenant_id", "service_id", "status"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)

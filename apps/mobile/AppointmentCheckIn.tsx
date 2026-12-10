@@ -7,6 +7,9 @@ import {validAppointmentQr} from "../../packages/schedule-client/appointment-qr"
 import type {AppointmentQrCredential,AppointmentQrMode} from "../../packages/schedule-client/appointment-qr";
 import {safeAppointmentTime} from "../../packages/schedule-client/appointment-history";
 
+const issueTimeoutMs=12_000;
+type PendingIssue={controller:AbortController;timer:ReturnType<typeof setTimeout>};
+
 export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,timezone}:{
   bookingId:string;base:string;token:string;onExpired:()=>void;mode:AppointmentQrMode;timezone:string;
 }){
@@ -15,20 +18,24 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,timezone
   const [credential,setCredential]=useState<AppointmentQrCredential|null>(null);
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
-  const pending=useRef<AbortController|null>(null);
+  const pending=useRef<PendingIssue|null>(null);
   const fresh=credential&&Date.parse(credential.expires_at)>Date.now()?credential:null;
   const qr=useMemo(()=>fresh?qrRuns(fresh.code):null,[fresh]);
   const cell=qr?Math.max(1,Math.floor(Math.min(246,width-76)/qr.size)):0;
   useEffect(()=>{
+    function stopPending(){
+      const issue=pending.current;
+      pending.current=null;
+      if(issue){clearTimeout(issue.timer);issue.controller.abort();}
+    }
     const sub=AppState.addEventListener("change",state=>{
       if(state==="active")return;
-      pending.current?.abort();
-      pending.current=null;
+      stopPending();
       setCredential(null);
       setNotice("");
       setBusy(false);
     });
-    return ()=>{sub.remove();pending.current?.abort();};
+    return ()=>{sub.remove();stopPending();};
   },[]);
   useEffect(()=>{
     if(!credential)return;
@@ -45,7 +52,14 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,timezone
   async function issue(){
     if(pending.current)return;
     const controller=new AbortController();
-    pending.current=controller;
+    const timer=setTimeout(()=>{
+      if(pending.current?.controller!==controller)return;
+      pending.current=null;
+      controller.abort();
+      setBusy(false);
+      setNotice("Could not confirm a check-in code. Try again or check in at reception.");
+    },issueTimeoutMs);
+    pending.current={controller,timer};
     setNotice("");
     setBusy(true);
     try{
@@ -59,7 +73,8 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,timezone
       if(error instanceof ApiFailure&&error.status===401)onExpired();
       setNotice(error instanceof Error?error.message:"Could not generate a check-in code.");
     }finally{
-      if(pending.current===controller){
+      clearTimeout(timer);
+      if(pending.current?.controller===controller){
         pending.current=null;
         if(!controller.signal.aborted)setBusy(false);
       }
@@ -74,8 +89,8 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,timezone
     {fresh&&qr&&<Text style={{color:colors.text}}>{mode==="appointment-day"
       ?`Show this one-time code at reception on your appointment day. It starts working ${safeAppointmentTime(fresh.valid_from,timezone)??"on that day"} (${timezone}). Getting another code replaces this one.`
       :"Show reception this one-time code. It expires in five minutes."}</Text>}
-    <Pressable accessibilityRole="button" accessibilityState={{disabled:busy}} disabled={busy}
-      onPress={()=>qr?setCredential(null):void issue()} style={[styles.button,{borderColor:colors.border,opacity:busy?.55:1}]}>
+    <Pressable accessibilityRole="button" accessibilityState={{disabled:busy,busy}} aria-busy={busy} aria-disabled={busy}
+      onPress={()=>{if(!busy){if(qr)setCredential(null);else void issue();}}} style={[styles.button,{borderColor:colors.border,opacity:busy?.55:1}]}>
       <Text style={{color:colors.text,fontWeight:"600"}}>{qr?"Hide check-in QR":busy?"Generating code…":mode==="appointment-day"?"Get QR for appointment day":"Show check-in QR"}</Text>
     </Pressable>
     {notice!==""&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{notice}</Text>}

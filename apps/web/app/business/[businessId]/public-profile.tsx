@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowLeft, CalendarDays, MapPin, Moon, Sun } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { apiBase, ApiFailure, formatTime, request } from "../../../lib/schedule-api";
 import type { Slot } from "../../../lib/schedule-api";
@@ -17,10 +17,10 @@ import styles from "./public-profile.module.css";
 
 import { OpeningHours, type OpeningInterval } from "../../book/opening-hours";
 
-type Profile={opening_hours?:OpeningInterval[];id:string;name:string;category:string;description:string;locality:string;timezone:string;rating:number|null;rating_count:number};
+import { publicBusinessResponse, type Profile } from "./public-business-response";
 type Result<T>={phase:"loading"|"missing"|"failed"|"expired"}|{phase:"ready";data:T;receivedAt:number};
 
-function usePublicData<T>(path:string,availability=false){
+function usePublicData<T>(path:string,availability=false,decode?:(payload:unknown)=>T){
   const [attempt,setAttempt]=useState(0);
   const [snapshot,setSnapshot]=useState<{path:string;attempt:number;result:Result<T>}|null>(null);
   const result:Result<T>=snapshot?.path===path&&snapshot.attempt===attempt?snapshot.result:{phase:"loading"};
@@ -30,8 +30,9 @@ function usePublicData<T>(path:string,availability=false){
     const {signal}=controller;
     let expiry:ReturnType<typeof setTimeout>|undefined;
     const timeout=setTimeout(()=>{if(!signal.aborted){setResult({phase:"failed"});controller.abort();}},12_000);
-    void request<T>(apiBase,path,{signal}).then(data=>{
+    void request<T>(apiBase,path,{signal}).then(payload=>{
       if(signal.aborted)return;
+      const data=decode?decode(payload):payload;
       const receivedAt=Date.now();
       setResult({phase:"ready",data,receivedAt});
       if(availability)expiry=setTimeout(()=>{if(!signal.aborted)setResult({phase:"expired"});},availabilityLifetime(data,receivedAt));
@@ -39,8 +40,21 @@ function usePublicData<T>(path:string,availability=false){
       if(!signal.aborted)setResult({phase:error instanceof ApiFailure&&error.status===404?"missing":"failed"});
     }).finally(()=>clearTimeout(timeout));
     return()=>{controller.abort();clearTimeout(timeout);clearTimeout(expiry);};
-  },[path,attempt,availability]);
+  },[path,attempt,availability,decode]);
   return {result,retry:()=>setAttempt(value=>value+1)};
+}
+
+function useBusinessProfile(businessId:string) {
+  const decode=useCallback((payload:unknown)=>publicBusinessResponse(payload,businessId),[businessId]);
+  return usePublicData(profilePaths(businessId).profile,false,decode);
+}
+
+function RetryProfile({retry}:{retry:()=>void}) {
+  return <button className={"sq-outline "+styles.profileRetry} type="button" onClick={event=>{
+    const button=event.currentTarget;
+    if(document.activeElement===button)button.closest("main")?.focus({preventScroll:true});
+    retry();
+  }}>Retry profile</button>;
 }
 
 function AppointmentTimes({slots,showBranch=false}:{slots:Slot[];showBranch?:boolean}){
@@ -105,8 +119,8 @@ function ProfileShell({children}:{children:ReactNode}){
 export function BusinessProfile({businessId}:{businessId:string}){
   const {session,checking,unavailable,logoutPending}=useSession();
   const paths=profilePaths(businessId);
-  const {result,retry}=usePublicData<Profile>(paths.profile);
-  const data=result.phase==="ready"&&result.data.id===businessId?result.data:null;
+  const {result,retry}=useBusinessProfile(businessId);
+  const data=result.phase==="ready"?result.data:null;
   return <ProfileShell>
       <Link className={styles.back} href="/book#discover"><ArrowLeft aria-hidden="true" size={17}/> Back to discovery</Link>
       {result.phase==="loading"&&<section className={"sq-panel "+styles.panel}>
@@ -115,9 +129,9 @@ export function BusinessProfile({businessId}:{businessId:string}){
       {result.phase==="missing"&&<section className={"sq-panel "+styles.panel}>
         <h1>Business not available</h1><p>This business could not be found or is no longer listed.</p>
       </section>}
-      {(result.phase==="failed"||result.phase==="ready"&&!data)&&<section className={"sq-panel "+styles.panel}>
+      {result.phase==="failed"&&<section className={"sq-panel "+styles.panel}>
         <h1>Business profile</h1><p role="alert" className="sq-error">Could not load this business right now.</p>
-        <button className="sq-outline" type="button" onClick={retry}>Retry profile</button>
+        <RetryProfile retry={retry}/>
       </section>}
       {data&&<>
         <section className={"sq-panel "+styles.hero}>
@@ -149,8 +163,8 @@ export function BusinessProfile({businessId}:{businessId:string}){
 
 export function ProfessionalProfile({businessId,professionalId}:{businessId:string;professionalId:string}){
   const paths=profilePaths(businessId);
-  const {result,retry}=usePublicData<Profile>(paths.profile);
-  const business=result.phase==="ready"&&result.data.id===businessId?result.data:null;
+  const {result,retry}=useBusinessProfile(businessId);
+  const business=result.phase==="ready"?result.data:null;
   return <ProfileShell>
     <Link className={styles.back} href={`/business/${businessId}`}><ArrowLeft aria-hidden="true" size={17}/> Back to business profile</Link>
     {result.phase==="loading"&&<section className={"sq-panel "+styles.panel}>
@@ -159,9 +173,9 @@ export function ProfessionalProfile({businessId,professionalId}:{businessId:stri
     {result.phase==="missing"&&<section className={"sq-panel "+styles.panel}>
       <h1>Business not available</h1>
     </section>}
-    {(result.phase==="failed"||result.phase==="ready"&&!business)&&<section className={"sq-panel "+styles.panel}>
+    {result.phase==="failed"&&<section className={"sq-panel "+styles.panel}>
       <h1>Professional profile</h1><p role="alert" className="sq-error">Could not load this business right now.</p>
-      <button className="sq-outline" type="button" onClick={retry}>Retry profile</button>
+      <RetryProfile retry={retry}/>
     </section>}
     {business&&<ProfessionalAvailability business={business} professionalId={professionalId} path={paths.appointments}/>}
   </ProfileShell>;
@@ -237,15 +251,15 @@ function BranchDirectory({businessId}:{businessId:string}){
 }
 
 export function BranchProfile({businessId,branchName}:{businessId:string;branchName:string}){
-  const {result,retry}=usePublicData<Profile>(profilePaths(businessId).profile);
-  const business=result.phase==="ready"&&result.data.id===businessId?result.data:null;
+  const {result,retry}=useBusinessProfile(businessId);
+  const business=result.phase==="ready"?result.data:null;
   return <ProfileShell>
     <Link className={styles.back} href={`/business/${businessId}`}><ArrowLeft aria-hidden="true" size={17}/> Back to business profile</Link>
     {result.phase==="loading"&&<section className={"sq-panel "+styles.panel}><h1>Branch profile</h1><p role="status">Loading business details.</p></section>}
     {result.phase==="missing"&&<section className={"sq-panel "+styles.panel}><h1>Business not available</h1></section>}
-    {(result.phase==="failed"||result.phase==="ready"&&!business)&&<section className={"sq-panel "+styles.panel}>
+    {result.phase==="failed"&&<section className={"sq-panel "+styles.panel}>
       <h1>Branch profile</h1><p role="alert" className="sq-error">Could not load this business right now.</p>
-      <button className="sq-outline" type="button" onClick={retry}>Retry profile</button>
+      <RetryProfile retry={retry}/>
     </section>}
     {business&&<PublicBranchDetails business={business} branchName={branchName}/>}
   </ProfileShell>;

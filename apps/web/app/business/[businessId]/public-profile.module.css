@@ -89,3 +89,5 @@
 .branchAddress dt { font-size: .82rem; font-weight: 650; color: var(--profile-metal, var(--sq-text)); }
 .branchAddress dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
 .branchAddress p { font-size: .85rem; }
+
+.profileRetry {min-height:44px}

@@ -1,7 +1,8 @@
 import {randomUUID} from 'node:crypto';
 import {expect,test} from '@playwright/test';
 
-const apiBase='http://127.0.0.1:8199/api/v1';
+const port=process.env.SMARTQUEUE_GROUP_TEST_API_PORT??'8199';
+const apiBase='http://127.0.0.1:'+port+'/api/v1';
 
 test('My Token cancels the entire reviewed group without cancelling a separate appointment',async({page,playwright})=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_GROUP_BOOKING!=='1','Requires the isolated loopback test API.');
@@ -40,7 +41,9 @@ test('My Token cancels the entire reviewed group without cancelling a separate a
       if(path==='/auth/verify-otp'&&reply.ok())customer=auth((await reply.json()).access_token);
       await route.fulfill({status:reply.status(),contentType:'application/json',body:await reply.body()});
     });
+    await page.setViewportSize({width:320,height:760});
     await page.goto('/');
+    await page.addStyleTag({content:"html{font-size:200%} button[role=button] > div{font-size:1rem!important}"});
     await page.getByRole('tab',{name:'Profile'}).click();
     await page.getByRole('button',{name:'Create account'}).click();
     await page.getByLabel('Email',{exact:true}).fill(email());
@@ -63,15 +66,22 @@ test('My Token cancels the entire reviewed group without cancelling a separate a
     const cancel=page.getByRole('button',{name:'Cancel entire group',exact:true});
     const keep=page.getByRole('button',{name:'Keep appointments',exact:true});
     const confirm=page.getByRole('button',{name:'Confirm group cancellation',exact:true});
-    await cancel.click();
-    await expect(page.getByText('Cancel all 2 appointments? This releases every time in the group.',{exact:true})).toBeVisible();
-    expect(writes).toEqual([]);
-    expect(await groupStatuses()).toEqual(['confirmed','confirmed']);
+    for(const width of [320,390]){
+      await page.setViewportSize({width,height:760});
+      await cancel.focus();
+      await page.keyboard.press('Enter');
+      await expect(keep).toBeFocused();
+      await expect(page.getByText('Cancel all 2 appointments? This releases every time in the group.',{exact:true})).toBeVisible();
+      await expect(confirm).toBeVisible();
+      expect(writes).toEqual([]);
+      expect(await groupStatuses()).toEqual(['confirmed','confirmed']);
 
-    await keep.click();
-    await expect(confirm).toHaveCount(0);
-    expect(writes).toEqual([]);
-    expect(await groupStatuses()).toEqual(['confirmed','confirmed']);
+      await page.keyboard.press('Enter');
+      await expect(cancel).toBeFocused();
+      await expect(confirm).toHaveCount(0);
+      expect(writes).toEqual([]);
+      expect(await groupStatuses()).toEqual(['confirmed','confirmed']);
+    }
 
     await cancel.click();
     await confirm.click();

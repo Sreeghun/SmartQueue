@@ -1,6 +1,6 @@
 import {useTheme} from "@react-navigation/native";
 import {useEffect,useRef,useState} from "react";
-import {Pressable,Text,View} from "react-native";
+import {Platform,Pressable,Text,View} from "react-native";
 import {ApiFailure,request} from "../../packages/schedule-client/index";
 import type {GroupBookingReceipt} from "../../packages/schedule-client/index";
 import {groupCancellationInput,groupCancellationPath} from "../../packages/schedule-client/group-cancellation";
@@ -15,7 +15,21 @@ export function GroupCancellation({group,base,token,onCancelled,onExpired}:{
   const [done,setDone]=useState(false);
   const [error,setError]=useState("");
   const running=useRef<AbortController|null>(null);
+  const nextFocus=useRef<{target:"keep"|"cancel";from:Element}|null>(null);
   useEffect(()=>()=>running.current?.abort(),[]);
+  function moveReview(open:boolean){
+    const from=Platform.OS==="web"?document.activeElement:null;
+    nextFocus.current=from?.getAttribute("role")==="button"||from?.tagName==="BUTTON"
+      ?{target:open?"keep":"cancel",from}:null;
+    if(open)setError("");
+    setConfirming(open);
+  }
+  function followFocus(target:"keep"|"cancel",node:View|null){
+    const next=nextFocus.current;
+    if(Platform.OS!=="web"||!node||next?.target!==target)return;
+    nextFocus.current=null;
+    if(document.activeElement===document.body||document.activeElement===next.from)node.focus();
+  }
   if(!groupCancellationInput(group,clock))return null;
 
   async function submit(){
@@ -38,7 +52,8 @@ export function GroupCancellation({group,base,token,onCancelled,onExpired}:{
     }
   }
 
-  const button=(text:string,action:()=>void)=><Pressable accessibilityRole="button" accessibilityState={{disabled:busy}}
+  const button=(text:string,action:()=>void,target?:"keep"|"cancel")=><Pressable
+    ref={target?node=>followFocus(target,node):undefined} accessibilityRole="button" accessibilityState={{disabled:busy}}
     disabled={busy} onPress={action} style={{minHeight:44,borderColor:colors.border,borderWidth:1,
       borderRadius:14,padding:12,opacity:busy?0.5:1}}>
     <Text style={{color:colors.text,fontWeight:"600"}}>{text}</Text>
@@ -47,9 +62,9 @@ export function GroupCancellation({group,base,token,onCancelled,onExpired}:{
   return <View style={{gap:8}}>
     {done?<Text accessibilityLiveRegion="polite" style={ink}>All appointments in this group were cancelled.</Text>
       :confirming?<><Text style={ink}>Cancel all {group.items.length} appointments? This releases every time in the group.</Text>
-        {button("Keep appointments",()=>setConfirming(false))}
+        {button("Keep appointments",()=>moveReview(false),"keep")}
         {button(busy?"Cancelling…":"Confirm group cancellation",()=>void submit())}
-      </>:button("Cancel entire group",()=>{setError("");setConfirming(true);})}
+      </>:button("Cancel entire group",()=>moveReview(true),"cancel")}
     {error!==""&&<Text accessibilityRole="alert" style={ink}>{error}</Text>}
   </View>;
 }

@@ -12,6 +12,35 @@ type Props = {session: Session; onExpired: () => void};
 const endpoint = "/appointment-waitlist";
 const pageSize = 25;
 const waitlistEntriesPath = endpoint + "?limit=" + pageSize;
+const unreadable = "Could not read the appointment waitlist. Try loading it again.";
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isLabel = (row: unknown): row is Record<string, unknown> =>
+  isRecord(row) && typeof row.service_id === "string" && Boolean(row.service_id) &&
+  typeof row.business === "string" && typeof row.service === "string";
+
+function optionsPage(value: unknown): {items: Option[]} {
+  if (!isRecord(value) || !Array.isArray(value.items)) throw new Error(unreadable);
+  return {items: value.items.map((row: unknown) => {
+    if (!isLabel(row) || typeof row.timezone !== "string" || !row.timezone) throw new Error(unreadable);
+    try { new Intl.DateTimeFormat("en-IN", {timeZone: row.timezone}); }
+    catch { throw new Error(unreadable); }
+    return row as Option;
+  })};
+}
+
+function entriesPage(value: unknown): EntryPage {
+  if (!isRecord(value) || !Array.isArray(value.items) ||
+      (value.next_after != null && typeof value.next_after !== "string")) throw new Error(unreadable);
+  return {items: value.items.map((row: unknown) => {
+    if (!isLabel(row) || typeof row.id !== "string" || !row.id ||
+        typeof row.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.day) ||
+        typeof row.status !== "string" || !["waiting", "cancelled", "expired", "fulfilled"].includes(row.status) ||
+        typeof row.version !== "number" || !Number.isSafeInteger(row.version) || row.version < 1) throw new Error(unreadable);
+    return row as Entry;
+  }), next_after: value.next_after as EntryPage["next_after"]};
+}
+
 const nextCursor = (page: EntryPage) => page.next_after && page.next_after === page.items.at(-1)?.id
   ? page.next_after : null;
 
@@ -56,11 +85,13 @@ function Waitlist({session, onExpired}: Props) {
     setLoaded(false);
     setError("");
     try {
-      const [choices, entries] = await Promise.all([
-        entriesOnly ? null : request<{items: Option[]}>(apiBase, endpoint + "/options?limit=" + pageSize, {signal: next.signal}),
-        request<EntryPage>(apiBase, waitlistEntriesPath, {sessionRef: session.session_id, signal: next.signal}),
+      const [choicesRaw, entriesRaw] = await Promise.all([
+        entriesOnly ? null : request<unknown>(apiBase, endpoint + "/options?limit=" + pageSize, {signal: next.signal}),
+        request<unknown>(apiBase, waitlistEntriesPath, {sessionRef: session.session_id, signal: next.signal}),
       ]);
       if (next.signal.aborted) return;
+      const choices = entriesOnly ? null : optionsPage(choicesRaw);
+      const entries = entriesPage(entriesRaw);
       if (choices) {
         setOptions(choices.items);
         setNextPage(choices.items.length === pageSize ? choices.items.at(-1)?.service_id : undefined);
@@ -120,9 +151,10 @@ function Waitlist({session, onExpired}: Props) {
     setLoadingOptions(true);
     setError("");
     try {
-      const result = await request<{items: Option[]}>(apiBase, endpoint + "/options?limit=" + pageSize +
+      const raw = await request<unknown>(apiBase, endpoint + "/options?limit=" + pageSize +
         "&after=" + encodeURIComponent(nextPage), {signal: next.signal});
       if (next.signal.aborted) return;
+      const result = optionsPage(raw);
       setOptions(previous => [...previous, ...result.items]);
       setNextPage(result.items.length === pageSize ? result.items.at(-1)?.service_id : undefined);
     } catch (cause) {
@@ -140,9 +172,10 @@ function Waitlist({session, onExpired}: Props) {
     setLoadingEntries(true);
     setError("");
     try {
-      const page = await request<EntryPage>(apiBase, waitlistEntriesPath + "&after=" + encodeURIComponent(olderCursor),
+      const raw = await request<unknown>(apiBase, waitlistEntriesPath + "&after=" + encodeURIComponent(olderCursor),
         {sessionRef: session.session_id, signal: next.signal});
       if (next.signal.aborted) return;
+      const page = entriesPage(raw);
       setItems(previous => {
         const ids = new Set(previous.map(entry => entry.id));
         return [...previous, ...page.items.filter(entry => {

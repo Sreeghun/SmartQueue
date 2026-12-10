@@ -17,6 +17,31 @@ const POLL_MS = 20_000;
 const statuses: Record<Status, string> = {
   offered: "Available to accept", accepted: "Accepted", declined: "Declined", revoked: "Withdrawn", expired: "Expired",
 };
+const unreadable = "Could not check appointment offers. Refresh offers to try again.";
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isDate = (value: unknown): boolean => typeof value === "string" && Number.isFinite(Date.parse(value));
+
+function parseOffers(value: unknown): Offer[] {
+  if (!isRecord(value) || !Array.isArray(value.items)) throw new Error(unreadable);
+  const ids = new Set<string>();
+  return value.items.map((row: unknown) => {
+    if (!isRecord(row) || typeof row.id !== "string" || !row.id || ids.has(row.id) ||
+        typeof row.slot_id !== "string" || typeof row.service_id !== "string" ||
+        typeof row.business !== "string" || typeof row.service !== "string" ||
+        (row.branch_name != null && typeof row.branch_name !== "string") ||
+        !isDate(row.starts_at) || !isDate(row.expires_at) ||
+        typeof row.status !== "string" || !Object.hasOwn(statuses, row.status) ||
+        typeof row.version !== "number" || !Number.isSafeInteger(row.version) || row.version < 1 ||
+        typeof row.timezone !== "string" || !row.timezone) throw new Error(unreadable);
+    // Invalid timezones throw while rendering a time; reject them before committing the read.
+    try { new Intl.DateTimeFormat("en-IN", {timeZone: row.timezone}); }
+    catch { throw new Error(unreadable); }
+    ids.add(row.id);
+    return row as Offer;
+  });
+}
+
 const signature = (offer: Offer) => offer.id + ":" + offer.version;
 const hasTime = (offer: Offer, now: number) => Date.parse(offer.expires_at) > now;
 
@@ -31,6 +56,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
   const [now, setNow] = useState(0);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [readUnavailable, setReadUnavailable] = useState(false);
   const operation = useRef<AbortController | null>(null);
   const retry = useRef<Attempt | null>(null);
   const background = useRef<AbortController | null>(null);
@@ -46,12 +72,22 @@ function Offers({session, onExpired, onAccepted}: Props) {
   }, [nearestExpiry]);
 
   const load = useCallback(async (signal: AbortSignal) => {
-    const response = await request<{items: Offer[]}>(apiBase, endpoint, {sessionRef: session.session_id, signal});
-    if (!signal.aborted) {
+    try {
+      const response = await request<unknown>(apiBase, endpoint, {sessionRef: session.session_id, signal});
+      if (signal.aborted) return;
+      const offers = parseOffers(response);
       setNow(Date.now());
-      setItems(response.items);
-      setReviewing(previous => response.items.some(item => item.status === "offered" &&
+      setItems(offers);
+      setReadUnavailable(false);
+      setReviewing(previous => offers.some(item => item.status === "offered" &&
         signature(item) === previous) ? previous : "");
+    } catch (cause) {
+      if (!signal.aborted) {
+        setItems(null);
+        setReviewing("");
+        setReadUnavailable(true);
+      }
+      throw cause;
     }
   }, [session.session_id]);
 
@@ -80,6 +116,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
           // The banner should not advertise a stale offer after a failed refresh.
           setItems(null);
           setReviewing("");
+          setReadUnavailable(true);
           if (cause instanceof ApiFailure && cause.status === 401) {stopped = true;expire();}
           else if (cause instanceof ApiFailure && cause.status === 429) {
             delay = Math.max(POLL_MS, (cause.retryAfter ?? 20)*1000);
@@ -140,7 +177,13 @@ function Offers({session, onExpired, onAccepted}: Props) {
   function reload() {
     return run(async signal => {
       setReviewing("");
-      await load(signal);
+      await refreshRead(signal);
+    });
+  }
+
+  async function refreshRead(signal: AbortSignal) {
+    await load(signal).catch(cause => {
+      if (!signal.aborted && cause instanceof ApiFailure && cause.status === 401) onExpired();
     });
   }
 
@@ -185,7 +228,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
       setItems(previous => previous?.map(item => item.id === offer.id ? {...item,status:"accepted"} : item) ?? null);
       setNotice("Appointment booked. Your booking reference is " + tokenLabel(booking.token_number) + ".");
       onAccepted(booking);
-      if (!signal.aborted) await load(signal);
+      if (!signal.aborted) await refreshRead(signal);
     });
   }
 
@@ -210,7 +253,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
         if (!signal.aborted) report(cause);
         return;
       }
-      await load(signal);
+      await refreshRead(signal);
     });
   }
 
@@ -234,6 +277,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
     </div>
     {notice && <p className="sq-positive" role="status">{notice}</p>}
     {error && <p className="sq-error" role="alert">{error}</p>}
+    {readUnavailable && !busy && <p className="sq-error" role="alert">{unreadable}</p>}
     {busy && <p role="status">Checking appointment offers.</p>}
     {uncertain && <p>
       The acceptance for {uncertain.offer.business} / {uncertain.offer.service} still needs verification.{" "}

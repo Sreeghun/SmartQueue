@@ -212,3 +212,8 @@ dialog.wf-booking-sheet[open] {
 .wf-editorial-hero-actions .sq-hero-link svg {
   flex: none;
 }
+
+/* Large headings and messages also need a fallback break for narrow text columns. */
+.wf-editorial-booking > .sq-main {
+  overflow-wrap: anywhere;
+}

@@ -11,6 +11,7 @@ export function AppointmentClosures({tenant,session,onChanged,onExpired}:{
 }){
   const [open,setOpen]=useState(false);
   const [reload,setReload]=useState(0);
+  const [settledReload,setSettledReload]=useState(0);
   const [snapshot,setSnapshot]=useState<ClosureList|null>(null);
   const [today,setToday]=useState("");
   const [day,setDay]=useState("");
@@ -19,6 +20,8 @@ export function AppointmentClosures({tenant,session,onChanged,onExpired}:{
   const [notice,setNotice]=useState("");
   const write=useRef<AbortController|null>(null);
   const sessionRef=session.session_id;
+  const refreshing=reload!==settledReload;
+  const loading=!snapshot&&!error;
   const expireRead=useEffectEvent(()=>onExpired());
   useEffect(()=>()=>write.current?.abort(),[]);
   useEffect(()=>{
@@ -26,16 +29,17 @@ export function AppointmentClosures({tenant,session,onChanged,onExpired}:{
     const ctrl=new AbortController();
     void request<ClosureList>(apiBase,endpoint,{tenant,sessionRef,signal:ctrl.signal}).then(data=>{
       if(ctrl.signal.aborted)return;
-      setSnapshot(data);setToday(localDate(new Date().toISOString(),data.timezone));setError("");
+      setSettledReload(reload);setSnapshot(data);setToday(localDate(new Date().toISOString(),data.timezone));setError("");
     }).catch(e=>{
       if(ctrl.signal.aborted)return;
+      setSettledReload(reload);setSnapshot(null);
       if(e instanceof ApiFailure&&e.status===401){expireRead();return;}
       setError(e instanceof Error?e.message:"Could not load appointment closures.");
     });
     return()=>ctrl.abort();
   },[open,reload,sessionRef,tenant,working]);
   async function change(target:string,closed:boolean){
-    if(!snapshot||write.current||!target)return;
+    if(!snapshot||refreshing||write.current||!target)return;
     const ctrl=new AbortController();
     write.current=ctrl;setWorking(true);setNotice("");setError("");
     try{
@@ -60,17 +64,19 @@ export function AppointmentClosures({tenant,session,onChanged,onExpired}:{
   return <details className="sq-panel wf-config-card" onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary>Appointment closures</summary>
     <p>Block new appointments on a holiday or closure day. Existing appointments stay booked. Walk-ins are not affected.</p>
-    {!snapshot&&(!error?<p role="status">Loading appointment closures.</p>:<button type="button" className="sq-outline" onClick={()=>{setError("");setReload(n=>n+1);}}>Retry</button>)}
+    <button type="button" className="sq-outline" aria-disabled={loading||working||refreshing}
+      onClick={()=>{if(!loading&&!working&&!refreshing)setReload(n=>n+1);}}>Refresh appointment closures</button>
+    {refreshing?<p role="status">Refreshing appointment closures.</p>:loading&&<p role="status">Loading appointment closures.</p>}
     {snapshot&&<>
       <form className="sq-form" onSubmit={e=>{e.preventDefault();void change(day,true);}}>
-        <label>Close appointment date ({snapshot.timezone})<input type="date" required min={today||undefined} value={day} onChange={e=>setDay(e.target.value)} disabled={working}/></label>
-        <button className="sq-primary" disabled={!day||working}>Close date for new appointments</button>
+        <label>Close appointment date ({snapshot.timezone})<input type="date" required min={today||undefined} value={day} onChange={e=>setDay(e.target.value)} disabled={working||refreshing}/></label>
+        <button className="sq-primary" disabled={!day||working||refreshing}>Close date for new appointments</button>
       </form>
       {snapshot.days.length===0?<p>No upcoming appointment closures.</p>:<ul>
-        {snapshot.days.map(closed=><li key={closed}><time dateTime={closed}>{closed}</time>{" "}<button type="button" className="sq-outline" disabled={working} aria-label={"Reopen "+closed} onClick={()=>void change(closed,false)}>Reopen</button></li>)}
+        {snapshot.days.map(closed=><li key={closed}><time dateTime={closed}>{closed}</time>{" "}<button type="button" className="sq-outline" disabled={working||refreshing} aria-label={"Reopen "+closed} onClick={()=>void change(closed,false)}>Reopen</button></li>)}
       </ul>}
     </>}
-    {error&&<p role="alert" className="sq-error">{error}</p>}
+    {error&&!refreshing&&<p role="alert" className="sq-error">{error}</p>}
     {notice&&<p role="status">{notice}</p>}
   </details>;
 }

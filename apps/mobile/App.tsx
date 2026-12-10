@@ -204,11 +204,15 @@ function Store({children}:{children:ReactNode}){
       if(revision===refreshSequence.current)setLoading(false);
     }
   },[expire]);
+  const invalidateRefresh=useCallback(()=>{
+    refreshSequence.current++;
+    refreshRequest.current?.abort();
+  },[]);
   useEffect(()=>{
     void refresh();
     const timer=setInterval(()=>void refresh(),20000);
-    return()=>{refreshSequence.current++;refreshRequest.current?.abort();clearInterval(timer);};
-  },[session,refresh]);
+    return()=>{invalidateRefresh();clearInterval(timer);};
+  },[session,refresh,invalidateRefresh]);
   const book=async(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId?:string)=>{const active=current.current;if(!active)throw new Error("Sign in before booking.");const b=await request<Booking>(base,"/schedule/bookings",{method:"POST",token:active.access_token,key,body:appointmentInput(slot.id,deadline,acceptRisk,dependentId)});if(active===current.current){setBookings(old=>[b,...old.filter(x=>x.id!==b.id)]);void refresh();}return b;};
   const cancel=async(b:Booking,token:string,signal:AbortSignal)=>{
     const active=current.current;

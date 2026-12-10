@@ -13,3 +13,33 @@
 .wf-kiosk-card button {min-height:3.4rem;margin-top:1.4rem;padding:.8rem 1.4rem;font-size:1.02em}
 .wf-kiosk-number {display:block;color:#eedbff;font-size:clamp(2rem,8vw,5.7rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .wf-kiosk-languages {display:flex;flex-wrap:wrap;justify-content:center;gap:.55rem;margin-top:1rem}.wf-kiosk-languages button {min-height:44px}.wf-kiosk-languages button[aria-pressed="true"] {border-color:#e5ceff;background:#46345f;color:white}
+
+/* Keep translated controls and the digital ticket inside the card at large text sizes. */
+.wf-kiosk {
+  padding-inline:min(clamp(1.4rem,6vw,5rem),8vw);
+}
+.wf-kiosk-card {
+  padding-inline:min(clamp(1.5rem,5vw,3.5rem),8vw);
+  overflow-wrap:anywhere;
+}
+.wf-kiosk-card button {
+  display:inline-block;
+  max-inline-size:100%;
+  min-inline-size:44px;
+  padding-inline:min(1.4rem,4vw);
+  line-height:1.35;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.wf-kiosk-card .wf-ticket-qr {
+  grid-template-columns:minmax(0,1fr);
+}
+.wf-kiosk-card .wf-ticket-qr-link {
+  display:inline-grid;
+  place-items:center;
+  min-block-size:44px;
+  min-inline-size:44px;
+  max-inline-size:100%;
+  padding:.3em .4em;
+  overflow-wrap:anywhere;
+}

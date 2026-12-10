@@ -22,3 +22,20 @@
 .wf-ticket-languages button {min-height:44px}
 .wf-ticket-languages button[aria-pressed="true"] {border-color:#e5ceff;background:#46345f;color:white}
 .wf-ticket-status .wf-ticket-retry {min-height:44px;margin:.65rem auto 0;border-color:#aa93c8;color:#fbf5ff}
+
+/* A larger text preference must not crowd the localized recovery action. */
+.wf-ticket-status {
+  padding-inline:min(clamp(1.25rem,6vw,4.75rem),8vw);
+}
+.wf-ticket-status-card {
+  padding-inline:min(clamp(1.25rem,5vw,2.75rem),8vw);
+  overflow-wrap:anywhere;
+}
+.wf-ticket-status .wf-ticket-retry {
+  display:inline-block;
+  max-inline-size:100%;
+  min-inline-size:44px;
+  line-height:1.35;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}

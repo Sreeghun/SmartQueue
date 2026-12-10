@@ -1,0 +1,43 @@
+.shell {
+  --admin-border: #665377;
+  --admin-gold: #efd29f;
+  --admin-muted: #d7cbdf;
+  min-block-size: 100dvh;
+  color: #fbf5ff;
+  overflow-wrap: anywhere;
+  background: radial-gradient(ellipse at 95% 0%, #342746, #130e1b 59%, #0f0c16);
+}
+.header,.main {
+  inline-size: min(100%, 1330px);
+  margin-inline: auto;
+  padding-inline: clamp(.8rem,4vw,3rem);
+}
+.header {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .3rem 1rem; padding-block: .65rem; border-block-end: 1px solid var(--admin-border);
+}
+.brand { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; letter-spacing: .09em; font-weight: 750; }
+.brand small,.kicker { color: var(--admin-gold); letter-spacing: .1em; }
+.header a,.panel a,.panel button { display: inline-flex; align-items: center; min-block-size: 44px; }
+.header a,.panel a { text-decoration: underline; text-underline-offset: .2em; }
+.main { display: grid; gap: 1rem; padding-block: clamp(.8rem,3vw,2.5rem); }
+.hero,.panel {
+  min-inline-size: 0; display: grid; gap: .6rem;
+  padding: clamp(.8rem,3vw,2rem);
+  border: 1px solid var(--admin-border); border-radius: 1.05rem;
+  background: #231a30;
+}
+.hero { background: linear-gradient(132deg,#362849,#1a1425); }
+.kicker { display: flex; align-items: center; gap: .45rem; text-transform: uppercase; font-size: .72rem; font-weight: 700; }
+.kicker svg { flex: none; }
+.hero h1,.panel h2 { font: 400 clamp(1.75rem,5vw,4rem)/1.04 Georgia,"Times New Roman",serif; letter-spacing: -.035em; }
+.panel h2 { font-size: clamp(1.2rem,2.6vw,1.65rem); }
+.hero p:not(.kicker),.panel p { color: var(--admin-muted); line-height: 1.5; }
+.panel p[role="alert"] { color: #ffd2c2; }
+.readHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem .8rem; min-inline-size: 0; }
+.panel button {
+  justify-self: start; max-inline-size: 100%; color: #fbf5ff; border: 1px solid var(--admin-border);
+  border-radius: .6rem; background: #30253d; padding: .45rem min(.8rem,4vw); white-space: normal;
+}
+.panel button[aria-disabled="true"] { color: var(--admin-muted); cursor: wait; opacity: .7; }
+.shell :focus-visible { outline: 2px solid var(--admin-gold); outline-offset: 3px; }

@@ -2,10 +2,11 @@ import {expect,test} from '@playwright/test';
 
 test('customer budget carries into availability and clears independently',async({page},info)=>{
   const start=new Date(Date.now()+3600000).toISOString();
+  const end=new Date(Date.parse(start)+30*60_000).toISOString();
   const slot={id:'priced-slot',tenant_id:'studio',business:'Sample Budget Studio',category:'salon',
     service:'Haircut',service_id:'haircut',professional:'Sample Stylist',specialty:'Styling',
-    timezone:'Asia/Kolkata',available:true,starts_at:start,ends_at:start,duration_min:30,
-    allocation:'appointment',price_minor:37550,price_currency:'INR'};
+    timezone:'Asia/Kolkata',available:true,published:true,starts_at:start,ends_at:end,duration_min:30,buffer_min:0,
+    estimated_start:start,estimated_finish:end,upper_finish:end,allocation:'appointment',price_minor:37550,price_currency:'INR'};
   const budgets=[];
   let writes=0;
   await page.route('**/api/v1/**',route=>{

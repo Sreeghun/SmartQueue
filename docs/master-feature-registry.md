@@ -357,3 +357,6 @@ Private group history uses one disclosure; unchanged polling does not close a re
 
 ### Single-appointment history and waitlist development acceptance
 Appointment history validates new data before enabling actions. The existing Refresh is read-only and stays keyboard accessible; last-known cards are view-only during failed verification and cannot reappear from a superseded account read. The opt-in development worker now has an actual PostgreSQL lifespan regression covering expiration, FIFO reoffer without automatic booking, and one-shot behavior across restart. Production operation and real delivery are not enabled by this test.
+
+### Mobile booking recovery and date-scoped staff Calendar
+My Token retries just private appointments, keeps verified cards read-only after failure and prevents an earlier account from restoring rows after sign-out. Staff Calendar retries the date in place with the same view/filter and does not change appointments. A real disposable-database test confirmed a staff proposal leaves the original booking untouched until customer acceptance. Device and production sign-off remain open.

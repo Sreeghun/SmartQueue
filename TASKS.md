@@ -555,3 +555,6 @@ My bookings keeps one compact group disclosure and validates the receipt before 
 
 ## Phase 1: Individual appointment recovery and waitlist lapse
 My bookings keeps its single Refresh control. When appointment history cannot be verified, last-known cards are read-only; the retry does not reload discovery and an older response cannot override it. An opt-in development-worker regression verifies expiry handoff to the next eligible customer without automatic booking, and no chained offer after restart. Nine distinct Chromium cases, 53 web units, and 30 PostgreSQL tests passed.
+
+## Phase 1: Mobile My Token and Calendar recovery
+My Token keeps one appointment-only Refresh action, last-known cards read-only after failure, and old private responses isolated on account switch. Staff Calendar retries the selected date without losing its view or capacity filter. Twelve production Chromium and Expo-browser checks, 137 web/mobile units, both builds, lint and types passed. No physical device was used.

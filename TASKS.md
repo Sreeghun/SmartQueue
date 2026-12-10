@@ -497,3 +497,6 @@ Business Workspace can list two separate same-day ranges, and public web profile
 
 ### Overnight public opening hours
 An owner or manager can publish business or branch hours that close the next day. Web and mobile label this explicitly, and the server excludes overlapping ranges even at the weekly boundary. Opening hours remain independent of actual slots. Six focused PostgreSQL cases, two production-web Chromium journeys and one real Expo web Chromium journey passed. Web build, Expo web export, mobile lint/types and 73 mobile units passed; no physical-device or production acceptance.
+
+### Keyboard-accessible missed-ticket review
+Queue Command now reviews the exact missed-ticket number before closure. The Keep button gets initial focus, Keep or Escape returns focus without writing, and explicit confirmation sends the reviewed version. The real receptionist test verified that only the selected missed token closed, the same private QR reported cancellation, the other waiting token and confirmed appointment were unchanged, and the existing rejoin journey passed. Web build and 48 web units passed. No backend policy, release or physical-device change.

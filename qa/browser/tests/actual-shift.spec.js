@@ -12,7 +12,7 @@ const closeScenario=process.env.SMARTQUEUE_CLOSE_MISSED==='1';
 test.use({trace:'off', screenshot:'off', video:'off'});
 test(ticketScenario?'real ticket preview: shows an existing walk-in ticket without printing':
   closeScenario?'real API shift: receptionist closes a missed ticket and its public QR updates':
-  'real API shift: browser marks a missed call and rejoins the original token', async ({ page, playwright, browser }) => {
+  'real API shift: browser marks a missed call and rejoins the original token', async ({ page, playwright, browser }, testInfo) => {
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT !== '1', 'Requires the isolated loopback test API.');
   const visibleDemo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
   test.setTimeout(visibleDemo?120000:60000);
@@ -175,6 +175,9 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
       await opener.click();
       await expect(confirm).toBeVisible();
       await expect(keep).toBeFocused();
+      if(process.env.SMARTQUEUE_CAPTURE_MISSED_REVIEW==="1"){
+        await confirm.screenshot({path:testInfo.outputPath("missed-ticket-review.png"),animations:"disabled"});
+      }
       await keep.click();
       await expect(confirm).toBeHidden();
       await expect(opener).toBeFocused();

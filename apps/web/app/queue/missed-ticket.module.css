@@ -1,0 +1,47 @@
+.dialog {
+  width: min(28rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  overflow: auto;
+  border: 1px solid var(--sq-line);
+  border-radius: 1.25rem;
+  padding: clamp(1rem, 4vw, 1.75rem);
+  background: var(--sq-surface);
+  color: var(--sq-text);
+  box-shadow: 0 1.5rem 4rem #0005;
+}
+
+.dialog[open] {
+  display: grid;
+  gap: .85rem;
+}
+
+.dialog::backdrop {
+  background: #120c21a8;
+}
+
+.dialog h2 {
+  font: 400 clamp(1.4rem, 5vw, 1.9rem)/1.16 Georgia, serif;
+  overflow-wrap: anywhere;
+}
+
+.dialog h2 span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.dialog p {
+  color: var(--sq-muted);
+}
+
+.dialog .eyebrow {
+  font-size: .72rem;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+
+.dialog button:focus-visible {
+  outline: 2px solid var(--sq-accent);
+  outline-offset: 3px;
+}

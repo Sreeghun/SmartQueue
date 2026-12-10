@@ -37,6 +37,8 @@ export function DisruptionTracker({tenant,session,timezone,canManage,professiona
   const [resourceId,setResourceId] = useState("");
   const [resourceReload,setResourceReload] = useState(0);
   const [resourceError,setResourceError] = useState("");
+  const [resourceRetrying,setResourceRetrying] = useState(false);
+  const retryControl=useRef<HTMLButtonElement>(null);
   const equipmentControl=useRef<HTMLSelectElement>(null);
   const retryFocus=useRef(false);
   const exactResources=resources?.branch===branch&&resources.revision===resourceReload?resources.items:null;
@@ -86,22 +88,26 @@ export function DisruptionTracker({tenant,session,timezone,canManage,professiona
     if(!open||!canManage||cause!=="equipment_failure"||!branch)return;
     const ctrl = new AbortController();
     void activeLocations("/resources?limit=100&branch_id="+encodeURIComponent(branch),sessionRef,tenant,ctrl.signal)
-      .then(items=>{if(!ctrl.signal.aborted)setResources({branch,revision:resourceReload,items});})
+      .then(items=>{
+        if(ctrl.signal.aborted)return;
+        retryFocus.current=!!retryControl.current&&retryControl.current===document.activeElement;
+        setResources({branch,revision:resourceReload,items});setResourceError("");setResourceRetrying(false);
+      })
       .catch(e=>{
         if(ctrl.signal.aborted)return;
         if(e instanceof ApiFailure&&e.status===401)expire();
-        else setResourceError("Equipment could not be loaded for this branch.");
+        else {setResourceError("Equipment could not be loaded for this branch.");setResourceRetrying(false);}
       });
     return ()=>ctrl.abort();
   },[open,canManage,cause,branch,tenant,sessionRef,resourceReload]);
   useEffect(()=>{
     if(!resources||!retryFocus.current)return;
     retryFocus.current=false;
-    if(document.activeElement===document.body)equipmentControl.current?.focus();
+    if(document.activeElement===document.body||document.activeElement===retryControl.current)equipmentControl.current?.focus();
   },[resources]);
 
   function clearEquipment(){
-    setResources(null);setResourceId("");setResourceError("");setResourceReload(n=>n+1);
+    setResources(null);setResourceId("");setResourceError("");setResourceRetrying(false);setResourceReload(n=>n+1);
   }
 
   function refresh(){
@@ -213,12 +219,14 @@ export function DisruptionTracker({tenant,session,timezone,canManage,professiona
                 <option value="">Choose equipment</option>
                 {exactResources?.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
               </select></label>
-              {branch&&resourceError?<><p role="alert" className="sq-error">{resourceError}</p>
-                <button type="button" className="sq-outline" onClick={event=>{
-                  retryFocus.current=document.activeElement===event.currentTarget;
-                  clearEquipment();
-                }}>Retry equipment</button></>:branch&&!exactResources
-                ?<p role="status">Loading equipment for this branch.</p>:null}
+              {branch&&resourceError?<>
+                {resourceRetrying?<p role="status">Checking equipment for this branch.</p>
+                  :<p role="alert" className="sq-error">{resourceError}</p>}
+                <button type="button" ref={retryControl} className="sq-outline" aria-disabled={resourceRetrying} onClick={()=>{
+                  if(resourceRetrying)return;
+                  setResourceRetrying(true);setResourceReload(n=>n+1);
+                }}>Retry equipment</button>
+              </>:branch&&!exactResources?<p role="status">Loading equipment for this branch.</p>:null}
             </div>}
             <label>Disruption start<input name="start" type="datetime-local" required/></label>
             <label>Disruption end<input name="end" type="datetime-local" required/></label>

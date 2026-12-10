@@ -6,7 +6,7 @@ for(const width of [320,390,768,1280]){
     await page.emulateMedia({reducedMotion:"reduce"});
     const tenant="synthetic-studio";
     const writes=[];
-    let outage=false, eastReads=0, releaseEast;
+    let outage=false, eastReads=0, releaseEast, heldResource=null, resourceReads=0;
     const eastResponse=new Promise(resolve=>{releaseEast=resolve;});
     await page.route("**/api/v1/**",async route=>{
       const req=route.request(),url=new URL(req.url()),path=url.pathname.replace("/api/v1","");
@@ -28,6 +28,8 @@ for(const width of [320,390,768,1280]){
           return route.fulfill({json:{items:[{id:"east-only",name:"East-only equipment",active:true}],next_cursor:null}});
         }
         expect(url.searchParams.get("branch_id")).toBe("branch-west");
+        resourceReads++;
+        if(heldResource)await heldResource;
         return outage?route.fulfill({status:503,json:{}}):route.fulfill({json:{
           items:[{id:"scanner",name:"Sample diagnostic scanner",active:true}],next_cursor:null,
         }});
@@ -63,12 +65,43 @@ for(const width of [320,390,768,1280]){
     const retry=panel.getByRole("button",{name:"Retry equipment"});
     await retry.scrollIntoViewIfNeeded();
     await page.screenshot({path:info.outputPath("disruption-inventory-"+width+".png"),animations:"disabled"});
+    if(width===320||width===390){
+      for(let round=0;round<2;round++){
+        let release;
+        heldResource=new Promise(resolve=>{release=resolve;});
+        const expected=resourceReads+1;
+        await retry.focus();
+        await page.keyboard.press("Enter");
+        await expect.poll(()=>resourceReads).toBe(expected);
+        await expect(retry).toBeFocused();
+        await expect(retry).toBeDisabled();
+        await page.keyboard.press("Enter");
+        expect(resourceReads).toBe(expected);
+        release();
+        heldResource=null;
+        await expect(panel.getByRole("alert")).toContainText("Equipment could not be loaded");
+        await expect(retry).toBeFocused();
+        await expect(retry).toBeEnabled();
+        await expect(equipment).toBeDisabled();
+      }
+    }
     outage=false;
     await retry.focus();
-    await page.keyboard.press("Enter");
+    if(width===390){
+      let release;
+      heldResource=new Promise(resolve=>{release=resolve;});
+      const expected=resourceReads+1;
+      await page.keyboard.press("Enter");
+      await expect.poll(()=>resourceReads).toBe(expected);
+      await start.focus();
+      release();
+      heldResource=null;
+      await expect(start).toBeFocused();
+    }else await page.keyboard.press("Enter");
     await expect(equipment).toBeEnabled();
     await expect(equipment).toHaveValue("");
-    await expect(equipment).toBeFocused();
+    if(width===390)await expect(start).toBeFocused();
+    else await expect(equipment).toBeFocused();
     await expect(submit).toBeDisabled();
     await equipment.selectOption("scanner");
     await expect(submit).toBeEnabled();

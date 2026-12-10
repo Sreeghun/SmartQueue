@@ -70,7 +70,7 @@ class WebSessionResponse(ApiSchema):
 class SessionSummary(ApiSchema):
     session_id: UUID
     created_at: datetime
-    expires_at: datetime
+    expires_at: UtcTimestamp
     current: bool
 
 

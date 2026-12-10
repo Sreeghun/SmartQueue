@@ -251,3 +251,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - The kiosk's English/Telugu/Hindi selection now carries into its walk-in status QR and link. The status view translates all six queue states and recovery messages. Locale selection is presentation-only; it does not issue a ticket, change queue priority, or attach staff credentials.
 
 - Waitlist staff receipts distinguish the original offer outcome from the single automatic replacement's confirmed state, with no customer identity or new action. The local worker's opt-in and transactional consent protections are unchanged. Production operation and outbound notifications are not enabled.
+
+- Mobile My Token now shows the exact service, appointment reference, business-local time and dependent, when present, before individual cancellation. Keep appointment does not write. Stale or uncertain responses require refreshed history; the existing version-checked API changes only the confirmed visit, not its other group members.

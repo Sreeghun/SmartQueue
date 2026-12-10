@@ -24,6 +24,8 @@ test('Expo web checks out a real group, reopens its private receipt and manages 
     const owner = await register();
     const customerEmail = 'mobile-group+' + randomUUID() + '@example.com';
     let customerHeaders;
+    const cancellationWrites = [];
+    let refuseNextCancellation = true;
     const suffix = randomUUID().slice(0, 8);
     function create(path, data, headers = owner.headers) {
       return call(path, 'POST', data, { ...headers, 'Idempotency-Key': randomUUID() }, 201);
@@ -54,6 +56,13 @@ test('Expo web checks out a real group, reopens its private receipt and manages 
       const headers = {};
       for (const key of ['content-type', 'authorization', 'idempotency-key']) {
         if (incoming[key]) headers[key] = incoming[key];
+      }
+      if (req.method() === 'PATCH' && url.pathname.includes('/schedule/bookings/')) {
+        cancellationWrites.push({ path: url.pathname, data: req.postDataJSON() });
+        if (refuseNextCancellation) {
+          refuseNextCancellation = false;
+          return route.fulfill({ status: 409, json: { code: 'STALE', message: 'Simulated stale review' } });
+        }
       }
       const response = await api.fetch(loopbackApi + url.pathname.slice('/api/v1'.length) + url.search, {
         method: req.method(), headers, data: req.postDataBuffer() ?? undefined, maxRedirects: 0,
@@ -118,8 +127,33 @@ test('Expo web checks out a real group, reopens its private receipt and manages 
     expect(moved.items[1].dependent).toEqual(dependent);
 
     const firstAppointment = page.getByText('Mobile Intake', { exact: true }).locator('..');
-    await firstAppointment.getByRole('button', { name: 'Cancel booking' }).click();
-    await firstAppointment.getByRole('button', { name: 'Confirm cancellation' }).click();
+    const cancelButton = firstAppointment.getByRole('button', { name: 'Cancel booking' });
+    const confirmCancel = firstAppointment.getByRole('button', { name: 'Confirm cancellation' });
+    await cancelButton.click();
+    await expect(firstAppointment.getByText('Cancel this visit?', { exact: true })).toBeVisible();
+    await expect(firstAppointment.getByText('Mobile Intake · ' + token, { exact: true })).toBeVisible();
+    await expect(firstAppointment.getByText(/Other appointments in a group are unchanged/)).toBeVisible();
+    expect(cancellationWrites).toEqual([]);
+    await firstAppointment.getByRole('button', { name: 'Keep appointment' }).click();
+    await expect(confirmCancel).toHaveCount(0);
+    expect(cancellationWrites).toEqual([]);
+    await cancelButton.click();
+    await confirmCancel.click();
+    await expect(page.getByText(/This appointment changed. Refresh your appointments/)).toBeVisible();
+    await expect(cancelButton).toBeDisabled();
+    expect((await call('/schedule/booking-groups/' + receipt.id, 'GET', undefined, customerHeaders)).items
+      .map(item => item.status)).toEqual(['confirmed', 'confirmed']);
+    await page.getByRole('button', { name: 'Refresh appointments', exact: true }).click();
+    await expect(cancelButton).toBeEnabled();
+    await cancelButton.click();
+    await confirmCancel.scrollIntoViewIfNeeded();
+    await page.screenshot({path:testInfo.outputPath('mobile-cancellation-review.png'),animations:'disabled'});
+    await confirmCancel.click();
+    await expect(page.getByText('Appointment ' + token + ' cancelled.')).toBeVisible();
+    expect(cancellationWrites).toEqual(Array.from({length:2},()=>({
+      path:'/api/v1/schedule/bookings/' + moved.items[0].id,
+      data:{action:'cancel',expected_version:moved.items[0].version},
+    })));
     await page.getByRole('button', { name: /^Show past appointments/ }).click();
     await expect(firstAppointment.getByText('CANCELLED', { exact: true })).toBeVisible();
     const reopen = page.getByRole('button', { name: 'View receipt for ' + tenant.name + ' · ' + token });
@@ -128,6 +162,7 @@ test('Expo web checks out a real group, reopens its private receipt and manages 
     const cancelled = await call('/schedule/booking-groups/' + receipt.id, 'GET', undefined, customerHeaders);
     expect(cancelled.items.map(item => item.status)).toEqual(['cancelled', 'confirmed']);
   } finally {
+    await page.unrouteAll({ behavior: 'wait' });
     await api.dispose();
   }
 });

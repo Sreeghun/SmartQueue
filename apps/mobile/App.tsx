@@ -50,7 +50,7 @@ const nativeVault=sessionVault(nativeSessionStorage,base);
 const paletteDark=dark; const paletteLight=light;
 const errorText=(e:unknown)=>e instanceof Error?e.message:"Service is unavailable.";
 const uniqueKey=()=>`${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
-type State={session:Session|null;setSession:(s:Session)=>void;signOut:()=>void;restoreState:"checking"|"retry"|"idle";restoreSession:()=>void;sessionNotice:string;slots:Slot[];bookings:Booking[];historyReady:boolean;historyFailed:boolean;refresh:()=>Promise<void>;loading:boolean;error:string;setError:(s:string)=>void;reduced:boolean;book:(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId?:string)=>Promise<Booking>;cancel:(b:Booking)=>Promise<void>;moved:(id:string,next:Booking,token:string)=>void;expire:(token:string)=>void};
+type State={session:Session|null;setSession:(s:Session)=>void;signOut:()=>void;restoreState:"checking"|"retry"|"idle";restoreSession:()=>void;sessionNotice:string;slots:Slot[];bookings:Booking[];historyReady:boolean;historyFailed:boolean;refresh:()=>Promise<void>;loading:boolean;error:string;setError:(s:string)=>void;reduced:boolean;book:(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId?:string)=>Promise<Booking>;cancel:(b:Booking,token:string,signal:AbortSignal)=>Promise<void>;moved:(id:string,next:Booking,token:string)=>void;expire:(token:string)=>void};
 const Context=createContext<State|null>(null);
 function useApp(){const v=useContext(Context);if(!v)throw new Error("Missing app state");return v;}
 function Store({children}:{children:ReactNode}){
@@ -183,7 +183,19 @@ function Store({children}:{children:ReactNode}){
   },[expire]);
   useEffect(()=>{void refresh();const t=setInterval(()=>void refresh(),20000);return()=>clearInterval(t);},[session,refresh]);
   const book=async(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId?:string)=>{const active=current.current;if(!active)throw new Error("Sign in before booking.");const b=await request<Booking>(base,"/schedule/bookings",{method:"POST",token:active.access_token,key,body:appointmentInput(slot.id,deadline,acceptRisk,dependentId)});if(active===current.current){setBookings(old=>[b,...old.filter(x=>x.id!==b.id)]);void refresh();}return b;};
-  const cancel=async(b:Booking)=>{const active=current.current;if(!active)return;await request(base,`/schedule/bookings/${b.id}`,{method:"PATCH",token:active.access_token,body:{action:"cancel",expected_version:b.version}});await refresh();};
+  const cancel=async(b:Booking,token:string,signal:AbortSignal)=>{
+    const active=current.current;
+    if(!active||active.access_token!==token)throw new ApiFailure(401,"SESSION_CHANGED","Sign in again to manage this visit.");
+    const next=await request<Booking>(base,`/schedule/bookings/${encodeURIComponent(b.id)}`,
+      {method:"PATCH",token,signal,body:{action:"cancel",expected_version:b.version}});
+    if(signal.aborted||active!==current.current)return;
+    if(next?.id!==b.id||next.status!=="cancelled"||!Number.isSafeInteger(next.version)||next.version<=b.version)
+      throw new Error("Cancellation could not be verified.");
+    // Invalidate any already-running history refresh before applying the confirmed result.
+    refreshSequence.current++;
+    setBookings(rows=>rows.map(row=>row.id===b.id&&row.version<next.version?next:row));
+    void refresh();
+  };
   const moved=(id:string,next:Booking,token:string)=>{if(current.current?.access_token!==token)return;setBookings(old=>[next,...old.filter(item=>item.id!==id&&item.id!==next.id)]);void refresh();};
   return <Context.Provider value={{session,setSession,signOut,restoreState,restoreSession,sessionNotice,slots,bookings,historyReady:!!history&&history.session===session&&history.ready,historyFailed:!!history&&history.session===session&&history.failed,refresh,loading,error,setError,reduced,book,cancel,moved,expire}}>{children}</Context.Provider>;
 }
@@ -417,8 +429,11 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   {message&&<Copy muted>{message}</Copy>}</ScrollView></SafeAreaView></View></Modal></Screen>;
 }
 function MyToken(){const {session}=useApp();return <MyTokenContent key={session?.access_token??"signed-out"}/>;}
-function MyTokenContent(){const a=useApp();const focused=useIsFocused(); const token=a.session?.access_token;const [confirm,setConfirm]=useState<string|null>(null);
+function MyTokenContent(){const a=useApp();const focused=useIsFocused(); const token=a.session?.access_token;const [confirm,setConfirm]=useState<{id:string;version:number}|null>(null);
   const [cancelling,setCancelling]=useState(false);
+  const [cancelIssue,setCancelIssue]=useState<{text:string;at:Booking[]}|null>(null);
+  const cancelRequest=useRef<AbortController|null>(null);
+  useEffect(()=>()=>{const request=cancelRequest.current;cancelRequest.current=null;request?.abort();},[]);
   const {expire}=a;
   const expireGroupSession=useCallback(()=>{if(token)expire(token);},[expire,token]);
   const [change,setChange]=useState<{booking:Booking;token:string}|null>(null);
@@ -426,6 +441,37 @@ function MyTokenContent(){const a=useApp();const focused=useIsFocused(); const t
   const [asOf,setAsOf]=useState(Date.now);
   useEffect(()=>{const timer=setInterval(()=>setAsOf(Date.now()),20000);return()=>clearInterval(timer);},[]);
   const actionsReady=a.historyReady&&!a.historyFailed;
+  const cancelReady=actionsReady&&(!cancelIssue||cancelIssue.at!==a.bookings);
+  const activeCancel=focused&&actionsReady&&confirm&&a.bookings.some(row=>row.id===confirm.id
+    &&row.version===confirm.version&&["confirmed","checked_in"].includes(row.status))?confirm:null;
+  useEffect(()=>{if(confirm&&!activeCancel)setConfirm(null);},[confirm,activeCancel]);
+  async function confirmCancel(booking:Booking){
+    if(!token||!cancelReady||cancelRequest.current||activeCancel?.id!==booking.id||activeCancel.version!==booking.version)return;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),12000);
+    cancelRequest.current=controller;
+    setCancelling(true);
+    setCancelIssue(null);
+    setNotice(null);
+    try{
+      await a.cancel(booking,token,controller.signal);
+      if(controller.signal.aborted)throw new Error("Cancellation timed out.");
+      if(cancelRequest.current===controller){
+        setConfirm(null);
+        setNotice({token,text:`Appointment ${tokenLabel(booking.token_number)} cancelled.`});
+      }
+    }catch(cause){
+      if(cancelRequest.current!==controller)return;
+      if(cause instanceof ApiFailure&&cause.status===401){a.expire(token);return;}
+      setConfirm(null);
+      setCancelIssue({at:a.bookings,text:cause instanceof ApiFailure&&cause.status===409
+        ?"This appointment changed. Refresh your appointments and review its current status."
+        :"Could not verify the cancellation. Refresh your appointments before trying again."});
+    }finally{
+      clearTimeout(timer);
+      if(cancelRequest.current===controller){cancelRequest.current=null;setCancelling(false);}
+    }
+  }
   const reviewedBooking=change&&actionsReady?a.bookings.find(b=>b.id===change.booking.id&&b.version===change.booking.version&&canReschedule(b,asOf)):undefined;
   const activeChange=change&&reviewedBooking&&change.token===token?change:null;
   useEffect(()=>{if(change&&!activeChange)setChange(null);},[change,activeChange]);
@@ -436,8 +482,17 @@ function MyTokenContent(){const a=useApp();const focused=useIsFocused(); const t
   {base&&a.session&&<RescheduleProposals key={"reschedule-proposals:"+a.session.access_token} base={base} token={a.session.access_token} bookings={a.bookings} onExpired={()=>a.expire(a.session?.access_token??"")} onChanged={(id,next)=>a.moved(id,next,a.session?.access_token??"")}/>}
   {activeChange&&<RescheduleBooking key={activeChange.booking.id} booking={activeChange.booking} base={base}
     token={activeChange.token} reduced={a.reduced} onClose={()=>setChange(null)} onExpired={()=>a.expire(activeChange.token)}
-    onChanged={next=>{a.moved(activeChange.booking.id,next,activeChange.token);setNotice({token:activeChange.token,text:"Appointment changed. Your new reference is "+tokenLabel(next.token_number)+"."});setChange(null);}}/>}{!a.session?<SignIn/>:<AppointmentHistory bookings={a.bookings} now={asOf} ready={a.historyReady} failed={a.historyFailed} loading={a.loading} onRefresh={()=>void a.refresh()} renderBooking={b=>{const qrMode=appointmentQrMode(b,asOf);return <Panel key={b.id}><View style={styles.tokenHeader}><Copy muted size={12}>{appointmentStatus(b.status).toUpperCase()}</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(b.token_number)}</Text></View></View><Copy size={23} weight="700">{b.slot.service}</Copy>{b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}<Copy>{b.slot.business} · {b.slot.professional}</Copy>{b.slot.branch_name&&<Copy>{b.slot.branch_name}</Copy>}<Copy>Original appointment {safeAppointmentTime(b.slot.starts_at,b.slot.timezone)??"Time unavailable"} · {b.slot.timezone}</Copy>{b.ahead!=null&&<Copy weight="600">{b.ahead} earlier active reservations</Copy>}{finishLabel(b)!==""&&<Copy>{finishLabel(b)}</Copy>}{deadlineLabel(b)&&<Copy muted>Finish by {safeAppointmentTime(b.deadline,b.slot.timezone)??"Time unavailable"} · {deadlineLabel(b)}</Copy>}{base&&focused&&token&&actionsReady&&qrMode&&<AppointmentCheckIn key={token+":"+b.id+":"+b.version+":"+qrMode} bookingId={b.id} token={token} base={base} mode={qrMode} timezone={b.slot.timezone} onExpired={()=>a.expire(token)}/>}{base&&a.session&&actionsReady&&canReschedule(b,asOf)&&<Button secondary onPress={()=>{const token=a.session?.access_token;if(token&&canReschedule(b,Date.now()))setChange({booking:b,token});}}>Change appointment time</Button>}
-  {actionsReady&&["confirmed","checked_in"].includes(b.status)&&<><Button secondary disabled={cancelling} onPress={()=>{const revision=b.id+":"+b.version;if(confirm!==revision){setConfirm(revision);return;}setCancelling(true);void a.cancel(b).then(()=>setConfirm(null)).catch(e=>a.setError(errorText(e))).finally(()=>setCancelling(false));}}>{confirm===b.id+":"+b.version?"Confirm cancellation":"Cancel booking"}</Button>{confirm===b.id+":"+b.version&&<Button secondary disabled={cancelling} onPress={()=>setConfirm(null)}>Keep appointment</Button>}</>}</Panel>;}}/>}</Screen>}
+    onChanged={next=>{a.moved(activeChange.booking.id,next,activeChange.token);setNotice({token:activeChange.token,text:"Appointment changed. Your new reference is "+tokenLabel(next.token_number)+"."});setChange(null);}}/>}{!a.session?<SignIn/>:<>{cancelIssue&&<Panel><Text accessibilityRole="alert"><Copy>{cancelIssue.text}</Copy></Text></Panel>}<AppointmentHistory bookings={a.bookings} now={asOf} ready={a.historyReady} failed={a.historyFailed} loading={a.loading} onRefresh={()=>void a.refresh()} renderBooking={b=>{const qrMode=appointmentQrMode(b,asOf);return <Panel key={b.id}><View style={styles.tokenHeader}><Copy muted size={12}>{appointmentStatus(b.status).toUpperCase()}</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(b.token_number)}</Text></View></View><Copy size={23} weight="700">{b.slot.service}</Copy>{b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}<Copy>{b.slot.business} · {b.slot.professional}</Copy>{b.slot.branch_name&&<Copy>{b.slot.branch_name}</Copy>}<Copy>Original appointment {safeAppointmentTime(b.slot.starts_at,b.slot.timezone)??"Time unavailable"} · {b.slot.timezone}</Copy>{b.ahead!=null&&<Copy weight="600">{b.ahead} earlier active reservations</Copy>}{finishLabel(b)!==""&&<Copy>{finishLabel(b)}</Copy>}{deadlineLabel(b)&&<Copy muted>Finish by {safeAppointmentTime(b.deadline,b.slot.timezone)??"Time unavailable"} · {deadlineLabel(b)}</Copy>}{base&&focused&&token&&actionsReady&&qrMode&&<AppointmentCheckIn key={token+":"+b.id+":"+b.version+":"+qrMode} bookingId={b.id} token={token} base={base} mode={qrMode} timezone={b.slot.timezone} onExpired={()=>a.expire(token)}/>}{base&&a.session&&actionsReady&&canReschedule(b,asOf)&&<Button secondary onPress={()=>{const token=a.session?.access_token;if(token&&canReschedule(b,Date.now()))setChange({booking:b,token});}}>Change appointment time</Button>}
+  {actionsReady&&["confirmed","checked_in"].includes(b.status)&&(activeCancel?.id===b.id
+    ?<Panel><Copy size={18} weight="700">Cancel this visit?</Copy>
+      <Copy>{b.slot.service} · {tokenLabel(b.token_number)}</Copy>
+      <Copy muted>{safeAppointmentTime(b.slot.starts_at,b.slot.timezone)??"Time unavailable"} · {b.slot.timezone}</Copy>
+      {b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}
+      <Copy muted>This only cancels this appointment. Other appointments in a group are unchanged.</Copy>
+      <Button secondary disabled={cancelling} onPress={()=>setConfirm(null)}>Keep appointment</Button>
+      <Button secondary disabled={cancelling||!cancelReady} onPress={()=>void confirmCancel(b)}>{cancelling?"Cancelling…":"Confirm cancellation"}</Button>
+    </Panel>
+    :<Button secondary disabled={cancelling||!cancelReady} onPress={()=>{setCancelIssue(null);setConfirm({id:b.id,version:b.version});}}>Cancel booking</Button>)}</Panel>;}}/></>}</Screen>}
 function Notifications(){const a=useApp();const risky=a.bookings.filter(b=>["confirmed","checked_in","serving"].includes(b.status)&&["tight","at_risk"].includes(b.risk));return <Screen heading="Updates" kicker="Appointment monitoring">{risky.length?risky.map(b=><Panel key={b.id}><Copy weight="700">Deadline may be at risk</Copy><Copy>{b.slot.service} · {b.slot.business}</Copy><Copy muted>Estimated finish {formatTime(b.slot.estimated_finish,b.slot.timezone)}</Copy></Panel>):<Panel><Copy>No active deadline warnings.</Copy></Panel>}<Copy muted>In-app estimates refresh while the app is open. Push and WhatsApp notifications are not connected yet.</Copy></Screen>}
 function ProfileDependents({token}:{token:string}){
   const {colors}=useTheme();

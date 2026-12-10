@@ -428,3 +428,6 @@ Kiosk QR links open ticket status in the selected English, Telugu or Hindi langu
 
 ### Staff waitlist replacement status
 The issuing receipt now shows the direct automatic replacement separately from the original decline or expiry. Status checks are bounded, and manual reissue is not offered while the replacement is active or accepted. This does not activate the development-only worker in production, send notifications, or book for either customer.
+
+### Mobile appointment cancellation review
+My Token reviews a single visit before sending the cancellation. The review identifies the appointment and attendee, explains that other group visits stay booked, and requires a fresh review after an uncertain or stale response. The existing server permissions and version check are unchanged.

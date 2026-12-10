@@ -123,5 +123,5 @@ test('mobile booking and rescheduling use business-local finish-by times and fre
     const confirmed=(await history()).filter(row=>row.status==='confirmed');
     expect(confirmed).toHaveLength(1);
     expect(confirmed[0]).toMatchObject({slot:{id:later.id},deadline:null});
-  }finally{await api.dispose();}
+  }finally{await page.unrouteAll({behavior:'wait'});await api.dispose();}
 });

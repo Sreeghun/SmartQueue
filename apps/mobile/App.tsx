@@ -227,7 +227,8 @@ function Store({children}:{children:ReactNode}){
           if(fresh()){setSlots([]);setCatalogReady(false);setCatalogFailure(message);}
           return message;
         });
-      const [catalogError]=await Promise.all([catalog,loadHistory(mode)]);
+      void loadHistory(mode);
+      const catalogError=await catalog;
       if(fresh())setError(catalogError);
     }finally{
       clearTimeout(timer);

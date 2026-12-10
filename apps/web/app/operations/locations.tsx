@@ -130,12 +130,26 @@ function Inventory({tenant, session, onExpired}: Props) {
   const [branches, setBranches] = useState<Page<Branch> | null>(null);
   const [resources, setResources] = useState<Page<Resource> | null>(null);
   const [branchId, setBranchId] = useState("");
+  const [resourceLoading, setResourceLoading] = useState(false);
+  const [resourceFailed, setResourceFailed] = useState(false);
+  const branchSelector = useRef<HTMLSelectElement>(null);
+  const resourceRetry = useRef<HTMLButtonElement>(null);
+  const restoreResourceFocus = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [opened, setOpened] = useState(false);
   const inFlight = useRef<AbortController | null>(null);
   useEffect(() => () => inFlight.current?.abort(), []);
+
+  useEffect(() => {
+    if (busy || resourceLoading || !restoreResourceFocus.current) return;
+    restoreResourceFocus.current = false;
+    const active = document.activeElement;
+    if (active === document.body || active === branchSelector.current || active === resourceRetry.current) {
+      (resourceFailed ? resourceRetry.current : branchSelector.current)?.focus();
+    }
+  }, [busy, resourceFailed, resourceLoading]);
 
   async function run(task: (signal: AbortSignal) => Promise<void>) {
     if (inFlight.current) return false;
@@ -190,9 +204,18 @@ function Inventory({tenant, session, onExpired}: Props) {
 
   function loadResources(id: string, cursor: string | null = null) {
     return run(async signal => {
-      const page = await resourcePage(id, cursor, signal);
-      if (signal.aborted) return;
-      setResources(previous => ({...page, items: cursor && previous ? merged(previous.items, page.items) : page.items}));
+      if (!cursor) setResourceLoading(true);
+      try {
+        const page = await resourcePage(id, cursor, signal);
+        if (signal.aborted) return;
+        setResources(previous => ({...page, items: cursor && previous ? merged(previous.items, page.items) : page.items}));
+        if (!cursor) setResourceFailed(false);
+      } catch (cause) {
+        if (cursor || (cause instanceof ApiFailure && cause.status === 401)) throw cause;
+        if (!signal.aborted) setResourceFailed(true);
+      } finally {
+        if (!cursor && !signal.aborted) setResourceLoading(false);
+      }
     });
   }
 
@@ -204,6 +227,7 @@ function Inventory({tenant, session, onExpired}: Props) {
       if (signal.aborted) return;
       setBranches(page);
       setResources(detail);
+      setResourceFailed(false);
       if (!selected) setBranchId("");
     });
   }
@@ -230,7 +254,7 @@ function Inventory({tenant, session, onExpired}: Props) {
     <summary>Branches and resources</summary>
     <p>Manage locations and physical resources. These changes do not move, cancel or reschedule bookings.</p>
     {error && <p role="alert" className="sq-error">{error}</p>}
-    <p role="status" className="sq-positive">{notice || (busy ? "Updating inventory." : "")}</p>
+    <p role="status" className="sq-positive">{notice || (busy && !resourceLoading ? "Updating inventory." : "")}</p>
     <button type="button" className="sq-outline" disabled={busy} onClick={() => void refresh()}>Refresh inventory</button>
     {branches && <>
       <h3>Branches</h3>
@@ -248,18 +272,30 @@ function Inventory({tenant, session, onExpired}: Props) {
         onClick={() => void loadBranches(branches.next_cursor)}>Load more branches</button>}
 
       <h3>Resources</h3>
-      <label>Branch for resources<select value={branchId} disabled={busy} onChange={event => {
+      <label>Branch for resources<select ref={branchSelector} value={branchId} disabled={busy} onChange={event => {
         const id = event.target.value;
         setBranchId(id);
         setResources(null);
+        setResourceFailed(false);
         setNotice("");
-        if (id) void loadResources(id);
+        if (id) {
+          restoreResourceFocus.current = document.activeElement === branchSelector.current;
+          void loadResources(id);
+        }
       }}>
         <option value="">Choose a branch</option>
         {branches.items.map(item => <option key={item.id} value={item.id}>
           {item.name}{item.active ? "" : " (archived)"}
         </option>)}
       </select></label>
+      {branch && resourceLoading && <p role="status">Loading resources for {branch.name}.</p>}
+      {branch && resourceFailed && <div>
+        {!resourceLoading && <p role="alert" className="sq-error">Could not load resources for {branch.name}.</p>}
+        <button type="button" className="sq-outline" ref={resourceRetry} disabled={busy} onClick={() => {
+          restoreResourceFocus.current = true;
+          void loadResources(branch.id);
+        }}>Retry loading resources</button>
+      </div>}
       {branch && !branch.active && <p>This branch is archived. Reactivate it before adding or reactivating resources.</p>}
       {branch && resources && <>
         {branch.active && <InventoryForm label="Create resource" submitLabel="Create resource" disabled={busy} onSubmit={data => {

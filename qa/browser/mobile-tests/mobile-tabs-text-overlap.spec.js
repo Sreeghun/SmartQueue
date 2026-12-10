@@ -1,7 +1,7 @@
 import {expect,test} from "@playwright/test";
 
 const tabs=[
-  ["Home","Home","Discover your next visit"],
+  ["Home","Home","Make time yours."],
   ["Explore","Explore","Discover your next visit"],
   ["My Token","My Token","Your appointments"],
   ["Notifications","Updates","Updates"],
@@ -16,6 +16,8 @@ for(const [width,height,scale] of [[320,740,200],[390,844,175],[768,900,200]]){
     const bar=page.getByRole("tablist");
     const select=name=>bar.getByRole("tab",{name,exact:true});
     const initial=await select("Explore").getByText("Explore",{exact:true}).evaluate(node=>parseFloat(getComputedStyle(node).fontSize));
+    const originalRows=await bar.getByRole("tab").evaluateAll(nodes=>new Set(nodes.map(node=>Math.round(node.getBoundingClientRect().top))).size);
+    expect(originalRows).toBe(1);
     await page.addStyleTag({content:`html{font-size:${scale}%}`});
     const proof=await bar.evaluate((list,paths)=>paths.map(([name,label])=>{
       const tab=[...list.querySelectorAll('[role="tab"]')].find(node=>node.getAttribute("aria-label")===name||node.textContent===label);
@@ -35,6 +37,8 @@ for(const [width,height,scale] of [[320,740,200],[390,844,175],[768,900,200]]){
       expect(measurement.w).toBeGreaterThanOrEqual(44);
       expect(measurement.h).toBeGreaterThanOrEqual(44);
     }
+    const expandedRows=await bar.getByRole("tab").evaluateAll(nodes=>new Set(nodes.map(node=>Math.round(node.getBoundingClientRect().top))).size);
+    expect(expandedRows).toBe(width<400?2:1);
     for(const [name,,title] of tabs){
       const tab=select(name);
       await tab.focus();

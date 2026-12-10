@@ -18,7 +18,8 @@ div:has(> [role="tablist"] [id^="wf-tab-label-"]) {
 }
 [role="tablist"]:has([id^="wf-tab-label-"]) > div { min-width: 0; }
 [role="tablist"] [role="tab"]:has([id^="wf-tab-label-"]) {
-  min-height: 44px;
+  min-height: max(44px, calc(34px + .9375rem));
+  flex: 1 0 auto;
   padding-inline: 3px;
 }
 @container (max-width: 19rem) {

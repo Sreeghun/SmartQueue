@@ -4,13 +4,15 @@ import {randomUUID} from 'node:crypto';
 const backend='http://127.0.0.1:8188';
 const origin={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 
-test('real waiting-room screen displays a token and clears it after the link is stopped',async({context,page,playwright})=>{
+test('real counter repeats, holds and moves an anonymous call before resuming it',async({context,page,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   const demo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
-  test.setTimeout(demo?120000:60000);
+  test.setTimeout(demo?150000:80000);
   const api=await playwright.request.newContext();
-  async function call(path,method='GET',headers={},data,expected=200){
-    const r=await api.fetch(backend+'/api/v1'+path,{method,headers,
+  const counterApi=await playwright.request.newContext();
+  const publicApi=await playwright.request.newContext();
+  async function call(path,method='GET',headers={},data,expected=200,client=api){
+    const r=await client.fetch(backend+'/api/v1'+path,{method,headers,
       ...(data===undefined?{}:{data}),maxRedirects:0});
     expect(r.status(),method+' '+path).toBe(expected);
     return r.json();
@@ -34,6 +36,7 @@ test('real waiting-room screen displays a token and clears it after the link is 
     const person=await create('/schedule/professionals',{name:'Synthetic staff member',specialty:'Consultation'});
     const counter=await create('/queue/counters',{service_id:service.id,name:'Staff-only front desk label'});
     await call('/queue/counters/'+counter.id+'/assignments/'+me.user_id,'PUT',tenantHeaders,{assigned:true});
+    const destination=await create('/queue/counters',{service_id:service.id,name:'Second station'});
     const lane=await create('/queue/sessions',{service_id:service.id});
     const lanePath='/queue/sessions/'+lane.id;
     const token=await create(lanePath+'/tokens',{});
@@ -42,6 +45,19 @@ test('real waiting-room screen displays a token and clears it after the link is 
     await create(lanePath+'/call-next',{counter_id:counter.id,slot_id:reserve.id,
       expected_token_id:token.id,expected_version:1});
 
+    const address={channel:'email',identifier:'counter+'+randomUUID()+'@example.com'};
+    const invite=await call('/staff/invitations','POST',tenantHeaders,{...address,role:'counter_staff'},201);
+    const counterChallenge=await call('/auth/register','POST',{},address,202);
+    const counterLogin=await counterApi.post(backend+'/api/v1/auth/web/verify-otp',{headers:origin,
+      data:{challenge_id:counterChallenge.challenge_id,code:'640625'},maxRedirects:0});
+    expect(counterLogin.status()).toBe(200);
+    const operator=await counterLogin.json();
+    const operatorCookie=counterLogin.headers()['set-cookie']?.split(';',1)[0];
+    const operatorHeaders={...origin,Cookie:operatorCookie,'X-Winterfell-Session':operator.session_id,'X-Tenant-ID':tenant.id};
+    await call('/account/invitations/'+invite.id+'/accept','POST',operatorHeaders,undefined,200,counterApi);
+    await call('/queue/counters/'+counter.id+'/assignments/'+operator.user_id,'PUT',tenantHeaders,{assigned:true});
+
+    await call('/queue/counters/'+destination.id+'/assignments/'+operator.user_id,'PUT',tenantHeaders,{assigned:true});
     const boardRequests=[];
     // This loopback-only relay adapts the test origin. It does not mock responses,
     // and deliberately never adds a staff cookie to the public snapshot request.
@@ -59,7 +75,7 @@ test('real waiting-room screen displays a token and clears it after the link is 
         }
       }
       const data=req.postDataBuffer();
-      const result=await api.fetch(backend+path.pathname+path.search,
+      const result=await (board?publicApi:api).fetch(backend+path.pathname+path.search,
         {method:req.method(),headers,...(data?{data}:{}),maxRedirects:0});
       await route.fulfill({status:result.status(),contentType:'application/json',body:await result.body()});
     });
@@ -79,6 +95,49 @@ test('real waiting-room screen displays a token and clears it after the link is 
     await expect(screen.getByText('Synthetic staff member',{exact:true})).toHaveCount(0);
     await expect(screen.getByText('Staff-only front desk label',{exact:true})).toHaveCount(0);
     expect(boardRequests.length).toBeGreaterThan(0);
+    const station=await context.newPage();
+    await station.route('**/api/v1/**',async route=>{
+      const req=route.request(),path=new URL(req.url()),received=await req.allHeaders();
+      const headers={...origin,Cookie:operatorCookie};
+      for(const field of ['content-type','x-winterfell-session','x-tenant-id','idempotency-key']){
+        if(received[field])headers[field]=received[field];
+      }
+      const data=req.postDataBuffer();
+      const result=await counterApi.fetch(backend+path.pathname+path.search,
+        {method:req.method(),headers,...(data?{data}:{}),maxRedirects:0});
+      await route.fulfill({status:result.status(),contentType:'application/json',body:await result.body()});
+    });
+    await station.goto(page.url());
+    await expect(station.getByRole('heading',{name:'Counter workspace'})).toBeVisible();
+    await station.getByRole('button',{name:'Call again',exact:true}).click();
+    await expect(station.getByRole('status').filter({hasText:/called again to/})).toBeVisible();
+    await expect(station.getByRole('button',{name:'Call again',exact:true})).toHaveCount(0);
+    await screen.bringToFront();
+    await expect(screen.getByText('Called again',{exact:true})).toBeVisible({timeout:11000});
+    await expect(ticket).toBeVisible();
+    await station.bringToFront();
+    const front=station.getByRole('region',{name:'Staff-only front desk label'});
+    const second=station.getByRole('region',{name:'Second station'});
+    await front.getByRole('button',{name:'Put on hold'}).click();
+    await expect(front.getByText(/On hold · service not started/)).toBeVisible();
+    await expect(front.getByRole('button',{name:'Start service'})).toBeDisabled();
+    await front.getByLabel('Move held call to').selectOption(destination.id);
+    station.once('dialog',dialog=>dialog.accept());
+    await front.getByRole('button',{name:'Move call',exact:true}).click();
+    await expect(second.getByText(/On hold · service not started/)).toBeVisible();
+    await expect(front.getByText(/On hold · service not started/)).toHaveCount(0);
+    await station.screenshot({path:testInfo.outputPath('winterfell-held-call-at-second-station.png'),animations:'disabled'});
+    await screen.bringToFront();
+    await expect(screen.getByText('On hold',{exact:true})).toBeVisible({timeout:11000});
+    await expect(screen.getByText('Counter 2',{exact:true})).toBeVisible();
+    await expect(ticket).toBeVisible();
+    await station.bringToFront();
+    await second.getByRole('button',{name:'Resume call'}).click();
+    await expect(second.getByText(/Called again ·/)).toBeVisible();
+    await screen.bringToFront();
+    await expect(screen.getByText('Called again',{exact:true})).toBeVisible({timeout:11000});
+    await expect(ticket).toBeVisible();
+    await station.close();
     if(demo){
       await expect(screen.getByRole('button',{name:'Skip intro'})).toBeHidden();
       await new Promise(resolve=>setTimeout(resolve,25000));
@@ -90,5 +149,5 @@ test('real waiting-room screen displays a token and clears it after the link is 
     await expect(screen.getByText(/This display link is unavailable/)).toBeVisible();
     expect((await call('/schedule/queue','GET',tenantHeaders)).some(b=>b.token_number===token.token_number)).toBe(true);
     if(demo)await new Promise(resolve=>setTimeout(resolve,15000));
-  }finally{await api.dispose();}
+  }finally{await context.unrouteAll({behavior:"wait"});await Promise.all([api.dispose(),counterApi.dispose(),publicApi.dispose()]);}
 });

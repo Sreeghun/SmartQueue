@@ -6,13 +6,18 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { apiBase, ApiFailure, formatTime, request } from "../../../lib/schedule-api";
 import type { Slot } from "../../../lib/schedule-api";
+import { useSession } from "../../session-provider";
+import { publicAddressMapsUrl } from "../../../../../packages/schedule-client/public-address-maps";
+import { BusinessFavorite } from "../../book/profile";
 import { BusinessArt } from "../../book/visuals";
 import { profileBookingHref } from "../../book/profile-booking-context";
 import { availabilityLifetime, branchPath, branchesPath, professionalComparison, professionalAppointments, professionalPath, profilePaths, publishedAppointments, visibleBranches } from "./profile-data";
 import { PublicTestGallery } from "./public-test-gallery";
 import styles from "./public-profile.module.css";
 
-type Profile={id:string;name:string;category:string;description:string;locality:string;timezone:string;rating:number|null;rating_count:number};
+import { OpeningHours, type OpeningInterval } from "../../book/opening-hours";
+
+type Profile={opening_hours?:OpeningInterval[];id:string;name:string;category:string;description:string;locality:string;timezone:string;rating:number|null;rating_count:number};
 type Result<T>={phase:"loading"|"missing"|"failed"|"expired"}|{phase:"ready";data:T;receivedAt:number};
 
 function usePublicData<T>(path:string,availability=false){
@@ -84,7 +89,7 @@ function Appointments({businessId,path,timezone}:{businessId:string;path:string;
 
 function ProfileShell({children}:{children:ReactNode}){
   const [theme,setTheme]=useState("dark");
-  return <div className="sq-shell wf-customer" data-theme={theme}>
+  return <div className={"sq-shell wf-customer "+styles.shell} data-theme={theme}>
     <header className="sq-nav">
       <Link className="sq-brand" href="/book">WINTERFELL<span className="sq-ai">BOOKING</span></Link>
       <button className="sq-icon" type="button" aria-label={theme==="dark"?"Use light mode":"Use dark mode"}
@@ -98,6 +103,7 @@ function ProfileShell({children}:{children:ReactNode}){
 }
 
 export function BusinessProfile({businessId}:{businessId:string}){
+  const {session,checking,unavailable,logoutPending}=useSession();
   const paths=profilePaths(businessId);
   const {result,retry}=usePublicData<Profile>(paths.profile);
   const data=result.phase==="ready"&&result.data.id===businessId?result.data:null;
@@ -122,6 +128,9 @@ export function BusinessProfile({businessId}:{businessId:string}){
             <p className={styles.rating}>{data.rating_count>0&&typeof data.rating==="number"
               ?`${data.rating.toFixed(1)} out of 5 from ${data.rating_count} verified ${data.rating_count===1?"rating":"ratings"}`
               :"No verified ratings yet."}</p>
+            {session&&!checking&&!unavailable&&!logoutPending&&<div className="sq-actions">
+              <BusinessFavorite key={session.session_id+":"+businessId} business={businessId} session={session}/>
+            </div>}
           </div>
           <div className={styles.art}><BusinessArt category={data.category}/></div>
         </section>
@@ -129,6 +138,7 @@ export function BusinessProfile({businessId}:{businessId:string}){
           <h2 id="profile-about">About this business</h2>
           <p className={styles.description}>{data.description||"No business description has been provided."}</p>
         </section>
+        <OpeningHours hours={data.opening_hours} timezone={data.timezone}/>
         <PublicTestGallery businessId={businessId}/>
         <BranchDirectory businessId={businessId}/>
         <Appointments businessId={businessId} path={paths.appointments} timezone={data.timezone}/>
@@ -191,7 +201,18 @@ function ProfessionalAvailability({business,professionalId,path}:{business:Profi
   </>;
 }
 
-type PublicBranch={name:string;timezone:string;next_appointment:string};
+type PublicBranch={
+  opening_hours?:OpeningInterval[];
+  public_address?:string|null;
+  name:string;
+  timezone:string;
+  next_appointment:string;
+};
+
+function publishedAddress(value:unknown):string|null{
+  if(typeof value!=="string"||value.length>480||Array.from(value).length>240||/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value))return null;
+  return value.trim()||null;
+}
 
 function BranchDirectory({businessId}:{businessId:string}){
   const {result,retry}=usePublicData<PublicBranch[]>(branchesPath(businessId),true);
@@ -244,12 +265,24 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
   if(!branch)return <section className={"sq-panel "+styles.panel}><h1>Branch not currently listed</h1>
     <p>No eligible published appointments are listed for this branch right now.</p>
   </section>;
+  const publicAddress=publishedAddress(branch.public_address);
+  const mapsUrl=publicAddressMapsUrl(publicAddress);
   return <section className={"sq-panel "+styles.panel}>
     <p className="sq-kicker">Branch · {business.name}</p>
     <h1>{branch.name}</h1>
     <p><strong>Branch timezone:</strong> {branch.timezone}</p>
     <p><strong>Next published appointment: </strong><time dateTime={branch.next_appointment}>{formatTime(branch.next_appointment,branch.timezone)}</time></p>
-    <p className={styles.muted}>Availability can change. No street address or directions have been verified for this branch.</p>
+    {publicAddress?<div className={styles.branchAddress}>
+      <dl><dt>Business-provided address</dt><dd>{publicAddress}</dd></dl>
+      <p className={styles.muted}>The business published this address. Verify the destination before travelling.</p>
+      {mapsUrl&&<div className="sq-actions">
+        <button type="button" className="sq-outline" onClick={()=>window.open(mapsUrl,"_blank","noopener,noreferrer")}>
+          Search in Google Maps
+        </button>
+        <small className={styles.muted}>Opens a separate service. WINTERFELL does not share your location.</small>
+      </div>}
+    </div>:<p className={styles.muted}>Availability can change. No street address or directions have been verified for this branch.</p>}
+    <OpeningHours hours={branch.opening_hours} timezone={branch.timezone} branch/>
     <BranchAppointments business={business} branch={branch}/>
   </section>;
 }

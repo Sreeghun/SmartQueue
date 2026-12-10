@@ -365,3 +365,154 @@ Verification: strict web lint and production build/types passed. A 390px Chromiu
 ## Phase 1: Simpler Business Workspace navigation
 Overview leads with plain-language daily tasks: see today's bookings, check in a customer, start or finish a visit, and call the next person when queue access allows it. On narrow screens, the existing setup tabs stay one tap away under More tools. Tab URLs, direct links and role boundaries are preserved.
 Verification: strict ESLint, production build and TypeScript, and six Chrome operations tests passed, including the 390px layout, deep links, back/forward and receptionist restrictions.
+
+## Phase 1: Customer booking history on web
+
+My bookings groups active, upcoming and past appointments using the same rules as native. Overdue confirmed visits stay visible; completed visits show their recorded finish; failed refreshes do not appear as an empty account. The grouping is read-only and does not change booking actions or API contracts.
+Verification: 42 web and 51 mobile Node unit tests, strict web lint, production Next.js and TypeScript build, and three cloud Chromium fixture checks (booking history, rescheduling and proposals) passed. Native device and real API/browser acceptance were not re-run for this UI change.
+
+## Phase 1: Reception booking reference lookup
+
+Reservations can filter the currently loaded records by exact token reference, without writing to the server. The filter clears on business switch and leaves each booking's existing actions intact. Historical lookup beyond the loaded records is still separate.
+Verification: strict web lint, production Next.js/TypeScript build and seven cloud Chromium fixture checks passed, including keyboard submit, exact matching, invalid/no results, clearing, and switching between authorized business fixtures with the same token.
+
+## Phase 1: Saved business profile round-trip
+
+Signed-in customers can save an available public profile, open it from Account → Saved businesses, and remove it explicitly. This reuses the existing private favorites API; public availability requests remain anonymous. Verification: strict web lint, production Next.js/TypeScript, 42 web unit tests and 15 cloud Chromium fixture checks passed. No database or native-device recheck for this web-only change.
+
+## Phase 1: Historical staff booking lookup
+
+Exact staff references now resolve beyond the latest 100 reservations using the existing authorized business scope. Older records are read-only in the lookup, and no customer contact fields or booking changes are exposed. Chromium verified the QR-to-lookup flow with the real API and disposable PostgreSQL; PostgreSQL verified the older-than-page case and repeated references in different tenants. Strict web lint, build, 42 unit tests and the Workspace Chromium fixtures passed.
+
+## Phase 1: Cross-platform contract and test media replay
+
+The generated API keeps the documented 422 description independently of Python's standard-library wording. Test-only media purge and status now serialize the same UTC completion timestamp on initial success, retry and refresh, even with a non-UTC PostgreSQL session. No routes, media permissions, deletion protections, or production activation changed.
+Verification: standard disposable PostgreSQL suite (Asia/Kolkata session) 302 passed, 29 skipped, 0 failed. Separate clusters passed 22 staff security/verification checks and one waitlist startup test that were skipped in the standard suite. Six media scanner/image cases remain unrun here. Ruff, mypy and schema drift check passed.
+
+## Phase 1: Appointment-day QR available before the visit
+
+Web and native customers can obtain a QR from an eligible confirmed future appointment. Reception cannot preview or redeem it until the business-local date, and the same controls still govern role, tenant, start time, capacity, rotation and one-time use. The UI does not persist the plaintext credential in app storage. The prior five-minute same-day flow remains the default. The customer explicitly requests the QR; none is sent externally.
+Verification: 16 focused scheduling/queue/PostgreSQL checks, real Chromium/API/PostgreSQL with QR pixels and refusal before the appointment date, cloud production web build, 44 web tests before receipt hardening, mobile lint/types and 51 unit tests, and Android/iOS/web Expo exports passed. No physical-device check in this run.
+
+## Phase 1: Isolate group-receipt failures from appointment history
+
+Web and Expo now validate the bounded receipt payload. A broken private receipt list shows a local retry and no stale group actions; the separately loaded appointment cards stay usable. Verification: 45 web and 51 mobile unit tests, strict lint/types, production Next.js and Android/iOS/web Expo exports, web and Expo-web browser recovery fixtures, and both real browser group flows against disposable PostgreSQL passed. The physical app and live ClamAV acceptance remain separate.
+
+## Phase 1: Clear individual appointment cancellation
+
+Web My bookings reviews the exact appointment before cancellation and keeps error and retry handling in its card. A confirmed cancellation moves to Past appointments. No backend contract changed. Verified: 45 web unit tests, strict lint and production Next.js/TypeScript, four Chromium fixtures, and the real Chromium/API/PostgreSQL group scenario in which only the chosen appointment was cancelled.
+
+### Listed public business hours
+Public business profiles now display optional weekday opening times edited in Business Workspace → Business profile. Editing hours never updates a booking, holiday closure or staff schedule. One same-day interval per listed weekday; branch-specific and native views are separate work.
+
+Mobile Explore shows the selected business's public hours on demand from its availability sheet. Loading, empty and retry states are separate from booking. Expo exported Android, iOS and web; device testing remains pending.
+
+### Mobile single-appointment finish-by input
+Explore’s reservation card offers a business-local HH:MM preference for the appointment day or following day, without asking customers to enter ISO timestamps or UTC offsets. Flexible booking and the quick relative choices remain. The app rejects nonexistent, ambiguous, or non-later local times and resets risk consent on edits. Group editing and physical-device acceptance are separate.
+
+Mobile group booking now accepts a separate local date and HH:MM finish-by time. The date defaults to the date of the latest appointment; a later date can still be entered. Changing the deadline requires a new availability review and risk decision. The same group booking key and payload are reused when the confirmation response is uncertain.
+
+### Website finish-by timezone correctness
+Single and group checkout interpret manually entered times in the displayed business timezone, not the customer's browser timezone. Nonexistent and ambiguous local times are rejected. For single visits risk consent is bound to the session, attendee, selected slot, deadline and displayed forecast. Reschedule editors are separate.
+
+### Website self-reschedule finish-by
+The customer can keep the existing finish-by instant, enter a new time in the replacement appointment's timezone, or explicitly clear it. Changing the deadline or replacement selection resets any risk acceptance. The original booking is retained until the server confirms the replacement. Native and group reschedule editors are unchanged.
+
+### Mobile self-reschedule finish-by
+My Token now lets a customer keep, edit, or clear the finish-by preference when replacing an individual appointment. A custom deadline is entered in the replacement appointment's timezone and editing it resets prior risk acceptance. The app does not change a booking until confirmation succeeds. Physical Android/iOS acceptance is separate.
+
+### Listed public branch hours
+Business Workspace → Locations now supports publishing separate weekday hours for each active branch. An eligible branch profile shows only that branch's hours and timezone, never copied business hours. The setting does not change staff shifts, queue policy, or availability. Overnight intervals and mobile-specific presentation are separate.
+
+### Branch hours in mobile Explore
+The location selection exposes a separate, expandable branch-hours card. If only one named location is available it can be viewed directly. Switching branches removes the old hours, and failures never block viewing or choosing appointments.
+
+### Walk-in ticket status language
+Kiosk QR links open ticket status in the selected English, Telugu or Hindi language. Visitors can change language on the status page without getting a new ticket or signing in. The language hint is optional and the ticket reference remains in the private fragment.
+
+### Staff waitlist replacement status
+The issuing receipt now shows the direct automatic replacement separately from the original decline or expiry. Status checks are bounded, and manual reissue is not offered while the replacement is active or accepted. This does not activate the development-only worker in production, send notifications, or book for either customer.
+
+### Mobile appointment cancellation review
+My Token reviews a single visit before sending the cancellation. The review identifies the appointment and attendee, explains that other group visits stay booked, and requires a fresh review after an uncertain or stale response. The existing server permissions and version check are unchanged.
+
+### Mobile Updates: waitlist offers
+Signed-in customers can discover appointment offers in Updates without searching Explore. The alert opens the existing offer review and does not book; expired or unreadable offers do not show an alert.
+
+### Withdraw an unaccepted waitlist hold
+Owners and managers can now review and withdraw a temporary offer from its issuing receipt. The appointment is released only if the hold is still active. Existing bookings and the customer's waitlist entry remain intact; a withdrawn offer does not trigger an automatic replacement.
+
+### Recover an active waitlist receipt
+Staff can find their selected business's active waitlist offers after a reload. The list shows scheduling details and hold deadlines without revealing the recipients. Opening a receipt rechecks status; it neither changes the offer nor books.
+
+### Repeat a walk-in call from an assigned counter
+An assigned operator can show “Called again” once for the same already-called walk-in. It stays on the same counter, retains the original timing and queue order, and does not start service or send a notification.
+
+### Mobile Updates: proposed appointment change
+Customers see a pending proposal in Updates and open the existing My Token review. Viewing the alert is read-only, and the current appointment stays booked until the replacement is explicitly accepted. Verified with 62 mobile unit tests, lint and type checks, Android/iOS/web exports, and six Chromium scenarios including real proposal and waitlist acceptance against disposable PostgreSQL.
+
+### Native push pilot
+Updates provides an opt-in for appointment changes and waitlist offers on a configured native build. The server encrypts device registrations, suppresses sends after session expiry, and keeps details inside the signed-in app. Dispatch is off by default; physical delivery, persistent consent across sign-ins, and provider receipt monitoring remain open.
+
+### Hold and hand off a called walk-in
+Counter Workspace can place a called walk-in on hold before service, transfer the held call to a free assigned counter in the same open service queue, and explicitly resume it. The server checks current business date, version, assignments, service scope and destination occupancy. A hold still occupies its counter and reserved slot; start and recall are blocked until resume. No service-in-progress pause/transfer or automatic reassignment is included.
+Verified migration downgrade/reapply and drift, 14 PostgreSQL checks, a follow-up concurrent transfer and busy-destination check, 47 web unit tests, lint and production build, and three Chromium checks. The public board, private QR status and counter moves were tested with synthetic data only.
+
+### Finish-by preference on group reschedule
+Group rescheduling accepts an optional business-local finish-by time on web and mobile. Omitted keeps the original preference, null explicitly clears it, and an edited time must follow the latest replacement start. Successful changes update current group and member deadlines without changing the immutable checkout receipt or idempotency rules. The preview reserves nothing and changing the draft clears consent.
+Verified 17 PostgreSQL checks plus migration backfill on an existing dated group, 47 web and 63 mobile unit tests, lint/type/build, two web fixture Chromium checks and two real Expo web/PostgreSQL journeys. Physical-device verification remains separate.
+
+### Incident-specific recovery from the affected list
+Authorized staff can use the recorded reason to find alternatives directly from an affected booking. Exact lookup and incident scope are rechecked; the read does not reserve anything. A new proposal requires explicit staff review, and the booking can move only after customer acceptance.
+Verified 11 PostgreSQL checks, 47 web units, three Chromium checks and the production web build. The real browser scenario used a backup station and confirmed that the original booking moved only after the customer's explicit acceptance. No schema change.
+
+### Estimated finish-by search across businesses
+The catalog accepts a selected date plus an optional conservative local finish cutoff. Desktop discovery can carry the cutoff into the business's appointment picker without creating a booking. Forecast bounds return a clear failure instead of an incomplete result.
+
+### Test-only MFA for adding counter assignments
+The isolated owner MFA flow verifies the precise member and counter and commits one use with the assignment. Normal operations and production enforcement remain unchanged.
+Mobile Explore has parity and carries the cutoff into the business picker. Real Chromium/API/PostgreSQL verification covered the cutoff and adjacent service/date search on web, and an inclusive buffered boundary in differing business timezones in Expo web. Android/iOS/web exports, 65 mobile unit tests, both lints, and the web production build passed. The MFA action and discovery Disruption Tracker regression passed together on PostgreSQL; no production enforcement.
+
+### Integrated counter-approval and contract checks
+The browser sends an approval grant only on an exact authorized counter-assignment addition or the existing staff revocation operation. The test-only UI uses an in-memory one-use grant and clears the authenticator field. Three Chromium checks passed, including the real MFA/API/PostgreSQL assignment test and cancellation while verification was pending. Web production build, lint, and 48 web unit checks passed. The full backend sweep had 317 passes, 29 skips, and one stale group OpenAPI snapshot failure; the snapshot was updated for the held-call and finish-by fields, and its unchanged comparison test passed on rerun. No dependencies, production, or hosted checks were changed.
+
+### Operational follow-up and mobile discovery
+Disruption proposal status is a private, paginated read of existing issuance records and customer decisions. The Counter Workspace can update an in-progress walk-in's finish estimate while preserving subsequent appointments that use the same shared resource. Mobile Explore professional summaries use only the current public catalog and open filtered availability without choosing a time or booking.
+Verified 11 combined PostgreSQL cases (including shared equipment, consent and incident status), an eight-case counter/MFA slice, 48 web and 69 mobile units, lint/types/build, all-platform Expo exports, three web Chromium checks and a real Expo web/API/PostgreSQL professional-summary journey. Migration 0068 adds a scoped index; upgrade/downgrade/upgrade and schema-drift checks passed in isolation.
+
+### Opt-in local acceptance coverage
+The repeatable runner passed 22 dedicated security/verification tests and one real waitlist-worker lifecycle test on separate disposable PostgreSQL instances. These cases are normally skipped without explicit local setup. The runner also verified rejection of a non-loopback test target without connecting. Production identity, external notifications and physical-device checks remain separate.
+
+### Premium customer discovery and staff waitlist history
+Web booking and the app's Home/Explore now share the black-violet editorial treatment and short, non-looping, reduced-motion-aware entrances. The web phone-width price field wraps without horizontal scrolling. Staff can review closed appointment offers and direct replacement status after reload; the selected business is the security boundary and the list exposes no recipient details.
+Verified 48 web and 69 mobile unit checks, four web Chromium checks, and 15 combined PostgreSQL tests for staff history and adjacent offer/waitlist flows. Migration 0069 upgraded, downgraded and reapplied without schema drift on disposable PostgreSQL. Physical devices and production remain unverified.
+Final discovery verification also passed both phone-width Expo web/API/PostgreSQL journeys, mobile lint/types, Android/iOS/web exports, and the mobile tab-label viewport check.
+
+### Premium design across WINTERFELL
+Extended the original ink-violet and champagne identity to public profiles and Account, Operations and Queue Command, kiosk/waiting-room/ticket status, the test-only reviewer shell and 404 page, and mobile appointment, update, account and availability views. No dependency, API, access, workflow or database changes. Motion never gates controls; public live status changes stay unanimated.
+Verified 48 web and 69 mobile unit tests, web and mobile lint, TypeScript, the Next production build and Expo Android/iOS/web exports. Chromium covered 28 web paths with real disposable PostgreSQL kiosk/QR/display journeys, four test-only reviewer fixtures and a production 404 gate for all three reviewer paths. Six Expo web fixtures and three real Expo web/PostgreSQL journeys passed. No physical phone, production deployment or full accessibility audit.
+
+### Keyboard calendar and mobile cancellation acceptance
+Fixed focus restoration for the Calendar replacement proposal. Escape returns to the review trigger or Calendar heading, while successful send focuses the result. Verified five Chromium checks, including real Calendar keyboard and staff recovery proposal journeys with explicit consent, and stale replacement rejection using a fixture. The Next production build and 48 web unit tests passed; web lint had the existing unused Clock3 warning.
+Two Expo web tests passed against disposable PostgreSQL: explicit cancellation of a single dependent appointment with a second visit preserved, and group rescheduling with a changed finish-by preference only after consent. No removal of eligibility controls, no live provider, no device or production acceptance.
+
+### Split business and branch opening hours
+Business Workspace can list two separate same-day ranges, and public web profiles and mobile Explore render both under the weekday. Overlaps and third ranges are rejected. Availability and existing bookings stay independent. Overnight hours are not included. Five backend PostgreSQL tests, two production web Chromium journeys and two Expo web Chromium journeys passed on disposable databases. The latter include real whole-group cancellation that preserved a separate booking. Web production build, 48 web and 71 mobile unit tests, mobile lint/types and Expo web export passed. Web lint retained the existing unused Clock3 warning. No physical device or production acceptance.
+
+### Overnight public opening hours
+An owner or manager can publish business or branch hours that close the next day. Web and mobile label this explicitly, and the server excludes overlapping ranges even at the weekly boundary. Opening hours remain independent of actual slots. Six focused PostgreSQL cases, two production-web Chromium journeys and one real Expo web Chromium journey passed. Web build, Expo web export, mobile lint/types and 73 mobile units passed; no physical-device or production acceptance.
+
+### Keyboard-accessible missed-ticket review
+Queue Command now reviews the exact missed-ticket number before closure. The Keep button gets initial focus, Keep or Escape returns focus without writing, and explicit confirmation sends the reviewed version. The real receptionist test verified that only the selected missed token closed, the same private QR reported cancellation, the other waiting token and confirmed appointment were unchanged, and the existing rejoin journey passed. Web build and 48 web units passed. No backend policy, release or physical-device change.
+
+### Waiting-ticket cancellation review
+Queue Command shows the exact waiting ticket before staff cancel it. Keep or Escape leaves it untouched; explicit confirmation uses the reviewed version and removes only that ticket. Real Chromium and PostgreSQL verified cancellation, preserved an already-called ticket and confirmed appointment, and rechecked missed-ticket closure. A browser fixture rechecked ticket issuance and preview followed by cancellation. Web production build, targeted lint and 48 web units passed. No backend, database, production or device changes.
+
+### Customer waitlist history pagination
+Web and mobile load older waitlist entries on demand, keeping active requests first and preserving visible entries if loading fails. Cursor lookups are scoped to the signed-in customer, and viewing history does not book or release a slot. Fifteen PostgreSQL checks and four Chromium journeys passed, including web and Expo web pagination backed by the real test API, staff offer receipt recovery, and retry/reset behavior in a mobile fixture. Web production build, Expo web export, 48 web and 76 mobile units, and targeted lint/type checks passed. No production or physical-device acceptance.
+
+### Published branch address
+Business Workspace lets an owner or manager explicitly publish or remove an address. Customers see only the selected branch's public text, labeled as business-provided. Archiving clears the published address and reopening does not restore it. The dedicated PostgreSQL runner passed seven tests and the migration upgrade/downgrade/reapply and schema drift checks. Six web and one Expo web Chromium checks passed, including publish, remove, exact branch switching, and unchanged appointment availability. Web production build, Expo web export, 48 web and 77 mobile unit tests passed. This adds no maps provider, live directions, private data inference, or physical-device acceptance.
+
+### User-initiated map search
+Web and mobile branch details can open an external Google Maps search using only the published address. The handoff is absent without a valid published address, sends no origin or customer identifiers, and never opens automatically. Six web checks and one Expo web check passed, intercepting the map launch locally with no external request; 50 web and 77 mobile unit tests and the web build and Expo web export passed. No server API, billing, in-app routing or physical-device verification.

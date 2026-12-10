@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test.use({ timezoneId: 'UTC' });
+test.use({ timezoneId: 'America/Los_Angeles' });
 
 test('mock API group checkout reviews deadline risk and reuses the confirmation key after a lost response', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -91,6 +91,7 @@ test('mock API group checkout reviews deadline risk and reuses the confirmation 
   await expect(page.getByText('Group booking confirmed.', { exact: false })).toBeVisible();
   expect(writes).toHaveLength(2);
   expect(writes[0].key).toBeTruthy();
+  expect(writes[0].payload.deadline).toBe(day + 'T10:40:00.000Z');
   expect(writes[1]).toEqual(writes[0]);
 
   await page.reload();

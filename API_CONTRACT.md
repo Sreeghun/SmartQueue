@@ -152,6 +152,7 @@ Each receipt contains its group ID, individual booking views, and the combined f
 ## Appointment QR check-in
 
 - `POST /api/v1/schedule/bookings/{booking_id}/check-in-code` requires the authenticated booking owner. A confirmed appointment allocated for the current business-local date returns `{code, expires_at}` with `Cache-Control: no-store`. The opaque code contains a purpose prefix and a random value. Issuance replaces any prior code and the new code is valid for at most five minutes.
+- With `appointment_day=true`, owners of a confirmed future appointment can request a code up to 366 business-local dates ahead. The response also returns UTC `valid_from` (the start of the scheduled business-local day), with expiry at the next business-local midnight. It replaces any earlier code. The existing date, tenant, booking version and state checks still apply to preview and redemption. Requesting a code is not an arrival or start action; no booking fields or appointment time are changed.
 - `POST /api/v1/schedule/appointment-check-in/preview` and `POST /api/v1/schedule/appointment-check-in` accept `{code}` in the request body. Both require the selected tenant's active owner, manager, or receptionist. Preview returns `{token_number, service, starts_at, timezone}` and leaves the booking untouched. Redemption optionally accepts strict Boolean `start_service: true` to move a valid confirmed appointment directly to serving. It uses the same time and professional-capacity checks as manual start, and atomically records the actual start, version, code invalidation and audit. Without that flag the route still records check-in only. An early or busy start leaves the booking and code unchanged, so reception can retry or check in only.
 - Expired, superseded, redeemed, changed, ineligible, and wrong-tenant codes return `409 CHECK_IN_UNAVAILABLE` to authorized staff. Unauthorized access and malformed requests use the standard API errors. Failed attempts leave valid codes usable. The existing manual booking action remains available.
 
@@ -162,6 +163,10 @@ Each receipt contains its group ID, individual booking views, and the combined f
 ### Staff waitlist offer status
 
 `GET /api/v1/appointment-waitlist/staff/offers/{offer_id}/status` accepts the UUID from the issuance receipt and requires the selected business in `X-Tenant-ID` and an active owner, manager, or receptionist membership. Missing offers, foreign offers and inaccessible businesses return 404. An authenticated member with an insufficient role receives 403. The no-store response contains one field, `status`, with a value of `offered`, `accepted`, `declined`, `revoked`, or `expired`. A stored `offered` row is reported as `expired` at or after its deadline in server UTC. Stored terminal states take precedence. The endpoint performs no offer, availability, booking, or audit mutation and returns no customer, booking, or other identifiers.
+
+`GET /api/v1/appointment-waitlist/staff/offers` lists up to 50 current active holds for the selected business (soonest expiry, then offer ID). Owner, manager and receptionist roles use the existing tenant scope. The private, no-store response contains `items` (the scheduling receipt plus `auto_reoffer`) and `capped`. It never returns a recipient, waitlist or booking identifier. All receipt actions still recheck live status and the expected version.
+
+`PATCH /api/v1/appointment-waitlist/staff/offers/{offer_id}/withdraw` requires an active owner or manager of the selected business and the reviewed `expected_version`. It audits and revokes an unexpired hold, without changing the waitlist entry, notifying anyone, booking, or triggering automatic replacement. Success returns only `{"status":"revoked"}`. A changed or inactive offer returns 409; refresh its private status before retrying. Missing and foreign receipts are indistinguishable.
 
 ## Test-only platform verification review queue
 
@@ -279,3 +284,43 @@ The staff waiting-list response includes `priority_wait_guard` on a protected ne
 
 ### Test-only rating disputes
 Owners and managers may list recent visible candidate ratings via `GET /api/v1/staff/rating-disputes/ratings`, view their tenant’s reports via `GET /api/v1/staff/rating-disputes`, or file via `PUT /api/v1/staff/rating-disputes/{review_ref}` with `rating_version` and a structured reason. Filing is idempotent for the same rating version and reason. Independent reviewers list pending reports at `GET /api/v1/platform/rating-disputes` and resolve with `PUT /api/v1/platform/rating-disputes/{review_ref}/decision` and `rating_version`, `decision: dismiss|hide`. Changed versions cannot be hidden by the old report. Responses never contain the customer or booking identifier. All routes share the existing disposable-test gate.
+
+### Exact staff booking reference lookup
+
+The existing `GET /api/v1/schedule/reception-bookings` still returns up to 100 recent records without a query. With optional `token_number` (positive safe integer), it returns zero or one booking for the authorized, selected business, even outside the recent page. The route keeps the same staff authorization and staff-safe response fields. Successful reads are `Cache-Control: no-store`. It does not search another business, change a reservation or issue a new reference.
+
+### Listed business opening hours
+The active business public profile returns `opening_hours`, a Monday-first array of up to seven `{weekday, opens_at, closes_at}` records. `weekday` is an integer from 0 (Monday) to 6 (Sunday). Times are strict 24-hour `HH:mm` in the profile's published timezone. The same tenant-scoped owner/manager profile write accepts this optional field. Omitting it preserves stored hours; an empty array deliberately removes all listed hours. There is at most one same-day interval per listed day. Omitted days are unspecified, not declared closed. Profile hours do not set appointment or queue availability, holiday closures, or branch-specific hours. Public details never derive from private staff schedules.
+
+Each eligible public branch in `GET /api/v1/businesses/{business_id}/branches` also includes branch-local `opening_hours` using the same weekday/clock format as business profiles. Eligibility is unchanged; archived branches and branches without an eligible published appointment are not listed. Owners and managers can publish or clear these hours with the tenant-scoped, version-checked `PATCH /api/v1/branches/{branch_id}`. Omit the field to keep the prior hours, send `[]` to clear, and use the branch timezone. The field is display metadata and never creates slots or changes appointments.
+
+The scoped staff offer-status receipt for an opted-in declined or expired offer also returns `replacement_status`: the direct automatic successor's current state, or null when none has been confirmed. Other receipts retain the previous shape. The successor is bound to the original opt-in and tenant/slot. No successor ID, customer identity, booking information, or action is exposed by this field.
+
+### Repeat a called walk-in ticket
+The staff reception-booking PATCH accepts `action: "recall"` with the current `expected_version`. The caller must be actively assigned to the selected counter. Only a current business-day walk-in call in an open or paused lane, before service starts, can be repeated once. This increments the booking version and records a schedule event, without dispatching, moving a ticket, extending any deadline, or changing service state. As before, waiting-room viewers get only the ticket number, numbered counter, and a fixed state label; the repeat appears as `Called again`. Assigned station reads expose `active.call_repeated` so the button is not offered twice.
+
+### Finish-by preference when rescheduling a group
+
+Both private group reschedule endpoints (preview and confirmation) accept an optional offset-bearing `deadline` alongside the existing member versions and slot IDs. Omit it to retain existing group and member preferences. Explicit null clears all replacement deadlines; a timestamp updates them together and must follow the latest replacement start. The server recalculates risks, requires explicit risk acceptance where necessary, and does not reserve a slot during preview. The exact deadline field is covered by the confirmation idempotency key; the original checkout response remains immutable while current group reads show the updated preference.
+
+### Review recovery from a recorded disruption
+
+Private impact rows include the booking's numbered reference for exact staff lookup, not the customer's identity. The existing staff recovery-options read accepts an optional `incident_id`. The incident must still be active, within the selected business, with the matching reason and an actual overlap with the original appointment's affected assignment. The staff proposal write accepts that same incident ID and rechecks the incident and suggested alternative before creating a new proposal. It does not hold the replacement or move the original. An already-issued proposal continues to follow normal customer acceptance and capacity rules after a disruption is resolved.
+
+### Business-local finish-by discovery
+
+Add `finish_by=HH:MM` to the public catalog only with `visit_day=YYYY-MM-DD`. The same local clock is interpreted independently in each business's timezone. Only a uniquely resolved time with a current buffered estimate at or before the cutoff qualifies. Qualification runs before choosing one result per business and before the response limit. Searches over the candidate or active workload safety limits return `503 CATALOG_FINISH_LIMIT` rather than silently dropping results. This query neither reserves a slot nor sets a booking deadline.
+
+### Test-only counter assignment approval
+
+The isolated MFA test configuration can enable `SMARTQUEUE_TEST_REQUIRE_COUNTER_ASSIGNMENT_STEP_UP` for adding a counter assignment. An owner may issue an exact-task grant via `POST /api/v1/queue/counters/{counter_id}/assignments/{member_id}/step-up` and consume it atomically through the existing assignment PUT with `X-Winterfell-Staff-Approval`. Grants cannot cross counter, member, user, tenant, sign-in or action boundaries. Existing default assignment roles, removal, counter operations and production activation are unchanged.
+
+### Incident proposal decisions and counter estimates
+
+Authorized staff can read `GET /api/v1/schedule/disruptions/{incident_id}/proposals` with limit 1–50 and offset 0–10000. Only proposals originally recorded from that incident are listed, including after resolution. Returns the original token reference, old and proposed intervals' start times, expiry and effective customer-decision state, with no customer identity or booking ID. No write or notification occurs.
+
+Assigned counter reads may include `active.expected_end` for service in progress. Setting the estimate uses the existing reception booking PATCH with `action: "extend"`, current `expected_version` and integer `remaining_min`. The estimate may not overlap a protected later appointment for the same professional or assigned equipment. No original start, token, appointment or queue order changes.
+
+### Closed waitlist offer history
+
+`GET /api/v1/appointment-waitlist/staff/offers/history?limit=20&offset=0` gives authorized staff a read-only, paginated history for their selected business. Results show status (accepted, declined, expired or revoked) and direct replacement status, when present. No recipient, booking, waitlist-entry or slot IDs are returned. Limit is at most 50 and offset at most 1000.

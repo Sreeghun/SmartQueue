@@ -1,9 +1,13 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
+import { isBusinessId } from "../business/[businessId]/profile-data";
 
-type Profile = { id: string; name: string; description: string; locality: string; rating: number | null; rating_count: number };
+import { listedHoursValid, OpeningHoursFields, type OpeningInterval } from "./opening-hours";
+
+type Profile = {opening_hours?: OpeningInterval[]; id: string; name: string; description: string; locality: string; rating: number | null; rating_count: number };
 type Favorite = { id: string; name: string; category: string };
 
 type ProfileResult =
@@ -44,7 +48,7 @@ type FavoriteResult =
   | {status:"failed";message:string}
   | {status:"ready";saved:boolean};
 
-function BusinessFavorite({business,session}: {business:string;session:Session}) {
+export function BusinessFavorite({business,session}: {business:string;session:Session}) {
   const [result,setResult]=useState<FavoriteResult>({status:"loading"});
   const [attempt,setAttempt]=useState(0);
   const [busy,setBusy]=useState(false);
@@ -99,6 +103,7 @@ function BusinessFavorite({business,session}: {business:string;session:Session})
       {busy?"Updating saved business…":result.saved?"Remove saved business":"Save business"}
     </button>
     {notice&&<p role="status">{notice}</p>}
+    {result.saved&&<Link href="/account#saved-businesses">View saved businesses</Link>}
   </>;
 }
 
@@ -113,7 +118,7 @@ export function SavedBusinesses({ session }: {session:Session}) {
   const [rows,setRows]=useState<Favorite[]>([]);const [loaded,setLoaded]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState("");
   const load=useCallback(async(signal?:AbortSignal)=>{try{const data=await request<Favorite[]>(apiBase,"/account/favorites",{sessionRef:session.session_id,signal});if(!signal?.aborted){setRows(data);setLoaded(true);setError("");}}catch(e){if(!signal?.aborted){setRows([]);setLoaded(false);setError(e instanceof Error?e.message:"Saved businesses unavailable.");}}},[session.session_id]);
   useEffect(()=>{const c=new AbortController();const timer=setTimeout(()=>void load(c.signal),0);return()=>{clearTimeout(timer);c.abort();};},[load]);
-  return <section className="sq-panel"><h2>Saved businesses</h2>{loaded&&!rows.length&&<p>No saved businesses yet.</p>}<div className="sq-list">{rows.map(r=><article key={r.id}><div><strong>{r.name}</strong><p>{r.category}</p></div><button className="sq-outline" disabled={busy||!loaded} onClick={async()=>{setBusy(true);try{await request(apiBase,`/account/favorites/${r.id}`,{method:"POST",sessionRef:session.session_id,body:{saved:false}});await load();}catch(e){setError(e instanceof Error?e.message:"Could not remove favorite.");}finally{setBusy(false);}}}>Remove</button></article>)}</div>{error&&<p role="alert" className="sq-error">{error}</p>}<button className="sq-outline" disabled={busy} onClick={()=>void load()}>Refresh saved businesses</button></section>;
+  return <section className="sq-panel" id="saved-businesses" aria-labelledby="saved-businesses-title"><h2 id="saved-businesses-title">Saved businesses</h2>{!loaded&&!error&&<p role="status">Loading saved businesses…</p>}{loaded&&!rows.length&&<p>No saved businesses yet.</p>}<div className="sq-list">{rows.map(r=><article key={r.id}><div><strong>{r.name}</strong><p>{r.category}</p></div><div className="sq-actions">{isBusinessId(r.id)&&<Link className="sq-outline" href={`/business/${r.id.toLowerCase()}`} aria-label={`Open ${r.name} profile`}>View profile</Link>}<button className="sq-outline" aria-label={`Remove ${r.name} from saved businesses`} disabled={busy||!loaded} onClick={async()=>{setBusy(true);try{await request(apiBase,`/account/favorites/${r.id}`,{method:"POST",sessionRef:session.session_id,body:{saved:false}});await load();}catch(e){setError(e instanceof Error?e.message:"Could not remove favorite.");}finally{setBusy(false);}}}>Remove</button></div></article>)}</div>{error&&<p role="alert" className="sq-error">{error}</p>}<button className="sq-outline" disabled={busy} onClick={()=>void load()}>Refresh saved businesses</button></section>;
 }
 
 export function RateVisit({ booking, session }: {booking:string;session:Session}) {
@@ -123,7 +128,58 @@ export function RateVisit({ booking, session }: {booking:string;session:Session}
 }
 
 export function BusinessProfileStudio({tenant,session}:{tenant:Tenant;session:Session}){
-  const [description,setDescription]=useState("");const [locality,setLocality]=useState("");const [loaded,setLoaded]=useState(false);const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");
-  useEffect(()=>{const c=new AbortController();void request<Profile>(apiBase,`/businesses/${tenant.id}/profile`,{signal:c.signal}).then(r=>{if(!c.signal.aborted){setDescription(r.description);setLocality(r.locality);setLoaded(true);}}).catch(()=>{if(!c.signal.aborted)setMessage("Profile unavailable.");});return()=>c.abort();},[tenant.id]);
-  return <section className="sq-section sq-panel" id="business-profile"><h2>Public business profile</h2><p>These details appear to customers. Do not include private staff or patient data. Location is business-provided, not independently verified.</p><form className="sq-form" onSubmit={async e=>{e.preventDefault();if(busy||!loaded)return;setBusy(true);setMessage("");try{await request(apiBase,"/businesses/profile",{sessionRef:session.session_id,tenant:tenant.id,method:"POST",body:{description,locality}});setMessage("Public profile saved.");}catch(e){setMessage(e instanceof Error?e.message:"Could not save profile.");}finally{setBusy(false);}}}><label>Business description<textarea value={description} onChange={e=>setDescription(e.target.value)} maxLength={1000} rows={4}/></label><label>Public locality<input value={locality} onChange={e=>setLocality(e.target.value)} maxLength={200}/></label><button className="sq-primary" disabled={!loaded||busy}>Publish details</button></form>{message&&<p role="status">{message}</p>}</section>;
+  const [description,setDescription]=useState("");
+  const [locality,setLocality]=useState("");
+  const [hours,setHours]=useState<OpeningInterval[]>([]);
+  const [hoursEdited,setHoursEdited]=useState(false);
+  const [loaded,setLoaded]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    const c=new AbortController();
+    void request<Profile>(apiBase,`/businesses/${tenant.id}/profile`,{signal:c.signal}).then(r=>{
+      if(c.signal.aborted)return;
+      setDescription(r.description);setLocality(r.locality);setHours(r.opening_hours??[]);setLoaded(true);
+    }).catch(()=>{if(!c.signal.aborted)setError("Profile unavailable.");});
+    return()=>c.abort();
+  },[tenant.id]);
+  function changeDay(day:number,rows:OpeningInterval[]){
+    setHoursEdited(true);
+    setHours(current=>[...current.filter(entry=>entry.weekday!==day),...rows]);
+  }
+  return <section className="sq-section sq-panel" id="business-profile">
+    <h2>Public business profile</h2>
+    <p>These details appear to customers. Do not include private staff or patient data. Location is business-provided, not independently verified.</p>
+    <form className="sq-form" onSubmit={async e=>{
+      e.preventDefault();
+      if(busy||!loaded)return;
+      setMessage("");setError("");
+      if(!listedHoursValid(hours)){
+        setError("Enter up to two ranges starting per day. Opening and closing must differ, and ranges cannot overlap.");return;
+      }
+      setBusy(true);
+      try{
+        const result=await request<{opening_hours?:OpeningInterval[]}>(apiBase,"/businesses/profile",{
+          sessionRef:session.session_id,tenant:tenant.id,method:"POST",
+          body:{description,locality,...(hoursEdited?{opening_hours:hours}:{})},
+        });
+        setHours(result.opening_hours??[]);setHoursEdited(false);setMessage("Public profile saved.");
+      }catch(e){setError(e instanceof Error?e.message:"Could not save profile.");}
+      finally{setBusy(false);}
+    }}>
+      <fieldset disabled={!loaded||busy} className="sq-form">
+        <legend>Profile details</legend>
+        <label>Business description<textarea value={description} onChange={e=>setDescription(e.target.value)} maxLength={1000} rows={4}/></label>
+        <label>Public locality<input value={locality} onChange={e=>setLocality(e.target.value)} maxLength={200}/></label>
+        <details>
+          <summary>Listed opening hours</summary>
+          <p>Use your business’s local time. These hours are for display only and don’t change bookings or staff schedules. Unlisted days aren’t shown.</p>
+          <OpeningHoursFields hours={hours} onChange={changeDay}/>
+        </details>
+      </fieldset>
+      <button className="sq-primary" disabled={!loaded||busy}>Publish details</button>
+    </form>
+    {message&&<p role="status">{message}</p>}{error&&<p role="alert" className="sq-error">{error}</p>}
+  </section>;
 }

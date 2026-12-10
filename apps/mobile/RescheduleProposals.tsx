@@ -1,4 +1,4 @@
-import {useTheme} from "@react-navigation/native";
+import {useIsFocused,useTheme} from "@react-navigation/native";
 import {useEffect,useRef,useState} from "react";
 import {Pressable,StyleSheet,Text,View} from "react-native";
 import {ApiFailure,formatTime,request,tokenLabel} from "../../packages/schedule-client/index";
@@ -21,6 +21,7 @@ function Action({label,onPress,disabled,primary=false,checked}:{label:string;onP
 
 export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Props){
   const {colors}=useTheme();
+  const focused=useIsFocused();
   const [items,setItems]=useState<Proposal[]>([]);
   const [review,setReview]=useState("");
   const [risk,setRisk]=useState(false);
@@ -38,7 +39,7 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
   useEffect(()=>{expiration.current=onExpired;},[onExpired]);
   useEffect(()=>()=>active.current?.abort(),[]);
   useEffect(()=>{
-    if(busy)return;
+    if(busy||!focused)return;
     const controller=new AbortController();
     reading.current=controller;
     let timer:ReturnType<typeof setTimeout>|undefined;
@@ -55,7 +56,7 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
     }
     void load();
     return()=>{controller.abort();clearTimeout(timer);};
-  },[base,token,busy,reload]);
+  },[base,token,busy,reload,focused]);
 
   async function decide(proposal:Proposal,action:"accept"|"decline",replay?:Attempt){
     if(active.current)return;

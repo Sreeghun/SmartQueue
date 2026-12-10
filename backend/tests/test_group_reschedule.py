@@ -185,3 +185,45 @@ def test_preview_reports_server_risk_without_changes_or_token_consumption(schedu
     assert accepted.status_code == 201, accepted.text
     assert accepted.json()["risk"] == preview["risk"]
     assert counts(c, owner) == (4, 1, 4)
+
+
+def test_change_and_clear_group_deadline_without_rewriting_checkout_receipt(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    customer = login(c)
+    start = (datetime.now(UTC) + timedelta(days=3)).replace(second=0, microsecond=0)
+    a, b, x, y, u, v = [slot(c, owner, ids, start + timedelta(hours=i)) for i in range(6)]
+    initial = items(a, b) | {"deadline": (start + timedelta(hours=2)).isoformat()}
+    headers = key(customer)
+    checked_out = c.post(GROUPS, headers=headers, json=initial)
+    assert checked_out.status_code == 201, checked_out.text
+    original = checked_out.json()
+    path = f"{GROUPS}/{original['id']}"
+    new_deadline = start + timedelta(hours=3, minutes=20)
+    change = move(original, [x, y], deadline=new_deadline.isoformat())
+    # The old deadline could not follow these replacement times.
+    assert c.post(f"{path}/reschedule/preview", headers=customer, json=move(original, [x, y])).json()[
+        "code"] == "INVALID_DEADLINE"
+    quote = c.post(f"{path}/reschedule/preview", headers=customer, json=change)
+    assert quote.status_code == 200, quote.text
+    assert quote.json()["requires_risk_acceptance"]
+    assert datetime.fromisoformat(quote.json()["deadline"]) == new_deadline
+    assert all(datetime.fromisoformat(m["deadline"]) == new_deadline for m in quote.json()["members"])
+    assert c.get(path, headers=customer).json()["deadline"] == original["deadline"]
+    move_headers = key(customer)
+    assert c.post(f"{path}/reschedule", headers=move_headers, json=change).json()["code"] == "DEADLINE_RISK"
+    confirmed = change | {"accept_risk": True}
+    moved = c.post(f"{path}/reschedule", headers=move_headers, json=confirmed)
+    assert moved.status_code == 201, moved.text
+    assert c.post(f"{path}/reschedule", headers=move_headers, json=confirmed).json() == moved.json()
+    assert c.post(f"{path}/reschedule", headers=move_headers, json=confirmed | {"deadline": None}).json()[
+        "code"] == "IDEMPOTENCY_CONFLICT"
+    refreshed = c.get(path, headers=customer).json()
+    assert refreshed["deadline"] == moved.json()["deadline"]
+    assert all(m["deadline"] == refreshed["deadline"] for m in refreshed["items"])
+    remove = c.post(f"{path}/reschedule", headers=key(customer), json=move(refreshed, [u, v], deadline=None))
+    assert remove.status_code == 201, remove.text
+    assert remove.json()["deadline"] is None
+    receipt = c.get(path, headers=customer).json()
+    assert receipt["deadline"] is None and all(m["deadline"] is None for m in receipt["items"])
+    assert c.post(GROUPS, headers=headers, json=initial).json() == original

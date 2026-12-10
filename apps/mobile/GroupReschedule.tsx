@@ -8,6 +8,7 @@ import {
   groupMoveAttempt, groupMoveInput, groupMovePath, groupReplacementPath,
   lookupInitialDay, matchesGroupPreview, replacementSlots,
 } from "./lib/group-reschedule";
+import {latestDeadlineAnchor,localDeadline} from "./lib/local-deadline";
 import type { GroupMoveAttempt, GroupMovePreview, PickedSlots } from "./lib/group-reschedule";
 
 function Action({label,onPress,disabled=false,selected,primary=false}:{
@@ -87,6 +88,9 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
   onExpired:()=>void;onClose:()=>void;
 }){
   const {colors}=useTheme();
+  const [deadlineMode,setDeadlineMode]=useState<"keep"|"edit"|"clear">("keep");
+  const [deadlineDate,setDeadlineDate]=useState("");
+  const [deadlineClock,setDeadlineClock]=useState("");
   const [picked,setPicked]=useState<PickedSlots>({});
   const [preview,setPreview]=useState<GroupMovePreview|null>(null);
   const [riskAccepted,setRiskAccepted]=useState(false);
@@ -98,8 +102,13 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
   const replay=useRef<GroupMoveAttempt|null>(null);
   useEffect(()=>()=>running.current?.abort(),[]);
   const ink={color:colors.text};
-  const timezone=group.items[0]?.slot.timezone??"UTC";
-  const complete=groupMoveInput(group,picked,false)!==null;
+  const anchor=latestDeadlineAnchor(Object.values(picked).flatMap(slot=>slot?[slot]:[]));
+  const timezone=anchor?.timezone??group.items[0]?.slot.timezone??"UTC";
+  const chosen=deadlineMode==="edit"&&anchor&&/^\d{4}-\d{2}-\d{2}$/.test(deadlineDate)
+    ?localDeadline(anchor.starts_at,timezone,{kind:"custom",clock:deadlineClock,date:deadlineDate,nextDay:false}):null;
+  const validDeadline=deadlineMode!=="edit"||chosen?.ok===true;
+  const deadline=deadlineMode==="clear"?null:chosen?.ok?chosen.value:undefined;
+  const complete=validDeadline&&groupMoveInput(group,picked,false)!==null;
 
   function reset(){
     setPreview(null);setRiskAccepted(false);setConfirmed(false);setError("");
@@ -107,7 +116,8 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
   async function perform(submit:boolean){
     if(running.current||(!submit&&uncertain))return;
     if(submit&&(!preview||!confirmed||(preview.requires_risk_acceptance&&!riskAccepted)))return;
-    const body=submit&&uncertain&&replay.current?replay.current.body:groupMoveInput(group,picked,submit&&riskAccepted);
+    const body=submit&&uncertain&&replay.current?replay.current.body:validDeadline
+      ?groupMoveInput(group,picked,submit&&riskAccepted,Date.now(),deadline):null;
     if(!body){setError("Choose a distinct available replacement for every appointment, or refresh the receipt.");return;}
     const abort=new AbortController();
     running.current=abort;
@@ -162,6 +172,29 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
             if(running.current||uncertain)return;
             setPicked(previous=>({...previous,[member.id]:slot}));reset();
           }}/>)}
+        <View style={[styles.card,{borderColor:colors.border}]}>
+          <Text accessibilityRole="header" style={[styles.subheading,ink]}>Group finish-by time</Text>
+          <Text style={ink}>{group.deadline?"Current preference: "+formatTime(group.deadline,timezone)+" · "+timezone:"No finish-by time is set."}</Text>
+          <View style={styles.row}>
+            <Action label="Keep finish-by preference" selected={deadlineMode==="keep"} disabled={busy||uncertain}
+              onPress={()=>{setDeadlineMode("keep");reset();}}/>
+            <Action label="Set a new finish-by time" selected={deadlineMode==="edit"} disabled={busy||uncertain}
+              onPress={()=>{setDeadlineMode("edit");reset();}}/>
+            <Action label="Remove finish-by time" selected={deadlineMode==="clear"} disabled={busy||uncertain}
+              onPress={()=>{setDeadlineMode("clear");reset();}}/>
+          </View>
+          {deadlineMode==="edit"&&<>
+            <Text style={ink}>Use the business timezone: {timezone}.</Text>
+            <TextInput accessibilityLabel="New group finish-by date" placeholder="YYYY-MM-DD" maxLength={10}
+              value={deadlineDate} onChangeText={value=>{setDeadlineDate(value);reset();}} editable={!busy&&!uncertain}
+              style={[styles.button,ink,{borderColor:colors.border}]}/>
+            <TextInput accessibilityLabel="New group finish-by time" placeholder="HH:MM" maxLength={5}
+              value={deadlineClock} onChangeText={value=>{setDeadlineClock(value);reset();}} editable={!busy&&!uncertain}
+              style={[styles.button,ink,{borderColor:colors.border}]}/>
+            {chosen&&!chosen.ok&&deadlineClock.length===5&&<Text accessibilityRole="alert" style={ink}>{chosen.message}</Text>}
+          </>}
+          {deadlineMode!=="keep"&&<Text style={ink}>This preference applies to all replacement appointments.</Text>}
+        </View>
         <Action label="Review replacement appointments" disabled={!complete||busy||uncertain} onPress={()=>void perform(false)}/>
         {preview&&<View style={[styles.card,{borderColor:colors.border}]}>
           <Text accessibilityRole="header" style={[styles.subheading,ink]}>Review the whole group</Text>
@@ -180,7 +213,7 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
           <Text style={ink}>With buffers {formatTime(preview.upper_finish,timezone)}</Text>
           {preview.deadline&&<Text style={ink}>Group deadline {formatTime(preview.deadline,timezone)} · {preview.risk.replaceAll("_"," ")}</Text>}
           {preview.requires_risk_acceptance&&<>
-            <Text style={ink}>One or more appointments may finish after an existing deadline.</Text>
+            <Text style={ink}>One or more appointments may finish after the finish-by time.</Text>
             <Action label="Accept estimated deadline risk" selected={riskAccepted} disabled={busy||uncertain}
               onPress={()=>{setRiskAccepted(value=>!value);setConfirmed(false);}}/>
           </>}

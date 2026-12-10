@@ -39,6 +39,9 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
   const [proposal,setProposal]=useState<RecoveryProposalSelection|null>(null);
   const [notice,setNotice]=useState("");
   const drag=useRef<MoveSource|null>(null);
+  const result=useRef<HTMLParagraphElement>(null);
+  const heading=useRef<HTMLHeadingElement>(null);
+  const opener=useRef<HTMLButtonElement|null>(null);
   const scope={tenant,session};
   const active=moveSource(source,scope,bookings,asOf);
   const displayed=loaded?bookings.filter(row=>moveSource(row,scope,bookings,asOf)
@@ -46,10 +49,10 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
   const proposalBooking=proposal&&loaded&&!busy
     ?currentRecoveryBooking(proposal,{...scope,bookings},Math.max(proposal.receivedAt,asOf)):null;
 
-  function chooseSlot(slot:Slot,origin:MoveSource|null,now:number) {
+  function chooseSlot(slot:Slot,origin:MoveSource|null,now:number,trigger:HTMLButtonElement|null=null) {
     if(busy||!loaded||slots.filter(row=>row.id===slot.id).length!==1)return;
     const hint=calendarMoveHint(origin,scope,bookings,slot,selectedDate,now);
-    if(hint){setProposal(hint);setNotice("");}
+    if(hint){opener.current=trigger;setProposal(hint);setNotice("");}
     else setNotice("That interval can’t replace this booking. Select a fresh time for the same service.");
   }
 
@@ -63,7 +66,7 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
     <div className={styles.header}>
       <div>
         <p className="sq-kicker">Scheduling workspace</p>
-        <h2 id="schedule-calendar-heading">Appointment calendar</h2>
+        <h2 ref={heading} id="schedule-calendar-heading" tabIndex={-1}>Appointment calendar</h2>
       </div>
       <div className={styles.navigation}>
         <button type="button" className="sq-icon" aria-label="Previous week" onClick={() => moveWeek(-7)}>
@@ -132,7 +135,7 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
       {source&&!active&&<p role="status">That booking changed or expired. Select it again if it is still eligible.</p>}
       {source&&<button type="button" className="sq-outline" onClick={()=>{setSource(null);setNotice("");}}>Clear move selection</button>}
     </section>}
-    {notice&&<p role="status">{notice}</p>}
+    {notice&&<p ref={result} role="status" tabIndex={-1}>{notice}</p>}
     {!loaded ? <p role="status" className={styles.empty}>Loading selected date or availability unavailable. Use Refresh if needed.</p> : !daySlots.length
       ? <p className={styles.empty}>No loaded intervals for this date and capacity filter.</p>
       : <div className={styles.grid} role="list" aria-label="Loaded intervals">{daySlots.map(slot => {
@@ -159,14 +162,22 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
         <button type="button" className="sq-outline" disabled={!slot.available || busy} onClick={() => onReserve(slot)}>
           {slot.available ? "Reserve at reception" : "Unavailable"}
         </button>
-        {hint&&!busy&&<button type="button" className="sq-outline" onClick={()=>chooseSlot(slot,source,Date.now())}>
+        {hint&&!busy&&<button type="button" className="sq-outline" onClick={event=>chooseSlot(slot,source,Date.now(),event.currentTarget)}>
           Review replacement
         </button>}
       </article>;})}</div>}
     {proposal&&proposalBooking&&<ProposalDialog key={proposal.bookingId+":"+proposal.receivedAt}
       booking={proposalBooking} tenant={tenant.id} session={session} recovery={proposal} calendarMove
-      disabled={busy} onExpired={onExpired} onClose={()=>setProposal(null)} onSent={()=>{
+      disabled={busy} onExpired={onExpired} onClose={()=>{
+        const trigger=opener.current;opener.current=null;setProposal(null);
+        requestAnimationFrame(()=>{
+          if(trigger?.isConnected&&!trigger.disabled)trigger.focus();
+          else heading.current?.focus();
+        });
+      }} onSent={()=>{
+        opener.current=null;
         setProposal(null);setSource(null);setNotice("Proposal sent. The original booking stays confirmed until the customer accepts.");
+        requestAnimationFrame(()=>result.current?.focus());
       }}/>}
     <div className={styles.pager}><button className="sq-outline" type="button" disabled={!loaded||offset===0} onClick={()=>onPageChange(Math.max(0,offset-100))}>Previous intervals</button><small>Page {Math.floor(offset/100)+1} · capacity filter applies to this page</small><button className="sq-outline" type="button" disabled={!loaded||slots.length<100||offset>=5000} onClick={()=>onPageChange(offset+100)}>Next intervals</button></div>
   </section>;

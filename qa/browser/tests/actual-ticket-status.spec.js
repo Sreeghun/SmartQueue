@@ -5,7 +5,7 @@ import decodeQr from 'jsqr';
 const backend='http://127.0.0.1:8188';
 const origin={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 
-test('real QR ticket opens a private status view and follows a cancellation',async({context,page,playwright})=>{
+test('real QR ticket opens a private status view and follows a cancellation',async({context,page,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   const demo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
   test.setTimeout(demo?120000:60000);
@@ -137,10 +137,18 @@ test('real QR ticket opens a private status view and follows a cancellation',asy
       await expect(screen.getByText(privateText,{exact:true})).toHaveCount(0);
     }
     expect(publicBodies.some(body=>body.status==='waiting')).toBe(true);
+    await screen.getByRole('button',{name:'తెలుగు',exact:true}).click();
+    await expect(screen.getByRole('main')).toHaveAttribute('lang','te');
+    await expect(screen.getByText('వేచి ఉంది',{exact:true})).toBeVisible();
+    await expect(screen.getByText(number,{exact:true})).toBeVisible();
+    await screen.setViewportSize({width:390,height:844});
+    await screen.screenshot({path:testInfo.outputPath('telugu-ticket-status.png'),animations:'disabled'});
     if(demo)await new Promise(resolve=>setTimeout(resolve,25000));
 
     await call(tokensPath+'/'+ticket.id+'/cancel','PATCH',tenantHeaders,{expected_version:ticket.version});
-    await expect(screen.getByText('Cancelled',{exact:true})).toBeVisible({timeout:12000});
+    await expect(screen.getByText('రద్దయింది',{exact:true})).toBeVisible({timeout:12000});
+    await screen.getByRole('button',{name:'English',exact:true}).click();
+    await expect(screen.getByText('Cancelled',{exact:true})).toBeVisible();
     expect(publicBodies.some(body=>body.status==='cancelled')).toBe(true);
     await expect(screen.getByText(number,{exact:true})).toBeVisible();
     if(demo)await new Promise(resolve=>setTimeout(resolve,10000));

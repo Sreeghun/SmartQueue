@@ -84,6 +84,7 @@ def test_purge_is_owner_confirmed_and_repeatable_with_one_audit_receipt(
     with ThreadPoolExecutor(max_workers=2) as pool:
         first, second = pool.map(purge, range(2))
     assert first == second and first["media_id"] == str(mid)
+    assert first["completed_at"].endswith("Z")
     assert c.get(endpoint, headers=owner).json() == {"status": "complete", "completed_at": first["completed_at"]}
     assert not source.exists() and not derivative.exists()
     with Session(c.app.state.engine) as db:

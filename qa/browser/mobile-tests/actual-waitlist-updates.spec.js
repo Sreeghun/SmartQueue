@@ -1,0 +1,90 @@
+import {randomUUID} from 'node:crypto';
+import {expect,test} from '@playwright/test';
+
+const base='http://127.0.0.1:8199/api/v1';
+const waitlist='/appointment-waitlist';
+
+test('mobile Updates shows a real staff offer but reserves only after explicit acceptance',async({page,playwright})=>{
+  test.skip(process.env.SMARTQUEUE_ACTUAL_GROUP_BOOKING!=='1','Requires the isolated loopback test API.');
+  const api=await playwright.request.newContext();
+  try{
+    async function call(path,method='GET',data,headers={},status=200){
+      const response=await api.fetch(base+path,{method,data,headers,maxRedirects:0});
+      expect(response.status(),path).toBe(status);
+      return response.json();
+    }
+    const email=label=>label+'+'+randomUUID()+'@example.com';
+    const challenge=await call('/auth/register','POST',{channel:'email',identifier:email('offer-owner')},{},202);
+    const owner=await call('/auth/verify-otp','POST',{challenge_id:challenge.challenge_id,code:'640625'});
+    const create=(path,data,tenant)=>call(path,'POST',data,{Authorization:'Bearer '+owner.access_token,
+      'Idempotency-Key':randomUUID(),...(tenant?{'X-Tenant-ID':tenant}:{} )},201);
+    const tenant=await create('/tenants',{name:'Maple Studio',slug:'qa-'+randomUUID(),category:'salon',timezone:'Asia/Kolkata'});
+    const service=await create('/services',{name:'Consultation',duration_min:30,capacity:1},tenant.id);
+    const professional=await create('/schedule/professionals',{name:'Maple Stylist',specialty:'Consultation'},tenant.id);
+    const day=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
+    const slot=await create('/schedule/slots',{service_id:service.id,professional_id:professional.id,
+      starts_at:day+'T08:00:00Z',allocation:'appointment',published:true},tenant.id);
+
+    let customerToken;
+    let smallHistoryPage=false;
+    const historyReads=[];
+    await page.route('**/api/v1/**',async route=>{
+      const req=route.request(),observed=req.headers(),url=new URL(req.url()),headers={};
+      for(const key of ['content-type','authorization','idempotency-key'])if(observed[key])headers[key]=observed[key];
+      if(smallHistoryPage&&req.method()==='GET'&&url.pathname==='/api/v1'+waitlist){
+        historyReads.push(url.searchParams.get('after'));
+        url.searchParams.set('limit','1');
+      }
+      const reply=await api.fetch(base+url.pathname.slice('/api/v1'.length)+url.search,{
+        method:req.method(),headers,data:req.postDataBuffer()??undefined,maxRedirects:0});
+      if(url.pathname.endsWith('/auth/verify-otp')&&reply.ok())customerToken=(await reply.json()).access_token;
+      await route.fulfill({status:reply.status(),contentType:'application/json',body:await reply.body()});
+    });
+    await page.goto('/');
+    await page.getByRole('tab',{name:'Notifications'}).click();
+    await expect(page.getByRole('button',{name:'See appointment offers'})).toHaveCount(0);
+    await page.getByRole('tab',{name:'Profile'}).click();
+    await page.getByRole('button',{name:'Create account'}).click();
+    await page.getByLabel('Email',{exact:true}).fill(email('offer-customer'));
+    await page.getByRole('button',{name:'Request code'}).click();
+    await page.getByLabel('Six-digit verification code').fill('640625');
+    await page.getByRole('button',{name:'Verify',exact:true}).click();
+    await expect(page.getByText('Signed in',{exact:true})).toBeVisible();
+    const headers={Authorization:'Bearer '+customerToken};
+    await call(waitlist,'POST',{service_id:service.id,day},headers,201);
+    const offer=await create(waitlist+'/staff/offers',{slot_id:slot.id},tenant.id);
+    await page.getByRole('tab',{name:'Notifications'}).click();
+    await page.getByRole('button',{name:'See appointment offers'}).click();
+    await page.getByRole('button',{name:'Review offer for Consultation'}).click();
+    expect(await call('/schedule/bookings','GET',undefined,headers)).toEqual([]);
+    await page.getByRole('button',{name:'Confirm appointment for Consultation'}).click();
+    await expect(page.getByText('Appointment confirmed. Check My Token for your booking.')).toBeVisible();
+    expect(await call('/schedule/bookings','GET',undefined,headers)).toEqual([
+      expect.objectContaining({status:'confirmed',slot:expect.objectContaining({id:slot.id})}),
+    ]);
+    expect((await call(waitlist+'/offers','GET',undefined,headers)).items).toEqual([
+      expect.objectContaining({id:offer.id,status:'accepted'}),
+    ]);
+    await page.getByRole('tab',{name:'Notifications'}).click();
+    await expect(page.getByRole('button',{name:'See appointment offers'})).toHaveCount(0);
+    const later=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
+    const historical=await call(waitlist,'POST',{service_id:service.id,day:later},headers,201);
+    await call(waitlist+'/'+historical.id+'/cancel','PATCH',{expected_version:historical.version},headers);
+    await page.getByRole('tab',{name:'Explore'}).click();
+    const hide=page.getByRole('button',{name:'Hide appointment waitlist',exact:true});
+    if(await hide.isVisible())await hide.click();
+    smallHistoryPage=true;
+    await page.getByRole('button',{name:'Open appointment waitlist',exact:true}).click();
+    const older=page.getByRole('button',{name:'Load older waitlist entries',exact:true});
+    await expect(page.getByText(/ · Cancelled$/)).toBeVisible();
+    await expect(page.getByText(/ · Booked$/)).toHaveCount(0);
+    await older.click();
+    await expect(page.getByText(/ · Booked$/)).toBeVisible();
+    await expect(older).toHaveCount(0);
+    expect(historyReads).toEqual([null,historical.id]);
+    expect(await call('/schedule/bookings','GET',undefined,headers)).toHaveLength(1);
+  }finally{
+    await page.unrouteAll({behavior:'wait'});
+    await api.dispose();
+  }
+});

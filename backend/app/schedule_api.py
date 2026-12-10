@@ -13,6 +13,7 @@ from sqlalchemy import Date, cast, exists, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from .appointment_closures import appointment_block_for_slot, appointment_closed, closure_days, hits_closure, window_days
+from .appointment_recovery import find_recovery_options
 from .appointment_queue_policy import QueuePolicyView, appointment_queue_policy
 from .appointment_offers import live_offer_for_slot, lock_offer_customer, offer_booking_snapshot
 from .branch_travel_policy import active_travel_routes
@@ -21,8 +22,10 @@ from .group_booking_policy import (
     MAX_ACTIVE_CUSTOMER_APPOINTMENTS, AttendeeInterval, AttendeeVisit, GroupBookingRequest, GroupItem,
     first_itinerary_conflict, has_attendee_overlap,
 )
+from .incident_proposal_status import effective_proposal_status
 from .live_queue_api import require_queue_service
 from .service_capacity import allocation_allowed, effective_walk_in_frequency
+from .mobile_push import stage_push
 from .models import (
     AppointmentWaitlist, BusinessBranch, BusinessProfile, CounterAssignment, DependentProfile, LiveQueueSession, LiveQueueToken,
     Professional, RecurringSchedule, RescheduleProposal, ScheduleBooking, ScheduleBookingGroup,
@@ -100,10 +103,12 @@ class NewWalkIn(ApiSchema):
 
 
 class BookingAction(ApiSchema):
-    action: Literal["check_in", "start", "complete", "cancel", "no_show", "extend", "skip"]
+    action: Literal["check_in", "start", "complete", "cancel", "no_show", "extend", "skip", "recall",
+                    "hold_call", "resume_call", "transfer_call"]
     expected_version: int = Field(ge=1, strict=True)
     remaining_min: int | None = Field(default=None, ge=1, le=1440, strict=True)
     skip_reason: Literal["not_present", "not_ready"] | None = None
+    target_counter_id: UUID | None = None
 
 
 class ProfessionalView(NewProfessional):
@@ -141,6 +146,7 @@ class CatalogSlotView(SlotView):
 
 class IssueRescheduleProposal(ApiSchema):
     slot_id: UUID
+    incident_id: UUID | None = None
     expected_version: int = Field(ge=1, le=2147483647, strict=True)
 
 
@@ -207,6 +213,7 @@ class BookingView(ApiSchema):
     actual_finish: UtcTimestamp | None
     version: int
     counter_id: UUID | None = None
+    call_held: bool = Field(default=False, exclude_if=lambda value: not value)
     dependent: DependentView | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
@@ -233,6 +240,7 @@ class MoveGroupMember(ApiSchema):
 
 
 class RescheduleGroup(ApiSchema):
+    deadline: AwareDatetime | None = None
     items: list[MoveGroupMember] = Field(min_length=2, max_length=MAX_ACTIVE_CUSTOMER_APPOINTMENTS)
     accept_risk: bool = Field(default=False, strict=True)
 
@@ -260,6 +268,7 @@ class AppointmentCheckInRedemption(AppointmentCheckInCode):
 
 class AppointmentCheckInCredential(AppointmentCheckInCode):
     expires_at: UtcTimestamp
+    valid_from: UtcTimestamp | None = None
 
 
 class AppointmentCheckInPreview(ApiSchema):
@@ -358,7 +367,8 @@ def install_schedule_routes(app: FastAPI) -> None:
 
     def slot_views(db: Session, rows: list[ScheduleSlot], *,
                    bookings: list[ScheduleBooking] | None = None,
-                   ahead: dict[UUID, int] | None = None) -> list[SlotView]:
+                   ahead: dict[UUID, int] | None = None,
+                   max_provider_rows: int | None = None) -> list[SlotView]:
         # A bounded page uses batched lookups rather than per-slot database queries.
         # The authoritative booking mutation still revalidates availability under lock.
         if not rows:
@@ -373,10 +383,15 @@ def install_schedule_routes(app: FastAPI) -> None:
         )} if branch_ids else {}
         taken = set(db.scalars(select(ScheduleBooking.slot_id).where(
             ScheduleBooking.slot_id.in_({s.id for s in rows}), ScheduleBooking.status.not_in(RELEASED))))
-        provider_rows = db.execute(select(ScheduleBooking, ScheduleSlot).join(
+        provider_query = select(ScheduleBooking, ScheduleSlot).join(
             ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id).where(
             tuple_(ScheduleSlot.tenant_id, ScheduleSlot.professional_id).in_(
-                {(s.tenant_id, s.professional_id) for s in rows}), ScheduleBooking.status.in_(ACTIVE))).all()
+                {(s.tenant_id, s.professional_id) for s in rows}), ScheduleBooking.status.in_(ACTIVE))
+        if max_provider_rows is not None:
+            provider_query = provider_query.limit(max_provider_rows + 1)
+        provider_rows = db.execute(provider_query).all()
+        if max_provider_rows is not None and len(provider_rows) > max_provider_rows:
+            raise error(503, "CATALOG_FINISH_LIMIT", "Too many appointments to estimate safely. Narrow your search.")
         active: dict[tuple[UUID, UUID], list[ForecastItem]] = {}
         serving: set[str] = set()
         for b, s in provider_rows:
@@ -439,7 +454,7 @@ def install_schedule_routes(app: FastAPI) -> None:
                            slot=slot, source=b.source, status=b.status,
                            deadline=b.deadline, risk=deadline_risk(projected, b.deadline),
                            actual_start=b.actual_start, actual_finish=b.actual_finish, version=b.version,
-                           counter_id=b.counter_id, dependent=dependent)
+                           counter_id=b.counter_id, call_held=b.call_held, dependent=dependent)
 
     @app.get("/api/v1/schedule/catalog", responses=SERVICE_ERRORS)
     def catalog(db: Database, limit: Annotated[int, Query(ge=1, le=100)] = 40,
@@ -451,7 +466,10 @@ def install_schedule_routes(app: FastAPI) -> None:
                 max_price_minor: Annotated[int | None, Query(ge=0, le=MAX_SERVICE_PRICE_MINOR)] = None,
                 min_rating: Annotated[int | None, Query(ge=1, le=5)] = None,
                 visit_day: date | None = None,
+                finish_by: Annotated[str | None, Query(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")] = None,
                 ) -> list[CatalogSlotView]:
+        if finish_by is not None and visit_day is None:
+            raise error(422, "FINISH_DATE_REQUIRED", "Choose a visit date before filtering by finish time.")
         now = datetime.now(UTC)
         query = (select(ScheduleSlot).join(Tenant, Tenant.id == ScheduleSlot.tenant_id)
                            .join(Service, Service.id == ScheduleSlot.service_id)
@@ -512,6 +530,35 @@ def install_schedule_routes(app: FastAPI) -> None:
                             .group_by(VerifiedRating.tenant_id).having(func.avg(VerifiedRating.stars) >= min_rating)
                             .correlate(ScheduleSlot).exists())
             query = query.where(meets_rating)
+        if finish_by is not None:
+            from .catalog_finish import MAX_FINISH_CANDIDATES, MAX_FINISH_PROVIDER_ROWS, finish_cutoffs
+
+            assert visit_day is not None
+            # Forecast before grouping or applying the result limit. A wider result
+            # cannot be silently truncated without hiding otherwise eligible businesses.
+            rows = db.execute(query.add_columns(Service.price_minor)
+                              .order_by(ScheduleSlot.starts_at, ScheduleSlot.id).limit(MAX_FINISH_CANDIDATES + 1)).all()
+            if len(rows) > MAX_FINISH_CANDIDATES:
+                raise error(503, "CATALOG_FINISH_LIMIT", "Too many appointments to estimate safely. Narrow your search.")
+            prices = {row[0].id: row[1] for row in rows}
+            views = slot_views(db, [row[0] for row in rows], max_provider_rows=MAX_FINISH_PROVIDER_ROWS)
+            cutoffs = finish_cutoffs(visit_day, finish_by, {view.timezone for view in views})
+            matches: list[CatalogSlotView] = []
+            seen: set[UUID] = set()
+            for view in views:
+                cutoff = cutoffs.get(view.timezone)
+                if (not view.available or cutoff is None
+                        or not view.starts_at < view.estimated_finish <= view.upper_finish <= cutoff):
+                    continue
+                if one_per_business and view.tenant_id in seen:
+                    continue
+                seen.add(view.tenant_id)
+                price = prices[view.id]
+                matches.append(CatalogSlotView(**view.model_dump(), price_minor=price,
+                                               price_currency="INR" if price is not None else None))
+                if len(matches) == limit:
+                    break
+            return matches
         if one_per_business:
             # PostgreSQL DISTINCT ON: earliest matching available interval for each business.
             ids = query.with_only_columns(ScheduleSlot.id, ScheduleSlot.tenant_id).distinct(
@@ -1472,7 +1519,8 @@ def install_schedule_routes(app: FastAPI) -> None:
         if preview.risk in {"tight", "at_risk"} and not payload.accept_risk:
             raise error(409, "DEADLINE_RISK", "Estimated completion may exceed the group's deadline.")
         group = ScheduleBookingGroup(id=uuid4(), tenant_id=tenant_id, customer_id=user_id,
-                                     idempotency_key=key, request_hash=fingerprint, receipt={})
+                                     idempotency_key=key, request_hash=fingerprint, receipt={},
+                                     current_deadline=payload.deadline)
         db.add(group)
         db.flush()
         first = allocate_tokens(db, tenant_id, len(slots))
@@ -1508,8 +1556,9 @@ def install_schedule_routes(app: FastAPI) -> None:
         snapshot = GroupBookingReceipt.model_validate(group.receipt)
         items = [booking_view(db, booking, customer_id=group.customer_id) for booking in rows]
         current_slots = [item.slot for item in items if item.status not in RELEASED]
-        finish = (group_finish(current_slots, snapshot.deadline).model_dump() if current_slots
-                  else snapshot.model_dump(exclude={"id", "items"}))
+        current_slots = current_slots or [item.slot for item in items]
+        finish = (group_finish(current_slots, group.current_deadline).model_dump() if current_slots
+                  else snapshot.model_copy(update={"deadline": group.current_deadline}).model_dump(exclude={"id", "items"}))
         return GroupBookingReceipt(id=group.id, items=items, **finish)
 
     @app.get(groups_path, responses=SERVICE_ERRORS)
@@ -1551,7 +1600,8 @@ def install_schedule_routes(app: FastAPI) -> None:
         if set(supplied) != {booking.id for booking in originals}:
             raise error(409, "STALE_GROUP_MEMBERSHIP", "Refresh the full group before retrying.")
 
-        snapshot = GroupBookingReceipt.model_validate(group.receipt)
+        deadline_edited = "deadline" in payload.model_fields_set
+        group_deadline = payload.deadline if deadline_edited else group.current_deadline
         now = datetime.now(UTC)
         replacements: list[GroupItem] = []
         positions: list[int] = []
@@ -1576,17 +1626,18 @@ def install_schedule_routes(app: FastAPI) -> None:
             original.status = "cancelled"
         db.flush()
         _, slots, booking_preview = validate_group(GroupBookingRequest(
-            items=replacements, deadline=snapshot.deadline,
+            items=replacements, deadline=group_deadline,
         ), user_id, db)
         members = []
         for original, slot, view in zip(originals, slots, booking_preview.slots, strict=True):
-            if original.deadline is not None and original.deadline <= slot.starts_at:
+            member_deadline = group_deadline if deadline_edited else original.deadline
+            if member_deadline is not None and member_deadline <= slot.starts_at:
                 raise error(422, "INVALID_DEADLINE", "Finish-by time must be after the replacement start.")
             member_risk = deadline_risk(
-                Forecast(view.estimated_start, view.estimated_finish, view.upper_finish), original.deadline,
+                Forecast(view.estimated_start, view.estimated_finish, view.upper_finish), member_deadline,
             )
             members.append(GroupRescheduleMemberPreview(
-                booking_id=original.id, slot_id=slot.id, deadline=original.deadline, risk=member_risk))
+                booking_id=original.id, slot_id=slot.id, deadline=member_deadline, risk=member_risk))
         requiring_consent = {"tight", "at_risk"}
         preview = GroupReschedulePreview(
             **booking_preview.model_dump(), members=members,
@@ -1616,9 +1667,9 @@ def install_schedule_routes(app: FastAPI) -> None:
         # (ASGI header bytes are decoded as Latin-1). It cannot shadow other schedule receipt keys.
         receipt_key = "group-reschedule:\u0100:" + hashlib.sha256(key.encode()).hexdigest()
         ordered = sorted(payload.items, key=lambda member: member.booking_id)
-        fingerprint = hashlib.sha256(
-            f"group-reschedule:v1:{group_id}:{payload.model_copy(update={'items': ordered}).model_dump_json()}".encode()
-        ).hexdigest()
+        unless_edited = set() if "deadline" in payload.model_fields_set else {"deadline"}
+        canonical = payload.model_copy(update={"items": ordered}).model_dump_json(exclude=unless_edited)
+        fingerprint = hashlib.sha256(f"group-reschedule:v1:{group_id}:{canonical}".encode()).hexdigest()
         recorded = db.get(ScheduleCallReceipt, (tenant_id, user_id, receipt_key))
         if recorded is not None:
             if recorded.request_hash != fingerprint:
@@ -1634,7 +1685,7 @@ def install_schedule_routes(app: FastAPI) -> None:
 
         originals, positions, slots, preview = validate_group_reschedule(db, group, payload, user_id)
         if preview.requires_risk_acceptance and not payload.accept_risk:
-            raise error(409, "DEADLINE_RISK", "Estimated completion may exceed an existing deadline.")
+            raise error(409, "DEADLINE_RISK", "Estimated completion may exceed a finish-by deadline.")
 
         for original in originals:
             original.version += 1
@@ -1644,11 +1695,13 @@ def install_schedule_routes(app: FastAPI) -> None:
 
         first = allocate_tokens(db, tenant_id, len(slots))
         bookings = []
-        for index, (slot, original, position) in enumerate(zip(slots, originals, positions, strict=True)):
+        for index, (slot, original, position, member) in enumerate(
+            zip(slots, originals, positions, preview.members, strict=True)
+        ):
             booking = ScheduleBooking(
                 id=uuid4(), tenant_id=tenant_id, slot_id=slot.id, actor_id=user_id, customer_id=user_id,
                 token_number=first + index, source="self", dependent_id=original.dependent_id,
-                group_id=group.id, group_position=position, deadline=original.deadline, status="confirmed",
+                group_id=group.id, group_position=position, deadline=member.deadline, status="confirmed",
                 version=1, idempotency_key=f"group-move:{uuid4()}", request_hash=fingerprint,
             )
             bookings.append(booking)
@@ -1665,7 +1718,9 @@ def install_schedule_routes(app: FastAPI) -> None:
                                                           view.upper_finish)))
         result = GroupBookingReceipt(id=group.id, items=items, **preview.model_dump(
             exclude={"slots", "members", "requires_risk_acceptance"}))
-        audit(db, tenant_id, user_id, "group_rescheduled", group.id, {"member_count": len(items)})
+        group.current_deadline = preview.deadline
+        audit(db, tenant_id, user_id, "group_rescheduled", group.id,
+              {"member_count": len(items), "deadline_edited": "deadline" in payload.model_fields_set})
         # Persist the successful outcome, without names or QR/check-in data, before commit.
         db.add(ScheduleCallReceipt(tenant_id=tenant_id, actor_id=user_id, key=receipt_key,
                                    request_hash=fingerprint, response=result.model_copy(update={
@@ -1715,14 +1770,9 @@ def install_schedule_routes(app: FastAPI) -> None:
             replacement = slot_view(db, get_slot(db, proposal.slot_id, proposal.tenant_id))
         else:
             current, replacement = views[proposal.original_slot_id], views[proposal.slot_id]
-        status = proposal.status
-        if status == "pending":
-            now = datetime.now(UTC)
-            if proposal.expires_at <= now:
-                status = "expired"
-            elif (original.version != proposal.booking_version or original.status != "confirmed"
-                  or current.starts_at <= now):
-                status = "superseded"
+        status = effective_proposal_status(proposal.status, proposal.expires_at, original.version,
+                                           proposal.booking_version, original.status, current.starts_at,
+                                           datetime.now(UTC))
         return RescheduleProposalView(
             id=proposal.id, booking_id=proposal.booking_id, current=current,
             replacement=replacement, expires_at=proposal.expires_at,
@@ -1755,6 +1805,11 @@ def install_schedule_routes(app: FastAPI) -> None:
             if existing.slot_id != replacement.id:
                 raise error(409, "PROPOSAL_ALREADY_PENDING", "An appointment change is already pending.")
             return proposal_view(db, existing, original)
+        if payload.incident_id is not None:
+            review = find_recovery_options(db, tenant_id, user_id, original.id, None,
+                                           now=now, incident_id=payload.incident_id)
+            if not any(option.slot_id == replacement.id for option in review.options):
+                raise error(409, "DISRUPTION_CHANGED", "The suggested replacement changed. Check alternatives again.")
         if (not assignment_active(db, tenant_id, replacement.branch_id, replacement.resource_id)
                 or not slot_view(db, replacement).available):
             raise error(409, "SLOT_UNAVAILABLE", "This slot is no longer available.")
@@ -1768,7 +1823,11 @@ def install_schedule_routes(app: FastAPI) -> None:
                                  slot_id=replacement.id, booking_version=original.version,
                                  status="pending", expires_at=expires_at)
         db.add(row)
-        audit(db, tenant_id, user_id, "reschedule_proposal_issued", row.id, {"booking_id": str(original.id)})
+        stage_push(db, "proposal", row.id, original.customer_id, row.expires_at)
+        audit(db, tenant_id, user_id, "reschedule_proposal_issued", row.id, {
+            "booking_id": str(original.id),
+            **({"incident_id": str(payload.incident_id)} if payload.incident_id is not None else {}),
+        })
         result = proposal_view(db, row, original)
         db.commit()
         return result
@@ -1831,10 +1890,17 @@ def install_schedule_routes(app: FastAPI) -> None:
             ScheduleBooking.customer_id == user_id).order_by(ScheduleBooking.created_at.desc()).limit(100))]
 
     @app.get("/api/v1/schedule/reception-bookings", responses=SERVICE_ERRORS)
-    def reception_bookings(user_id: Principal, db: Database, tenant_id: TenantSelector) -> list[BookingView]:
+    def reception_bookings(user_id: Principal, db: Database, tenant_id: TenantSelector, response: Response,
+                           token_number: Annotated[int | None, Query(ge=1, le=9_007_199_254_740_991)] = None,
+                           ) -> list[BookingView]:
         staff(db, tenant_id, user_id, operators)
-        return [booking_view(db, b) for b in db.scalars(select(ScheduleBooking).where(
-            ScheduleBooking.tenant_id == tenant_id).order_by(ScheduleBooking.created_at.desc()).limit(100))]
+        response.headers["Cache-Control"] = "no-store"
+        query = select(ScheduleBooking).where(ScheduleBooking.tenant_id == tenant_id)
+        if token_number is not None:
+            booking = db.scalar(query.where(ScheduleBooking.token_number == token_number))
+            return [booking_view(db, booking)] if booking is not None else []
+        return [booking_view(db, b) for b in db.scalars(
+            query.order_by(ScheduleBooking.created_at.desc()).limit(100))]
 
     def update_booking(booking_id: UUID, payload: BookingAction, user_id: UUID, db: Session,
                        tenant_id: UUID | None, receipt: ScheduleCallReceipt | None = None, *,
@@ -1867,11 +1933,21 @@ def install_schedule_routes(app: FastAPI) -> None:
         slot = get_slot(db, b.slot_id, selected_tenant)
         now = datetime.now(UTC)
         action = payload.action
+        if (action == "transfer_call") != (payload.target_counter_id is not None):
+            raise error(422, "COUNTER_TARGET_REQUIRED", "Supply a destination only when transferring a call.")
+        if b.call_held and action in {"start", "recall"}:
+            raise error(409, "CALL_ON_HOLD", "Resume the walk-in call before calling again or starting service.")
+
         def protect_counter_appointments(projected_end: datetime) -> None:
             if b.counter_id is None:
                 return
+            protected_assignment = ScheduleSlot.professional_id == slot.professional_id
+            if slot.resource_id is not None:
+                protected_assignment = protected_assignment | (
+                    (ScheduleSlot.resource_id == slot.resource_id) & (ScheduleSlot.branch_id == slot.branch_id)
+                )
             next_slot = select(ScheduleSlot.id).where(
-                ScheduleSlot.tenant_id == selected_tenant, ScheduleSlot.professional_id == slot.professional_id,
+                ScheduleSlot.tenant_id == selected_tenant, protected_assignment,
                 ScheduleSlot.allocation == "appointment", ScheduleSlot.starts_at > slot.starts_at,
                 ScheduleSlot.starts_at < projected_end,
                 ScheduleSlot.published | exists().where(
@@ -1910,6 +1986,51 @@ def install_schedule_routes(app: FastAPI) -> None:
             if appointment_qr:
                 audit(db, selected_tenant, user_id, "appointment_qr_started", b.id,
                       {"version": b.version + 1})
+        elif action in {"recall", "hold_call", "resume_call", "transfer_call"} and (
+            b.status == "checked_in" and b.live_queue_token_id is not None and b.counter_id is not None
+        ):
+            source_counter = b.counter_id
+            assigned_counter(db, selected_tenant, user_id, source_counter)
+            lane = db.scalar(select(LiveQueueSession).join(LiveQueueToken, (
+                (LiveQueueToken.tenant_id == LiveQueueSession.tenant_id)
+                & (LiveQueueToken.session_id == LiveQueueSession.id)
+            )).where(LiveQueueToken.tenant_id == selected_tenant, LiveQueueToken.id == b.live_queue_token_id,
+                     LiveQueueToken.status == "called", LiveQueueSession.status.in_(("open", "paused"))))
+            tenant = db.get(Tenant, selected_tenant)
+            if lane is None or tenant is None or lane.business_date != now.astimezone(ZoneInfo(tenant.timezone)).date():
+                raise error(409, "INVALID_TRANSITION", "Only today's active walk-in call can be changed.")
+            if action == "recall":
+                if b.call_repeated:
+                    raise error(409, "CALL_ALREADY_REPEATED", "This ticket was already called again.")
+                b.call_repeated = True
+            elif action == "hold_call" and not b.call_held:
+                b.call_held = True
+            elif action == "resume_call" and b.call_held:
+                b.call_held = False
+            elif action == "transfer_call" and b.call_held and slot.allocation == "walk_in":
+                target_id = payload.target_counter_id
+                assert target_id is not None
+                target = db.scalar(select(ServiceCounter).where(
+                    ServiceCounter.id == target_id, ServiceCounter.tenant_id == selected_tenant,
+                    ServiceCounter.service_id == lane.service_id,
+                ))
+                if (target is None or target.id == source_counter or lane.status != "open"
+                        or slot.service_id != lane.service_id):
+                    raise error(409, "TRANSFER_UNAVAILABLE", "Choose a different available counter for this service.")
+                assigned_counter(db, selected_tenant, user_id, target.id)
+                if db.scalar(select(exists().where(
+                    ScheduleBooking.tenant_id == selected_tenant, ScheduleBooking.counter_id == target.id,
+                    ScheduleBooking.status.in_(ACTIVE),
+                ))):
+                    raise error(409, "COUNTER_BUSY", "The destination counter is already occupied.")
+                # The tenant lock and unique busy-counter index also serialize dispatch;
+                # the same reservation, professional, token and queue order stay intact.
+                b.counter_id = target.id
+                audit(db, selected_tenant, user_id, "waiting_token_transferred", b.live_queue_token_id,
+                      {"from_counter_id": str(source_counter), "to_counter_id": str(target.id),
+                       "booking_id": str(b.id), "version": b.version + 1})
+            else:
+                raise error(409, "INVALID_TRANSITION", "This action is not currently allowed.")
         elif action == "extend" and b.status == "serving" and payload.remaining_min is not None:
             protect_counter_appointments(now + timedelta(minutes=payload.remaining_min + slot.buffer_min))
             b.expected_end = now + timedelta(minutes=payload.remaining_min)
@@ -1949,7 +2070,10 @@ def install_schedule_routes(app: FastAPI) -> None:
             b.status = "no_show"
         else:
             raise error(409, "INVALID_TRANSITION", "This action is not currently allowed.")
-        b.check_in_digest = b.check_in_expires_at = b.check_in_version = None
+        if b.status != "checked_in":
+            b.call_held = False
+        if action != "recall":
+            b.check_in_digest = b.check_in_expires_at = b.check_in_version = None
         b.version += 1
         db.add(ScheduleEvent(tenant_id=selected_tenant, actor_id=user_id, booking_id=b.id,
                              action=action, version=b.version))
@@ -1973,15 +2097,18 @@ def install_schedule_routes(app: FastAPI) -> None:
     def check_in_unavailable() -> ApiError:
         return error(409, "CHECK_IN_UNAVAILABLE", "Appointment code unavailable. Ask for a new code or use manual check-in.")
 
+    def check_in_ready(booking: ScheduleBooking, slot: ScheduleSlot) -> bool:
+        return (booking.customer_id is not None and booking.status == "confirmed" and booking.counter_id is None
+                and slot.allocation == "appointment")
+
     def check_in_eligible(booking: ScheduleBooking, slot: ScheduleSlot, tenant: Tenant, now: datetime) -> bool:
         zone = ZoneInfo(tenant.timezone)
-        return (booking.customer_id is not None and booking.status == "confirmed" and booking.counter_id is None
-                and slot.allocation == "appointment" and slot.starts_at.astimezone(zone).date()
-                == now.astimezone(zone).date())
+        return check_in_ready(booking, slot) and slot.starts_at.astimezone(zone).date() == now.astimezone(zone).date()
 
-    @app.post("/api/v1/schedule/bookings/{booking_id}/check-in-code", responses=SERVICE_ERRORS)
+    @app.post("/api/v1/schedule/bookings/{booking_id}/check-in-code", responses=SERVICE_ERRORS,
+              response_model_exclude_none=True)
     def issue_check_in_code(booking_id: UUID, request: Request, user_id: Principal,
-                            db: Database) -> AppointmentCheckInCredential:
+                            db: Database, appointment_day: bool = False) -> AppointmentCheckInCredential:
         owned = select(ScheduleBooking).where(ScheduleBooking.id == booking_id, ScheduleBooking.customer_id == user_id)
         tenant_id = db.scalar(owned.with_only_columns(ScheduleBooking.tenant_id))
         if tenant_id is None:
@@ -1992,15 +2119,25 @@ def install_schedule_routes(app: FastAPI) -> None:
             raise check_in_unavailable()
         slot = get_slot(db, booking.slot_id, tenant_id)
         now = datetime.now(UTC)
-        if not check_in_eligible(booking, slot, tenant, now):
-            raise check_in_unavailable()
+        valid_from = None
+        if appointment_day:
+            zone = ZoneInfo(tenant.timezone)
+            booking_day = slot.starts_at.astimezone(zone).date()
+            days_ahead = (booking_day - now.astimezone(zone).date()).days
+            if not check_in_ready(booking, slot) or not 1 <= days_ahead <= 366 or booking_day == date.max:
+                raise check_in_unavailable()
+            valid_from = datetime.combine(booking_day, time.min, zone).astimezone(UTC)
+            expires_at = datetime.combine(booking_day + timedelta(days=1), time.min, zone).astimezone(UTC)
+        else:
+            if not check_in_eligible(booking, slot, tenant, now):
+                raise check_in_unavailable()
+            expires_at = now + timedelta(minutes=5)
         code = f"Appointment {token_urlsafe(32)}"
-        expires_at = now + timedelta(minutes=5)
         booking.check_in_digest = digest(request, "appointment-check-in-v1", code)
         booking.check_in_expires_at = expires_at
         booking.check_in_version = booking.version
         db.commit()
-        return AppointmentCheckInCredential(code=code, expires_at=expires_at)
+        return AppointmentCheckInCredential(code=code, expires_at=expires_at, valid_from=valid_from)
 
     def resolve_check_in(payload: AppointmentCheckInCode, request: Request, user_id: UUID, db: Session,
                          tenant_id: UUID) -> tuple[ScheduleBooking, ScheduleSlot, Tenant]:

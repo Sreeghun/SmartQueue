@@ -3,13 +3,8 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {AppState, Platform, Pressable, StyleSheet, Text, View} from "react-native";
 import {ApiFailure, request} from "../../packages/schedule-client/index";
 import type {Booking} from "../../packages/schedule-client/index";
+import {readOfferList,type Offer,type Status} from "./lib/offer-display";
 
-type Status = "offered" | "accepted" | "declined" | "expired" | "revoked";
-type Offer = {
-  id: string; slot_id: string; service_id: string; business: string; service: string;
-  branch_name?: string | null;
-  starts_at: string; timezone: string; expires_at: string; status: Status; version: number;
-};
 type Props = {base: string; token: string; expanded: boolean; onOpen: () => void; onBooked?: (booking: Booking) => void};
 type Review = {id: string; version: number};
 const endpoint = "/appointment-waitlist/offers";
@@ -56,13 +51,13 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
   const replay = useRef<{id: string; version: number; key: string} | null>(null);
 
   const load = useCallback(async (signal: AbortSignal) => {
-    const data = await request<{items: Offer[]}>(base, endpoint, {token, signal});
+    const data = readOfferList(await request<unknown>(base, endpoint, {token, signal}));
     if (signal.aborted) return;
     const received = Date.now();
     setNow(received);
-    setOffers(data.items);
+    setOffers(data);
     // An offer snapshot is not proof that a previous booking write did or did not commit.
-    setReview(previous => previous && data.items.some(item => item.id === previous.id &&
+    setReview(previous => previous && data.some(item => item.id === previous.id &&
       item.version === previous.version && available(item, received)) ? previous : null);
   }, [base, token]);
 
@@ -83,6 +78,8 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
         setReview(null);
         setError("Your sign-in ended. Sign in again to view your offers.");
       } else {
+        setOffers(null);
+        setReview(null);
         setError("Could not load your appointment offers. Try refreshing.");
       }
     } finally {
@@ -158,6 +155,8 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
       listener?.remove();
       background.current?.abort();
       background.current=null;
+      setOffers(null);
+      setReview(null);
     };
   }, [focused, load]);
 

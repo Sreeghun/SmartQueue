@@ -5,14 +5,15 @@ from typing import Annotated, Literal, cast
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Header
+from fastapi import FastAPI, Header, Query
 from pydantic import Field, field_serializer
-from sqlalchemy import and_, case, exists, func, select, update
+from sqlalchemy import and_, case, exists, func, select, tuple_, update
 from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql.selectable import Exists
 
 from .appointment_closures import appointment_block_for_slot
 from .appointment_waitlist_api import APPOINTMENT_MODES, PATH, _user_lock_hash
+from .mobile_push import stage_push
 from .models import (
     AppointmentOffer, AppointmentWaitlist, BusinessBranch, Professional, ScheduleBooking, ScheduleSlot, Service, Tenant,
 )
@@ -33,7 +34,7 @@ class IssueOffer(ApiSchema):
     auto_reoffer: bool = Field(default=False, strict=True)
 
 
-class DeclineOffer(ApiSchema):
+class OfferVersion(ApiSchema):
     expected_version: int = Field(strict=True, ge=1, le=2147483647)
 
 
@@ -57,10 +58,42 @@ class OfferView(ApiSchema):
 
 class StaffOfferStatus(ApiSchema):
     status: OfferStatus
+    replacement_status: OfferStatus | None = None
+
+
+TerminalOfferStatus = Literal["accepted", "declined", "revoked", "expired"]
+
+
+class StaffHistoricalOffer(ApiSchema):
+    offer_id: UUID
+    service: str
+    branch_name: str | None
+    starts_at: datetime
+    expires_at: datetime
+    status: TerminalOfferStatus
+    replacement_status: OfferStatus | None = None
+
+    @field_serializer("starts_at", "expires_at", when_used="json")
+    def utc_timestamp(self, value: datetime) -> datetime:
+        return value.astimezone(UTC)
+
+
+class StaffOfferHistory(ApiSchema):
+    items: list[StaffHistoricalOffer]
+    has_more: bool
 
 
 class OfferList(ApiSchema):
     items: list[OfferView]
+
+
+class StaffActiveOffer(OfferView):
+    auto_reoffer: bool
+
+
+class StaffActiveOfferList(ApiSchema):
+    items: list[StaffActiveOffer]
+    capped: bool
 
 
 def live_offer_for_slot(now: datetime, *, exclude_offer_id: UUID | None = None) -> Exists:
@@ -202,9 +235,14 @@ def _stage_next_offer(db: Session, tenant: Tenant, slot: ScheduleSlot, service: 
                            request_digest=request_digest, status="offered", version=1, auto_reoffer=auto_reoffer,
                            created_at=now, expires_at=min(slot.starts_at, now + timedelta(minutes=OFFER_MINUTES)))
     db.add(row)
+    stage_push(db, "waitlist", row.id, row.customer_id, row.expires_at)
     audit(db, tenant.id, actor_id, "appointment_offer_issued", row.id,
           {"slot_id": str(slot.id), "auto_reoffer": auto_reoffer})
     return row
+
+
+def reoffer_digest(prior_id: UUID) -> str:
+    return hashlib.sha256(b"winterfell:appointment-auto-reoffer:v1:" + prior_id.bytes).hexdigest()
 
 
 def stage_appointment_reoffer(db: Session, tenant_id: UUID, actor_id: UUID,
@@ -222,7 +260,7 @@ def stage_appointment_reoffer(db: Session, tenant_id: UUID, actor_id: UUID,
         AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.id == prior_id))
     if prior is None or not prior.auto_reoffer or prior.created_by != actor_id:
         return None
-    digest = hashlib.sha256(b"winterfell:appointment-auto-reoffer:v1:" + prior.id.bytes).hexdigest()
+    digest = reoffer_digest(prior.id)
     existing = db.scalar(select(AppointmentOffer.id).where(
         AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.request_digest == digest))
     if existing is not None:
@@ -273,17 +311,124 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
             raise hidden()
         return row
 
-    @app.get(PATH + "/staff/offers/{offer_id}/status", responses=SERVICE_ERRORS)
+    @app.get(PATH + "/staff/offers", responses=SERVICE_ERRORS)
+    def active_staff_offers(user_id: Principal, db: Database, tenant_id: TenantSelector) -> StaffActiveOfferList:
+        if service_role(db, tenant_id, user_id, lock=False) not in ISSUING_ROLES:
+            raise ApiError(403, "PERMISSION_DENIED", "Only appointment staff may read active offers.")
+        now = datetime.now(UTC)
+        # Join through the selected business; return scheduling details, not recipient data.
+        query = select(AppointmentOffer, ScheduleSlot, Tenant, Service, BusinessBranch.name).join(
+            ScheduleSlot, and_(ScheduleSlot.tenant_id == AppointmentOffer.tenant_id,
+                               ScheduleSlot.id == AppointmentOffer.slot_id)
+        ).join(Tenant, Tenant.id == AppointmentOffer.tenant_id).join(
+            Service, and_(Service.id == AppointmentOffer.service_id, Service.tenant_id == AppointmentOffer.tenant_id)
+        ).outerjoin(BusinessBranch, and_(
+            BusinessBranch.tenant_id == ScheduleSlot.tenant_id, BusinessBranch.id == ScheduleSlot.branch_id,
+        )).where(AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.status == "offered",
+                 AppointmentOffer.expires_at > now).order_by(AppointmentOffer.expires_at, AppointmentOffer.id).limit(51)
+        rows = db.execute(query).all()
+        return StaffActiveOfferList(items=[
+            StaffActiveOffer(**render_offer(row, slot, tenant, service, now, branch).model_dump(),
+                             auto_reoffer=row.auto_reoffer)
+            for row, slot, tenant, service, branch in rows[:50]
+        ], capped=len(rows) > 50)
+
+    @app.get(PATH + "/staff/offers/history", responses=SERVICE_ERRORS)
+    def staff_offer_history(
+        user_id: Principal, db: Database, tenant_id: TenantSelector,
+        limit: Annotated[int, Query(ge=1, le=50)] = 20,
+        offset: Annotated[int, Query(ge=0, le=1000)] = 0,
+    ) -> StaffOfferHistory:
+        if service_role(db, tenant_id, user_id, lock=False) not in ISSUING_ROLES:
+            raise ApiError(403, "PERMISSION_DENIED", "Only appointment staff may read offer history.")
+        now = datetime.now(UTC)
+        # Project only history fields and matching keys; never load recipient or booking data.
+        rows = db.execute(select(
+            AppointmentOffer.id, AppointmentOffer.slot_id, AppointmentOffer.created_by,
+            AppointmentOffer.auto_reoffer, AppointmentOffer.status, AppointmentOffer.expires_at,
+            ScheduleSlot.starts_at, Service.name.label("service"), BusinessBranch.name.label("branch_name"),
+        ).join(ScheduleSlot, and_(
+            ScheduleSlot.tenant_id == AppointmentOffer.tenant_id, ScheduleSlot.id == AppointmentOffer.slot_id,
+        )).join(Service, and_(
+            Service.tenant_id == AppointmentOffer.tenant_id, Service.id == AppointmentOffer.service_id,
+        )).outerjoin(BusinessBranch, and_(
+            BusinessBranch.tenant_id == ScheduleSlot.tenant_id, BusinessBranch.id == ScheduleSlot.branch_id,
+        )).where(
+            AppointmentOffer.tenant_id == tenant_id,
+            (AppointmentOffer.status != "offered") | (AppointmentOffer.expires_at <= now),
+        ).order_by(AppointmentOffer.created_at.desc(), AppointmentOffer.id.desc())
+            .offset(offset).limit(limit + 1)).all()
+        items = []
+        requested = {}
+        for row in rows[:limit]:
+            status = effective_offer_status(row.status, row.expires_at, now)
+            item = StaffHistoricalOffer(
+                offer_id=row.id, service=row.service, branch_name=row.branch_name, starts_at=row.starts_at,
+                expires_at=row.expires_at, status=cast(TerminalOfferStatus, status),
+            )
+            items.append(item)
+            if row.auto_reoffer and status in {"declined", "expired"}:
+                requested[row.created_by, reoffer_digest(row.id), row.slot_id] = item
+        if requested:
+            # One batch for the page. The unique issuer/digest key identifies at most one direct successor.
+            for successor in db.execute(select(
+                AppointmentOffer.created_by, AppointmentOffer.request_digest, AppointmentOffer.slot_id,
+                AppointmentOffer.status, AppointmentOffer.expires_at,
+            ).where(
+                AppointmentOffer.tenant_id == tenant_id,
+                tuple_(AppointmentOffer.created_by, AppointmentOffer.request_digest, AppointmentOffer.slot_id)
+                .in_(list(requested)),
+            )):
+                item = requested[successor.created_by, successor.request_digest, successor.slot_id]
+                item.replacement_status = effective_offer_status(successor.status, successor.expires_at, now)
+        return StaffOfferHistory(items=items, has_more=len(rows) > limit)
+
+    @app.get(PATH + "/staff/offers/{offer_id}/status", responses=SERVICE_ERRORS, response_model_exclude_unset=True)
     def staff_appointment_offer_status(offer_id: UUID, user_id: Principal,
                                        db: Database, tenant_id: TenantSelector) -> StaffOfferStatus:
         if service_role(db, tenant_id, user_id, lock=False) not in ISSUING_ROLES:
             raise ApiError(403, "PERMISSION_DENIED", "Only appointment staff may read offer status.")
-        row = db.execute(select(AppointmentOffer.status, AppointmentOffer.expires_at).where(
-            AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.id == offer_id,
-        )).one_or_none()
+        row = db.execute(select(
+            AppointmentOffer.status, AppointmentOffer.expires_at, AppointmentOffer.slot_id, AppointmentOffer.auto_reoffer,
+        ).where(AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.id == offer_id)).one_or_none()
         if row is None:
             raise hidden()
-        return StaffOfferStatus(status=effective_offer_status(row.status, row.expires_at, datetime.now(UTC)))
+        now = datetime.now(UTC)
+        status = effective_offer_status(row.status, row.expires_at, now)
+        if not row.auto_reoffer or status not in {"declined", "expired"}:
+            return StaffOfferStatus(status=status)
+        replacement = db.execute(select(AppointmentOffer.status, AppointmentOffer.expires_at).where(
+            AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.slot_id == row.slot_id,
+            AppointmentOffer.request_digest == reoffer_digest(offer_id),
+        )).one_or_none()
+        return StaffOfferStatus(status=status, replacement_status=(
+            effective_offer_status(replacement.status, replacement.expires_at, now) if replacement else None
+        ))
+
+    @app.patch(PATH + "/staff/offers/{offer_id}/withdraw", responses=SERVICE_ERRORS,
+               response_model_exclude_unset=True)
+    def withdraw_appointment_offer(offer_id: UUID, payload: OfferVersion, user_id: Principal,
+                                   db: Database, tenant_id: TenantSelector) -> StaffOfferStatus:
+        if service_role(db, tenant_id, user_id, lock=True) not in REOFFER_ROLES:
+            raise ApiError(403, "PERMISSION_DENIED", "Only appointment managers may withdraw an offer.")
+        lookup = db.scalar(select(AppointmentOffer).where(
+            AppointmentOffer.tenant_id == tenant_id, AppointmentOffer.id == offer_id))
+        if lookup is None:
+            raise hidden()
+        # Match acceptance and expiry/decline transactions: tenant before customer.
+        lock_offer_customer(db, lookup.customer_id)
+        row = offer_booking_snapshot(db, offer_id, lookup.customer_id, tenant_id=tenant_id)
+        if row is None:
+            raise hidden()
+        if row.version != payload.expected_version:
+            raise ApiError(409, "STALE_VERSION", "Refresh the offer before retrying.")
+        if effective_offer_status(row.status, row.expires_at, datetime.now(UTC)) != "offered":
+            raise ApiError(409, "OFFER_NOT_ACTIVE", "This appointment offer is no longer active.")
+        row.status = "revoked"
+        row.version += 1
+        audit(db, tenant_id, user_id, "appointment_offer_withdrawn", row.id, {"slot_id": str(row.slot_id)})
+        db.commit()
+        return StaffOfferStatus(status="revoked")
 
     @app.post(PATH + "/staff/offers", status_code=201, responses=SERVICE_ERRORS)
     def issue_appointment_offer(payload: IssueOffer, key: IssueKey, user_id: Principal,
@@ -331,7 +476,7 @@ def install_appointment_offer_routes(app: FastAPI) -> None:
                                 for row, slot, tenant, service, branch_name in db.execute(query)])
 
     @app.patch(PATH + "/offers/{offer_id}/decline", responses=SERVICE_ERRORS)
-    def decline_appointment_offer(offer_id: UUID, payload: DeclineOffer, user_id: Principal,
+    def decline_appointment_offer(offer_id: UUID, payload: OfferVersion, user_id: Principal,
                                   db: Database) -> OfferView:
         lookup = offer_booking_snapshot(db, offer_id, user_id)
         if lookup is None:

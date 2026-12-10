@@ -53,7 +53,7 @@ def test_incident_tracks_impact_without_changing_bookings(schedule_client: TestC
         assert not impact["has_more"]
         assert len(impact["appointments"]) == 1
         assert impact["appointments"][0]["booking_id"] == str(affected)
-        assert set(impact["appointments"][0]) == {"booking_id", "starts_at", "ends_at"}
+        assert set(impact["appointments"][0]) == {"booking_id", "token_number", "starts_at", "ends_at"}
         assert unaffected != affected
         assert c.put(url + "/resolve", headers=desk).status_code == 403
         resolved = c.put(url + "/resolve", headers=owner)
@@ -120,3 +120,55 @@ def test_concurrent_exact_replays_return_same_record(schedule_client: TestClient
         assert [item.status_code for item in resolutions] == [200, 200]
         assert resolutions[0].json() == resolutions[1].json()
     assert len(c.get(PATH, headers=owner, params={"include_resolved": "true"}).json()["items"]) == 1
+
+
+def test_recovery_rechecks_exact_incident_before_sending(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, fields = setup(c)
+    foreign, foreign_fields = setup(c)
+    customer = login(c)
+    desk = _member(c, owner, "receptionist")
+    branch = _branch(c, owner, "Recovery branch")
+    old = _resource(c, owner, branch["id"], "Faulty station")
+    backup = _resource(c, owner, branch["id"], "Backup station")
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(second=0, microsecond=0)
+    assigned = fields | {"branch_id": branch["id"], "resource_id": old["id"]}
+    original = _slot(c, owner, assigned, start)
+    bad = _slot(c, owner, assigned, start + timedelta(hours=1))
+    new = _slot(c, owner, assigned | {"resource_id": backup["id"]}, start + timedelta(hours=2))
+    booking = _booking(c, customer, original)
+    foreign_incident = uuid4()
+    assert c.put(f"{PATH}/{foreign_incident}", headers=foreign, json=window(start, start + timedelta(hours=3)) | {
+        "cause": "staff_absence", "professional_id": foreign_fields["professional_id"],
+    }).status_code == 200
+    active, ended = uuid4(), uuid4()
+    incident = window(start, start + timedelta(hours=3)) | {
+        "cause": "equipment_failure", "branch_id": branch["id"], "resource_id": old["id"],
+    }
+    for ref in (active, ended):
+        assert c.put(f"{PATH}/{ref}", headers=owner, json=incident).status_code == 200
+    route = f"/api/v1/schedule/reception-bookings/{booking}"
+    params = {"cause": "equipment_failure", "incident_id": str(active)}
+    reviewed = c.get(route + "/recovery-options", headers=desk, params=params)
+    assert reviewed.status_code == 200, reviewed.text
+    assert [row["slot_id"] for row in reviewed.json()["options"]] == [str(new)]
+    assert c.get(route + "/recovery-options", headers=desk,
+                 params=params | {"incident_id": str(foreign_incident)}).status_code == 404
+    assert c.get(route + "/recovery-options", headers=desk,
+                 params=params | {"cause": "delay"}).json()["code"] == "DISRUPTION_CHANGED"
+    assert c.put(f"{PATH}/{ended}/resolve", headers=owner).status_code == 200
+    assert c.get(route + "/recovery-options", headers=desk,
+                 params=params | {"incident_id": str(ended)}).status_code == 409
+    proposal = {"expected_version": 1, "slot_id": str(new), "incident_id": str(active)}
+    assert c.post(route + "/proposals", headers=desk,
+                  json=proposal | {"incident_id": str(ended)}).json()["code"] == "DISRUPTION_CHANGED"
+    assert c.post(route + "/proposals", headers=desk,
+                  json=proposal | {"slot_id": str(bad)}).json()["code"] == "DISRUPTION_CHANGED"
+    assert c.get("/api/v1/schedule/reschedule-proposals", headers=customer).json() == []
+    result = c.post(route + "/proposals", headers=desk, json=proposal)
+    assert result.status_code == 201, result.text
+    assert c.get("/api/v1/schedule/bookings", headers=customer).json()[0]["status"] == "confirmed"
+    accept = c.post(f"/api/v1/schedule/reschedule-proposals/{result.json()['id']}/accept",
+                    headers=customer | {"Idempotency-Key": uuid4().hex}, json={})
+    assert accept.status_code == 201, accept.text
+    assert accept.json()["slot"]["id"] == str(new)

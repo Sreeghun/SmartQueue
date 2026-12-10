@@ -122,12 +122,17 @@ class BusinessBranch(CreatedAt, Base):
         CheckConstraint("length(trim(name)) > 0 AND length(trim(name_key)) > 0 AND length(trim(timezone)) > 0",
                         name="ck_business_branch_values"),
         CheckConstraint("version > 0", name="ck_business_branch_version"),
+        CheckConstraint("jsonb_typeof(opening_hours) = 'array'", name="ck_business_branch_hours_array"),
+        CheckConstraint("public_address IS NULL OR length(trim(public_address)) > 0",
+                        name="ck_business_branch_public_address"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
     name: Mapped[str] = mapped_column(String(120))
     name_key: Mapped[str] = mapped_column(String(360))
     timezone: Mapped[str] = mapped_column(String(128))
+    opening_hours: Mapped[list[dict[str, object]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    public_address: Mapped[str | None] = mapped_column(String(240))
     active: Mapped[bool] = mapped_column(server_default="true")
     version: Mapped[int] = mapped_column(server_default="1")
 
@@ -202,6 +207,7 @@ class AppointmentOffer(CreatedAt, Base):
         Index("uq_appointment_offer_waitlist_hold", "tenant_id", "waitlist_id", unique=True,
               postgresql_where=text("status = 'offered'")),
         Index("ix_appointment_offers_customer", "customer_id", "created_at", "id"),
+        Index("ix_appointment_offers_history", "tenant_id", "created_at", "id"),
         Index("ix_appointment_offers_service", "tenant_id", "service_id", "status"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -343,6 +349,7 @@ class ScheduleBookingGroup(CreatedAt, Base):
     idempotency_key: Mapped[str] = mapped_column(String(128))
     request_hash: Mapped[str] = mapped_column(String(64))
     receipt: Mapped[dict[str, object]] = mapped_column(JSONB)
+    current_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ScheduleBooking(CreatedAt, Base):
@@ -373,6 +380,10 @@ class ScheduleBooking(CreatedAt, Base):
         CheckConstraint("(counter_id IS NULL) = (live_queue_token_id IS NULL)", name="ck_booking_dispatch_link"),
         Index("uq_booking_busy_counter", "tenant_id", "counter_id", unique=True,
               postgresql_where=text("counter_id IS NOT NULL AND status IN ('checked_in', 'serving')")),
+        CheckConstraint("NOT call_held OR (live_queue_token_id IS NOT NULL AND status = 'checked_in')",
+                        name="ck_booking_hold_requires_active_call"),
+        CheckConstraint("NOT call_repeated OR live_queue_token_id IS NOT NULL",
+                        name="ck_booking_repeat_requires_queue"),
         CheckConstraint("token_number > 0", name="ck_booking_token"),
         CheckConstraint("status IN ('confirmed', 'checked_in', 'serving', 'completed', 'cancelled', 'no_show', 'skipped')",
                         name="ck_booking_status"),
@@ -399,6 +410,8 @@ class ScheduleBooking(CreatedAt, Base):
     status: Mapped[str] = mapped_column(String(16), server_default="confirmed")
     live_queue_token_id: Mapped[UUID | None] = mapped_column()
     counter_id: Mapped[UUID | None] = mapped_column()
+    call_held: Mapped[bool] = mapped_column(server_default=text("false"))
+    call_repeated: Mapped[bool] = mapped_column(server_default=text("false"))
     deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     actual_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     actual_finish: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -513,7 +526,11 @@ class StaffInvitation(CreatedAt, Base):
 
 class WorkspaceAudit(CreatedAt, Base):
     __tablename__ = "workspace_audit"
-    __table_args__ = (Index("ix_workspace_audit_tenant_created", "tenant_id", "created_at", "id"),)
+    __table_args__ = (
+        Index("ix_workspace_audit_tenant_created", "tenant_id", "created_at", "id"),
+        Index("ix_workspace_audit_disruption_proposals", "tenant_id", text("(detail ->> 'incident_id')"),
+              "created_at", "id", postgresql_where=text("action = 'reschedule_proposal_issued'")),
+    )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
     actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
@@ -524,9 +541,11 @@ class WorkspaceAudit(CreatedAt, Base):
 
 class BusinessProfile(Base):
     __tablename__ = "business_profiles"
+    __table_args__ = (CheckConstraint("jsonb_typeof(opening_hours) = 'array'", name="ck_business_profile_hours_array"),)
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
     description: Mapped[str] = mapped_column(String(1000))
     locality: Mapped[str] = mapped_column(String(200))
+    opening_hours: Mapped[list[dict[str, object]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
 
 
 class FavoriteBusiness(CreatedAt, Base):
@@ -870,3 +889,26 @@ class BusinessTestGalleryItem(Base):
     position: Mapped[int] = mapped_column(primary_key=True)
     media_id: Mapped[UUID] = mapped_column()
     review_revision: Mapped[int] = mapped_column()
+
+
+class MobilePushRegistration(Base):
+    __tablename__ = "mobile_push_registrations"
+    session_id: Mapped[UUID] = mapped_column(ForeignKey("access_sessions.id", ondelete="CASCADE"), primary_key=True)
+    address_digest: Mapped[str] = mapped_column(String(64), unique=True)
+    address_ciphertext: Mapped[str] = mapped_column(String(384))
+    enabled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MobilePushAlert(Base):
+    __tablename__ = "mobile_push_alerts"
+    __table_args__ = (
+        CheckConstraint("kind IN ('proposal', 'waitlist')", name="ck_mobile_push_kind"),
+        Index("ix_mobile_push_unclaimed", "expires_at", postgresql_where=text("claimed_at IS NULL")),
+    )
+    session_id: Mapped[UUID] = mapped_column(
+        ForeignKey("mobile_push_registrations.session_id", ondelete="CASCADE"), primary_key=True,
+    )
+    kind: Mapped[str] = mapped_column(String(10), primary_key=True)
+    source_id: Mapped[UUID] = mapped_column(primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

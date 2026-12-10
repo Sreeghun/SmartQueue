@@ -68,6 +68,8 @@ def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(monkeyp
         replacement, = replacements
         assert replacement["id"] != original_id and replacement["slot_id"] == slot
         assert replacement["status"] == "offered"
+        status = f"{STAFF}/{original_id}/status"
+        assert client.get(status, headers=owner).json() == {"status": "declined", "replacement_status": "offered"}
         assert offered_to(client, third) == []
         assert client.get(bookings, headers=second).json() == []
         request = {"expected_version": replacement["version"]}
@@ -77,5 +79,6 @@ def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(monkeyp
         assert client.get(bookings, headers=second).json() == []
         created = client.post(accept_path, headers=second | {"Idempotency-Key": uuid4().hex}, json=request)
         assert created.status_code == 201
+        assert client.get(status, headers=owner).json() == {"status": "declined", "replacement_status": "accepted"}
         assert [row["id"] for row in client.get(bookings, headers=second).json()] == [created.json()["id"]]
         assert offered_to(client, third) == []

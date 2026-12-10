@@ -78,3 +78,26 @@ Use an explicit Scan → Review → Confirm sequence. Staff can open a live, rea
 
 ### Business Workspace starting point
 Overview presents daily reception tasks in plain language. Calendar, Reception, Reservations and authorized queue access remain directly available. Group the remaining tools separately on mobile without changing their destination URLs or role checks.
+
+### Customer booking history
+
+My bookings puts in-progress and overdue active appointments first, then upcoming visits in chronological order. Past visits are collapsed by default. A completed visit shows the recorded finish if available; a cancelled visit does not show an estimate. Unavailable data and an empty booking history are separate states. Existing reschedule, QR, cancellation, rating and group receipt controls retain their existing eligibility rules.
+
+In Business Workspace → Reservations, look up an exact booking reference (such as WF-0001) or its numeric form. The selected business can find older records beyond the recent list; those records are read-only from the lookup. Distinguish a missing record from a temporary failure. Clear the lookup on a business change. No customer-name, contact-detail or cross-business lookup.
+
+Customers can save or unsave an available business directly from its public profile while signed in. Account → Saved businesses links back to the public profile and leaves appointment selection separate. Signed-out profile visitors see only public details.
+
+For a confirmed future visit, the customer can choose **Get QR for appointment day** in My bookings on web or My Token in the app. The QR explains when it starts working in the business timezone and that getting a replacement invalidates the earlier code. Same-day customers still see **Show check-in QR** for a five-minute code. The QR is not itself a check-in or start action.
+
+An individual visit cancellation opens a review in its card with the service, reference, business-local start time, and attendee when applicable. Focus moves to Keep appointment. No write is sent until Confirm cancellation. An uncertain or stale result requires a fresh appointment snapshot before retry. Group appointments outside the selected card are unchanged.
+
+### Customer discovery motion and visual hierarchy
+
+Use the shared black/violet identity with restrained champagne details, editorial serif headings, and one obvious primary action. On booking web, the copy settles in once and the decorative appointment mark lifts once (550–720 ms). Mobile Home and Explore reveal the masthead with a 6 px rise (240 ms). No looping masthead motion or delayed controls. Respect reduced motion in both themes; touch and keyboard access must not depend on hover. This pass covers customer discovery, not all booking or staff screens.
+
+### Product-wide editorial finish
+
+- Customer site and app: editorial headings, ink-violet surfaces, restrained champagne accents, one primary action at a time. Use plain, task-oriented copy for appointments, updates and account access. Booking and QR steps should never wait on animation.
+- Business tools and reviewer views: keep current workspace or decision prominent. Keep status labels, keyboard focus, safe confirmation and account/tenant boundaries intact; color is supplementary. No animation on changing counts or on review evidence.
+- Service floor: a fixed high-contrast dark presentation supports kiosk, waiting-room display and walk-in ticket status. Use room-readable tabular numbers, prominent touch targets, existing translations and token-only public information. Kiosk/status panels receive a short entrance only; live queue changes do not restart decorative motion.
+- Every feature's new screens and states should follow this direction; future Phase 2/3 routes, all device sizes, and a full visual/accessibility audit are not signed off by this pass.

@@ -6,6 +6,7 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Cho
 const base = `http://127.0.0.1:${port}/api/v1`;
 const web = { Origin: 'https://winterfell.test', 'X-Winterfell-Web': '1' };
 const groupPath = '/schedule/booking-groups';
+test.use({timezoneId:'America/Los_Angeles'});
 
 test('real group checkout keeps parallel attendees private and tracks individual changes', async ({ page, playwright }) => {
   test.skip(process.env.SMARTQUEUE_ACTUAL_GROUP_BOOKING !== '1', 'Requires the isolated loopback group booking test API.');
@@ -61,7 +62,7 @@ test('real group checkout keeps parallel attendees private and tracks individual
       }, scope);
     }
     const first = await publish(firstService, firstProfessional, '10:00');
-    const second = await publish(secondService, secondProfessional, '10:00');
+    const second = await publish(secondService, secondProfessional, '10:10');
     const replacement = await publish(secondService, secondProfessional, '11:00');
     const dependent = await create(customer, '/account/dependents', { name: 'Sample Group Dependent', confirm_authority: true });
 
@@ -88,9 +89,10 @@ test('real group checkout keeps parallel attendees private and tracks individual
     const add = dialog.getByRole('button', { name: 'Add selected appointment to group' });
     await dialog.getByRole('button', { name: /10:00.*Test Stylist · Group Haircut/ }).click();
     await add.click();
-    await dialog.getByRole('button', { name: /10:00.*Test Specialist · Group Nail Care/ }).click();
+    await dialog.getByRole('button', { name: /10:10.*Test Specialist · Group Nail Care/ }).click();
     await dialog.getByRole('combobox', { name: 'Who is this appointment for?' }).selectOption(dependent.id);
     await add.click();
+    await dialog.getByLabel(/Group finish-by deadline/).fill(day+'T12:00');
     await dialog.getByRole('button', { name: 'Review group appointments' }).click();
     await expect(dialog.getByText('Estimated group finish')).toBeVisible();
     await dialog.getByRole('button', { name: 'Confirm all appointments' }).click();
@@ -103,6 +105,7 @@ test('real group checkout keeps parallel attendees private and tracks individual
     const [receipt] = await call(customer.api, groupPath, { headers: customer.headers });
     expect(receipt.items.map(item => item.slot.id)).toEqual([first.id, second.id]);
     expect(receipt.items[1].dependent).toEqual(dependent);
+    expect(Date.parse(receipt.deadline)).toBe(Date.parse(day+'T12:00:00Z'));
     expect(await call(owner.api, groupPath, { headers: owner.headers })).toEqual([]);
     await call(owner.api, groupPath + '/' + receipt.id, { headers: owner.headers, status: 404 });
     const staffVisits = await call(owner.api, '/schedule/reception-bookings', { headers: { ...owner.headers, ...scope } });
@@ -121,9 +124,9 @@ test('real group checkout keeps parallel attendees private and tracks individual
     expect(moved.items.map(item => item.slot.id)).toEqual([first.id, replacement.id]);
     expect(moved.items[1].dependent).toEqual(dependent);
 
-    page.once('dialog', confirmation => confirmation.accept());
-    await reservations.filter({ has: page.getByRole('heading', { name: firstService.name, exact: true }) })
-      .getByRole('button', { name: 'Cancel booking' }).click();
+    const firstVisit=reservations.filter({ has: page.getByRole('heading', { name: firstService.name, exact: true }) });
+    await firstVisit.getByRole('button', { name: 'Cancel booking' }).click();
+    await firstVisit.getByRole('button', { name: 'Confirm cancellation' }).click();
     await expect(groups.getByText(/WF-0001 · cancelled/)).toBeVisible();
     const [cancelled] = await call(customer.api, groupPath, { headers: customer.headers });
     expect(cancelled.items.map(item => item.status)).toEqual(['cancelled', 'confirmed']);

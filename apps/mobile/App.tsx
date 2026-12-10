@@ -5,30 +5,38 @@ import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import { DarkTheme, DefaultTheme, NavigationContainer, useIsFocused, useTheme } from "@react-navigation/native";
 import { dark, light } from "@smartqueue/design-tokens";
 import { StatusBar } from "expo-status-bar";
+import { DiscoveryMasthead } from "./DiscoveryMasthead";
+import { PremiumHeading, useEditorialPalette } from "./PremiumHeading";
 import { sessionVault } from "./lib/native-session";
 import { nativeSessionStorage } from "./lib/native-session-storage";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { AccessibilityInfo, Animated, AppState, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from "react-native";
+import { AccessibilityInfo, AppState, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { ApiFailure, formatTime, request, riskFor, groupBusinesses, availableLocations, slotsAtLocation, choices, professionalKey, serviceKey, localDate, deadlineValid, tokenLabel, calendarDays, catalogDayPath } from "../../packages/schedule-client/index";
+import { ApiFailure, formatTime, request, riskFor, groupBusinesses, availableLocations, slotsAtLocation, choices, professionalKey, serviceKey, localDate, tokenLabel, calendarDays, catalogDayPath } from "../../packages/schedule-client/index";
 import type { Booking, Session, Slot } from "../../packages/schedule-client/index";
 import { BrandIntro } from "./BrandIntro";
 import { TestBusinessGallery } from "./TestBusinessGallery";
+import { BusinessOpeningHours } from "./BusinessOpeningHours";
+import { ProfessionalDiscovery } from "./ProfessionalDiscovery";
+import { publicProfessionalSummaries } from "./lib/public-professionals";
 import { AccountSessions } from "./AccountSessions";
 import { AppointmentHistory } from "./AppointmentHistory";
-import { appointmentStatus, deadlineLabel, finishLabel, safeAppointmentTime } from "./lib/appointment-history";
+import { appointmentStatus, deadlineLabel, finishLabel, safeAppointmentTime } from "../../packages/schedule-client/appointment-history";
 import { GroupBooking, GroupReceipts } from "./GroupBooking";
 import { AppointmentWaitlist } from "./AppointmentWaitlist";
 import { AppointmentOffers } from "./AppointmentOffers";
 import { RescheduleBooking } from "./RescheduleBooking";
 import { AppointmentCheckIn } from "./AppointmentCheckIn";
-import { eligibleForCheckIn } from "./lib/appointment-check-in";
+import {localDeadline,type DeadlineChoice} from "./lib/local-deadline";
+import { appointmentQrMode } from "../../packages/schedule-client/appointment-qr";
+import { PushPreference } from "./PushPreference";
+import { ProposalUpdate } from "./ProposalUpdate";
 import { RescheduleProposals } from "./RescheduleProposals";
 import { canReschedule } from "./lib/reschedule";
 import { businessProfilePath, firstAvailabilityPath } from "./lib/saved-paths";
 import { LOCALITY_SEARCH_MAX_LENGTH, SERVICE_SEARCH_MAX_LENGTH, localityFilterText, serviceFilterText,
-  withDiscoveryFilters, withServiceFilter } from "./lib/service-discovery";
+  discoveryFinishClock, discoveryFinishParam, matchesDiscoveryFinish, withDiscoveryFilters, withServiceFilter } from "./lib/service-discovery";
 import { budgetParam, listedPrice, parseRupees } from "../../packages/schedule-client/service-price";
 import { isVisitDay, visitDayParam } from "../../packages/schedule-client/visit-day-filter";
 import { minimumRatingParam, ratingChoices } from "../../packages/schedule-client/rating-filter";
@@ -41,14 +49,14 @@ import { categoryScene, initials } from "../../packages/premium-ui/index";
 const categoryArt={care:require("./assets/wf-care-illustration.jpg"),salon:require("./assets/wf-salon-illustration.jpg"),spa:require("./assets/wf-spa-illustration.jpg"),lab:require("./assets/wf-lab-illustration.jpg"),general:require("./assets/wf-general-illustration.jpg")};
 function CategoryArtwork({category}:{category:string}){return <View style={styles.art}><Image source={categoryArt[categoryScene(category)]} style={[StyleSheet.absoluteFill,{width:"100%",height:"100%"}]} resizeMode="cover" accessible={false}/><View style={styles.artLabel}><Text style={{color:"#fff",fontSize:11,fontWeight:"600"}}>Illustration · {category}</Text></View></View>;}
 
-type AppTabs = { Home:undefined; Explore:{businessQuery?:string; discoveryRequest?:number}|undefined; "My Token":undefined; Notifications:undefined; Profile:undefined };
+type AppTabs = { Home:undefined; Explore:{businessQuery?:string; discoveryRequest?:number; openOffers?:boolean}|undefined; "My Token":undefined; Notifications:undefined; Profile:undefined };
 const Tab=createBottomTabNavigator<AppTabs>();
 const base=process.env.EXPO_PUBLIC_SMARTQUEUE_API_URL ?? (Platform.OS==="web" ? "http://127.0.0.1:8000" : "");
 const nativeVault=sessionVault(nativeSessionStorage,base);
 const paletteDark=dark; const paletteLight=light;
 const errorText=(e:unknown)=>e instanceof Error?e.message:"Service is unavailable.";
 const uniqueKey=()=>`${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
-type State={session:Session|null;setSession:(s:Session)=>void;signOut:()=>void;restoreState:"checking"|"retry"|"idle";restoreSession:()=>void;sessionNotice:string;slots:Slot[];bookings:Booking[];historyReady:boolean;historyFailed:boolean;refresh:()=>Promise<void>;loading:boolean;error:string;setError:(s:string)=>void;reduced:boolean;book:(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId?:string)=>Promise<Booking>;cancel:(b:Booking)=>Promise<void>;moved:(id:string,next:Booking,token:string)=>void;expire:(token:string)=>void};
+type State={session:Session|null;setSession:(s:Session)=>void;signOut:()=>void;restoreState:"checking"|"retry"|"idle";restoreSession:()=>void;sessionNotice:string;slots:Slot[];bookings:Booking[];historyReady:boolean;historyFailed:boolean;refresh:()=>Promise<void>;loading:boolean;error:string;setError:(s:string)=>void;reduced:boolean;book:(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId?:string)=>Promise<Booking>;cancel:(b:Booking,token:string,signal:AbortSignal)=>Promise<void>;moved:(id:string,next:Booking,token:string)=>void;expire:(token:string)=>void};
 const Context=createContext<State|null>(null);
 function useApp(){const v=useContext(Context);if(!v)throw new Error("Missing app state");return v;}
 function Store({children}:{children:ReactNode}){
@@ -181,25 +189,43 @@ function Store({children}:{children:ReactNode}){
   },[expire]);
   useEffect(()=>{void refresh();const t=setInterval(()=>void refresh(),20000);return()=>clearInterval(t);},[session,refresh]);
   const book=async(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId?:string)=>{const active=current.current;if(!active)throw new Error("Sign in before booking.");const b=await request<Booking>(base,"/schedule/bookings",{method:"POST",token:active.access_token,key,body:appointmentInput(slot.id,deadline,acceptRisk,dependentId)});if(active===current.current){setBookings(old=>[b,...old.filter(x=>x.id!==b.id)]);void refresh();}return b;};
-  const cancel=async(b:Booking)=>{const active=current.current;if(!active)return;await request(base,`/schedule/bookings/${b.id}`,{method:"PATCH",token:active.access_token,body:{action:"cancel",expected_version:b.version}});await refresh();};
+  const cancel=async(b:Booking,token:string,signal:AbortSignal)=>{
+    const active=current.current;
+    if(!active||active.access_token!==token)throw new ApiFailure(401,"SESSION_CHANGED","Sign in again to manage this visit.");
+    const next=await request<Booking>(base,`/schedule/bookings/${encodeURIComponent(b.id)}`,
+      {method:"PATCH",token,signal,body:{action:"cancel",expected_version:b.version}});
+    if(signal.aborted||active!==current.current)return;
+    if(next?.id!==b.id||next.status!=="cancelled"||!Number.isSafeInteger(next.version)||next.version<=b.version)
+      throw new Error("Cancellation could not be verified.");
+    // Invalidate any already-running history refresh before applying the confirmed result.
+    refreshSequence.current++;
+    setBookings(rows=>rows.map(row=>row.id===b.id&&row.version<next.version?next:row));
+    void refresh();
+  };
   const moved=(id:string,next:Booking,token:string)=>{if(current.current?.access_token!==token)return;setBookings(old=>[next,...old.filter(item=>item.id!==id&&item.id!==next.id)]);void refresh();};
   return <Context.Provider value={{session,setSession,signOut,restoreState,restoreSession,sessionNotice,slots,bookings,historyReady:!!history&&history.session===session&&history.ready,historyFailed:!!history&&history.session===session&&history.failed,refresh,loading,error,setError,reduced,book,cancel,moved,expire}}>{children}</Context.Provider>;
 }
 function Copy({children,muted=false,size=15,weight="400"}:{children:ReactNode;muted?:boolean;size?:number;weight?:"400"|"600"|"700"}){const {colors}=useTheme();return <Text style={{color:muted?colors.border===paletteDark.border?paletteDark.muted:paletteLight.muted:colors.text,fontSize:size,fontWeight:weight,lineHeight:size*1.38}}>{children}</Text>}
-function Button({children,onPress,disabled=false,secondary=false}:{children:ReactNode;onPress:()=>void;disabled?:boolean;secondary?:boolean}){const {colors}=useTheme();const {reduced}=useApp();return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={({pressed})=>[styles.button,{backgroundColor:secondary?colors.card:"#6846c4",borderColor:secondary?colors.border:"#6846c4",opacity:disabled?.45:pressed?.75:1,transform:[{scale:pressed && !reduced ? .98 : 1}]}]}><Text style={{color:secondary?colors.text:"white",fontWeight:"600",textAlign:"center"}}>{children}</Text></Pressable>}
+function Button({children,onPress,disabled=false,secondary=false}:{children:ReactNode;onPress:()=>void;disabled?:boolean;secondary?:boolean}){const {colors}=useTheme();const {reduced}=useApp();const tone=useEditorialPalette();return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={({pressed})=>[styles.button,{backgroundColor:secondary?(pressed?tone.tint:colors.card):(pressed?"#503293":"#5E3BAB"),borderColor:secondary?tone.edge:(pressed?"#503293":"#5E3BAB"),opacity:disabled?.45:1,transform:[{scale:pressed && !reduced ? .98 : 1}]}]}><Text style={{color:secondary?colors.text:"white",fontWeight:"600",textAlign:"center"}}>{children}</Text></Pressable>}
 function Field({label,value,onChange,placeholder,keyboardType="default",maxLength,onSubmit}:{label:string;value:string;onChange:(s:string)=>void;placeholder?:string;keyboardType?:"default"|"email-address"|"number-pad"|"decimal-pad";maxLength?:number;onSubmit?:()=>void}){const {colors}=useTheme();return <View style={styles.stack}><Copy muted size={13}>{label}</Copy><TextInput accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} keyboardType={keyboardType} maxLength={maxLength} onSubmitEditing={onSubmit} returnKeyType={onSubmit?"search":undefined} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor="#88839a" style={[styles.input,{color:colors.text,backgroundColor:colors.background,borderColor:colors.border}]}/></View>}
 function Panel({children}:{children:ReactNode}){const {colors}=useTheme();return <View style={[styles.panel,{backgroundColor:colors.card,borderColor:colors.border}]}>{children}</View>}
-function Screen({heading,kicker,children,refreshExtra}:{heading:string;kicker:string;children:ReactNode;refreshExtra?:()=>void}){const {colors}=useTheme();const a=useApp();return <SafeAreaView edges={["top"]} style={{flex:1,backgroundColor:colors.background}}><ScrollView refreshControl={<RefreshControl refreshing={a.loading} onRefresh={()=>{void a.refresh();refreshExtra?.();}}/>} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.screen}><Copy size={12} weight="700" muted>{kicker.toUpperCase()}</Copy><Copy size={32} weight="700">{heading}</Copy>{a.error!==""&&<Copy muted>Connection: {a.error}. Last fetched data may be stale.</Copy>}{children}</ScrollView></SafeAreaView>}
-function FloatingHero(){const y=useRef(new Animated.Value(0)).current;const {reduced}=useApp();useEffect(()=>{if(reduced){y.setValue(0);return;}const animation=Animated.loop(Animated.sequence([Animated.timing(y,{toValue:-7,duration:1900,useNativeDriver:true}),Animated.timing(y,{toValue:0,duration:1900,useNativeDriver:true})]));animation.start();return()=>animation.stop();},[y,reduced]);return <View style={styles.hero}><View style={styles.orbit}/><View style={[styles.orbit,{right:-65,top:10,left:undefined}]}/><Animated.View style={[styles.heroTicket,{transform:[{translateY:y},{rotate:"-3deg"}]}]}><Text style={styles.heroLabel}>WINTERFELL / YOUR TIME</Text><Text style={styles.heroHeadline}>{"Less waiting.\nMore living."}</Text><View style={styles.track}><View style={styles.trackFill}/></View><Text style={styles.heroLabel}>Book your preferred professional</Text></Animated.View></View>}
+function Screen({heading,kicker,detail,children,refreshExtra,masthead}:{heading?:string;kicker?:string;detail?:string;children:ReactNode;refreshExtra?:()=>void;masthead?:ReactNode}){const {colors}=useTheme();const a=useApp();return <SafeAreaView edges={["top"]} style={{flex:1,backgroundColor:colors.background}}><ScrollView refreshControl={<RefreshControl refreshing={a.loading} onRefresh={()=>{void a.refresh();refreshExtra?.();}}/>} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.screen}>{masthead??(heading&&kicker?<PremiumHeading eyebrow={kicker} title={heading} detail={detail}/>:null)}{a.error!==""&&<Copy muted>Connection: {a.error}. Last fetched data may be stale.</Copy>}{children}</ScrollView></SafeAreaView>}
 function Home({navigation}:BottomTabScreenProps<AppTabs,"Home">){
   const a=useApp();const {colors}=useTheme();const active=a.bookings.find(b=>["confirmed","checked_in","serving"].includes(b.status));
   const groups=groupBusinesses(a.slots.filter(s=>s.available)).slice(0,6);
-  return <Screen heading="Life moves. Make time yours." kicker="WINTERFELL / YOUR TIME. YOUR KINGDOM."><FloatingHero/><Button onPress={()=>navigation.navigate("Explore",{businessQuery:"",discoveryRequest:Date.now()})}>Explore appointments</Button>{active&&<Panel><View style={styles.tokenHeader}><Copy muted size={12}>YOUR ACTIVE RESERVATION</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(active.token_number)}</Text></View></View><Copy weight="700" size={22}>{active.slot.service}</Copy><Copy>{active.slot.business} · {active.slot.professional}</Copy>{active.slot.branch_name&&<Copy>{active.slot.branch_name}</Copy>}<Copy>Booked {formatTime(active.slot.starts_at,active.slot.timezone)}</Copy><Copy muted>Estimated finish {formatTime(active.slot.estimated_finish,active.slot.timezone)}</Copy><Button secondary onPress={()=>navigation.navigate("My Token")}>View booking</Button></Panel>}{groups.length>0&&<><View style={styles.tokenHeader}><Copy size={22} weight="700">Discover your next visit</Copy><Copy muted size={12}>Swipe</Copy></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:12,paddingBottom:6}}>{groups.map(g=>{const s=g[0];return <Pressable key={s.tenant_id} accessibilityRole="button" accessibilityLabel={`Explore appointments for ${s.business}`} onPress={()=>navigation.navigate("Explore",{businessQuery:s.business,discoveryRequest:Date.now()})} style={({pressed})=>[styles.discoverCard,{backgroundColor:colors.card,borderColor:colors.border,opacity:pressed?.82:1}]}><CategoryArtwork category={s.category}/><Copy weight="700" size={17}>{s.business}</Copy><Copy muted size={12}>Next {formatTime(s.starts_at,s.timezone)}</Copy></Pressable>;})}</ScrollView></>}<Copy muted>Appointments are updated from the scheduling API. Estimated times are not guarantees.</Copy></Screen>;
+  return <Screen masthead={<DiscoveryMasthead reduced={a.reduced} onExplore={()=>navigation.navigate("Explore",{businessQuery:"",discoveryRequest:Date.now()})}/>}>{active&&<Panel><View style={styles.tokenHeader}><Copy muted size={12}>YOUR ACTIVE RESERVATION</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(active.token_number)}</Text></View></View><Copy weight="700" size={22}>{active.slot.service}</Copy><Copy>{active.slot.business} · {active.slot.professional}</Copy>{active.slot.branch_name&&<Copy>{active.slot.branch_name}</Copy>}<Copy>Booked {formatTime(active.slot.starts_at,active.slot.timezone)}</Copy><Copy muted>Estimated finish {formatTime(active.slot.estimated_finish,active.slot.timezone)}</Copy><Button secondary onPress={()=>navigation.navigate("My Token")}>View booking</Button></Panel>}{groups.length>0&&<><View style={styles.tokenHeader}><Copy size={22} weight="700">Discover your next visit</Copy><Copy muted size={12}>Swipe</Copy></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:12,paddingBottom:6}}>{groups.map(g=>{const s=g[0];return <Pressable key={s.tenant_id} accessibilityRole="button" accessibilityLabel={`Explore appointments for ${s.business}`} onPress={()=>navigation.navigate("Explore",{businessQuery:s.business,discoveryRequest:Date.now()})} style={({pressed})=>[styles.discoverCard,{backgroundColor:colors.card,borderColor:colors.border,opacity:pressed?.82:1}]}><CategoryArtwork category={s.category}/><Copy weight="700" size={17}>{s.business}</Copy><Copy muted size={12}>Next {formatTime(s.starts_at,s.timezone)}</Copy></Pressable>;})}</ScrollView></>}<Copy muted>Appointments are updated from the scheduling API. Estimated times are not guarantees.</Copy></Screen>;
 }
 function SignIn(){const a=useApp();const [email,setEmail]=useState("");const [code,setCode]=useState("");const [challenge,setChallenge]=useState("");const [register,setRegister]=useState(false);const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");if(a.restoreState==="checking")return <Panel><Copy>Checking your saved session…</Copy></Panel>;if(a.session)return <Panel><Copy weight="700">Signed in</Copy><Button secondary onPress={a.signOut}>Sign out</Button>{a.sessionNotice&&<Copy muted>{a.sessionNotice}</Copy>}</Panel>;return <Panel><Copy weight="700" size={20}>{challenge?"Verify code":register?"Create an account":"Sign in"}</Copy>{challenge?<Field label="Six-digit verification code" value={code} onChange={setCode} keyboardType="number-pad"/>:<Field label="Email" value={email} onChange={setEmail} keyboardType="email-address"/>}<Button disabled={busy||(!challenge?!email:code.length!==6)} onPress={()=>{void(async()=>{setBusy(true);setMessage("");try{if(!base)throw new Error("Configure an approved API endpoint.");if(challenge){a.setSession(await request<Session>(base,"/auth/verify-otp",{method:"POST",body:{challenge_id:challenge,code}}));setChallenge("");setCode("");}else{const r=await request<{challenge_id:string}>(base,`/auth/${register?"register":"login"}`,{method:"POST",body:{channel:"email",identifier:email}});setChallenge(r.challenge_id);}}catch(e){setMessage(errorText(e));}finally{setBusy(false);}})();}}>{busy?"Working…":challenge?"Verify":"Request code"}</Button><Button secondary onPress={()=>{if(challenge){setChallenge("");setCode("");}else setRegister(v=>!v);}}>{challenge?"Use another email":register?"Use existing account":"Create account"}</Button>{a.restoreState==="retry"&&<><Copy muted>Connect to verify your saved sign-in, or sign in again.</Copy><Button secondary disabled={busy} onPress={a.restoreSession}>Retry saved sign-in</Button></>}{a.sessionNotice&&<Copy muted>{a.sessionNotice}</Copy>}{message&&<Copy muted>{message}</Copy>}<Copy muted size={12}>Configured synthetic OTP in local development only. Real delivery is pending.</Copy></Panel>}
-function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
+function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const a=useApp();const {colors}=useTheme();
   const [waitlistOpen,setWaitlistOpen]=useState(false);
+  const requestedOffers=route.params?.openOffers;
+  const signedIn=!!a.session;
+  useEffect(()=>{
+    if(!requestedOffers)return;
+    navigation.setParams({openOffers:false});
+    if(signedIn)setWaitlistOpen(true);
+  },[navigation,requestedOffers,signedIn]);
   const [offerBookingRevision,setOfferBookingRevision]=useState(0);
   const [serviceDraft,setServiceDraft]=useState("");
   const [serviceQuery,setServiceQuery]=useState("");
@@ -213,8 +239,17 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   const [visitDayDraft,setVisitDayDraft]=useState("");
   const [visitDay,setVisitDay]=useState("");
   const [visitDayError,setVisitDayError]=useState("");
+  const [visitFinishDraft,setVisitFinishDraft]=useState("");
+  const [visitFinish,setVisitFinish]=useState("");
+  const [visitFinishError,setVisitFinishError]=useState("");
+  const clearVisitFinish=useCallback(()=>{setVisitFinishDraft("");setVisitFinish("");setVisitFinishError("");},[]);
+  const applyVisitFinish=()=>{
+    const {clock,error}=discoveryFinishClock(visitDay,visitFinishDraft);
+    setVisitFinishError(error);
+    if(!error){setVisitFinish(clock);setRefreshSequence(n=>n+1);}
+  };
   const filtered=serviceQuery!==""||localityQuery!==""||budget!==null||minimumRating!==0||visitDay!=="";
-  const searchPath=withDiscoveryFilters("/schedule/catalog?limit=100&one_per_business=true",serviceQuery,localityQuery)+budgetParam(budget)+minimumRatingParam(minimumRating)+visitDayParam(visitDay);
+  const searchPath=withDiscoveryFilters("/schedule/catalog?limit=100&one_per_business=true",serviceQuery,localityQuery)+budgetParam(budget)+minimumRatingParam(minimumRating)+visitDayParam(visitDay)+discoveryFinishParam(visitDay,visitFinish);
   const [detailQuery,setDetailQuery]=useState("");
   const [refreshSequence,setRefreshSequence]=useState(0);
   const [searchResult,setSearchResult]=useState<{query:string;sequence:number;rows:Slot[];error:string}|null>(null);
@@ -226,14 +261,14 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
       const controller=new AbortController();
       active=controller;
       void request<Slot[]>(base,searchPath,{signal:controller.signal}).then(rows=>{
-        if(!controller.signal.aborted)setSearchResult({query:searchPath,sequence:refreshSequence,rows,error:""});
+        if(!controller.signal.aborted)setSearchResult({query:searchPath,sequence:refreshSequence,rows:visitFinish?rows.filter(slot=>matchesDiscoveryFinish(slot,visitDay,visitFinish)):rows,error:""});
       }).catch(e=>{
-        if(!controller.signal.aborted)setSearchResult({query:searchPath,sequence:refreshSequence,rows:[],error:errorText(e)});
+        if(!controller.signal.aborted)setSearchResult({query:searchPath,sequence:refreshSequence,rows:[],error:e instanceof ApiFailure&&e.code==="CATALOG_FINISH_LIMIT"?"Too many appointments to estimate safely. Try a more specific area or service.":errorText(e)});
       });
     };
-    update();const timer=setInterval(update,20000);
+    update();const timer=setInterval(update,visitFinish?60000:20000);
     return()=>{active?.abort();clearInterval(timer);};
-  },[filtered,refreshSequence,searchPath]);
+  },[filtered,refreshSequence,searchPath,visitDay,visitFinish]);
   const applyService=()=>{setServiceQuery(serviceFilterText(serviceDraft));setRefreshSequence(n=>n+1);};
   const applyLocality=()=>{setLocalityQuery(localityFilterText(localityDraft));setRefreshSequence(n=>n+1);};
   const clearBudget=()=>{setBudgetDraft("");setBudget(null);setBudgetError("");setRefreshSequence(n=>n+1);};
@@ -244,10 +279,10 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   };
   const [query,setQuery]=useState(route.params?.businessQuery??"");const [category,setCategory]=useState("All");
   const incomingQuery=route.params?.businessQuery;const incomingRequest=route.params?.discoveryRequest;
-  useEffect(()=>{if(incomingQuery===undefined)return;const timer=setTimeout(()=>{setQuery(incomingQuery);setCategory("All");setServiceDraft("");setServiceQuery("");setLocalityDraft("");setLocalityQuery("");setBudgetDraft("");setBudget(null);setBudgetError("");setMinimumRating(0);setVisitDayDraft("");setVisitDay("");setVisitDayError("");setRefreshSequence(n=>n+1);},0);return()=>clearTimeout(timer);},[incomingQuery,incomingRequest]);
+  useEffect(()=>{if(incomingQuery===undefined)return;const timer=setTimeout(()=>{setQuery(incomingQuery);setCategory("All");setServiceDraft("");setServiceQuery("");setLocalityDraft("");setLocalityQuery("");setBudgetDraft("");setBudget(null);setBudgetError("");setMinimumRating(0);setVisitDayDraft("");setVisitDay("");setVisitDayError("");clearVisitFinish();setRefreshSequence(n=>n+1);},0);return()=>clearTimeout(timer);},[incomingQuery,incomingRequest,clearVisitFinish]);
   const [business,setBusiness]=useState<string|null>(null);const [businessInfo,setBusinessInfo]=useState<DiscoveryBusiness|null>(null);const [browseDay,setBrowseDay]=useState("");const [browseDays,setBrowseDays]=useState<string[]>([]);const [detail,setDetail]=useState<Slot[]>([]);const [detailError,setDetailError]=useState("");
   const [service,setService]=useState("");const [professional,setProfessional]=useState("");const [location,setLocation]=useState("");
-  const [selectedId,setSelectedId]=useState<string|null>(null);const [deadline,setDeadline]=useState("");const [acceptedReview,setAcceptedReview]=useState<string|null>(null);const bookingWrite=useRef(false);const [bookingBusy,setBusy]=useState(false);const [message,setMessage]=useState("");
+  const [selectedId,setSelectedId]=useState<string|null>(null);const [deadlineChoice,setDeadlineChoice]=useState<DeadlineChoice>(null);const [acceptedReview,setAcceptedReview]=useState<string|null>(null);const bookingWrite=useRef(false);const [bookingBusy,setBusy]=useState(false);const [message,setMessage]=useState("");
   const key=useRef<{payload:string;key:string}|null>(null);
   const token=a.session?.access_token;
   const [groupOwner,setGroupOwner]=useState<string|null>(null);
@@ -267,24 +302,54 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   const matchingSearch=searchResult?.query===searchPath&&searchResult.sequence===refreshSequence?searchResult:null;
   const visibleCatalog=filtered?(matchingSearch?.rows??[]):a.slots;
   const groups=groupBusinesses(visibleCatalog.filter(s=>s.available&&(category==="All"||s.category===category)&&`${s.business} ${s.category}`.toLowerCase().includes(query.toLowerCase())));
-  useEffect(()=>{if(!business||!base||!browseDay)return;let active:AbortController|undefined;const load=()=>{active?.abort();const c=new AbortController();active=c;request<Slot[]>(base,withServiceFilter(catalogDayPath(business,browseDay),detailQuery)+budgetParam(detailBudget),{signal:c.signal}).then(r=>{if(!c.signal.aborted){setDetail(r);setDetailError("");}}).catch(e=>{if(!c.signal.aborted)setDetailError(errorText(e));});};load();const timer=setInterval(load,15000);return()=>{active?.abort();clearInterval(timer);};},[business,browseDay,detailQuery,detailBudget]);
+  const detailPath=business&&browseDay?withServiceFilter(catalogDayPath(business,browseDay),detailQuery)+budgetParam(detailBudget):null;
+  const [detailFreshness,setDetailFreshness]=useState<{path:string;rows:Slot[];receivedAt:number}|null>(null);
+  useEffect(()=>{
+    if(!detailPath||!base)return;
+    let active:AbortController|undefined;
+    const load=()=>{
+      active?.abort();
+      const c=new AbortController();active=c;
+      request<Slot[]>(base,detailPath,{signal:c.signal}).then(r=>{
+        if(!Array.isArray(r))throw new Error("Invalid appointment availability");
+        if(!c.signal.aborted){
+          setDetail(r);setDetailError("");
+          setDetailFreshness({path:detailPath,rows:r,receivedAt:Date.now()});
+        }
+      }).catch(e=>{
+        if(!c.signal.aborted){setDetailError(errorText(e));setDetailFreshness(null);}
+      });
+    };
+    load();
+    const timer=setInterval(load,15000);
+    return()=>{active?.abort();clearInterval(timer);};
+  },[detailPath]);
   const [finishDraft,setFinishDraft]=useState("");
   const [finishFilter,setFinishFilter]=useState<{business:string;day:string;clock:string}|null>(null);
   const [finishError,setFinishError]=useState("");
   const finishClock=finishFilter?.business===business&&finishFilter?.day===browseDay?finishFilter?.clock??"":"";
   const finishCutoff=finishClock&&businessInfo?estimatedFinishCutoff(browseDay,finishClock,businessInfo.timezone):null;
   const matchingDetail=finishClock?detail.filter(slot=>finishCutoff!==null&&fitsEstimatedFinish(slot,finishCutoff)):detail;
-  const locations=availableLocations(detail);const localSlots=slotsAtLocation(detail,location);const services=[...new Map(localSlots.map(s=>[serviceKey(s),s])).entries()];const eligible=choices(localSlots,service,"","");const professionals=[...new Map(eligible.map(s=>[professionalKey(s),s])).entries()];const times=choices(eligible,"",professional,"");const visible=finishClock?times.filter(s=>finishCutoff!==null&&fitsEstimatedFinish(s,finishCutoff)):times;
-  const selected=visible.find(s=>s.id===selectedId)??null;const valid=selected?deadlineValid(selected,deadline):false;const selectedRisk=selected&&valid?riskFor(selected,deadline):"none";
+  const locations=availableLocations(detail);const hoursLocation=(location?locations.find(item=>item.value===location):locations.length===1?locations[0]:null);const hoursBranch=hoursLocation&&hoursLocation.value!=="null"?hoursLocation.label:null;const localSlots=slotsAtLocation(detail,location);const services=[...new Map(localSlots.map(s=>[serviceKey(s),s])).entries()];const eligible=choices(localSlots,service,"","");const professionals=[...new Map(eligible.map(s=>[professionalKey(s),s])).entries()];const times=choices(eligible,"",professional,"");const visible=finishClock?times.filter(s=>finishCutoff!==null&&fitsEstimatedFinish(s,finishCutoff)):times;
+  const selected=visible.find(s=>s.id===selectedId)??null;
+  const deadlineResult=selected?localDeadline(selected.starts_at,selected.timezone,deadlineChoice):null;
+  const valid=deadlineResult?.ok===true;
+  const deadline=deadlineResult?.ok?deadlineResult.value:"";
+  const selectedRisk=selected&&valid?riskFor(selected,deadline):"none";
   const needsRiskReview=selectedRisk==="tight"||selectedRisk==="at_risk";
   const riskReview=selected&&valid?appointmentRiskReview(selected,deadline,account,dependentId):null;
   const riskAccepted=riskReview!==null&&riskReview===acceptedReview;
   if(acceptedReview!==null&&!riskAccepted)setAcceptedReview(null);
-  const clearChoice=()=>{setAttendee(null);setSelectedId(null);setDeadline("");setAcceptedReview(null);key.current=null;};
+  const clearChoice=()=>{setAttendee(null);setSelectedId(null);setDeadlineChoice(null);setAcceptedReview(null);key.current=null;};
+  const chooseDeadline=(value:DeadlineChoice)=>{setDeadlineChoice(value);setAcceptedReview(null);};
   const resetFinish=()=>{setFinishDraft("");setFinishFilter(null);setFinishError("");};
   const closeBusiness=()=>{resetFinish();setBusiness(null);setGroupOwner(null);setGroupWorking(null);};
-  function openBusiness(info:DiscoveryBusiness, first?:Slot, filter="", maxPrice:number|null=null){
+  function openBusiness(info:DiscoveryBusiness, first?:Slot, filter="", maxPrice:number|null=null, estimateClock=""){
     resetFinish();
+    if(first&&estimateClock){
+      setFinishDraft(estimateClock);
+      setFinishFilter({business:info.id,day:localDate(first.starts_at,info.timezone),clock:estimateClock});
+    }
     const today=localDate(new Date().toISOString(),info.timezone);
     setBusiness(info.id);setBusinessInfo(info);setDetailQuery(filter);setDetailBudget(maxPrice);setBrowseDay(first?localDate(first.starts_at,info.timezone):today);
     setBrowseDays(calendarDays(today,366));setDetail([]);setDetailError("Loading availability.");
@@ -307,9 +372,9 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
     }
   }
   const pill=(label:string,active:boolean,onPress:()=>void,id:string)=> <Pressable key={id} disabled={busy} accessibilityRole="button" accessibilityState={{selected:active,disabled:busy}} onPress={onPress} style={[styles.pill,{backgroundColor:active?"#6846c4":colors.card,borderColor:active?"#a78bfa":colors.border}]}><Text style={{color:active?"white":colors.text}}>{label}</Text></Pressable>;
-  async function confirm(){if(!selected||!token||!valid||busy||detailError||!dependentValid||bookingWrite.current||(needsRiskReview&&!riskAccepted))return;bookingWrite.current=true;setBusy(true);try{if(deadline&&(!/([+-]\d{2}:\d{2}|Z)$/i.test(deadline)||!Number.isFinite(Date.parse(deadline))))throw new Error("Enter a valid deadline with a timezone offset.");const payload=JSON.stringify([token,appointmentInput(selected.id,deadline,riskAccepted,dependentId)]);if(key.current?.payload!==payload)key.current={payload,key:uniqueKey()};await a.book(selected,deadline,riskAccepted,key.current.key,dependentId);setRefreshSequence(n=>n+1);setMessage("Appointment confirmed. See My Token for details.");setBusiness(null);clearChoice();}catch(e){setMessage(errorText(e));if(e instanceof ApiFailure&&e.status===404&&dependentId)void dependents.load();if(e instanceof ApiFailure&&e.code==="SLOT_UNAVAILABLE")setDetail(old=>old.filter(s=>s.id!==selected.id));}finally{bookingWrite.current=false;setBusy(false);}}
-  return <Screen heading="Discover your next visit" kicker="WINTERFELL / Explore" refreshExtra={()=>setRefreshSequence(n=>n+1)}><Panel>{token&&base&&<AppointmentOffers key={token} base={base} token={token} expanded={waitlistOpen}
-      onOpen={()=>setWaitlistOpen(true)} onBooked={()=>{setOfferBookingRevision(n=>n+1);void a.refresh();}}/>}<Button secondary onPress={()=>setWaitlistOpen(open=>!open)}>{waitlistOpen?"Hide appointment waitlist":"Open appointment waitlist"}</Button>{waitlistOpen&&(a.session&&base?<AppointmentWaitlist key={account+":"+offerBookingRevision} base={base} token={a.session.access_token}/>:<><Copy muted>Sign in to join or manage the appointment waitlist.</Copy><SignIn/></>)}</Panel><Field label="Search" value={query} onChange={setQuery} placeholder="Businesses and categories"/><Panel><Field label="Search by service" value={serviceDraft} onChange={setServiceDraft} placeholder="e.g. haircut" maxLength={SERVICE_SEARCH_MAX_LENGTH} onSubmit={applyService}/><Button onPress={applyService}>Find service</Button>{serviceQuery!==""&&<Button secondary onPress={()=>{setServiceDraft("");setServiceQuery("");setRefreshSequence(n=>n+1);}}>Clear service filter</Button>}
+  async function confirm(){if(!selected||!token||!valid||busy||detailError||!dependentValid||bookingWrite.current||(needsRiskReview&&!riskAccepted))return;bookingWrite.current=true;setBusy(true);try{const payload=JSON.stringify([token,appointmentInput(selected.id,deadline,riskAccepted,dependentId)]);if(key.current?.payload!==payload)key.current={payload,key:uniqueKey()};await a.book(selected,deadline,riskAccepted,key.current.key,dependentId);setRefreshSequence(n=>n+1);setMessage("Appointment confirmed. See My Token for details.");setBusiness(null);clearChoice();}catch(e){setMessage(errorText(e));if(e instanceof ApiFailure&&e.status===404&&dependentId)void dependents.load();if(e instanceof ApiFailure&&e.code==="SLOT_UNAVAILABLE")setDetail(old=>old.filter(s=>s.id!==selected.id));}finally{bookingWrite.current=false;setBusy(false);}}
+  return <Screen masthead={<DiscoveryMasthead reduced={a.reduced}/>} refreshExtra={()=>setRefreshSequence(n=>n+1)}><Field label="Search" value={query} onChange={setQuery} placeholder="Businesses and categories"/><Panel>{token&&base&&<AppointmentOffers key={token} base={base} token={token} expanded={waitlistOpen}
+      onOpen={()=>setWaitlistOpen(true)} onBooked={()=>{setOfferBookingRevision(n=>n+1);void a.refresh();}}/>}<Button secondary onPress={()=>setWaitlistOpen(open=>!open)}>{waitlistOpen?"Hide appointment waitlist":"Open appointment waitlist"}</Button>{waitlistOpen&&(a.session&&base?<AppointmentWaitlist key={account+":"+offerBookingRevision} base={base} token={a.session.access_token}/>:<><Copy muted>Sign in to join or manage the appointment waitlist.</Copy><SignIn/></>)}</Panel><Panel><Copy size={20} weight="700">Search filters</Copy><Field label="Search by service" value={serviceDraft} onChange={setServiceDraft} placeholder="e.g. haircut" maxLength={SERVICE_SEARCH_MAX_LENGTH} onSubmit={applyService}/><Button onPress={applyService}>Find service</Button>{serviceQuery!==""&&<Button secondary onPress={()=>{setServiceDraft("");setServiceQuery("");setRefreshSequence(n=>n+1);}}>Clear service filter</Button>}
     <Field label="Search by area or city" value={localityDraft} onChange={setLocalityDraft}
       placeholder="e.g. Hanamkonda" maxLength={LOCALITY_SEARCH_MAX_LENGTH} onSubmit={applyLocality}/>
     <Button onPress={applyLocality}>Find area</Button>{localityQuery!==""&&<Button secondary onPress={()=>{
@@ -337,13 +402,26 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
     <Button onPress={()=>{
       const value=visitDayDraft.trim();
       if(value&&!isVisitDay(value)){setVisitDayError("Enter a valid date in YYYY-MM-DD format.");return;}
+      if(value!==visitDay)clearVisitFinish();
       setVisitDayError("");setVisitDay(value);setRefreshSequence(n=>n+1);
     }}>Apply visit date</Button>
-    {visitDay&&<Button secondary onPress={()=>{setVisitDay("");setVisitDayDraft("");setVisitDayError("");}}>Clear visit date</Button>}
+    {visitDay&&<Button secondary onPress={()=>{setVisitDay("");setVisitDayDraft("");setVisitDayError("");clearVisitFinish();setRefreshSequence(n=>n+1);}}>Clear visit date</Button>}
     {visitDayError&&<Text accessibilityRole="alert" style={{color:colors.text}}>{visitDayError}</Text>}
     <Copy muted>Search the date in each business’s timezone.</Copy>
-    </Panel><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{categories.map(c=>pill(c,category===c,()=>setCategory(c),c))}</ScrollView>{message&&!business&&<Copy muted>{message}</Copy>}{a.session&&<Panel key={account}><Copy size={20} weight="700">Saved businesses</Copy>{saved.error&&<><Copy muted>{saved.error}</Copy><Button secondary onPress={()=>void saved.load()}>Reload saved businesses</Button></>}{savedError&&savedError.account===account&&!saved.error&&<Copy muted>{savedError.message}</Copy>}{saved.rows===null&&!saved.error&&<Copy muted>Loading saved businesses.</Copy>}{saved.rows?.length===0&&<Copy muted>Save a business from its availability screen.</Copy>}{saved.rows?.map(item=><View key={item.id} style={styles.stack}><Copy weight="600">{item.name}</Copy>{item.category!=="unavailable"&&<Button secondary disabled={savedLoading} onPress={()=>void openSaved(item)}>View availability for {item.name}</Button>}<Button secondary disabled={saved.busy} onPress={()=>void saved.toggle(item)}>Remove {item.name} from saved</Button></View>)}</Panel>}{filtered&&!base?<Copy muted>Set an approved API endpoint to search appointments.</Copy>:filtered&&!matchingSearch?<Copy muted>Finding matching appointments.</Copy>:matchingSearch?.error&&filtered?<Panel><Copy>{matchingSearch.error}</Copy><Button secondary onPress={()=>setRefreshSequence(n=>n+1)}>Retry search</Button></Panel>:!groups.length&&<Panel><Copy>No available appointments found.</Copy><Copy muted>Refresh or try another search.</Copy></Panel>}{groups.map(group=>{const s=group[0];return <Panel key={s.tenant_id}><CategoryArtwork category={s.category}/><Copy size={22} weight="700">{s.business}</Copy><Copy muted>{serviceQuery?"Next available service: "+s.service:"Explore services, specialists and dates"}</Copy>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<Copy>{s.service} · Listed price {listedPrice(s.price_minor)}</Copy>}<Copy>Next: {formatTime(s.starts_at,s.timezone)}</Copy><Button disabled={savedLoading} onPress={()=>openBusiness({id:s.tenant_id,name:s.business,category:s.category,timezone:s.timezone},s,serviceQuery,budget)}>Explore availability</Button></Panel>;})}
-  <Modal visible={business!==null} transparent animationType={a.reduced?"none":"slide"} onRequestClose={()=>{if(!busy)closeBusiness();}}><View style={styles.backdrop}><SafeAreaView edges={["bottom"]} style={[styles.sheet,{backgroundColor:colors.card}]}><ScrollView contentContainerStyle={{gap:14,padding:20}} keyboardShouldPersistTaps="handled"><View style={styles.handle}/><Button secondary disabled={busy} onPress={closeBusiness}>Close</Button><Copy muted>YOUR VISIT / AVAILABILITY</Copy>{businessInfo&&<CategoryArtwork category={businessInfo.category}/>}{business&&<TestBusinessGallery key={business} base={base} businessId={business}/>}<Copy size={25} weight="700">{businessInfo?.name??"Choose a time"}</Copy>{a.session&&businessInfo&&<><Button secondary disabled={saved.busy||!saved.rows||busy} onPress={()=>void saved.toggle(businessInfo)}>{saved.rows?.some(row=>row.id===businessInfo.id)?"Remove from saved businesses":"Save business"}</Button>{saved.error&&<Copy muted>{saved.error}</Copy>}</>}<Copy muted>Up to 100 intervals per selected date · {businessInfo?.timezone??"Business timezone"}</Copy>{detailQuery!==""&&<><Copy muted>Showing services matching {detailQuery}</Copy><Button secondary disabled={busy} onPress={()=>{setDetailQuery("");setDetail([]);setDetailError("Loading availability.");setLocation("");setService("");setProfessional("");clearChoice();}}>Show all services here</Button></>}{detailBudget!==null&&<><Copy muted>Maximum listed price: {listedPrice(detailBudget)}</Copy>
+    {visitDay&&<>
+      <Field label="Estimated finish by across businesses (HH:MM)" value={visitFinishDraft} maxLength={5}
+        placeholder="e.g. 14:30" onChange={value=>{setVisitFinishDraft(value);setVisitFinishError("");}} onSubmit={applyVisitFinish}/>
+      <Copy muted>Matches the later end of the estimate on {visitDay}, in each business’s timezone. Not a guarantee or a booking deadline.</Copy>
+      <Button secondary onPress={applyVisitFinish}>Apply discovery finish-by filter</Button>
+      {visitFinish&&<>
+        <Copy muted>Looking for appointments estimated to finish by {visitFinish}.</Copy>
+        <Button secondary onPress={()=>{clearVisitFinish();setRefreshSequence(n=>n+1);}}>Clear discovery finish-by filter</Button>
+      </>}
+      {visitFinishError&&<Text accessibilityRole="alert" style={{color:colors.text}}>{visitFinishError}</Text>}
+    </>}
+    </Panel><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{categories.map(c=>pill(c,category===c,()=>setCategory(c),c))}</ScrollView>{message&&!business&&<Copy muted>{message}</Copy>}{a.session&&<Panel key={account}><Copy size={20} weight="700">Saved businesses</Copy>{saved.error&&<><Copy muted>{saved.error}</Copy><Button secondary onPress={()=>void saved.load()}>Reload saved businesses</Button></>}{savedError&&savedError.account===account&&!saved.error&&<Copy muted>{savedError.message}</Copy>}{saved.rows===null&&!saved.error&&<Copy muted>Loading saved businesses.</Copy>}{saved.rows?.length===0&&<Copy muted>Save a business from its availability screen.</Copy>}{saved.rows?.map(item=><View key={item.id} style={styles.stack}><Copy weight="600">{item.name}</Copy>{item.category!=="unavailable"&&<Button secondary disabled={savedLoading} onPress={()=>void openSaved(item)}>View availability for {item.name}</Button>}<Button secondary disabled={saved.busy} onPress={()=>void saved.toggle(item)}>Remove {item.name} from saved</Button></View>)}</Panel>}{filtered&&!base?<Copy muted>Set an approved API endpoint to search appointments.</Copy>:filtered&&!matchingSearch?<Copy muted>Finding matching appointments.</Copy>:matchingSearch?.error&&filtered?<Panel><Copy>{matchingSearch.error}</Copy><Button secondary onPress={()=>setRefreshSequence(n=>n+1)}>Retry search</Button></Panel>:!groups.length&&<Panel><Copy>No available appointments found.</Copy><Copy muted>Refresh or try another search.</Copy></Panel>}{groups.map(group=>{const s=group[0];return <Panel key={s.tenant_id}><CategoryArtwork category={s.category}/><Copy size={22} weight="700">{s.business}</Copy><Copy muted>{serviceQuery?"Next available service: "+s.service:"Explore services, specialists and dates"}</Copy>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<Copy>{s.service} · Listed price {listedPrice(s.price_minor)}</Copy>}<Copy>{visitFinish?"Matching start: ":"Next: "}{formatTime(s.starts_at,s.timezone)}</Copy>{visitFinish&&<Copy muted>With buffer: {formatTime(s.upper_finish,s.timezone)}</Copy>}<Button disabled={savedLoading} onPress={()=>openBusiness({id:s.tenant_id,name:s.business,category:s.category,timezone:s.timezone},s,serviceQuery,budget,visitFinish)}>Explore availability</Button></Panel>;})}
+  <Modal visible={business!==null} transparent animationType={a.reduced?"none":"slide"} onRequestClose={()=>{if(!busy)closeBusiness();}}><View style={styles.backdrop}><SafeAreaView edges={["bottom"]} style={[styles.sheet,{backgroundColor:colors.card}]}><ScrollView contentContainerStyle={{gap:14,padding:20}} keyboardShouldPersistTaps="handled"><View style={styles.handle}/><Button secondary disabled={busy} onPress={closeBusiness}>Close</Button><PremiumHeading compact eyebrow="Your visit / availability" title={businessInfo?.name??"Choose a time"}/>{businessInfo&&<CategoryArtwork category={businessInfo.category}/>}{business&&<TestBusinessGallery key={business} base={base} businessId={business}/>}{business&&<BusinessOpeningHours key={business} base={base} businessId={business}/>}
+  {a.session&&businessInfo&&<><Button secondary disabled={saved.busy||!saved.rows||busy} onPress={()=>void saved.toggle(businessInfo)}>{saved.rows?.some(row=>row.id===businessInfo.id)?"Remove from saved businesses":"Save business"}</Button>{saved.error&&<Copy muted>{saved.error}</Copy>}</>}<Copy muted>Up to 100 intervals per selected date · {businessInfo?.timezone??"Business timezone"}</Copy>{detailQuery!==""&&<><Copy muted>Showing services matching {detailQuery}</Copy><Button secondary disabled={busy} onPress={()=>{setDetailQuery("");setDetail([]);setDetailError("Loading availability.");setLocation("");setService("");setProfessional("");clearChoice();}}>Show all services here</Button></>}{detailBudget!==null&&<><Copy muted>Maximum listed price: {listedPrice(detailBudget)}</Copy>
     <Button secondary disabled={busy} onPress={()=>{setDetailBudget(null);setDetail([]);setDetailError("Loading availability.");setLocation("");setService("");setProfessional("");clearChoice();}}>Clear budget here</Button>
   </>}<Copy weight="700">Select your visit date</Copy><View style={{flexDirection:"row",gap:8}}><Button secondary disabled={busy||browseDays.indexOf(browseDay)<=0} onPress={()=>{resetFinish();setBrowseDay(browseDays[browseDays.indexOf(browseDay)-1]);setDetail([]);setDetailError("Loading availability…");setLocation("");setService("");setProfessional("");clearChoice();}}>Previous</Button><View style={{flex:1,justifyContent:"center"}}><Copy>{browseDay}</Copy></View><Button secondary disabled={busy||browseDays.indexOf(browseDay)>=browseDays.length-1} onPress={()=>{resetFinish();setBrowseDay(browseDays[browseDays.indexOf(browseDay)+1]);setDetail([]);setDetailError("Loading availability…");setLocation("");setService("");setProfessional("");clearChoice();}}>Next</Button></View><ScrollView horizontal contentContainerStyle={{gap:8}}>{browseDays.slice(Math.max(0,browseDays.indexOf(browseDay)-2),Math.max(0,browseDays.indexOf(browseDay)-2)+14).map(d=>pill(new Date(d+"T12:00:00Z").toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}),browseDay===d,()=>{if(busy||d===browseDay)return;resetFinish();setBrowseDay(d);setDetail([]);setDetailError("Loading availability…");setLocation("");setService("");setProfessional("");clearChoice();},`date-${d}`))}</ScrollView>{detailError&&<Copy muted>{detailError}</Copy>}
   <Field label="Show times estimated to finish by (HH:MM)" value={finishDraft}
@@ -363,10 +441,21 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   {finishError&&<Text accessibilityRole="alert" style={{color:colors.text}}>{finishError}</Text>}
   {finishClock&&!detailError&&!matchingDetail.length&&<Copy muted>No loaded times meet this finish estimate.</Copy>}
   {(locations.length>1||location)&&<><Copy weight="700">Appointment location</Copy><ScrollView horizontal contentContainerStyle={{gap:8}}>{pill("All locations",!location,()=>{setLocation("");setService("");setProfessional("");clearChoice();},"all-locations")}{locations.map(option=>pill(option.label,location===option.value,()=>{setLocation(option.value);setService("");setProfessional("");clearChoice();},option.value))}</ScrollView></>}
+  {business&&hoursBranch&&<BusinessOpeningHours key={JSON.stringify([business,hoursBranch])} base={base} businessId={business} branchName={hoursBranch}/>}
   <Copy weight="700">01 / Choose a service</Copy><ScrollView horizontal contentContainerStyle={{gap:8}}>{services.map(([id,s])=>{
     const price=s.price_currency==="INR"?listedPrice(s.price_minor):null;
     return pill(`${s.service} · ${s.duration_min} min`+(price?" · Listed price "+price:""),service===id,()=>{setService(id);setProfessional("");clearChoice();},id);
   })}</ScrollView>
+  {business&&businessInfo&&<ProfessionalDiscovery key={JSON.stringify([business,browseDay,detailPath,location,service,finishClock])}
+    rows={finishClock?eligible.filter(slot=>finishCutoff!==null&&fitsEstimatedFinish(slot,finishCutoff)):eligible}
+    tenant={business} timezone={businessInfo.timezone} day={browseDay} disabled={busy}
+    receivedAt={!detailError&&detailFreshness?.path===detailPath&&detailFreshness?.rows===detail?detailFreshness.receivedAt:0}
+    onSelect={id=>{
+      if(busy||detailError||!detailFreshness||detailFreshness.rows!==detail||detailFreshness.path!==detailPath||
+        !publicProfessionalSummaries(finishClock?eligible.filter(slot=>finishCutoff!==null&&fitsEstimatedFinish(slot,finishCutoff)):eligible,
+          business,browseDay,businessInfo.timezone,detailFreshness.receivedAt,Date.now()).some(item=>item.id===id))return false;
+      setProfessional(id);clearChoice();return true;
+    }}/>}
   <Copy weight="700">02 / Choose a professional</Copy><ScrollView horizontal contentContainerStyle={{gap:8}}>{pill("Any available",!professional,()=>{setProfessional("");clearChoice();},"any")}{professionals.map(([id,s])=><Pressable key={id} disabled={busy} accessibilityRole="button" accessibilityState={{selected:professional===id,disabled:busy}} onPress={()=>{setProfessional(id);clearChoice();}} style={[styles.professional,{borderColor:professional===id?colors.primary:colors.border,backgroundColor:colors.card}]}><View style={styles.avatar}><Text style={{color:"#fff",fontWeight:"700"}}>{initials(s.professional)}</Text></View><Copy weight="600">{s.professional}</Copy><Copy muted size={12}>{s.specialty}</Copy></Pressable>)}</ScrollView>
   <Copy weight="700">03 / Choose your time</Copy><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{visible.map(s=>pill(`${new Date(s.starts_at).toLocaleTimeString("en-IN",{timeZone:s.timezone,hour:"numeric",minute:"2-digit"})} · ${s.professional} · ${s.service}${s.branch_name ? " · " + s.branch_name : ""}${finishClock ? " · Estimated finish by " + formatTime(s.upper_finish,s.timezone) : ""}`,selectedId===s.id,()=>{clearChoice();setSelectedId(s.id);},s.id))}</View>{!visible.length&&<Copy muted>No matching available time. Try another selection.</Copy>}{selectedId&&!selected&&<Copy muted>This time is no longer available.</Copy>}
   {base&&token&&!groupOpen&&<Button secondary disabled={busy} onPress={()=>setGroupOwner(token)}>Start group booking</Button>}
@@ -380,7 +469,27 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   {!!dependents.error&&<><Copy muted>{dependents.error}</Copy><Button secondary disabled={busy} onPress={()=>void dependents.load()}>Retry profiles</Button></>}
   {!dependentValid&&<Copy muted>That profile is unavailable. Choose yourself or an active profile.</Copy>}
   {dependents.profiles?.length===0&&<Copy muted>Add a dependent in Profile if you want to book for someone else.</Copy>}
-  </View>}{!groupOpen&&<><Copy muted>Optional finish-by preference</Copy><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{[30,60,120].map(m=>{const value=new Date(Date.parse(selected.starts_at)+m*60000).toISOString();return pill(`+${m} min`,deadline===value,()=>{setDeadline(value);setAcceptedReview(null);},String(m));})}{pill("Flexible",!deadline,()=>{setDeadline("");setAcceptedReview(null);},"none")}</View><Field label="Custom deadline (ISO with timezone offset)" value={deadline} onChange={v=>{setDeadline(v);setAcceptedReview(null);}} placeholder="2026-12-08T14:00:00+05:30"/>{!valid&&<Copy muted>Finish-by time must be after the appointment starts.</Copy>}{selectedRisk!=="none"&&<Copy muted>Deadline {selectedRisk.replaceAll("_"," ")} · estimate only</Copy>}{["at_risk","tight"].includes(selectedRisk)&&<Button secondary disabled={busy} onPress={()=>setAcceptedReview(value=>value===riskReview?null:riskReview)}>{riskAccepted?"Risk accepted — undo":"Accept estimated deadline risk"}</Button>}{!a.session?<SignIn/>:<Button disabled={busy||!valid||!dependentValid||!!detailError||(needsRiskReview&&!riskAccepted)} onPress={()=>void confirm()}>{busy?"Confirming…":"Confirm appointment"}</Button>}</>}</Panel>}
+  </View>}{!groupOpen&&<><Copy weight="700">Need to finish by a certain time?</Copy>
+    <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
+      {pill("Flexible",deadlineChoice===null,()=>chooseDeadline(null),"deadline-flexible")}
+      {([30,60,120] as const).map(minutes=>pill(`+${minutes} min`,deadlineChoice?.kind==="relative"&&deadlineChoice.minutes===minutes,
+        ()=>chooseDeadline({kind:"relative",minutes}),`deadline-${minutes}`))}
+      {pill("Set a finish-by time",deadlineChoice?.kind==="custom",()=>{
+        if(deadlineChoice?.kind!=="custom")chooseDeadline({kind:"custom",clock:"",nextDay:false});
+      },"deadline-custom")}
+    </View>
+    {deadlineChoice?.kind==="custom"&&<>
+      <Copy muted>Use the business’s local time ({selected.timezone}).</Copy>
+      <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
+        {pill("Appointment day",!deadlineChoice.nextDay,()=>chooseDeadline({...deadlineChoice,nextDay:false}),"deadline-same-day")}
+        {pill("Next day",deadlineChoice.nextDay,()=>chooseDeadline({...deadlineChoice,nextDay:true}),"deadline-next-day")}
+      </View>
+      <Field label="Finish-by time (HH:MM)" value={deadlineChoice.clock} maxLength={5} placeholder="14:30"
+        onChange={clock=>chooseDeadline({...deadlineChoice,clock})}/>
+    </>}
+    {deadlineResult&&!deadlineResult.ok&&<Text accessibilityRole="alert" style={{color:colors.text}}>{deadlineResult.message}</Text>}
+    {deadline&&<Copy muted>Finish-by preference: {formatTime(deadline,selected.timezone)}. Estimates aren’t guarantees.</Copy>}
+    {selectedRisk!=="none"&&<Copy muted>Deadline {selectedRisk.replaceAll("_"," ")} · estimate only</Copy>}{["at_risk","tight"].includes(selectedRisk)&&<Button secondary disabled={busy} onPress={()=>setAcceptedReview(value=>value===riskReview?null:riskReview)}>{riskAccepted?"Risk accepted — undo":"Accept estimated deadline risk"}</Button>}{!a.session?<SignIn/>:<Button disabled={busy||!valid||!dependentValid||!!detailError||(needsRiskReview&&!riskAccepted)} onPress={()=>void confirm()}>{busy?"Confirming…":"Confirm appointment"}</Button>}</>}</Panel>}
   {groupOpen&&token&&<GroupBooking key={token+":"+business} base={base} token={token} dependents={dependents.profiles}
     candidate={selected&&dependentValid&&!detailError?{slot:selected,dependentId}:undefined}
     onWorking={working=>setGroupWorking(working?token:null)} onExpired={()=>a.expire(token)}
@@ -388,8 +497,11 @@ function Explore({route}:BottomTabScreenProps<AppTabs,"Explore">){
   {message&&<Copy muted>{message}</Copy>}</ScrollView></SafeAreaView></View></Modal></Screen>;
 }
 function MyToken(){const {session}=useApp();return <MyTokenContent key={session?.access_token??"signed-out"}/>;}
-function MyTokenContent(){const a=useApp();const focused=useIsFocused(); const token=a.session?.access_token;const [confirm,setConfirm]=useState<string|null>(null);
+function MyTokenContent(){const a=useApp();const focused=useIsFocused(); const token=a.session?.access_token;const [confirm,setConfirm]=useState<{id:string;version:number}|null>(null);
   const [cancelling,setCancelling]=useState(false);
+  const [cancelIssue,setCancelIssue]=useState<{text:string;at:Booking[]}|null>(null);
+  const cancelRequest=useRef<AbortController|null>(null);
+  useEffect(()=>()=>{const request=cancelRequest.current;cancelRequest.current=null;request?.abort();},[]);
   const {expire}=a;
   const expireGroupSession=useCallback(()=>{if(token)expire(token);},[expire,token]);
   const [change,setChange]=useState<{booking:Booking;token:string}|null>(null);
@@ -397,19 +509,66 @@ function MyTokenContent(){const a=useApp();const focused=useIsFocused(); const t
   const [asOf,setAsOf]=useState(Date.now);
   useEffect(()=>{const timer=setInterval(()=>setAsOf(Date.now()),20000);return()=>clearInterval(timer);},[]);
   const actionsReady=a.historyReady&&!a.historyFailed;
+  const cancelReady=actionsReady&&(!cancelIssue||cancelIssue.at!==a.bookings);
+  const activeCancel=focused&&actionsReady&&confirm&&a.bookings.some(row=>row.id===confirm.id
+    &&row.version===confirm.version&&["confirmed","checked_in"].includes(row.status))?confirm:null;
+  useEffect(()=>{if(confirm&&!activeCancel)setConfirm(null);},[confirm,activeCancel]);
+  async function confirmCancel(booking:Booking){
+    if(!token||!cancelReady||cancelRequest.current||activeCancel?.id!==booking.id||activeCancel.version!==booking.version)return;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),12000);
+    cancelRequest.current=controller;
+    setCancelling(true);
+    setCancelIssue(null);
+    setNotice(null);
+    try{
+      await a.cancel(booking,token,controller.signal);
+      if(controller.signal.aborted)throw new Error("Cancellation timed out.");
+      if(cancelRequest.current===controller){
+        setConfirm(null);
+        setNotice({token,text:`Appointment ${tokenLabel(booking.token_number)} cancelled.`});
+      }
+    }catch(cause){
+      if(cancelRequest.current!==controller)return;
+      if(cause instanceof ApiFailure&&cause.status===401){a.expire(token);return;}
+      setConfirm(null);
+      setCancelIssue({at:a.bookings,text:cause instanceof ApiFailure&&cause.status===409
+        ?"This appointment changed. Refresh your appointments and review its current status."
+        :"Could not verify the cancellation. Refresh your appointments before trying again."});
+    }finally{
+      clearTimeout(timer);
+      if(cancelRequest.current===controller){cancelRequest.current=null;setCancelling(false);}
+    }
+  }
   const reviewedBooking=change&&actionsReady?a.bookings.find(b=>b.id===change.booking.id&&b.version===change.booking.version&&canReschedule(b,asOf)):undefined;
   const activeChange=change&&reviewedBooking&&change.token===token?change:null;
   useEffect(()=>{if(change&&!activeChange)setChange(null);},[change,activeChange]);
-  return <Screen heading="Your appointments" kicker="My bookings">
+  return <Screen heading="Your appointments" kicker="My bookings" detail="Find your visit details, check in, or manage a booking.">
   {notice&&notice.token===a.session?.access_token&&<Text accessibilityLiveRegion="polite"><Copy>{notice.text}</Copy></Text>}
   {base&&token&&<GroupReceipts key={"group-receipts:"+token} base={base} token={token} focused={focused}
     revision={a.bookings} onExpired={expireGroupSession} onChanged={()=>void a.refresh()}/>}
   {base&&a.session&&<RescheduleProposals key={"reschedule-proposals:"+a.session.access_token} base={base} token={a.session.access_token} bookings={a.bookings} onExpired={()=>a.expire(a.session?.access_token??"")} onChanged={(id,next)=>a.moved(id,next,a.session?.access_token??"")}/>}
   {activeChange&&<RescheduleBooking key={activeChange.booking.id} booking={activeChange.booking} base={base}
     token={activeChange.token} reduced={a.reduced} onClose={()=>setChange(null)} onExpired={()=>a.expire(activeChange.token)}
-    onChanged={next=>{a.moved(activeChange.booking.id,next,activeChange.token);setNotice({token:activeChange.token,text:"Appointment changed. Your new reference is "+tokenLabel(next.token_number)+"."});setChange(null);}}/>}{!a.session?<SignIn/>:<AppointmentHistory bookings={a.bookings} now={asOf} ready={a.historyReady} failed={a.historyFailed} loading={a.loading} onRefresh={()=>void a.refresh()} renderBooking={b=><Panel key={b.id}><View style={styles.tokenHeader}><Copy muted size={12}>{appointmentStatus(b.status).toUpperCase()}</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(b.token_number)}</Text></View></View><Copy size={23} weight="700">{b.slot.service}</Copy>{b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}<Copy>{b.slot.business} · {b.slot.professional}</Copy>{b.slot.branch_name&&<Copy>{b.slot.branch_name}</Copy>}<Copy>Original appointment {safeAppointmentTime(b.slot.starts_at,b.slot.timezone)??"Time unavailable"} · {b.slot.timezone}</Copy>{b.ahead!=null&&<Copy weight="600">{b.ahead} earlier active reservations</Copy>}{finishLabel(b)!==""&&<Copy>{finishLabel(b)}</Copy>}{deadlineLabel(b)&&<Copy muted>Finish by {safeAppointmentTime(b.deadline,b.slot.timezone)??"Time unavailable"} · {deadlineLabel(b)}</Copy>}{base&&focused&&token&&actionsReady&&eligibleForCheckIn(b,asOf)&&<AppointmentCheckIn key={token+":"+b.id+":"+b.version} bookingId={b.id} token={token} base={base} onExpired={()=>a.expire(token)}/>}{base&&a.session&&actionsReady&&canReschedule(b,asOf)&&<Button secondary onPress={()=>{const token=a.session?.access_token;if(token&&canReschedule(b,Date.now()))setChange({booking:b,token});}}>Change appointment time</Button>}
-  {actionsReady&&["confirmed","checked_in"].includes(b.status)&&<><Button secondary disabled={cancelling} onPress={()=>{const revision=b.id+":"+b.version;if(confirm!==revision){setConfirm(revision);return;}setCancelling(true);void a.cancel(b).then(()=>setConfirm(null)).catch(e=>a.setError(errorText(e))).finally(()=>setCancelling(false));}}>{confirm===b.id+":"+b.version?"Confirm cancellation":"Cancel booking"}</Button>{confirm===b.id+":"+b.version&&<Button secondary disabled={cancelling} onPress={()=>setConfirm(null)}>Keep appointment</Button>}</>}</Panel>}/>}</Screen>}
-function Notifications(){const a=useApp();const risky=a.bookings.filter(b=>["confirmed","checked_in","serving"].includes(b.status)&&["tight","at_risk"].includes(b.risk));return <Screen heading="Updates" kicker="Appointment monitoring">{risky.length?risky.map(b=><Panel key={b.id}><Copy weight="700">Deadline may be at risk</Copy><Copy>{b.slot.service} · {b.slot.business}</Copy><Copy muted>Estimated finish {formatTime(b.slot.estimated_finish,b.slot.timezone)}</Copy></Panel>):<Panel><Copy>No active deadline warnings.</Copy></Panel>}<Copy muted>In-app estimates refresh while the app is open. Push and WhatsApp notifications are not connected yet.</Copy></Screen>}
+    onChanged={next=>{a.moved(activeChange.booking.id,next,activeChange.token);setNotice({token:activeChange.token,text:"Appointment changed. Your new reference is "+tokenLabel(next.token_number)+"."});setChange(null);}}/>}{!a.session?<SignIn/>:<>{cancelIssue&&<Panel><Text accessibilityRole="alert"><Copy>{cancelIssue.text}</Copy></Text></Panel>}<AppointmentHistory bookings={a.bookings} now={asOf} ready={a.historyReady} failed={a.historyFailed} loading={a.loading} onRefresh={()=>void a.refresh()} renderBooking={b=>{const qrMode=appointmentQrMode(b,asOf);return <Panel key={b.id}><View style={styles.tokenHeader}><Copy muted size={12}>{appointmentStatus(b.status).toUpperCase()}</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(b.token_number)}</Text></View></View><Copy size={23} weight="700">{b.slot.service}</Copy>{b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}<Copy>{b.slot.business} · {b.slot.professional}</Copy>{b.slot.branch_name&&<Copy>{b.slot.branch_name}</Copy>}<Copy>Original appointment {safeAppointmentTime(b.slot.starts_at,b.slot.timezone)??"Time unavailable"} · {b.slot.timezone}</Copy>{b.ahead!=null&&<Copy weight="600">{b.ahead} earlier active reservations</Copy>}{finishLabel(b)!==""&&<Copy>{finishLabel(b)}</Copy>}{deadlineLabel(b)&&<Copy muted>Finish by {safeAppointmentTime(b.deadline,b.slot.timezone)??"Time unavailable"} · {deadlineLabel(b)}</Copy>}{base&&focused&&token&&actionsReady&&qrMode&&<AppointmentCheckIn key={token+":"+b.id+":"+b.version+":"+qrMode} bookingId={b.id} token={token} base={base} mode={qrMode} timezone={b.slot.timezone} onExpired={()=>a.expire(token)}/>}{base&&a.session&&actionsReady&&canReschedule(b,asOf)&&<Button secondary onPress={()=>{const token=a.session?.access_token;if(token&&canReschedule(b,Date.now()))setChange({booking:b,token});}}>Change appointment time</Button>}
+  {actionsReady&&["confirmed","checked_in"].includes(b.status)&&(activeCancel?.id===b.id
+    ?<Panel><Copy size={18} weight="700">Cancel this visit?</Copy>
+      <Copy>{b.slot.service} · {tokenLabel(b.token_number)}</Copy>
+      <Copy muted>{safeAppointmentTime(b.slot.starts_at,b.slot.timezone)??"Time unavailable"} · {b.slot.timezone}</Copy>
+      {b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}
+      <Copy muted>This only cancels this appointment. Other appointments in a group are unchanged.</Copy>
+      <Button secondary disabled={cancelling} onPress={()=>setConfirm(null)}>Keep appointment</Button>
+      <Button secondary disabled={cancelling||!cancelReady} onPress={()=>void confirmCancel(b)}>{cancelling?"Cancelling…":"Confirm cancellation"}</Button>
+    </Panel>
+    :<Button secondary disabled={cancelling||!cancelReady} onPress={()=>{setCancelIssue(null);setConfirm({id:b.id,version:b.version});}}>Cancel booking</Button>)}</Panel>;}}/></>}</Screen>}
+function Notifications({navigation}:BottomTabScreenProps<AppTabs,"Notifications">){const a=useApp();const token=a.session?.access_token;const risky=a.bookings.filter(b=>["confirmed","checked_in","serving"].includes(b.status)&&["tight","at_risk"].includes(b.risk));return <Screen heading="Updates" kicker="Appointment monitoring" detail="Find time changes, waitlist offers, and alerts about upcoming visits.">{base&&token&&<AppointmentOffers key={token} base={base} token={token}
+  expanded={false} onOpen={()=>navigation.navigate("Explore",{openOffers:true})}/>}
+  {base&&token&&<ProposalUpdate key={"proposal-update:"+token} base={base} token={token}>{expiresAt=>
+    <Panel><Copy weight="700">A business proposed a new time</Copy>
+      <Copy>Your current appointment is still booked. Review the proposed time in My Token.</Copy>
+      <Button onPress={()=>{if(Date.now()<expiresAt)navigation.navigate("My Token");}}>Review appointment change</Button>
+    </Panel>}</ProposalUpdate>}
+  {risky.length?risky.map(b=><Panel key={b.id}><Copy weight="700">Deadline may be at risk</Copy><Copy>{b.slot.service} · {b.slot.business}</Copy><Copy muted>Estimated finish {formatTime(b.slot.estimated_finish,b.slot.timezone)}</Copy></Panel>):<Panel><Copy>No active deadline warnings.</Copy></Panel>}{base&&token&&<PushPreference key={"mobile-push:"+token} base={base} token={token}/>}<Copy muted>In-app estimates refresh while the app is open.</Copy></Screen>}
 function ProfileDependents({token}:{token:string}){
   const {colors}=useTheme();
   const a=useApp();
@@ -468,7 +627,7 @@ function ProfileDependents({token}:{token:string}){
     </>}
   </Panel>;
 }
-function Profile(){const a=useApp();const focused=useIsFocused();const token=a.session?.access_token;return <Screen heading="Your account" kicker="Profile"><SignIn/>{base&&token&&focused&&<AccountSessions key={"account-sessions:"+token} base={base} token={token} onExpired={()=>a.expire(token)}/>}{base&&token&&<ProfileDependents key={token} token={token}/>}<Copy muted>{Platform.OS==="web"?"Browser sessions are held in memory.":nativeVault.enabled?"Native devices use secure storage when available.":"This sign-in is held in memory. An approved HTTPS API is required for secure persistence."}</Copy></Screen>}
+function Profile(){const a=useApp();const focused=useIsFocused();const token=a.session?.access_token;return <Screen heading="Your account" kicker="Profile" detail="Manage your sign-in, devices, and people you book for."><SignIn/>{base&&token&&focused&&<AccountSessions key={"account-sessions:"+token} base={base} token={token} onExpired={()=>a.expire(token)}/>}{base&&token&&<ProfileDependents key={token} token={token}/>}<Copy muted>{Platform.OS==="web"?"Browser sessions are held in memory.":nativeVault.enabled?"Native devices use secure storage when available.":"This sign-in is held in memory. An approved HTTPS API is required for secure persistence."}</Copy></Screen>}
 function NavIcon({name,color}:{name:keyof AppTabs;color:string}){const circle={width:16,height:16,borderColor:color,borderWidth:2,borderRadius:8};if(name==="Explore")return <View style={{width:25,height:24,alignItems:"center",justifyContent:"center"}}><View style={circle}/><View style={{position:"absolute",bottom:1,right:2,width:8,height:2,backgroundColor:color,transform:[{rotate:"45deg"}]}}/></View>;if(name==="Home")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center"}}><View style={{width:14,height:14,borderLeftWidth:2,borderTopWidth:2,borderColor:color,transform:[{rotate:"45deg"}],position:"absolute",top:3}}/><View style={{width:16,height:11,borderWidth:2,borderTopWidth:0,borderColor:color,position:"absolute",bottom:2}}/></View>;if(name==="Profile")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center",gap:2}}><View style={{...circle,width:9,height:9}}/><View style={{width:17,height:9,borderWidth:2,borderColor:color,borderTopLeftRadius:10,borderTopRightRadius:10}}/></View>;if(name==="Notifications")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center",gap:2}}><View style={{width:15,height:14,borderWidth:2,borderColor:color,borderTopLeftRadius:9,borderTopRightRadius:9}}/><View style={{width:5,height:3,borderRadius:2,backgroundColor:color}}/></View>;return <View style={{width:20,height:14,borderWidth:2,borderColor:color,borderRadius:3,justifyContent:"center",alignItems:"center"}}><View style={{width:2,height:8,backgroundColor:color}}/></View>}
-export default function App(){const isDark=useColorScheme()!=="light";const palette=isDark?dark:light;const baseTheme=isDark?DarkTheme:DefaultTheme;const theme={...baseTheme,colors:{...baseTheme.colors,background:palette.background,border:palette.border,card:palette.surface,primary:palette.primary,text:palette.text}};return <SafeAreaProvider><StatusBar style={isDark?"light":"dark"}/><Store><NavigationContainer theme={theme}><Tab.Navigator screenOptions={({route})=>({headerShown:false,animation:"none",tabBarStyle:{backgroundColor:palette.surface,borderTopWidth:1,borderTopColor:palette.border,borderTopLeftRadius:22,borderTopRightRadius:22,elevation:8,paddingTop:5},tabBarActiveBackgroundColor:isDark?"#221a38":"#efe9fb",tabBarItemStyle:{borderRadius:15,marginHorizontal:2},tabBarInactiveTintColor:palette.muted,tabBarLabelStyle:{fontSize:11},tabBarIcon:({color})=><NavIcon name={route.name} color={color}/>})}><Tab.Screen name="Home" component={Home}/><Tab.Screen name="Explore" component={Explore}/><Tab.Screen name="My Token" component={MyToken}/><Tab.Screen name="Notifications" component={Notifications}/><Tab.Screen name="Profile" component={Profile}/></Tab.Navigator></NavigationContainer><BrandIntro/></Store></SafeAreaProvider>}
-const styles=StyleSheet.create({screen:{padding:20,paddingBottom:32,gap:20,width:"100%",maxWidth:860,alignSelf:"center"},stack:{gap:6},panel:{padding:16,borderWidth:1,borderRadius:24,gap:14},button:{minHeight:48,borderWidth:1,borderRadius:16,padding:12,alignItems:"center",justifyContent:"center"},input:{minHeight:46,padding:12,borderWidth:1,borderRadius:10},pill:{paddingVertical:10,paddingHorizontal:16,borderWidth:1,borderRadius:20},hero:{height:232,backgroundColor:"#211733",borderRadius:24,overflow:"hidden",justifyContent:"center",alignItems:"center"},orbit:{width:200,height:200,borderRadius:100,borderWidth:1,borderColor:"#8c65cb55",position:"absolute",left:-50,top:-45},heroTicket:{backgroundColor:"#33234e",borderWidth:1,borderColor:"#a78bfa88",padding:20,borderRadius:19,width:"78%",gap:12},heroLabel:{fontSize:11,letterSpacing:1.2,color:"#cfbdf6"},heroHeadline:{fontSize:28,fontWeight:"700",color:"#fff"},track:{height:4,backgroundColor:"#52436b",borderRadius:3},trackFill:{height:4,width:"70%",backgroundColor:"#b795ff",borderRadius:3},art:{height:184,borderRadius:16,overflow:"hidden",justifyContent:"flex-end",backgroundColor:"#211733"},artLabel:{alignSelf:"flex-start",margin:10,paddingHorizontal:10,paddingVertical:6,borderRadius:12,backgroundColor:"#151321dd"},tokenHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:8},tokenBadge:{paddingVertical:7,paddingHorizontal:12,borderRadius:12,backgroundColor:"#6846c4"},tokenBadgeText:{color:"#fff",fontWeight:"700",letterSpacing:1},discoverCard:{width:246,padding:12,borderWidth:1,borderRadius:20,gap:8},professional:{width:148,padding:12,borderWidth:1,borderRadius:16,gap:7},avatar:{width:40,height:40,borderRadius:20,alignItems:"center",justifyContent:"center",backgroundColor:"#6846c4"},backdrop:{flex:1,backgroundColor:"#0008",justifyContent:"flex-end"},sheet:{maxHeight:"92%",borderTopLeftRadius:24,borderTopRightRadius:24},handle:{height:4,width:38,borderRadius:3,alignSelf:"center",backgroundColor:"#88839a"}});
+export default function App(){const isDark=useColorScheme()!=="light";const palette=isDark?dark:light;const baseTheme=isDark?DarkTheme:DefaultTheme;const theme={...baseTheme,colors:{...baseTheme.colors,background:palette.background,border:palette.border,card:palette.surface,primary:palette.primary,text:palette.text}};return <SafeAreaProvider><StatusBar style={isDark?"light":"dark"}/><Store><NavigationContainer theme={theme}><Tab.Navigator screenOptions={({route})=>({headerShown:false,animation:"none",tabBarStyle:{backgroundColor:palette.surface,borderTopWidth:1,borderTopColor:palette.border,borderTopLeftRadius:22,borderTopRightRadius:22,elevation:8,paddingTop:5,...Platform.select({web:{height:64,paddingBottom:5},default:{}})},tabBarActiveBackgroundColor:isDark?"#221a38":"#efe9fb",tabBarItemStyle:{borderRadius:15,marginHorizontal:2},tabBarInactiveTintColor:palette.muted,tabBarLabelStyle:{fontSize:11,fontWeight:"600"},tabBarIcon:({color})=><NavIcon name={route.name} color={color}/>})}><Tab.Screen name="Home" component={Home}/><Tab.Screen name="Explore" component={Explore}/><Tab.Screen name="My Token" component={MyToken}/><Tab.Screen name="Notifications" component={Notifications} options={{tabBarLabel:"Updates",tabBarAccessibilityLabel:"Notifications"}}/><Tab.Screen name="Profile" component={Profile}/></Tab.Navigator></NavigationContainer><BrandIntro/></Store></SafeAreaProvider>}
+const styles=StyleSheet.create({screen:{padding:20,paddingBottom:32,gap:20,width:"100%",maxWidth:860,alignSelf:"center"},stack:{gap:6},panel:{padding:16,borderWidth:1,borderRadius:24,gap:14},button:{minHeight:48,borderWidth:1,borderRadius:13,padding:12,alignItems:"center",justifyContent:"center"},input:{minHeight:48,padding:12,borderWidth:1,borderRadius:12},pill:{paddingVertical:10,paddingHorizontal:16,borderWidth:1,borderRadius:20},art:{height:184,borderRadius:16,overflow:"hidden",justifyContent:"flex-end",backgroundColor:"#211733"},artLabel:{alignSelf:"flex-start",margin:10,paddingHorizontal:10,paddingVertical:6,borderRadius:12,backgroundColor:"#151321dd"},tokenHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:8},tokenBadge:{paddingVertical:7,paddingHorizontal:12,borderRadius:12,backgroundColor:"#6846c4"},tokenBadgeText:{color:"#fff",fontWeight:"700",letterSpacing:1},discoverCard:{width:246,padding:12,borderWidth:1,borderRadius:20,gap:8},professional:{width:148,padding:12,borderWidth:1,borderRadius:16,gap:7},avatar:{width:40,height:40,borderRadius:20,alignItems:"center",justifyContent:"center",backgroundColor:"#6846c4"},backdrop:{flex:1,backgroundColor:"#0008",justifyContent:"flex-end"},sheet:{maxHeight:"92%",borderTopLeftRadius:24,borderTopRightRadius:24},handle:{height:4,width:38,borderRadius:3,alignSelf:"center",backgroundColor:"#88839a"}});

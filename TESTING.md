@@ -66,3 +66,12 @@ Account/security candidate: run `python -m pytest tests/test_native_account_sess
 Local browser acceptance: actual-finish-by.spec.js is opt-in with SMARTQUEUE_ACTUAL_SHIFT=1 against the real loopback test API on 8188 and disposable PostgreSQL. Run with production web build. The Asia/Kolkata browser requires re-consent after a deadline edit, and the stored UTC deadline corresponds to the selected local time.
 
 Combined local check at 79cfab2: 268 PostgreSQL tests passed and 33 skipped, with a fresh schema and no Alembic drift. Standard production Chrome initially returned 72 passed, 43 opt-in skips and one expiry assertion timeout. The assertion now observes enabled Send controls atomically; all 10 proposal tests and 6 extra expiry repeats passed without application changes. The full Chrome suite was not rerun after the targeted correction.
+
+### Combined Phase 1 appointment handoff
+The opt-in browser test `qa/browser/tests/actual-phase-one-journey.spec.js` uses the production web build with FastAPI and a disposable loopback PostgreSQL database. It books for a dependent with a business-local finish-by time, releases that slot by cancelling, and tests staff waitlist issuance and explicit acceptance with an exact retry. It then checks in using the appointment QR code's text, waits for the original appointment start, and starts and completes service in Queue Command. The test does not require or claim physical-camera or native-app coverage.
+
+### Opt-in Phase 1 verification on disposable PostgreSQL
+
+The normal suite skips checks that need dedicated local MFA storage or a real waitlist worker. Run `bash scripts/verify-phase1-opt-in-local.sh` with the backend's Python and two freshly migrated local PostgreSQL databases. Set `MFA_TEST_DATABASE_URL` to the dedicated `winterfell_privileged_mfa_test` database on 127.0.0.1:55463, and `TEST_DATABASE_URL` to `smartqueue_test` on a separate explicit loopback port. Optionally set `WINTERFELL_BACKEND_PYTHON` to the existing backend virtual environment's Python. The runner does not create schemas, change production, or use live credentials. Run with no application data in either database.
+
+This verifies synthetic business verification, exact-action MFA grants and enrollment/recovery, backup-code replay protection, and the opt-in waitlist worker's ability to reoffer once without booking for the recipient. It does not claim native-device behavior, live OTP, or production enforcement.

@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {localityFilterText, serviceFilterText, withDiscoveryFilters, withServiceFilter} from "../lib/service-discovery.ts";
+import {discoveryFinishClock, discoveryFinishParam, matchesDiscoveryFinish, localityFilterText, serviceFilterText, withDiscoveryFilters, withServiceFilter} from "../lib/service-discovery.ts";
 
 test("service discovery trims and encodes text as one literal query parameter",()=>{
   const url=new URL(withServiceFilter("/schedule/catalog?limit=100&one_per_business=true","  trim & style _%  "),"https://winterfell.test");
@@ -43,4 +43,25 @@ test("locality stays within the server bound without malformed URL encoding",()=
   assert.equal(localityFilterText("North\u0000 City"),"North City");
   const url=new URL(withDiscoveryFilters("/schedule/catalog","","\uD83D"),"https://winterfell.test");
   assert.equal(url.searchParams.get("locality"),"\uFFFD");
+});
+
+test("finish-by sends only a valid business-local clock with an applied visit date",()=>{
+  assert.equal(discoveryFinishParam("2027-01-14"," 14:30 "),"&finish_by=14%3A30");
+  assert.equal(discoveryFinishParam("2027-02-29","14:30"),"");
+  assert.equal(discoveryFinishParam("2027-01-14","14:30&limit=99"),"");
+  assert.match(discoveryFinishClock("","14:30").error,/Apply a visit date/);
+  assert.match(discoveryFinishClock("2027-01-14","24:00").error,/24-hour time/);
+});
+
+test("finish-by result must be on the chosen local day and inside its conservative cutoff",()=>{
+  const row={available:true,published:true,allocation:"appointment",timezone:"Asia/Kolkata",
+    starts_at:"2027-01-14T07:00:00Z",estimated_finish:"2027-01-14T08:00:00Z",upper_finish:"2027-01-14T09:00:00Z"};
+  assert.equal(matchesDiscoveryFinish(row,"2027-01-14","14:30"),true);
+  assert.equal(matchesDiscoveryFinish(row,"2027-01-14","14:29"),false);
+  assert.equal(matchesDiscoveryFinish(row,"2027-01-15","14:30"),false);
+  assert.equal(matchesDiscoveryFinish({...row,upper_finish:undefined},"2027-01-14","14:30"),false);
+  assert.equal(matchesDiscoveryFinish({...row,timezone:"Not/AZone"},"2027-01-14","14:30"),false);
+  assert.equal(matchesDiscoveryFinish({...row,published:false},"2027-01-14","14:30"),false);
+  assert.equal(matchesDiscoveryFinish({...row,timezone:"America/New_York",starts_at:"2027-11-07T04:00:00Z",
+    estimated_finish:"2027-11-07T04:30:00Z",upper_finish:"2027-11-07T05:00:00Z"},"2027-11-07","01:30"),false);
 });

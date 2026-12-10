@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
-    "plugins": [["expo-secure-store", {"configureAndroidBackup": true, "faceIDPermission": false}]],
+    "plugins": [["expo-secure-store", {"configureAndroidBackup": true, "faceIDPermission": false}], "expo-notifications"],
     "android": {
       "package": "com.smartqueue.app"
     },

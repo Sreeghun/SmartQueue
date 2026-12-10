@@ -1,0 +1,68 @@
+/* Public service-floor views: shared identity, high contrast, no session-state animation. */
+.wf-public-queue:is(.wf-kiosk,.wf-display,.wf-ticket-status,.wf-missing-page) {
+  --wf-floor-ink: #f8f2fd;
+  --wf-floor-muted: #d5cce0;
+  --wf-floor-metal: #e2c9a3;
+  --wf-floor-border: #645373;
+  --wf-floor-panel: #201a2c;
+  --sq-button: #6442b9;
+  --sq-text: var(--wf-floor-ink);
+  --sq-line: var(--wf-floor-border);
+  color:var(--wf-floor-ink);
+  color-scheme:dark;
+  background:radial-gradient(ellipse at 78% 0%, #332747 0%, transparent 52%),
+    linear-gradient(155deg,#171221,#0d0b12 67%);
+}
+.wf-public-queue .wf-floor-brand {
+  justify-content:center; color:var(--wf-floor-metal); letter-spacing:.15em;
+}
+.wf-public-queue .wf-floor-brand::before {
+  content:""; display:inline-block; inline-size:18px; block-size:1px; background:currentColor; flex:none;
+}
+.wf-public-queue .wf-display-head .wf-floor-brand {justify-content:flex-start}
+.wf-public-queue h1 {
+  color:var(--wf-floor-ink);font-family:Georgia,"Times New Roman",serif;
+  font-weight:400;letter-spacing:-.035em;overflow-wrap:anywhere;
+}
+.wf-public-queue:lang(te) h1,.wf-public-queue:lang(hi) h1 {letter-spacing:normal}
+.wf-public-queue .wf-kiosk-card,.wf-public-queue .wf-ticket-status-card,
+.wf-public-queue .wf-display-ticket,.wf-public-queue .wf-display-empty {
+  background:linear-gradient(150deg,#2a2238,var(--wf-floor-panel) 62%);
+  border-color:var(--wf-floor-border);border-radius:clamp(18px,3vw,28px);
+}
+.wf-public-queue .wf-kiosk-card,.wf-public-queue .wf-ticket-status-card {
+  box-shadow:0 22px 56px #08050d75,inset 0 1px #fff1;
+  animation:wf-floor-arrive .32s ease-out both;
+}
+.wf-public-queue .wf-kiosk-number,.wf-public-queue .wf-ticket-status-number,
+.wf-public-queue .wf-display-ticket strong {
+  color:var(--wf-floor-metal);font-variant-numeric:tabular-nums;letter-spacing:-.035em;
+}
+.wf-public-queue .wf-ticket-status-state {
+  display:inline-block;max-width:100%;padding:.4em .85em;border:1px solid #856ea1;
+  border-radius:999px;color:#f0e5ff;background:#34264b;overflow-wrap:anywhere;
+}
+.wf-public-queue .wf-ticket-status-date,.wf-public-queue .wf-display-footer {color:var(--wf-floor-muted)}
+.wf-public-queue .sq-outline {border-color:var(--wf-floor-border);color:var(--wf-floor-muted)}
+.wf-public-queue .sq-outline:hover {background:#30273d;color:var(--wf-floor-ink)}
+.wf-public-queue .sq-outline[aria-pressed="true"] {
+  color:var(--wf-floor-ink);border-color:var(--wf-floor-metal);background:#342a40;
+}
+.wf-public-queue .sq-primary {min-height:52px;border-radius:10px;max-width:100%}
+.wf-public-queue :is(a,button):focus-visible {outline:3px solid var(--wf-floor-metal);outline-offset:4px}
+.wf-public-queue .wf-display-ticket[data-state^="Called"] {border-color:var(--wf-floor-metal);background:#30253a}
+.wf-public-queue .wf-display-ticket[data-state="Serving"] {border-color:#a8bded}
+.wf-public-queue .wf-display-ticket[data-state="On hold"] {border-color:#d7ac71;background:#302719}
+@keyframes wf-floor-arrive {from {translate:0 5px;opacity:.94} to {translate:0 0;opacity:1}}
+@media(prefers-reduced-motion:reduce) {
+  .wf-public-queue .wf-kiosk-card,.wf-public-queue .wf-ticket-status-card {animation:none}
+  .wf-public-queue :is(button,a) {transition:none!important;transform:none!important}
+}
+@media(forced-colors:active) {
+  .wf-public-queue :is(a,button):focus-visible {outline-color:Highlight}
+  .wf-public-queue .sq-outline[aria-pressed="true"] {border-width:2px;border-color:Highlight}
+}
+
+.wf-missing-page .wf-auth-gate-card{background:var(--wf-floor-panel);border-color:var(--wf-floor-border);border-radius:24px}
+.wf-missing-page .wf-floor-brand{justify-content:flex-start}
+.wf-missing-page .wf-auth-gate-card p:not(.wf-floor-brand){color:var(--wf-floor-muted)}

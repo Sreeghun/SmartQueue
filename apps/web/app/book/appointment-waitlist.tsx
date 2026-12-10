@@ -7,9 +7,13 @@ import type { Session } from "../../lib/schedule-api";
 
 type Option = {service_id: string; business: string; service: string; timezone: string};
 type Entry = {id: string; service_id: string; business: string; service: string; day: string; status: string; version: number};
+type EntryPage = {items: Entry[]; next_after?: string | null};
 type Props = {session: Session; onExpired: () => void};
 const endpoint = "/appointment-waitlist";
 const pageSize = 25;
+const waitlistEntriesPath = endpoint + "?limit=" + pageSize;
+const nextCursor = (page: EntryPage) => page.next_after && page.next_after === page.items.at(-1)?.id
+  ? page.next_after : null;
 
 function displayDate(value: string) {
   const date = new Date(value + "T12:00:00Z");
@@ -25,6 +29,8 @@ function Waitlist({session, onExpired}: Props) {
   const [loaded, setLoaded] = useState(false);
   const [nextPage, setNextPage] = useState<string>();
   const [loadingOptions, setLoadingOptions] = useState(false);
+  const [olderCursor, setOlderCursor] = useState<string | null>(null);
+  const [loadingEntries, setLoadingEntries] = useState(false);
   const [serviceId, setServiceId] = useState("");
   const [day, setDay] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,7 +58,7 @@ function Waitlist({session, onExpired}: Props) {
     try {
       const [choices, entries] = await Promise.all([
         entriesOnly ? null : request<{items: Option[]}>(apiBase, endpoint + "/options?limit=" + pageSize, {signal: next.signal}),
-        request<{items: Entry[]}>(apiBase, endpoint, {sessionRef: session.session_id, signal: next.signal}),
+        request<EntryPage>(apiBase, waitlistEntriesPath, {sessionRef: session.session_id, signal: next.signal}),
       ]);
       if (next.signal.aborted) return;
       if (choices) {
@@ -60,6 +66,7 @@ function Waitlist({session, onExpired}: Props) {
         setNextPage(choices.items.length === pageSize ? choices.items.at(-1)?.service_id : undefined);
       }
       setItems(entries.items);
+      setOlderCursor(nextCursor(entries));
       setLoaded(true);
     } catch (cause) {
       if (!next.signal.aborted) report(cause);
@@ -126,6 +133,34 @@ function Waitlist({session, onExpired}: Props) {
     }
   }
 
+  async function loadOlder() {
+    if (!olderCursor || pending.current || reading.current) return;
+    const next = new AbortController();
+    reading.current = next;
+    setLoadingEntries(true);
+    setError("");
+    try {
+      const page = await request<EntryPage>(apiBase, waitlistEntriesPath + "&after=" + encodeURIComponent(olderCursor),
+        {sessionRef: session.session_id, signal: next.signal});
+      if (next.signal.aborted) return;
+      setItems(previous => {
+        const ids = new Set(previous.map(entry => entry.id));
+        return [...previous, ...page.items.filter(entry => {
+          if (ids.has(entry.id)) return false;
+          ids.add(entry.id);
+          return true;
+        })];
+      });
+      const cursor = nextCursor(page);
+      setOlderCursor(cursor === olderCursor ? null : cursor);
+    } catch (cause) {
+      if (!next.signal.aborted) report(cause);
+    } finally {
+      if (reading.current === next) reading.current = null;
+      if (!next.signal.aborted) setLoadingEntries(false);
+    }
+  }
+
   function join(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!valid || duplicate) return;
@@ -159,9 +194,9 @@ function Waitlist({session, onExpired}: Props) {
             ? "Pick a date from " + displayDate(today) + " to " + displayDate(cutoff) + " in the business timezone (" + selected.timezone + ")."
             : "Choose a service to see dates in its business timezone."}</small>
           {duplicate && <p role="status">You already joined for this service and date.</p>}
-          <button className="sq-primary" type="submit" disabled={busy || loadingOptions || !valid || duplicate}>Join waitlist</button>
+          <button className="sq-primary" type="submit" disabled={busy || loadingOptions || loadingEntries || !valid || duplicate}>Join waitlist</button>
         </form>}
-      {nextPage && <button type="button" className="sq-outline" disabled={busy || loadingOptions}
+      {nextPage && <button type="button" className="sq-outline" disabled={busy || loadingOptions || loadingEntries}
         onClick={() => void showMore()}>{loadingOptions ? "Loading services" : "Load more services"}</button>}
       <h3>Your waitlist entries</h3>
       {items.length === 0 ? <p>You do not have any appointment waitlist entries.</p>
@@ -172,13 +207,15 @@ function Waitlist({session, onExpired}: Props) {
             const labelStatus = entry.status === "cancelled" ? "Cancelled" : entry.status === "expired" ? "Expired" : entry.status === "fulfilled" ? "Booked" : "Waiting";
             return <article key={entry.id}>
               <div><strong>{label}</strong><p>{entryDate} · {labelStatus}</p></div>
-              {entry.status === "waiting" && <button type="button" className="sq-outline" disabled={busy}
+              {entry.status === "waiting" && <button type="button" className="sq-outline" disabled={busy || loadingEntries || loadingOptions}
                 aria-label={"Cancel waitlist entry for " + label + " on " + entryDate}
                 onClick={() => void mutate(endpoint + "/" + encodeURIComponent(entry.id) + "/cancel", "PATCH",
                   {expected_version: entry.version}, "Waitlist entry cancelled.")}>Cancel waitlist entry</button>}
             </article>;
           })}
         </div>}
+      {olderCursor && <button type="button" className="sq-outline" disabled={busy || loadingOptions || loadingEntries}
+        onClick={() => void loadOlder()}>{loadingEntries ? "Loading older entries…" : "Load older waitlist entries"}</button>}
     </>}
   </section>;
 }

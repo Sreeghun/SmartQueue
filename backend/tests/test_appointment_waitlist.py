@@ -1,13 +1,16 @@
 """Verify waitlist scoping, no slot side effects, limits and race handling in PostgreSQL."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 
 from app import appointment_waitlist_api
+from app.models import AppointmentWaitlist
 
 from test_schedule_api import login, schedule_client as booking_fixture, setup
 from test_service_modes import _member
@@ -52,8 +55,8 @@ def test_waitlist_is_tenant_scoped_private_and_safe_for_sold_out_service(schedul
     assert all(r.json() == entry for r in joined)
     assert set(entry) == FIELDS and entry["status"] == "waiting" and entry["version"] == 1
     assert joined[0].headers["Cache-Control"] == "no-store"
-    assert c.get(PATH, headers=customer).json() == {"items": [entry]}
-    assert c.get(PATH, headers=outsider).json() == {"items": []}
+    assert c.get(PATH, headers=customer).json() == {"items": [entry], "next_after": None}
+    assert c.get(PATH, headers=outsider).json() == {"items": [], "next_after": None}
     assert c.get("/api/v1/schedule/bookings", headers=customer).json() == []
     existing = c.get("/api/v1/schedule/bookings", headers=outsider).json()
     assert [(b["id"], b["status"]) for b in existing] == [(booking.json()["id"], "confirmed")]
@@ -144,7 +147,81 @@ def test_waitlist_service_cap_and_disabled_mode_keep_existing_entry_cancellable(
     assert c.get(PATH + "/options", params=ids).json() == {"items": []}
     conflict = c.post(PATH, headers=second, json=payload)
     assert conflict.status_code == 409 and conflict.json()["code"] == "SERVICE_MODE_CONFLICT"
-    assert c.get(PATH, headers=first).json() == {"items": [created.json()]}
+    assert c.get(PATH, headers=first).json() == {"items": [created.json()], "next_after": None}
     cancel = PATH + f"/{created.json()['id']}/cancel"
     result = c.patch(cancel, headers=first, json={"expected_version": 1})
     assert result.status_code == 200 and result.json()["status"] == "cancelled"
+
+
+def test_customer_waitlist_cursor_orders_without_duplicates_and_hides_foreign_anchors(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    _, ids = setup(c)
+    customer, outsider = login(c), login(c)
+    now = datetime.now(UTC)
+    today = now.astimezone(ZoneInfo("Asia/Kolkata")).date()
+
+    def join(actor: dict, days: int) -> dict:
+        response = c.post(PATH, headers=actor, json={
+            "service_id": ids["service_id"], "day": (today + timedelta(days=days)).isoformat(),
+        })
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    # Both statuses have tied issuance times, and cancelled rows are newer than active ones.
+    # The page boundary must still follow the complete priority/time/UUID ordering.
+    active = [join(customer, n) for n in range(1, 4)]
+    cancelled = []
+    for n in range(4, 6):
+        entry = join(customer, n)
+        result = c.patch(f"{PATH}/{entry['id']}/cancel", headers=customer, json={"expected_version": 1})
+        assert result.status_code == 200, result.text
+        cancelled.append(result.json())
+    foreign = join(outsider, 1)
+    own_ids = [UUID(entry["id"]) for entry in active + cancelled]
+    with Session(c.app.state.engine) as db, db.begin():
+        for group, stamp in ((active, now - timedelta(minutes=2)), (cancelled, now - timedelta(minutes=1))):
+            db.execute(update(AppointmentWaitlist).where(
+                AppointmentWaitlist.id.in_([UUID(entry["id"]) for entry in group]),
+            ).values(created_at=stamp))
+
+    def ledger() -> list:
+        with Session(c.app.state.engine) as db:
+            return list(db.execute(select(
+                AppointmentWaitlist.id, AppointmentWaitlist.status, AppointmentWaitlist.version,
+                AppointmentWaitlist.created_at, AppointmentWaitlist.cancelled_at,
+            ).where(AppointmentWaitlist.id.in_(own_ids)).order_by(AppointmentWaitlist.id)))
+
+    baseline = ledger()
+    expected = sorted(active, key=lambda entry: UUID(entry["id"]), reverse=True) + sorted(
+        cancelled, key=lambda entry: UUID(entry["id"]), reverse=True,
+    )
+    seen = []
+    after = None
+    for page_index in range(3):
+        response = c.get(PATH, headers=customer, params={"limit": 2} | ({"after": after} if after else {}))
+        assert response.status_code == 200, response.text
+        assert response.headers["Cache-Control"] == "no-store"
+        page = response.json()
+        assert page == {
+            "items": expected[page_index * 2:page_index * 2 + 2],
+            "next_after": expected[page_index * 2 + 1]["id"] if page_index < 2 else None,
+        }
+        seen.extend(entry["id"] for entry in page["items"])
+        after = page["next_after"]
+    assert len(seen) == len(set(seen)) == len(own_ids)
+    assert c.get(PATH, headers=customer).json() == {"items": expected, "next_after": None}
+    assert c.get(PATH, headers=customer, params={"after": expected[-1]["id"]}).json() == {
+        "items": [], "next_after": None,
+    }
+
+    denied = c.get(PATH, headers=customer, params={"after": foreign["id"]})
+    absent = c.get(PATH, headers=customer, params={"after": str(uuid4())})
+    assert denied.status_code == absent.status_code == 404
+    assert denied.json()["code"] == absent.json()["code"] == "RESOURCE_NOT_FOUND"
+    assert denied.json()["message"] == absent.json()["message"]
+    for params in ({"limit": 0}, {"limit": 101}, {"after": "not-a-uuid"}):
+        assert c.get(PATH, headers=customer, params=params).status_code == 422
+    assert ledger() == baseline
+    assert c.get("/api/v1/schedule/bookings", headers=customer).json() == []

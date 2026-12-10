@@ -21,7 +21,7 @@ from .media_intake_api import ReservedQuota
 from .media_processing import MAX_PREVIEW_BYTES, _plain_file
 from .media_quarantine import MAX_BYTES, MediaQuarantine, QuarantineError
 from .models import BusinessMedia, BusinessMediaProcessing, BusinessTestMediaPurge
-from .schemas import ApiSchema
+from .schemas import ApiSchema, UtcTimestamp
 from .staff_api import audit
 
 
@@ -38,12 +38,12 @@ class Confirmation(ApiSchema):
 
 class PurgeStatus(ApiSchema):
     status: Literal["ready", "pending", "complete"]
-    completed_at: datetime | None
+    completed_at: UtcTimestamp | None
 
 
 class PurgeView(ApiSchema):
     media_id: UUID
-    completed_at: datetime
+    completed_at: UtcTimestamp
 
 
 @dataclass(frozen=True)

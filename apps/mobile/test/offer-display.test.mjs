@@ -1,0 +1,21 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {readOfferList} from "../lib/offer-display.ts";
+
+const offer={id:"offer",slot_id:"slot",service_id:"service",business:"Sample Studio",service:"Haircut",
+  branch_name:null,starts_at:"2026-12-12T08:00:00Z",expires_at:"2026-12-10T08:00:00.123456Z",
+  timezone:"Asia/Kolkata",status:"offered",version:1};
+
+test("reads empty and valid UTC and offset offers",()=>{
+  assert.deepEqual(readOfferList({items:[]}),[]);
+  const rows=[offer,{...offer,id:"other",starts_at:"2026-12-12T13:30:00+05:30",status:"accepted"}];
+  assert.deepEqual(readOfferList({items:rows}),rows);
+});
+
+test("does not display partial, duplicated, or ambiguous offer snapshots",()=>{
+  for(const value of [null,{}, {items:[null]}, {items:[offer,offer]},
+    ...[{version:0},{status:"unknown"},{timezone:"Invalid/Zone"},{expires_at:"2026-12-10T08:00:00"},
+      {starts_at:"not-a-date"},{branch_name:3}].map(fields=>({items:[offer,{...offer,id:"other",...fields}]}))]){
+    assert.throws(()=>readOfferList(value),/Offer list is unavailable/);
+  }
+});

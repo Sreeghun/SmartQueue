@@ -19,7 +19,7 @@
 .wf-display-indicator{width:.85rem;height:.85rem;flex:none;border-radius:50%;background:#d9caff}
 .wf-display-status[data-state="ready"] .wf-display-indicator{background:#80e5ba}
 .wf-display-status[data-state="offline"] .wf-display-indicator,.wf-display-status[data-state="closed"] .wf-display-indicator{background:#ffcf8c}
-.wf-display-ticket[data-state="Called"]{border:2px solid #cbb5ff;background:linear-gradient(145deg,#30234a,#21182f)}
+.wf-display-ticket[data-state="Called"],.wf-display-ticket[data-state="Called again"]{border:2px solid #cbb5ff;background:linear-gradient(145deg,#30234a,#21182f)}
 .wf-display-ticket[data-state="Serving"]{border:2px solid #9fbaff}
 .wf-display-ticket strong{letter-spacing:-.04em}
 .wf-display-empty{max-width:75rem;margin:auto;line-height:1.5}
@@ -27,3 +27,5 @@
 .wf-display:focus-visible{outline:3px solid #cbb5ff;outline-offset:-4px}
 @media(prefers-reduced-motion:reduce){.wf-display *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media(forced-colors:active){.wf-display-ticket,.wf-display-status,.wf-display-empty{border:2px solid CanvasText}.wf-display-indicator{background:CanvasText}}
+
+.wf-display-ticket[data-state="On hold"]{border:2px solid #b9a477;background:#302719}

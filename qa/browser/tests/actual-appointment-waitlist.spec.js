@@ -5,12 +5,14 @@ const backend='http://127.0.0.1:8188';
 const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 const endpoint='/appointment-waitlist';
 
-test('real appointment waitlist joins without booking, keeps accounts private and updates staff count',async({page,browser,baseURL,playwright})=>{
+test('real appointment waitlist joins without booking, keeps accounts private and updates staff count',async({page,browser,baseURL,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   const demo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
   test.setTimeout(demo?120000:60000);
   const api=await playwright.request.newContext();
   const contexts=[];
+  let smallHistoryPage=false;
+  const historyReads=[];
 
   async function call(path,method='GET',headers={},data,expected=200){
     const response=await api.fetch(backend+'/api/v1'+path,{method,headers,
@@ -46,6 +48,11 @@ test('real appointment waitlist joins without booking, keeps accounts private an
         if(observed[field])headers[field]=observed[field];
       }
       const data=req.postDataBuffer();
+      if(smallHistoryPage&&req.method()==='GET'&&url.pathname==='/api/v1'+endpoint){
+        historyReads.push(url.searchParams.get('after'));
+        // Exercise the real cursor with two synthetic rows instead of filling a production-sized page.
+        url.searchParams.set('limit','1');
+      }
       const response=await api.fetch(backend+url.pathname+url.search,{method:req.method(),headers,
         ...(data?{data}:{}),maxRedirects:0});
       await route.fulfill({status:response.status(),contentType:'application/json',body:await response.body()});
@@ -140,6 +147,23 @@ test('real appointment waitlist joins without booking, keeps accounts private an
     await staff.getByRole('button',{name:'View waitlist'}).click();
     await expect(staff.getByText('0 customers waiting',{exact:true})).toBeVisible();
     if(demo)await dwell(10000);
+    const anotherDate=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
+    const another=await create(endpoint,customer.auth,{service_id:service.id,day:anotherDate});
+    await call(endpoint+'/'+another.id+'/cancel','PATCH',customer.auth,{expected_version:another.version});
+    smallHistoryPage=true;
+    await page.reload();
+    const older=section.getByRole('button',{name:'Load older waitlist entries',exact:true});
+    await expect(older).toBeVisible();
+    await expect(entryRow).toHaveCount(1);
+    if(process.env.SMARTQUEUE_CAPTURE_WAITLIST_HISTORY==='1'){
+      await older.scrollIntoViewIfNeeded();
+      await page.screenshot({path:testInfo.outputPath('waitlist-older-entries.png'),animations:'disabled'});
+    }
+    await older.click();
+    await expect(entryRow).toHaveCount(2);
+    await expect(older).toHaveCount(0);
+    expect(historyReads).toEqual([null,another.id]);
+    expect(await call('/schedule/bookings','GET',customer.auth)).toEqual([]);
   }finally{
     await Promise.all(contexts.map(context=>context.close()));
     await api.dispose();

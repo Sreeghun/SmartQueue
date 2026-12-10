@@ -1,13 +1,15 @@
+import {isGroupReceiptList} from "../../packages/schedule-client/group-receipt-list";
 import { useTheme } from "@react-navigation/native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { ApiFailure, bookingGroupsPath, formatTime, request, tokenLabel } from "../../packages/schedule-client/index";
+import { ApiFailure, bookingGroupsPath, formatTime, localDate, request, tokenLabel } from "../../packages/schedule-client/index";
 import type { Dependent, GroupBookingPreview, GroupBookingReceipt, GroupBookingRequest, Slot } from "../../packages/schedule-client/index";
 import { canAddGroupAppointment, groupBookingInput, maxGroupAppointments } from "./lib/group-booking";
 import type { GroupDraftItem } from "./lib/group-booking";
 
 import { GroupCancellation } from "./GroupCancellation";
 import { GroupReschedule } from "./GroupReschedule";
+import {latestDeadlineAnchor,localDeadline} from "./lib/local-deadline";
 import { groupCanMove } from "./lib/group-reschedule";
 
 type CheckoutAttempt = { body: GroupBookingRequest; key: string };
@@ -78,7 +80,7 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
 }) {
   const { colors } = useTheme();
   const [items, setItems] = useState<GroupDraftItem[]>([]);
-  const [deadline, setDeadline] = useState("");
+  const [deadlineInput, setDeadlineInput] = useState<{date:string;clock:string}|null>(null);
   const [preview, setPreview] = useState<GroupBookingPreview | null>(null);
   const [acceptRisk, setAcceptRisk] = useState(false);
   const [error, setError] = useState("");
@@ -91,6 +93,12 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
 
   const locked = working || uncertain;
   const risk = preview?.risk === "tight" || preview?.risk === "at_risk";
+  const anchor = latestDeadlineAnchor(items.map(item => item.slot));
+  const deadlineResult = deadlineInput && anchor
+    ? localDeadline(anchor.starts_at, anchor.timezone, {kind:"custom",nextDay:false,...deadlineInput})
+    : null;
+  const validDeadline = !deadlineInput || deadlineResult?.ok === true;
+  const deadline = deadlineResult?.ok ? deadlineResult.value : "";
   const attendeeName = (id?: string) => id ? dependents?.find(person => person.id === id)?.name ?? "Dependent" : "Myself";
 
   function resetReview() {
@@ -125,6 +133,7 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
   }
 
   function review() {
+    if (locked || items.length < 2 || !validDeadline) return;
     void run(async signal => {
       resetReview();
       const body = groupBookingInput(items, deadline, false);
@@ -136,7 +145,7 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
   }
 
   function confirm() {
-    if (!preview || (risk && !acceptRisk)) return;
+    if (!preview || !validDeadline || (risk && !acceptRisk)) return;
     void run(async signal => {
       const current = attempt.current ?? {
         body: groupBookingInput(items, deadline, acceptRisk),
@@ -190,11 +199,34 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
           }}/>
       </View>)}
       <Text style={text}>{items.length} of {maxGroupAppointments} appointments added</Text>
-      <Text style={text}>Optional group deadline (ISO with timezone offset)</Text>
-      <TextInput accessibilityLabel="Group deadline" autoCapitalize="none" autoCorrect={false} maxLength={40}
-        value={deadline} editable={!locked} style={[styles.button, text, { borderColor: colors.border }]}
-        onChangeText={value => { setDeadline(value); resetReview(); }}/>
-      <GroupButton label="Review group availability" disabled={locked || items.length < 2} onPress={review}/>
+      {items.length>=2&&anchor&&<>
+        <Text style={[styles.emphasis,text]}>Need the whole group to finish by a certain time?</Text>
+        <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
+          <GroupButton label="No group deadline" disabled={locked} selected={!deadlineInput}
+            onPress={()=>{setDeadlineInput(null);resetReview();}}/>
+          <GroupButton label="Set group finish-by time" disabled={locked} selected={!!deadlineInput}
+            onPress={()=>{
+              if(!deadlineInput){
+                setDeadlineInput({date:localDate(anchor.starts_at,anchor.timezone),clock:""});resetReview();
+              }
+            }}/>
+        </View>
+        {deadlineInput&&<>
+          <Text style={text}>Use the local time of the last appointment ({anchor.timezone}).</Text>
+          <Text style={text}>Finish-by date (YYYY-MM-DD)</Text>
+          <TextInput accessibilityLabel="Group finish-by date" placeholder="YYYY-MM-DD" autoCapitalize="none"
+            autoCorrect={false} maxLength={10} value={deadlineInput.date} editable={!locked}
+            style={[styles.button,text,{borderColor:colors.border}]}
+            onChangeText={date=>{setDeadlineInput({...deadlineInput,date});resetReview();}}/>
+          <Text style={text}>Finish-by time (HH:MM)</Text>
+          <TextInput accessibilityLabel="Group finish-by time" placeholder="14:30" autoCapitalize="none"
+            autoCorrect={false} maxLength={5} value={deadlineInput.clock} editable={!locked}
+            style={[styles.button,text,{borderColor:colors.border}]}
+            onChangeText={clock=>{setDeadlineInput({...deadlineInput,clock});resetReview();}}/>
+          {deadlineResult&&!deadlineResult.ok&&<Text accessibilityRole="alert" style={text}>{deadlineResult.message}</Text>}
+        </>}
+      </>}
+      <GroupButton label="Review group availability" disabled={locked || items.length < 2 || !validDeadline} onPress={review}/>
       {preview && <>
         <FinishEstimate preview={preview} timezone={items[0].slot.timezone}/>
         {risk && <GroupButton label={acceptRisk ? "Deadline risk accepted" : "Accept estimated deadline risk"}
@@ -227,14 +259,18 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
   useEffect(() => {
     if (!focused) return;
     const controller = new AbortController();
-    void request<GroupBookingReceipt[]>(base, bookingGroupsPath, { token, signal: controller.signal })
+    void request<unknown>(base, bookingGroupsPath, { token, signal: controller.signal })
       .then(rows => {
         if (controller.signal.aborted) return;
+        if(!isGroupReceiptList(rows))throw new Error("Invalid group receipt response.");
         setGroups(rows);
         setError("");
       })
       .catch(cause => {
         if (controller.signal.aborted) return;
+        setGroups(null);
+        setOpen(null);
+        setMove(null);
         if (cause instanceof ApiFailure && cause.status === 401) onExpired();
         else setError("Could not refresh private group receipts.");
       });

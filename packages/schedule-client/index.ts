@@ -1,6 +1,6 @@
 export type Slot = {id:string; tenant_id:string; professional_id?:string; service_id?:string; business:string; branch_name?:string|null; price_minor?:number|null; price_currency?:"INR"|null; category:string; timezone:string; professional:string; specialty:string; service:string; starts_at:string; ends_at:string; duration_min:number; buffer_min:number; allocation:string; available:boolean; published:boolean; estimated_start:string; estimated_finish:string; upper_finish:string};
 export type Dependent = {id:string;name:string};
-export type Booking = {dependent?:Dependent|null;id:string; token_number:number; ahead:number|null; slot:Slot; source:string; status:string; deadline:string|null; risk:string; actual_start:string|null; actual_finish:string|null; version:number; counter_id?:string|null};
+export type Booking = {dependent?:Dependent|null;id:string; token_number:number; ahead:number|null; slot:Slot; source:string; status:string; deadline:string|null; risk:string; actual_start:string|null; actual_finish:string|null; version:number; counter_id?:string|null; call_held?:boolean};
 export type GroupBookingRequest = {
   items: {slot_id: string; dependent_id?: string | null}[];
   deadline?: string | null;

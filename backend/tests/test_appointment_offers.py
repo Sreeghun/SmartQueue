@@ -168,6 +168,15 @@ def test_staff_offer_status_is_private_read_only_and_uses_server_time(
     offer = issued.json()
     offer_id = UUID(offer["id"])
     path = f"{STAFF}/{offer_id}/status"
+    assert c.get(STAFF).status_code == 401
+    assert c.get(STAFF, headers=counter).status_code == 403
+    assert c.get(STAFF, headers=customer | {"X-Tenant-ID": owner["X-Tenant-ID"]}).status_code == 404
+    assert c.get(STAFF, headers=foreign).json() == {"items": [], "capped": False}
+    for reviewer in (owner, manager, receptionist):
+        recovery = c.get(STAFF, headers=reviewer)
+        assert recovery.status_code == 200
+        assert "no-store" in recovery.headers["Cache-Control"]
+        assert recovery.json() == {"items": [offer | {"auto_reoffer": False}], "capped": False}
     assert c.get(path).status_code == 401
     assert c.get(path, headers=counter).status_code == 403
     tenant = {"X-Tenant-ID": owner["X-Tenant-ID"]}
@@ -197,6 +206,9 @@ def test_staff_offer_status_is_private_read_only_and_uses_server_time(
 
     audit_before = c.get("/api/v1/staff/audit", headers=owner).json()
     Clock.stamp = expiry
+    assert c.get(STAFF, headers=owner).json() == {"items": [], "capped": False}
+    expired_withdrawal = c.patch(f"{STAFF}/{offer_id}/withdraw", headers=owner, json={"expected_version": 1})
+    assert expired_withdrawal.status_code == 409 and expired_withdrawal.json()["code"] == "OFFER_NOT_ACTIVE"
     assert c.get(path, headers=owner).json() == {"status": "expired"}
     assert c.get(path, headers=owner).json() == {"status": "expired"}
     with Session(c.app.state.engine) as db:
@@ -306,6 +318,7 @@ def test_periodic_reoffer_sweep_reuses_consent_and_stops_at_one(schedule_client:
 
     c = schedule_client
     owner, ids = setup(c, timezone="UTC")
+    unrelated_owner, _ = setup(c, timezone="UTC")
     first, second, third = (login(c) for _ in range(3))
     start = datetime.now(UTC) + timedelta(days=1)
     slot = _slot(c, owner, ids, start)
@@ -315,8 +328,13 @@ def test_periodic_reoffer_sweep_reuses_consent_and_stops_at_one(schedule_client:
                     json={"slot_id": slot, "auto_reoffer": True})
     assert issued.status_code == 201, issued.text
     prior = issued.json()
+    staff_status = f"{STAFF}/{prior['id']}/status"
+    assert c.get(staff_status, headers=owner).json() == {"status": "offered"}
+    assert c.get(staff_status, headers=unrelated_owner).status_code == 404
+    assert c.get(staff_status).status_code == 401
     assert c.patch(f"{OFFERS}/{prior['id']}/decline", headers=first,
                    json={"expected_version": 1}).status_code == 200
+    assert c.get(staff_status, headers=owner).json() == {"status": "declined", "replacement_status": None}
     # Scan just past the predecessor's preceding UUID: independent of unrelated
     # synthetic test tenants that may remain in the disposable database.
     cursor = UUID(int=UUID(prior["id"]).int - 1)
@@ -324,10 +342,14 @@ def test_periodic_reoffer_sweep_reuses_consent_and_stops_at_one(schedule_client:
         list(pool.map(lambda _: sweep_due_reoffers(c.app.state.engine, cursor), range(2)))
     replacement, = c.get(OFFERS, headers=second).json()["items"]
     assert replacement["slot_id"] == slot and replacement["status"] == "offered"
+    offered = c.get(staff_status, headers=owner)
+    assert offered.status_code == 200
+    assert offered.json() == {"status": "declined", "replacement_status": "offered"}
     assert c.get("/api/v1/schedule/bookings", headers=second).json() == []
     assert c.patch(f"{OFFERS}/{replacement['id']}/decline", headers=second,
                    json={"expected_version": 1}).status_code == 200
     sweep_due_reoffers(c.app.state.engine, cursor)
+    assert c.get(staff_status, headers=owner).json() == {"status": "declined", "replacement_status": "declined"}
     assert c.get(OFFERS, headers=third).json() == {"items": []}
 
 
@@ -352,3 +374,73 @@ def test_inactive_assignment_cannot_receive_waitlist_offer(schedule_client: Test
     rejected = _issue(c, owner, slot)
     assert rejected.status_code == 409 and rejected.json()["code"] == "SLOT_UNAVAILABLE"
     assert c.get(OFFERS, headers=customer).json() == {"items": []}
+
+
+def test_manager_can_withdraw_only_live_scoped_hold_without_reoffer(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    other, _ = setup(c, timezone="UTC")
+    manager = _member(c, owner, "manager")
+    receptionist = _member(c, owner, "receptionist")
+    first, second = login(c), login(c)
+    start = datetime.now(UTC) + timedelta(days=2)
+    slot = _slot(c, owner, ids, start)
+    _join(c, first, ids, start)
+    _join(c, second, ids, start)
+    issued = c.post(STAFF, headers=owner | {"Idempotency-Key": uuid4().hex},
+                    json={"slot_id": slot, "auto_reoffer": True})
+    assert issued.status_code == 201, issued.text
+    offer = issued.json()
+    path = f"{STAFF}/{offer['id']}/withdraw"
+    expected = {"expected_version": offer["version"]}
+    assert c.patch(path, json=expected).status_code == 401
+    assert c.patch(path, headers=receptionist, json=expected).status_code == 403
+    assert c.patch(path, headers=first | {"X-Tenant-ID": owner["X-Tenant-ID"]}, json=expected).status_code == 404
+    assert c.patch(path, headers=other, json=expected).status_code == 404
+    assert c.patch(path, headers=manager, json={"expected_version": 999}).json()["code"] == "STALE_VERSION"
+    result = c.patch(path, headers=manager, json=expected)
+    assert result.status_code == 200 and result.json() == {"status": "revoked"}
+    assert c.get(STAFF, headers=manager).json() == {"items": [], "capped": False}
+    assert c.patch(path, headers=manager, json=expected).status_code == 409
+    assert c.get(OFFERS, headers=first).json() == {"items": [offer | {"status": "revoked", "version": 2}]}
+    assert c.get(OFFERS, headers=second).json() == {"items": []}
+    assert c.get("/api/v1/schedule/bookings", headers=first).json() == []
+    audit = c.get("/api/v1/staff/audit", headers=owner).json()
+    assert len([entry for entry in audit if entry["action"] == "appointment_offer_withdrawn"]) == 1
+
+    with Session(c.app.state.engine) as db:
+        issuer_id = session_user(db, c.app.state.secret, owner["Authorization"].removeprefix("Bearer "))
+        assert issuer_id is not None
+        assert appointment_offers.stage_appointment_reoffer(
+            db, UUID(owner["X-Tenant-ID"]), issuer_id, UUID(offer["id"])) is None
+
+    # Withdrawal releases an otherwise eligible slot; a new offer is a separate explicit action.
+    day = start.date().isoformat()
+    listed = c.get("/api/v1/schedule/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": day})
+    assert any(item["id"] == slot and item["available"] for item in listed.json())
+    assert _issue(c, manager, slot).status_code == 201
+    assert c.get(OFFERS, headers=second).json()["items"][0]["status"] == "offered"
+
+
+def test_manager_withdrawal_and_customer_acceptance_have_only_one_winner(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    customer = login(c)
+    start = datetime.now(UTC) + timedelta(days=2)
+    slot = _slot(c, owner, ids, start)
+    _join(c, customer, ids, start)
+    issued = _issue(c, owner, slot)
+    assert issued.status_code == 201
+    offer = issued.json()
+    version = {"expected_version": offer["version"]}
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        revoke = executor.submit(c.patch, f"{STAFF}/{offer['id']}/withdraw", headers=owner, json=version)
+        accept = executor.submit(c.post, f"{OFFERS}/{offer['id']}/accept",
+                                 headers=customer | {"Idempotency-Key": uuid4().hex}, json=version)
+        withdrawn, booked = revoke.result(), accept.result()
+    assert (withdrawn.status_code, booked.status_code) in [(200, 409), (409, 201)]
+    assert c.get(f"{STAFF}/{offer['id']}/status", headers=owner).json() == {
+        "status": "accepted" if booked.status_code == 201 else "revoked",
+    }
+    bookings = c.get("/api/v1/schedule/bookings", headers=customer).json()
+    assert len(bookings) == int(booked.status_code == 201)

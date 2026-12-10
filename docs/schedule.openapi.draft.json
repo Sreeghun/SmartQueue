@@ -1467,6 +1467,17 @@
               "format": "uuid",
               "title": "X-Tenant-Id"
             }
+          },
+          {
+            "name": "token_number",
+            "in": "query",
+            "required": false,
+            "description": "Exact booking reference in the selected business, including records outside the recent page.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
           }
         ],
         "responses": {
@@ -1480,6 +1491,15 @@
                     "$ref": "#/components/schemas/BookingView"
                   },
                   "title": "Response Reception Bookings Api V1 Schedule Reception Bookings Get"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Private booking results must not be stored.",
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
                 }
               }
             }

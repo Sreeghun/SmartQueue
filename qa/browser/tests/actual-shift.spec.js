@@ -9,10 +9,12 @@ const otp = '640625';
 
 const ticketScenario=process.env.SMARTQUEUE_TICKET_PREVIEW==='1';
 const closeScenario=process.env.SMARTQUEUE_CLOSE_MISSED==='1';
+const cancelScenario=process.env.SMARTQUEUE_CANCEL_WAITING==='1';
 test.use({trace:'off', screenshot:'off', video:'off'});
 test(ticketScenario?'real ticket preview: shows an existing walk-in ticket without printing':
+  cancelScenario?'real API shift: cancelling a waiting ticket requires deliberate confirmation':
   closeScenario?'real API shift: receptionist closes a missed ticket and its public QR updates':
-  'real API shift: browser marks a missed call and rejoins the original token', async ({ page, playwright, browser }) => {
+  'real API shift: browser marks a missed call and rejoins the original token', async ({ page, playwright, browser }, testInfo) => {
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT !== '1', 'Requires the isolated loopback test API.');
   const visibleDemo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
   test.setTimeout(visibleDemo?120000:60000);
@@ -80,13 +82,14 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
     const lanePath='/queue/sessions/'+lane.id;
     const first=await post(lanePath+'/tokens',scope,{});
     const next=await post(lanePath+'/tokens',scope,{});
-    const originalReference=closeScenario
+    const originalReference=closeScenario||cancelScenario
       ? (await call(lanePath+'/tokens/'+first.id+'/reference','POST',scope)).reference : undefined;
     await post(lanePath+'/call-next',scope,{counter_id:counter.id,slot_id:reserve.id,
       expected_token_id:first.id,expected_version:first.version});
 
     // Adapt the browser's localhost-origin request to the backend's test-only
     // HTTPS origin and real signed test cookie. Forward actual payloads and responses.
+    const closeWrites=[], cancelWrites=[];
     await page.route('**/api/v1/**',async route=>{
       const req=route.request();
       const observed=await req.allHeaders();
@@ -96,6 +99,12 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
         if(observed[field])headers[field]=observed[field];
       }
       const data=req.postDataBuffer();
+      if(path.pathname.endsWith('/close-missed')){
+        closeWrites.push({method:req.method(),path:path.pathname,body:req.postDataJSON()});
+      }
+      if(path.pathname.startsWith('/api/v1'+lanePath+'/tokens/')&&path.pathname.endsWith('/cancel')){
+        cancelWrites.push({method:req.method(),path:path.pathname,body:req.postDataJSON()});
+      }
       const remote=await api.fetch('http://127.0.0.1:8188'+path.pathname+path.search,
         {method:req.method(),headers,...(data?{data}:{}),maxRedirects:0});
       await route.fulfill({status:remote.status(),contentType:'application/json',body:await remote.body()});
@@ -123,6 +132,45 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
       expect(bookings.find(row=>row.id===saved.id)?.status).toBe('confirmed');
       if(visibleDemo)await new Promise(resolve=>setTimeout(resolve,
         process.env.SMARTQUEUE_SHIFT_BUNDLE==='1'?20000:45000));
+      return;
+    }
+    if(cancelScenario){
+      const label=tokenLabel(next.token_number);
+      const called=await call('/ticket-status','GET',{Authorization:'Ticket '+originalReference});
+      expect(called).toMatchObject({status:'called',token_number:first.token_number});
+      await page.getByText('Service queue sessions',{exact:true}).click();
+      await page.getByText('Waiting tokens for Consultation',{exact:true}).click();
+      const opener=page.getByRole('button',{name:'Cancel '+label,exact:true});
+      const review=page.getByRole('dialog',{name:'Cancel waiting ticket '+label+'?'});
+      const keep=review.getByRole('button',{name:'Keep ticket',exact:true});
+
+      await opener.click();
+      await expect(review).toBeVisible();
+      await expect(keep).toBeFocused();
+      if(process.env.SMARTQUEUE_CAPTURE_CANCEL_REVIEW==="1"){
+        await review.screenshot({path:testInfo.outputPath("waiting-ticket-review.png"),animations:"disabled"});
+      }
+      await page.keyboard.press('Escape');
+      await expect(review).toBeHidden();
+      await expect(opener).toBeFocused();
+      expect(cancelWrites).toEqual([]);
+      expect(await call(lanePath+'/tokens','GET',scope)).toMatchObject([
+        {id:next.id,version:next.version,status:'waiting'},
+      ]);
+
+      await opener.click();
+      await review.getByRole('button',{name:'Cancel ticket',exact:true}).click();
+      await expect(review).toBeHidden();
+      await expect(page.getByText('Cancelled '+label+'.',{exact:true})).toBeVisible();
+      await expect(page.getByRole('button',{name:'Refresh waiting tokens',exact:true})).toBeFocused();
+      expect(cancelWrites).toEqual([{
+        method:'PATCH',path:'/api/v1'+lanePath+'/tokens/'+next.id+'/cancel',
+        body:{expected_version:next.version},
+      }]);
+      expect(await call(lanePath+'/tokens','GET',scope)).toEqual([]);
+      expect(await call('/ticket-status','GET',{Authorization:'Ticket '+originalReference})).toEqual(called);
+      const bookings=await call('/schedule/bookings','GET',customer.headers);
+      expect(bookings.find(row=>row.id===saved.id)).toMatchObject({status:'confirmed',slot:{id:appointment.id}});
       return;
     }
     page.once('dialog',dialog=>dialog.accept());
@@ -163,9 +211,41 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
       await page.getByText('Waiting tokens for Consultation',{exact:true}).click();
       await page.getByRole('button',{name:'Find missed calls'}).click();
       const label=tokenLabel(first.token_number);
-      page.once('dialog',dialog=>dialog.accept());
-      await page.getByRole('button',{name:'Close missed ticket '+label}).click();
+      const [missed]=await call(lanePath+'/skipped-tokens','GET',scope);
+      expect(missed.id).toBe(first.id);
+      const opener=page.getByRole('button',{name:'Close missed ticket '+label});
+      const confirm=page.getByRole('dialog',{name:'Close missed ticket '+label+'?'});
+      const keep=confirm.getByRole('button',{name:'Keep ticket',exact:true});
+      await opener.click();
+      await expect(confirm).toBeVisible();
+      await expect(keep).toBeFocused();
+      if(process.env.SMARTQUEUE_CAPTURE_MISSED_REVIEW==="1"){
+        await confirm.screenshot({path:testInfo.outputPath("missed-ticket-review.png"),animations:"disabled"});
+      }
+      await keep.click();
+      await expect(confirm).toBeHidden();
+      await expect(opener).toBeFocused();
+      expect(closeWrites).toEqual([]);
+
+      await opener.click();
+      await expect(keep).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(confirm).toBeHidden();
+      await expect(opener).toBeFocused();
+      expect(closeWrites).toEqual([]);
+      expect(await call(lanePath+'/skipped-tokens','GET',scope)).toEqual([missed]);
+      const beforeClose=await call('/ticket-status','GET',{Authorization:'Ticket '+originalReference});
+      expect(beforeClose).toMatchObject({status:'skipped',token_number:first.token_number});
+
+      await opener.click();
+      await confirm.getByRole('button',{name:'Close ticket',exact:true}).click();
+      await expect(confirm).toBeHidden();
       await expect(page.getByText('Missed ticket '+label+' closed.')).toBeVisible();
+      await expect(page.getByRole('button',{name:'Find missed calls'})).toBeFocused();
+      expect(closeWrites).toEqual([{
+        method:'PATCH',path:'/api/v1'+lanePath+'/tokens/'+first.id+'/close-missed',
+        body:{expected_version:missed.version},
+      }]);
       expect(await call(lanePath+'/skipped-tokens','GET',scope)).toEqual([]);
       expect((await call(lanePath+'/tokens','GET',scope)).map(row=>row.id)).toEqual([next.id]);
       const bookings=await call('/schedule/bookings','GET',customer.headers);

@@ -1,4 +1,5 @@
 """Privacy boundary for public waiting-room tickets in PostgreSQL."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -62,6 +63,14 @@ def test_waiting_room_grants_are_redacted_tenant_scoped_and_revocable(
     ]}
     assert booking["id"] not in response.text and counter["id"] not in response.text
     assert "Private station label" not in response.text
+    action = f"/api/v1/schedule/reception-bookings/{called['id']}"
+    recall = c.patch(action, headers=owner, json={"action": "recall", "expected_version": 1})
+    assert recall.status_code == 200, recall.text
+    assert c.get(public, headers=access).json() == {"tokens": [
+        {"token_number": ticket["token_number"], "state": "Called again", "counter": "Counter 1"},
+    ]}
+    assert c.patch(f"/api/v1/schedule/reception-bookings/{booking['id']}", headers=owner,
+                   json={"action": "recall", "expected_version": 1}).status_code == 409
     assert "display_key" not in c.get(setting, headers=owner).text
     new_key = c.post(setting, headers=owner).json()["display_key"]
     assert new_key != key and c.get(public, headers=access).status_code == 404
@@ -83,7 +92,7 @@ def test_waiting_room_grants_are_redacted_tenant_scoped_and_revocable(
         scope.setattr(waiting_room_api, "datetime", Future)
         assert c.get(public, headers=valid).status_code == 404
     assert c.patch(f"/api/v1/schedule/reception-bookings/{called['id']}", headers=owner,
-                   json={"action": "cancel", "expected_version": 1}).status_code == 200
+                   json={"action": "cancel", "expected_version": 2}).status_code == 200
     assert c.get(public, headers=valid).json() == {"tokens": []}
     waiting = c.get(lane_path+"/tokens", headers=owner).json()[0]
     assert c.patch(f"{lane_path}/tokens/{waiting['id']}/cancel", headers=owner,
@@ -91,3 +100,87 @@ def test_waiting_room_grants_are_redacted_tenant_scoped_and_revocable(
     assert c.patch(lane_path, headers=owner, json={"action": "close", "expected_version": 1}).status_code == 200
     assert c.get(public, headers=valid).status_code == 404
     assert c.get("/api/v1/schedule/bookings", headers=customer).json()[0]["status"] == "confirmed"
+
+
+def test_held_call_moves_only_to_an_available_assigned_counter(schedule_client: TestClient) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    zone = "UTC" if now.hour < 20 else "Pacific/Honolulu"
+    owner, ids = setup(c, timezone=zone)
+    other, other_ids = setup(c, timezone=zone)
+
+    def create(path, data, who=owner):
+        response = c.post("/api/v1"+path, json=data, headers=who | {"Idempotency-Key": uuid4().hex})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    def station(name, who=owner, scope=ids):
+        return create("/queue/counters", {"name": name, "service_id": scope["service_id"]}, who)["id"]
+
+    source, target, hidden = [station(name) for name in ("Front", "Next", "Other")]
+    foreign = station("Foreign", other, other_ids)
+    me = next(row["user_id"] for row in c.get("/api/v1/queue/counter-staff", headers=owner).json()
+              if row["role"] == "owner")
+
+    def assign(to, enabled=True):
+        assert c.put(f"/api/v1/queue/counters/{to}/assignments/{me}", headers=owner,
+                     json={"assigned": enabled}).status_code == 200
+
+    assign(source)
+    assign(target)
+    zone_path = "/queue/sessions/"+create("/queue/sessions", {"service_id": ids["service_id"]})["id"]
+    token = create(zone_path+"/tokens", {})
+    next_token = create(zone_path+"/tokens", {})
+    reserve = create("/schedule/slots", ids | {"allocation": "walk_in", "buffer_min": 0,
+                      "starts_at": (now + timedelta(minutes=15)).isoformat()})
+    called = create(zone_path+"/call-next", {"counter_id": source, "expected_token_id": token["id"],
+                                            "expected_version": 1, "slot_id": reserve["id"]})
+    grant = c.post("/api/v1"+zone_path+"/display", headers=owner).json()
+    display = {"Authorization": "Display "+grant["display_key"]}
+    reference = c.post("/api/v1"+zone_path+"/tokens/"+token["id"]+"/reference", headers=owner).json()["reference"]
+    status = {"Authorization": "Ticket "+reference}
+    visit = "/api/v1/schedule/reception-bookings/"+called["id"]
+
+    def change(action, version, who=owner, **extra):
+        return c.patch(visit, headers=who, json={"action": action, "expected_version": version, **extra})
+
+    assert change("transfer_call", 1, target_counter_id=target).status_code == 409
+    assert change("hold_call", 1, who=other).status_code == 404
+    assert change("hold_call", 1).json()["call_held"] is True
+    assert change("start", 2).json()["code"] == "CALL_ON_HOLD"
+    assert change("recall", 2).json()["code"] == "CALL_ON_HOLD"
+    assert change("transfer_call", 1, target_counter_id=target).json()["code"] == "STALE_VERSION"
+    assert change("transfer_call", 2, target_counter_id=hidden).status_code == 403
+    assert change("transfer_call", 2, target_counter_id=foreign).json()["code"] == "TRANSFER_UNAVAILABLE"
+    assert c.get("/api/v1/ticket-status", headers=status).json()["status"] == "held"
+    assert c.get("/api/v1/waiting-room", headers=display).json()["tokens"] == [
+        {"token_number": token["token_number"], "counter": "Counter 1", "state": "On hold"},
+    ]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        transfers = list(pool.map(lambda _: change("transfer_call", 2, target_counter_id=target), range(2)))
+    assert sorted(response.status_code for response in transfers) == [200, 409]
+    assert next(response.json() for response in transfers if response.status_code == 200) == called | {
+        "counter_id": target, "version": 3, "call_held": True,
+    }
+    stations = {item["id"]: item for item in c.get("/api/v1/queue/my-counters", headers=owner).json()}
+    assert stations[source]["active"] is None
+    assert stations[target]["active"]["call_held"]
+    assert stations[source]["next_token"]["id"] == next_token["id"]
+    assert c.get("/api/v1/waiting-room", headers=display).json()["tokens"] == [
+        {"token_number": token["token_number"], "counter": "Counter 2", "state": "On hold"},
+    ]
+    other_reserve = create("/schedule/slots", ids | {"allocation": "walk_in", "buffer_min": 0,
+                            "starts_at": (now + timedelta(minutes=55)).isoformat()})
+    sibling = create(zone_path+"/call-next", {"counter_id": source, "expected_token_id": next_token["id"],
+                                              "expected_version": 1, "slot_id": other_reserve["id"]})
+    assert change("transfer_call", 3, target_counter_id=source).json()["code"] == "COUNTER_BUSY"
+    assert c.get("/api/v1/schedule/reception-bookings", headers=owner).json()[0]["id"] == sibling["id"]
+    assign(target, False)
+    assert change("resume_call", 3).status_code == 403
+    assign(target)
+    assert change("resume_call", 3).json() == called | {"counter_id": target, "version": 4}
+    assert c.get("/api/v1/ticket-status", headers=status).json()["status"] == "called"
+    held = change("hold_call", 4)
+    assert held.status_code == 200
+    assert change("cancel", 5).status_code == 200
+    assert c.get("/api/v1/ticket-status", headers=status).json()["status"] == "cancelled"

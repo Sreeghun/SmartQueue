@@ -451,3 +451,83 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 ### Business Workspace daily actions
 - Added direct daily shortcuts and a compact mobile More tools group without changing endpoint permissions or removing tabs.
 - Strict web lint, production build/types and six Chrome operations tests passed. No schema, API, production, or real customer changes.
+
+### Cloud Phase 1 verification before laptop sync
+- Cloud Phase 1 customer history built from `1009942` on an isolated branch: web lint/build, 42 web and 51 mobile Node tests, and Chromium history and reschedule/proposal fixtures passed. No backend or schema change, no deployment, and no laptop sync performed.
+
+- Cloud Phase 1 reservations reference filter passed strict web lint, production build and seven Chromium fixture tests. No new backend route or mutation. Local cloud commit only; laptop integration deferred.
+
+- Cloud Phase 1 favorites round-trip verified via 42 web unit and 15 Chromium fixture tests; lint and Next.js production build passed. Existing routes reused. Saved in the cloud without push or laptop sync.
+
+- Historical staff reference lookup was verified on disposable PostgreSQL 17.6 and cloud Chromium, including real QR reception → lookup. Web lint, Next.js/TypeScript, unit tests and migration drift check passed. The first broader regression reported two unrelated failures, addressed separately. No new schema migration or deployment.
+
+- Stabilized the OpenAPI 422 description and test media purge UTC response. Reran the PostgreSQL suite: 302 passed, 29 skipped, zero failed. Separately verified 22 staff security/business verification cases and one waitlist startup case, leaving six media cases unrun in the cloud. No production access or deployment.
+
+- Advance QR verified with disposable PostgreSQL 17.6 in Asia/Kolkata and real Chromium reception flow. The regular backend suite (with optional Pillow provisioned in the temporary test environment) returned 308 passed, 24 skipped, zero failed. Five image cases now ran; a real ClamAV download did not complete here. No package lock, schema, payment, publishing or user data change.
+
+- Found a malformed group-receipts response could crash native My Token. Added shared response validation, localized retry and stale-action clearing on web/native. Verified browser failure/recovery with an intentionally malformed fixture and normal group checkout/reschedule/cancellation against real local PostgreSQL. Updated the opt-in Expo browser test to expand the collapsed Past list before inspecting a cancelled card.
+
+- Recovered cloud branch at 4973831 and moved the checkout and test dependencies to persistent cloud storage so later authorized runs do not need to reclone or reinstall. Tested individual cancellation review, no-write dismiss, uncertain-response refresh, and group isolation in real browser/API/PostgreSQL. No push or deployment.
+
+### Public opening hours (cloud, disposable test data)
+- PostgreSQL 17: upgrade to 0062, downgrade to 0061, upgrade and Alembic schema check passed. Nine focused tests passed, covering scope, validation, legacy writes, explicit removal, suspended tenants and unchanged published appointment availability. Ruff and mypy passed.
+- Node 24: 45 web unit tests, lint, types and the production-mode web build passed. Six Chromium checks passed, including owner publication/removal and guest readback against the real loopback API and test PostgreSQL.
+- No production use, native acceptance or remote push.
+
+### Expo public opening hours
+- Node 24: 53 mobile unit tests, lint, types and Expo export for Android, iOS and web passed. Three Chromium tests passed; the real-API test used disposable PostgreSQL and confirmed guest retrieval, manual retry after a synthetic 503, no writes and no blocked time picker.
+- No production access or physical device testing. No dependencies changed.
+
+### Mobile local-time finish-by preference
+- Node 24: 56 mobile unit tests, lint, types and Expo exports for Android, iOS and web passed. Four Chromium tests passed on the final run, including a real API and disposable PostgreSQL booking that persisted one precise business-local deadline only after renewed consent. The initial browser run exposed a test selector collision between two concurrently seeded businesses; the rerun scoped discovery to the intended fixture. No application or test assertion was relaxed.
+- No API or database schema change, production access or physical-device verification.
+
+### Mobile group local finish-by date and time
+- 57 mobile unit tests, ESLint, TypeScript and all three Expo exports passed. Three Chromium flows passed: real single appointment and group booking on isolated PostgreSQL, and a fixture demonstrating an unchanged confirmation body and idempotency key after a lost response. The group receipt stored the selected business-local time as the expected instant, and changing/cancelling one appointment retained the other.
+- No API, schema, access-control, production or physical-device changes.
+
+### Web checkout with business-local finish-by deadlines
+- 47 web unit tests, lint, typecheck and production-mode build passed. Four Chromium flows passed after rebuilding before starting the browser server; the first orchestration attempt started while Next was replacing its build manifests and was interrupted.
+- The real API and disposable PostgreSQL verified single and group checkout with a Los Angeles browser and different business timezones (Asia/Kolkata and UTC), exact persisted instants, one reservation per visit, and explicit risk consent. Group retry and advisory filter regressions also passed. No server, database schema, provider or production change.
+
+### Web self-reschedule finish-by
+- 47 web unit tests, lint and production build passed. Three Chromium tests passed: fixture conflict/retry with the unchanged exact deadline; a real Los Angeles browser against an India business on disposable PostgreSQL covering local edits, rejected risk without booking movement, successful reschedule and clearing the deadline; and the real group checkout regression.
+- No API, migration, production, security control or physical-device changes.
+
+### Mobile self-reschedule finish-by
+- 58 mobile unit tests, lint, typecheck and all Expo exports (Android, iOS and web) passed. Three final Chromium flows passed, including real PostgreSQL self-rescheduling from a Los Angeles browser for a business in India. Verification covered preserving the old booking on risk rejection, renewed consent after editing, exact persisted time and explicitly clearing the deadline. Group receipt and lost-response regressions also passed. Initial browser reruns corrected observation timing and scoped redundant modal text without weakening assertions on the request or database.
+- No API, schema, physical device or production changes.
+
+### Public branch opening hours
+- Nine focused PostgreSQL tests passed, including versioned publish/clear, stale and cross-tenant rejection, duplicate and null validation, separation from business hours, and booking availability unchanged. Migration 0063 upgrade/downgrade/upgrade, schema drift, Ruff and mypy checks passed.
+- 47 web unit tests, lint and production build passed. Seven Chromium scenarios passed, including owner publication, guest profile read and the existing archive guard. Only disposable test databases were migrated.
+
+### Branch hours in mobile Explore
+- 59 mobile unit tests, lint, typecheck, and all three Expo exports passed. Two Chromium flows passed against isolated PostgreSQL: the guest explicitly loaded hours for two distinct branches, rejected mismatched metadata, retried, and switched without seeing the prior branch's hours; the appointment reschedule regression also passed.
+- No appointment writes or credentials were sent by the guest hours flow. No migration, production access or physical device test in this increment.
+
+### Walk-in status language
+- 47 web unit tests, lint and production build passed. Four Chromium scenarios passed: kiosk language handoff and one issuance; stale ticket response rejection; actual kiosk lost-response recovery/revocation; and the real PostgreSQL reception QR showing a Telugu status transition while keeping the same private reference and ticket number.
+- The ticket API still receives neither locale nor reference in its URL; requests omit cookies and referrers. No schema, authorization, queue-order or production change.
+
+### Staff visibility of automatic waitlist replacements
+- 12 PostgreSQL regressions passed and the separately enabled lifespan check passed on a fresh loopback PostgreSQL database. The actual development worker offered once after decline; the staff status changed from offered to accepted only when the second customer explicitly booked. Tenant scoping, no customer identifiers, exact receipt shape for ordinary offers and concurrent no-duplicate behavior were exercised.
+- 47 web unit tests, lint, typechecked production build, and six Chromium scenarios passed. The managed replacement display was exercised with synthetic browser data and real manual offer review and acceptance remained functional. No production activation, schema change or external notification.
+
+### Mobile cancellation review
+- 59 mobile unit tests, lint, typecheck, Android/iOS/web exports and two Expo Chromium flows passed. The cancellation flow used disposable PostgreSQL, checked that dismissing does not write, injected a stale response to verify refresh and re-review, then cancelled exactly one booking by expected version and verified the other group member was still confirmed. The finish-by scenario was also rerun after fixing its asynchronous test teardown. No native device, production service or schema changes.
+
+### Mobile Updates waitlist offers
+- 61 mobile unit tests, lint, typecheck, Android/iOS/web exports, and five Expo Chromium scenarios passed. Four fixture scenarios checked expiry, malformed snapshots, returning from another tab, and same-key uncertain retry. A disposable PostgreSQL scenario confirmed Updates displayed an actual staff offer, opening and reviewing created no booking, and explicit acceptance booked exactly the held slot. No physical-device run, database migration, production switch or external notification.
+
+### Staff waitlist offer withdrawal
+- 14 focused PostgreSQL tests, Ruff, mypy, 47 web unit tests, lint, production build and five Chromium scenarios passed. A real browser and disposable database verified that cancelling the withdrawal review kept the hold active and confirming withdrawal restored availability without touching a separate confirmed booking. PostgreSQL verified access scoping, stale and expired requests, exactly one audit event, no automatic successor, and one winner when acceptance and withdrawal race.
+
+### Recovery of active waitlist receipts
+- 14 focused PostgreSQL tests, Ruff, mypy, 47 web unit tests, lint, production build and five Chromium scenarios passed. The real browser recovered an issued hold after clearing screen state by reloading, rechecked the current receipt, then withdrew it without changing a confirmed booking. PostgreSQL verified tenant and role scoping, no-store and recipient redaction, and exclusion at the exact expiry deadline and after withdrawal.
+
+### One repeat per active walk-in call
+- Migration 0064 upgraded, rolled back and reapplied on disposable PostgreSQL, with no Alembic drift. Seven focused PostgreSQL tests, Ruff, mypy, 47 web unit tests, production build, lint and three Chromium cases passed. Real Chrome showed the same ticket and counter change to “Called again” when an assigned operator used the new action. PostgreSQL verified assignment and tenant scoping, one winner in concurrent recalls and no change to the original booking beyond the recall flag and version. The waiting-room grant still revokes and clears the display.
+
+### Combined Phase 1 appointment acceptance
+- Tested runtime `620591945f1ca6e0942b7de9f60854a7a51fc5be` using the production Next.js build, Chromium, real FastAPI and disposable PostgreSQL. The repeatable opt-in journey passed in 46.7 seconds. A Los Angeles browser booked an India-local deadline for a dependent, cancelled it and released the slot. A second customer's waitlist offer booked only after confirmation; exact replay returned the same booking, and a separate tenant could see neither the receipt nor the appointment. Reception checked in using the QR's code without starting service, then Queue Command started at the due time and completed the same appointment. No runtime code changed in this checkpoint; physical integrated phone/camera, native app, hosted CI and production acceptance are not covered.

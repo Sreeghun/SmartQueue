@@ -4,6 +4,7 @@ import type {Booking,GroupBookingPreview,GroupBookingReceipt,Slot} from "../../.
 export type GroupMove = {
   items: {booking_id:string;expected_version:number;slot_id:string}[];
   accept_risk:boolean;
+  deadline?:string|null;
 };
 export type GroupMovePreview = GroupBookingPreview & {
   requires_risk_acceptance:boolean;
@@ -43,7 +44,7 @@ export function lookupInitialDay(booking:Booking,now=Date.now()):string{
   return day>=today?day:today;
 }
 
-export function groupMoveInput(group:GroupBookingReceipt,selected:PickedSlots,acceptRisk:boolean,now=Date.now()):GroupMove|null{
+export function groupMoveInput(group:GroupBookingReceipt,selected:PickedSlots,acceptRisk:boolean,now=Date.now(),deadline?:string|null):GroupMove|null{
   if(!groupCanMove(group,now))return null;
   const items:GroupMove["items"]=[];
   const seen=new Set<string>();
@@ -55,11 +56,13 @@ export function groupMoveInput(group:GroupBookingReceipt,selected:PickedSlots,ac
     items.push({booking_id:member.id,expected_version:member.version,slot_id:chosen.id});
     seen.add(chosen.id);
   }
-  return {items,accept_risk:acceptRisk};
+  return {items,accept_risk:acceptRisk,...(deadline!==undefined?{deadline}:{})};
 }
 
 export function matchesGroupPreview(result:GroupMovePreview,body:GroupMove):boolean{
   return !!result&&typeof result.requires_risk_acceptance==="boolean"&&Array.isArray(result.members)&&Array.isArray(result.slots)&&
+    (body.deadline===undefined||(body.deadline===null?result.deadline===null:
+      typeof result.deadline==="string"&&Date.parse(result.deadline)===Date.parse(body.deadline)))&&
     result.members.length===body.items.length&&result.slots.length===body.items.length&&
     body.items.every(item=>result.members.some(member=>member.booking_id===item.booking_id&&member.slot_id===item.slot_id)
       &&result.slots.some(slot=>slot.id===item.slot_id));

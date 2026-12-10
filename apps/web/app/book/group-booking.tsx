@@ -1,11 +1,14 @@
 "use client";
 
+import {isGroupReceiptList} from "../../../../packages/schedule-client/group-receipt-list";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiBase, ApiFailure, bookingGroupsPath, formatTime, request, tokenLabel } from "../../lib/schedule-api";
 import type { GroupBookingPreview, GroupBookingReceipt, GroupBookingRequest, Session, Slot } from "../../lib/schedule-api";
 
 import { GroupCancellation } from "./group-cancellation";
 import { GroupRescheduleAction } from "./group-reschedule";
+
+import {resolveBookingDeadline} from "./business-local-deadline";
 
 const maxItems = 5;
 
@@ -42,8 +45,10 @@ export function GroupCheckout({ session, candidate, busy, setBusy, onExpired, on
   const [retry, setRetry] = useState(false);
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const writing = useRef(false);
-  const deadlineMs = Date.parse(deadline);
-  const validDeadline = !deadline || Number.isFinite(deadlineMs) &&
+  const latest = items.reduce<Selection | undefined>((last,item) => !last || byStart(last,item) < 0 ? item : last, undefined);
+  const timezone = latest?.slot.timezone;
+  const deadlineMs = timezone && deadline ? resolveBookingDeadline(deadline,timezone) : null;
+  const validDeadline = !deadline || deadlineMs !== null &&
     items.every(item => deadlineMs > Date.parse(item.slot.starts_at));
   const riskNeedsConsent = preview?.risk === "tight" || preview?.risk === "at_risk";
   const canAdd = candidate && items.length < maxItems && !items.some(item => item.slot.id === candidate.slot.id);
@@ -59,7 +64,7 @@ export function GroupCheckout({ session, candidate, busy, setBusy, onExpired, on
     if (busy || writing.current || items.length < 2 || !validDeadline || confirm && (!preview || riskNeedsConsent && !acceptRisk)) return;
     const payload: GroupBookingRequest = {
       items: items.map(item => ({ slot_id: item.slot.id, dependent_id: item.dependentId || null })),
-      deadline: deadline ? new Date(deadlineMs).toISOString() : null,
+      deadline: deadlineMs !== null ? new Date(deadlineMs).toISOString() : null,
       accept_risk: confirm && acceptRisk,
     };
     writing.current = true;
@@ -121,15 +126,15 @@ export function GroupCheckout({ session, candidate, busy, setBusy, onExpired, on
         </li>;
       })}
     </ol>}
-    <label>Group finish-by deadline (optional, device timezone)
+    {timezone&&<label>Group finish-by deadline (optional, {timezone})
       <input type="datetime-local" disabled={busy || retry} value={deadline} onChange={event => {
         setDeadline(event.target.value);
         clearReview();
       }}/>
-    </label>
-    {!validDeadline && <p className="sq-error" role="alert">The deadline must be after every selected start time.</p>}
-    {preview && items[0] && <>
-      <div role="status"><FinishEstimate estimate={preview} timezone={items[0].slot.timezone}/></div>
+    </label>}
+    {!validDeadline && <p className="sq-error" role="alert">Choose a valid local time after every selected appointment starts.</p>}
+    {preview && timezone && <>
+      <div role="status"><FinishEstimate estimate={preview} timezone={timezone}/></div>
       {riskNeedsConsent && <label className="sq-check">
         <input type="checkbox" disabled={busy || retry} checked={acceptRisk} onChange={event => setAcceptRisk(event.target.checked)}/>
         I accept that this group may finish after my deadline.
@@ -160,21 +165,23 @@ export function PrivateGroupReceipts({ session, recent, revision, onExpired, onC
   useEffect(() => {
     if (!visible) return;
     const controller = new AbortController();
-    request<GroupBookingReceipt[]>(apiBase, bookingGroupsPath, { sessionRef, signal: controller.signal })
+    request<unknown>(apiBase, bookingGroupsPath, { sessionRef, signal: controller.signal })
       .then(rows => {
         if (controller.signal.aborted) return;
+        if(!isGroupReceiptList(rows))throw new Error("Invalid group receipt response.");
         setGroups(rows);
         setError("");
       })
       .catch(cause => {
         if (controller.signal.aborted) return;
+        setGroups(null);
         if (cause instanceof ApiFailure && cause.status === 401) expired();
-        else setError(cause instanceof Error ? cause.message : "Could not load group bookings.");
+        else setError("Could not load group bookings.");
       });
     return () => controller.abort();
   }, [visible, sessionRef, revision, reload, recent]);
 
-  const displayed = recent && !groups?.some(group => group.id === recent.id) ? [recent, ...(groups ?? [])] : groups;
+  const displayed = error ? null : recent && !groups?.some(group => group.id === recent.id) ? [recent, ...(groups ?? [])] : groups;
   return <section aria-label="Private group receipts" className="sq-panel sq-form">
     <h3>Group bookings</h3>
     {!visible && <button type="button" className="sq-outline" onClick={() => setOpened(true)}>View group bookings</button>}

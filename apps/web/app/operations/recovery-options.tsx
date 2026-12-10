@@ -15,6 +15,7 @@ const causes={
   branch_closure:"One branch closed",
 } as const;
 type Cause=keyof typeof causes;
+type KnownIncident={id:string;cause:Extract<Cause,"branch_closure"|"staff_absence"|"equipment_failure">};
 const explanation:Record<Cause,string>={
   delay:"Compare estimated completion ranges. An earlier finish is not guaranteed.",
   staff_absence:"Only other active professionals are considered for the same service.",
@@ -29,6 +30,7 @@ type Option={
 type Suggestions={booking_id:string;expected_version:number;options:Option[]};
 type Props={
   booking:Booking;tenant:string;timezone:string;session:Session;disabled?:boolean;onExpired:()=>void;
+  incident?:KnownIncident;openOnMount?:boolean;
   onReview:(selection:RecoveryProposalSelection)=>boolean;
 };
 
@@ -39,24 +41,24 @@ export function RecoveryOptionsAction(props:Props){
 }
 
 function RecoveryTrigger({disabled,...props}:Props){
-  const [open,setOpen]=useState(false);
+  const [open,setOpen]=useState(props.openOnMount??false);
   const trigger=useRef<HTMLButtonElement>(null);
   function close(){
     setOpen(false);
     trigger.current?.focus();
   }
   return <>
-    <button type="button" ref={trigger} className="sq-outline" disabled={disabled} aria-haspopup="dialog"
-      onClick={()=>setOpen(true)}>Find recovery options</button>
+    <button type="button" ref={trigger} className="sq-outline" disabled={disabled||open} aria-haspopup="dialog"
+      onClick={()=>setOpen(true)}>{props.incident?"Find incident alternatives":"Find recovery options"}</button>
     {open&&<RecoveryDialog {...props} onClose={close}/>}
   </>;
 }
 
-function RecoveryDialog({booking,tenant,timezone,session,onExpired,onClose,onReview}:Props&{onClose:()=>void}){
+function RecoveryDialog({booking,tenant,timezone,session,onExpired,onClose,onReview,incident}:Props&{onClose:()=>void}){
   const heading=useId();
   const dialog=useRef<HTMLDialogElement>(null);
   const pending=useRef<AbortController|null>(null);
-  const [cause,setCause]=useState<Cause>("delay");
+  const [cause,setCause]=useState<Cause>(incident?.cause??"delay");
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
   const [options,setOptions]=useState<Option[]|null>(null);
@@ -93,7 +95,7 @@ function RecoveryDialog({booking,tenant,timezone,session,onExpired,onClose,onRev
     setOptions(null);setReceivedAt(0);
     setError("");
     try{
-      const query=new URLSearchParams({cause,limit:"5"});
+      const query=new URLSearchParams({cause,limit:"5",...(incident?{incident_id:incident.id}:{})});
       const path="/schedule/reception-bookings/"+encodeURIComponent(booking.id)+"/recovery-options?"+query;
       const reply=await request<Suggestions>(apiBase,path,{
         method:"GET",tenant,sessionRef:session.session_id,signal:controller.signal,
@@ -111,6 +113,7 @@ function RecoveryDialog({booking,tenant,timezone,session,onExpired,onClose,onRev
       if(e instanceof ApiFailure&&e.status===401){onClose();onExpired();return;}
       if(e instanceof ApiFailure){
         if(e.status===403||e.status===404)setError("Recovery options are unavailable to this staff session. Refresh access or the reservation.");
+        else if(e.code==="DISRUPTION_CHANGED")setError("This disruption no longer applies. Close and refresh the affected appointments.");
         else if(e.status===409)setError("This reservation changed or cannot receive a proposal. Refresh the workspace.");
         else if(e.code==="RESOURCE_NOT_ASSIGNED")setError("No equipment is assigned to the original appointment. Check the assignment manually; no action was taken.");
         else if(e.code==="BRANCH_NOT_ASSIGNED")setError("No branch is assigned to the original appointment. Check availability manually; nothing has changed.");
@@ -131,9 +134,9 @@ function RecoveryDialog({booking,tenant,timezone,session,onExpired,onClose,onRev
       <p>{tokenLabel(booking.token_number)} · {current.service} · {formatTime(current.starts_at,current.timezone)}</p>
       <p>These suggestions do not hold a slot or change the current booking. Review a suggestion as a proposal to check availability again. The customer must accept it.</p>
       <form className="sq-form" onSubmit={event=>void lookup(event)}>
-        <label>Reason for recovery<select value={cause} onChange={event=>changeCause(event.target.value as Cause)}>
+        {incident?<p>Recorded reason: {causes[cause]}</p>:<label>Reason for recovery<select value={cause} onChange={event=>changeCause(event.target.value as Cause)}>
           {Object.entries(causes).map(([value,label])=><option key={value} value={value}>{label}</option>)}
-        </select></label>
+        </select></label>}
         <button type="submit" className="sq-primary" disabled={loading}>{loading?"Looking for options…":"Check alternatives"}</button>
         <button type="button" className="sq-outline" onClick={onClose}>Close recovery options</button>
       </form>
@@ -152,7 +155,7 @@ function RecoveryDialog({booking,tenant,timezone,session,onExpired,onClose,onRev
           {option.deadline_risk==="tight"&&<p className="sq-error">The deadline is tight.</p>}
           <button type="button" className="sq-outline" onClick={()=>{
             const selection=makeRecoverySelection(booking,tenant,session.session_id,timezone,option,receivedAt,Date.now());
-            if(!selection||!onReview(selection)){
+            if(!selection||!onReview(incident?{...selection,incidentId:incident.id}:selection)){
               setOptions(null);setError("This suggestion expired or the reservation or staff access changed. Check alternatives again.");return;
             }
             onClose();

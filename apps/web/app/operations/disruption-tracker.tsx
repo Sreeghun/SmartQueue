@@ -3,8 +3,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/schedule-api";
-import type { Booking, Professional } from "../../lib/schedule-api";
+import type { Booking, Professional, Session } from "../../lib/schedule-api";
 import { estimatedFinishCutoff } from "../../../../packages/schedule-client/finish-filter";
+import { DisruptionProposalStatus } from "./disruption-proposal-status";
+import { RecoveryOptionsAction } from "./recovery-options";
+import { ProposalDialog } from "./reschedule-proposal";
+import type { RecoveryProposalSelection } from "./recovery-proposal-selection";
 import { activeLocations } from "./slot-assignment";
 
 const endpoint = "/schedule/disruptions";
@@ -15,13 +19,16 @@ type Draft = {cause:Cause; branch_id:string|null; professional_id:string|null; r
   start_at:string; end_at:string; blocks_appointments:boolean};
 type Incident = Draft & {id:string; subject_label:string; resolved_at:string|null};
 type Page = {items:Incident[]; has_more:boolean};
-type Impact = {appointments:{booking_id:string; starts_at:string; ends_at:string}[]; has_more:boolean};
+type Impact = {appointments:{booking_id:string; token_number?:number; starts_at:string; ends_at:string}[]; has_more:boolean};
 const pageSize = 20;
 
-export function DisruptionTracker({tenant,sessionRef,timezone,canManage,professionals,bookings,onExpired}:{
-  tenant:string; sessionRef:string; timezone:string; canManage:boolean; professionals:Professional[];
+export function DisruptionTracker({tenant,session,timezone,canManage,professionals,bookings,onExpired}:{
+  tenant:string; session:Session; timezone:string; canManage:boolean; professionals:Professional[];
   bookings:Booking[]; onExpired:()=>void;
 }){
+  const sessionRef=session.session_id;
+  const [recovery,setRecovery]=useState<{incident:Incident;booking:Booking}|null>(null);
+  const [proposal,setProposal]=useState<RecoveryProposalSelection|null>(null);
   const [open,setOpen] = useState(false);
   const [cause,setCause] = useState<Cause>("branch_closure");
   const [branch,setBranch] = useState("");
@@ -82,7 +89,7 @@ export function DisruptionTracker({tenant,sessionRef,timezone,canManage,professi
   },[open,canManage,cause,branch,tenant,sessionRef,reload]);
 
   function refresh(){
-    setSnapshot(null);setError("");setInventoryError("");setImpact(null);setResolve("");setReload(n=>n+1);
+    setRecovery(null);setProposal(null);setSnapshot(null);setError("");setInventoryError("");setImpact(null);setResolve("");setReload(n=>n+1);
   }
   async function perform(operation:string,callback:(signal:AbortSignal)=>Promise<void>){
     if(action.current)return;
@@ -134,11 +141,27 @@ export function DisruptionTracker({tenant,sessionRef,timezone,canManage,professi
     });
   }
   async function showImpact(id:string,page=0){
-    setImpact(null);setResolve("");
+    setRecovery(null);setProposal(null);setImpact(null);setResolve("");
     await perform("Loading affected appointments",async signal=>{
       const result=await request<Impact>(apiBase,endpoint+"/"+encodeURIComponent(id)+"/impact?offset="+page
         +"&limit="+pageSize,{...opts,signal});
       if(!signal.aborted)setImpact({id,offset:page,result});
+    });
+  }
+  async function reviewIncident(item:Incident,row:Impact["appointments"][number]){
+    const ref=row.token_number??bookings.find(booking=>booking.id===row.booking_id)?.token_number;
+    if(!session.can_use_operations||item.resolved_at||!Number.isSafeInteger(ref)||!ref||ref<1)return;
+    setRecovery(null);setProposal(null);
+    await perform("Loading the affected booking",async signal=>{
+      const result=await request<Booking[]>(apiBase,"/schedule/reception-bookings?token_number="+ref,{...opts,signal});
+      if(signal.aborted)return;
+      const booking=result.length===1?result[0]:null;
+      if(!booking||booking.id!==row.booking_id||booking.token_number!==ref||booking.slot.tenant_id!==tenant||
+        booking.status!=="confirmed"||booking.source!=="self"||booking.slot.allocation!=="appointment"||
+        Date.parse(booking.slot.starts_at)!==Date.parse(row.starts_at)||!(Date.parse(booking.slot.starts_at)>Date.now())){
+        throw new Error("This booking changed or cannot receive a proposal. Refresh the affected appointments.");
+      }
+      setRecovery({incident:item,booking});
     });
   }
   async function complete(id:string){
@@ -151,7 +174,7 @@ export function DisruptionTracker({tenant,sessionRef,timezone,canManage,professi
       setOffset(0);refresh();setNotice("Disruption marked resolved. No appointments changed.");
     });
   }
-  return <details className="sq-panel wf-config-card" onToggle={e=>setOpen(e.currentTarget.open)}>
+  return <details className="sq-panel wf-config-card" onToggle={e=>{setOpen(e.currentTarget.open);if(!e.currentTarget.open){setRecovery(null);setProposal(null);}}}>
     <summary>Disruption tracker</summary>
     <p>Log a branch closure, staff absence, or equipment failure. Recording alone does not block availability. Existing appointments and walk-ins are not changed.</p>
     {open&&<>
@@ -190,6 +213,7 @@ export function DisruptionTracker({tenant,sessionRef,timezone,canManage,professi
         <p>{item.blocks_appointments&&!item.resolved_at?"Blocks new appointments in this window":"Not blocking new appointments"}</p>
         <p>{item.subject_label} · {formatTime(item.start_at,timezone)} to {formatTime(item.end_at,timezone)}</p>
         <button type="button" className="sq-outline" disabled={busy} onClick={()=>void showImpact(item.id)}>View affected appointments</button>
+        <DisruptionProposalStatus incident={item.id} tenant={tenant} sessionRef={sessionRef} timezone={timezone} onExpired={onExpired}/>
         {canManage&&!item.resolved_at&&<button type="button" className="sq-outline" disabled={busy}
           onClick={()=>{setResolve(item.id);setImpact(null);}}>Mark resolved</button>}
         {resolve===item.id&&<div><p>Resolve this disruption and lift its block, if any? Existing bookings won’t change.</p>
@@ -200,8 +224,11 @@ export function DisruptionTracker({tenant,sessionRef,timezone,canManage,professi
           {!impact.result.appointments.length?<p>No confirmed appointments on this page.</p>:<ul>
             {impact.result.appointments.map(row=>{
               const booking=bookings.find(b=>b.id===row.booking_id);
-              return <li key={row.booking_id}>{booking?<a href={"#reservation-"+booking.id}>{tokenLabel(booking.token_number)}</a>
-                :<span>Booking {row.booking_id}</span>} · {formatTime(row.starts_at,timezone)}</li>;
+              const ref=row.token_number??booking?.token_number;
+              return <li key={row.booking_id}><strong>{ref?tokenLabel(ref):"Booking "+row.booking_id}</strong> · {formatTime(row.starts_at,timezone)}
+                {!item.resolved_at&&ref&&<button type="button" className="sq-outline" disabled={busy||Boolean(proposal)}
+                  onClick={()=>void reviewIncident(item,row)}>Review recovery for {tokenLabel(ref)}</button>}
+              </li>;
             })}
           </ul>}
           {impact.offset>0&&<button type="button" className="sq-outline" disabled={busy}
@@ -214,6 +241,17 @@ export function DisruptionTracker({tenant,sessionRef,timezone,canManage,professi
         onClick={()=>{setOffset(offset-pageSize);setSnapshot(null);setImpact(null);setResolve("");}}>Previous disruptions</button>}
       {snapshot?.has_more&&offset<10000&&<button type="button" className="sq-outline" disabled={busy}
         onClick={()=>{setOffset(offset+pageSize);setSnapshot(null);setImpact(null);setResolve("");}}>More disruptions</button>}
+      {recovery&&!proposal&&<RecoveryOptionsAction key={recovery.incident.id+":"+recovery.booking.id+":"+recovery.booking.version}
+        booking={recovery.booking} tenant={tenant} timezone={timezone} session={session} onExpired={onExpired}
+        incident={recovery.incident} openOnMount onReview={selection=>{
+          if(selection.incidentId!==recovery.incident.id||selection.bookingId!==recovery.booking.id||
+            selection.bookingVersion!==recovery.booking.version||selection.tenant!==tenant||
+            selection.sessionRef!==sessionRef||!(selection.expiresAt>Date.now()))return false;
+          setProposal(selection);return true;
+        }}/>}
+      {recovery&&proposal&&<ProposalDialog booking={recovery.booking} tenant={tenant} session={session}
+        disabled={busy} recovery={proposal} onExpired={onExpired} onClose={()=>{setRecovery(null);setProposal(null);}}
+        onSent={()=>{setRecovery(null);setProposal(null);setNotice("Proposal sent. The original booking stays confirmed until the customer accepts.");}}/>}
       {(error||inventoryError)&&<p role="alert" className="sq-error">{error||inventoryError}</p>}
       {notice&&<p role="status">{notice}</p>}
     </>}

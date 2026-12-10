@@ -7,18 +7,45 @@ import type { Service, Session, Tenant } from "../../lib/schedule-api";
 
 type Counter = { id:string; name:string; service_id:string; assigned_user_ids:string[] };
 type CounterStaff = { user_id:string; role:string };
+type Review = {counterId:string; counterName:string; member:CounterStaff};
+type Props = {session:Session; tenant:Tenant; services:Service[]; onExpired:()=>void};
+const assignmentPath=(counter:string,member:string)=>`/queue/counters/${encodeURIComponent(counter)}/assignments/${encodeURIComponent(member)}`;
 const staffLabel=(member:CounterStaff)=>`${member.role.replaceAll("_"," ")} / ${member.user_id.slice(0,8)}`;
 
-export function CounterStudio({session,tenant,services,onExpired}:{
-  session:Session; tenant:Tenant; services:Service[]; onExpired:()=>void;
-}){
+export function CounterStudio(props:Props){
+  return <CounterStudioScope key={JSON.stringify([props.session.session_id,props.tenant.id,props.tenant.role])} {...props}/>;
+}
+
+function CounterStudioScope({session,tenant,services,onExpired}:Props){
   const [counters,setCounters]=useState<Counter[]>([]);
   const [staff,setStaff]=useState<CounterStaff[]>([]);
   const [loaded,setLoaded]=useState(false);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
   const [error,setError]=useState("");
-  const mutating=useRef(false);
+  const [approval,setApproval]=useState<Review|null>(null);
+  const approvalInput=useRef<HTMLInputElement>(null);
+  const command=useRef<AbortController|null>(null);
+  const approvalSending=useRef(false);
+  const [sendingAssignment,setSendingAssignment]=useState(false);
+  const cancel=useCallback(()=>{
+    if(approvalInput.current)approvalInput.current.value="";
+    command.current?.abort();command.current=null;
+    if(approvalSending.current)setError("Assignment could not be confirmed. Refresh counters before trying again.");
+    approvalSending.current=false;
+    setApproval(null);setBusy(false);setSendingAssignment(false);
+  },[]);
+  useEffect(()=>{
+    const hide=()=>{if(document.hidden)cancel();};
+    document.addEventListener("visibilitychange",hide);
+    window.addEventListener("pagehide",cancel);
+    return ()=>{
+      command.current?.abort();
+      document.removeEventListener("visibilitychange",hide);
+      window.removeEventListener("pagehide",cancel);
+    };
+  },[cancel]);
+  useEffect(()=>{if(approval)approvalInput.current?.focus();},[approval]);
   const revision=useRef(0);
   const invalidateRefresh=useCallback(()=>{revision.current++;},[]);
   const refresh=useCallback(async(signal?:AbortSignal)=>{
@@ -45,20 +72,67 @@ export function CounterStudio({session,tenant,services,onExpired}:{
     return()=>{clearTimeout(timer);controller.abort();invalidateRefresh();};
   },[refresh,invalidateRefresh]);
 
-  async function save(path:string,method:string,body:unknown,success:string){
-    if(!loaded||mutating.current)return false;
-    mutating.current=true;revision.current++;
+  async function save(path:string,method:string,body:unknown,success:string,review?:Review){
+    if(!loaded||command.current||approval)return false;
+    const controller=new AbortController();
+    command.current=controller;revision.current++;
     setBusy(true);setError("");setNotice("");
     try{
-      await request(apiBase,path,{method,body,sessionRef:session.session_id,tenant:tenant.id});
-      await refresh();
+      await request(apiBase,path,{method,body,sessionRef:session.session_id,tenant:tenant.id,signal:controller.signal});
+      if(controller.signal.aborted)return false;
+      await refresh(controller.signal);
+      if(controller.signal.aborted)return false;
       setNotice(success);
       return true;
     }catch(e){
+      if(controller.signal.aborted)return false;
+      if(review&&tenant.role==="owner"&&!document.hidden&&e instanceof ApiFailure&&
+        e.status===403&&e.code==="STAFF_STEP_UP_REQUIRED"){
+        setApproval(review);
+        return false;
+      }
       setError(e instanceof Error?e.message:"Counter change failed.");
       if(e instanceof ApiFailure&&e.status===401)onExpired();
       return false;
-    }finally{mutating.current=false;setBusy(false);}
+    }finally{
+      if(command.current===controller){command.current=null;setBusy(false);}
+    }
+  }
+
+  async function approveAssignment(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(!approval||!approvalInput.current||!loaded||command.current||tenant.role!=="owner")return;
+    const code=approvalInput.current.value;
+    approvalInput.current.value="";
+    if(!/^[0-9]{6}$/.test(code)){setError("Enter a fresh six-digit authenticator code.");return;}
+    const controller=new AbortController();
+    command.current=controller;revision.current++;
+    const scope={sessionRef:session.session_id,tenant:tenant.id,signal:controller.signal};
+    const path=assignmentPath(approval.counterId,approval.member.user_id);
+    let assigning=false;
+    setBusy(true);setError("");setNotice("");
+    try{
+      const proof=await request<{grant:string;expires_at:string}>(apiBase,path+"/step-up",{...scope,method:"POST",body:{code}});
+      if(controller.signal.aborted)return;
+      if(!/^[A-Za-z0-9_-]{43}$/.test(proof?.grant??"")||!(Date.parse(proof?.expires_at)>Date.now())){
+        setError("The approval was invalid or expired. Enter a fresh code.");return;
+      }
+      assigning=true;approvalSending.current=true;setSendingAssignment(true);
+      await request(apiBase,path,{...scope,method:"PUT",body:{assigned:true},staffApproval:proof.grant});
+      if(controller.signal.aborted)return;
+      setApproval(null);await refresh(controller.signal);
+      if(!controller.signal.aborted)setNotice("Staff assigned.");
+    }catch(e){
+      if(controller.signal.aborted)return;
+      if(e instanceof ApiFailure&&e.status===401){setApproval(null);onExpired();return;}
+      if(assigning){
+        setApproval(null);await refresh(controller.signal);
+        if(!controller.signal.aborted)setError("Assignment could not be confirmed. Check the counter before trying again.");
+      }else setError(e instanceof ApiFailure&&e.status===403?"Approval denied. Check your authenticator and try a fresh code."
+        :"Authenticator approval is unavailable. No assignment was submitted.");
+    }finally{
+      if(command.current===controller){command.current=null;approvalSending.current=false;setSendingAssignment(false);setBusy(false);}
+    }
   }
   async function create(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
@@ -67,23 +141,33 @@ export function CounterStudio({session,tenant,services,onExpired}:{
   }
   function assign(counter:Counter,member:string,assigned:boolean){
     if(!member)return Promise.resolve(false);
-    return save(`/queue/counters/${encodeURIComponent(counter.id)}/assignments/${encodeURIComponent(member)}`,
-      "PUT",{assigned},assigned?"Staff assigned.":"Assignment removed.");
+    const person=assigned?staff.find(candidate=>candidate.user_id===member):undefined;
+    return save(assignmentPath(counter.id,member),"PUT",{assigned},assigned?"Staff assigned.":"Assignment removed.",
+      person?{counterId:counter.id,counterName:counter.name,member:person}:undefined);
   }
   return <section className="sq-section" id="service-counters">
     <div className="sq-section-head"><div><p className="sq-kicker">Service floor</p><h2>Service counters</h2></div>
-      <button type="button" className="sq-outline" disabled={busy} onClick={()=>void refresh()}>Refresh counters</button>
+      <button type="button" className="sq-outline" disabled={busy||Boolean(approval)} onClick={()=>void refresh()}>Refresh counters</button>
     </div>
     {error&&<p role="alert" className="sq-error">{error}</p>}
     {notice&&<p role="status" className="sq-positive">{notice}</p>}
+    {approval&&<form className="sq-panel sq-form" aria-label="Approve counter assignment" onSubmit={approveAssignment}
+      onKeyDown={event=>{if(event.key==="Escape"&&!sendingAssignment){event.preventDefault();cancel();setError("");}}}>
+      <h3>Confirm with your authenticator</h3>
+      <p>{tenant.name} · {approval.counterName} · {staffLabel(approval.member)}</p>
+      <label>Authenticator code<input ref={approvalInput} type="password" inputMode="numeric"
+        pattern="[0-9]{6}" maxLength={6} autoComplete="off" required disabled={busy}/></label>
+      <button className="sq-primary" disabled={busy}>{busy?"Verifying…":"Verify and assign staff"}</button>
+      <button type="button" className="sq-outline" disabled={sendingAssignment} onClick={()=>{cancel();setError("");}}>Cancel assignment</button>
+    </form>}
     {!loaded?<p role="status">{error?"Counter data unavailable.":"Loading counters."}</p>:<>
       <div className="sq-panel"><form className="sq-form" onSubmit={create}>
         <h3>Create a counter</h3>
-        <label>Counter name<input name="name" required maxLength={60} disabled={busy}/></label>
-        <label>Counter service<select name="service" required disabled={busy}><option value="">Choose service</option>
+        <label>Counter name<input name="name" required maxLength={60} disabled={busy||Boolean(approval)}/></label>
+        <label>Counter service<select name="service" required disabled={busy||Boolean(approval)}><option value="">Choose service</option>
           {services.filter(service=>service.active).map(service=><option key={service.id} value={service.id}>{service.name}</option>)}
         </select></label>
-        <button className="sq-primary" disabled={busy||!services.some(service=>service.active)}>Create counter</button>
+        <button className="sq-primary" disabled={busy||Boolean(approval)||!services.some(service=>service.active)}>Create counter</button>
       </form></div>
       {!counters.length&&<p>No service counters have been created.</p>}
       <div className="sq-list">{counters.map(counter=>{
@@ -93,7 +177,7 @@ export function CounterStudio({session,tenant,services,onExpired}:{
           {counter.assigned_user_ids.length===0?<p>No assigned staff.</p>:<ul>{counter.assigned_user_ids.map(id=>{
             const member=staff.find(candidate=>candidate.user_id===id);
             return <li key={id}>{member?staffLabel(member):id.slice(0,8)}{" "}
-              <button type="button" className="sq-outline" disabled={busy} aria-label={`Remove ${id.slice(0,8)} from ${counter.name}`}
+              <button type="button" className="sq-outline" disabled={busy||Boolean(approval)} aria-label={`Remove ${id.slice(0,8)} from ${counter.name}`}
                 onClick={()=>{if(window.confirm(`Remove this assignment from ${counter.name}?`))void assign(counter,id,false);}}>Remove</button>
             </li>;
           })}</ul>}</div>
@@ -103,15 +187,15 @@ export function CounterStudio({session,tenant,services,onExpired}:{
             const member=String(new FormData(form).get("member")??"");
             if(await assign(counter,member,true))form.reset();
           }}>
-            <label>Staff for {counter.name}<select name="member" required disabled={busy||!candidates.length}>
+            <label>Staff for {counter.name}<select name="member" required disabled={busy||Boolean(approval)||!candidates.length}>
               <option value="">Choose active staff</option>
               {candidates.map(member=><option key={member.user_id} value={member.user_id}>{staffLabel(member)}</option>)}
             </select></label>
-            <button className="sq-primary" disabled={busy||!candidates.length}>Assign staff</button>
+            <button className="sq-primary" disabled={busy||Boolean(approval)||!candidates.length}>Assign staff</button>
           </form>
         </article>;
       })}</div>
-      <p>Assignments do not change staff roles. Counter-based token routing is not enabled yet.</p>
+      <p>Assignments give staff access to this counter without changing their business role.</p>
     </>}
   </section>;
 }

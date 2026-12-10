@@ -8,14 +8,29 @@ import { useSession } from "../session-provider";
 import { MyInvitations } from "../operations/staff";
 import { SavedBusinesses } from "../book/profile";
 import { DependentProfiles } from "./dependent-profiles";
+import styles from "./account.module.css";
 
 type SessionItem = { session_id: string; created_at: string; expires_at: string; current: boolean };
 export default function AccountPage() {
   const { session, checking, unavailable, logoutPending, setSession, signOut } = useSession();
-  return <div className="sq-shell" data-theme="dark"><header className="sq-nav"><Link className="sq-brand" href="/book">WINTERFELL</Link><Link href="/book">Customer view</Link>{session && <button className="sq-outline" onClick={() => signOut(session.session_id)}>Sign out</button>}</header>
-    <main id="wf-main" tabIndex={-1} className="sq-main"><section className="sq-section"><p className="sq-kicker">YOUR ACCOUNT</p><h1>Identity & access</h1>
-      {checking || unavailable || logoutPending ? <p role="status">Secure session check in progress or unavailable. Review the session notice above.</p>
-        : session ? <AccountWorkspace key={session.session_id} session={session}/> : <div className="sq-auth"><SignIn onSession={setSession}/></div>}</section></main></div>;
+  return <div className={"sq-shell "+styles.shell} data-theme="dark">
+    <header className={"sq-nav "+styles.nav}>
+      <Link className="sq-brand" href="/book">WINTERFELL</Link>
+      <nav aria-label="Account navigation"><Link href="/book">Customer view</Link></nav>
+      {session && <button className="sq-outline" onClick={() => signOut(session.session_id)}>Sign out</button>}
+    </header>
+    <main id="wf-main" tabIndex={-1} className={"sq-main "+styles.main}>
+      <section className="sq-section" aria-labelledby="account-title">
+        <div className={styles.intro}>
+          <p className="sq-kicker">Your account</p>
+          <h1 id="account-title">Identity &amp; access</h1>
+          <p>Manage your sign-in, saved businesses and booking profiles.</p>
+        </div>
+        {checking || unavailable || logoutPending ? <p className={styles.status} role="status">Secure session check in progress or unavailable. Review the session notice above.</p>
+          : session ? <AccountWorkspace key={session.session_id} session={session}/> : <div className="sq-auth"><SignIn onSession={setSession}/></div>}
+      </section>
+    </main>
+  </div>;
 }
 
 function AccountWorkspace({ session }: { session: Session }) {

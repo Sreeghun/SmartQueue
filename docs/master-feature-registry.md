@@ -487,3 +487,7 @@ Mobile Explore long branch and service controls now wrap and preserve explicit f
 ### Physical Android reception verification
 
 On the isolated Windows demo at 8850e2c, Android Chrome showed the synthetic appointment review for WF-0001. The test API still reported Confirmed at review and later reported Checked in after a staff action. No real customer or appointment was involved. This verifies the phone-browser review/check-in path; a physical Start-to-serving transition, native app, and kiosk/walk-in QR hardware remain separate acceptance checks.
+
+### Dedicated database recovery rehearsal
+
+The loopback rehearsal uses PostgreSQL to copy one stopped synthetic business database into a separate recovery database on the same temporary cluster. The recovered runtime serves the original booking and availability, with database grants scoped to the recovery database. A new recovery-only booking does not affect either live demo business. This does not demonstrate portable dump/restore, cluster-loss recovery, or production failover.

@@ -590,3 +590,5 @@ Self-reschedule uses separate, accessible finish-by fields; incomplete edits can
 Managed business subscription direction: separate operational databases and branded booking sites, with platform-only billing. Isolated demo checks are documented in `docs/managed-business-data-isolation.md`; dedicated application routing, full native backups and production onboarding remain open.
 
 Two individually configured demo APIs now each verify a confirmed booking in their own database and private histories. Managed website routing, centralized entitlement and full backup recovery remain open. The discovery date/finish-by resets restore keyboard focus at all four checked widths.
+
+The demo site registry now maps only ready, explicitly configured keys to a live local catalog. Hosted CI on the last published commit found six web regressions. Repaired the relevant fixtures and the narrow reception layout in the cloud; results are tracked separately from the published commit.

@@ -470,7 +470,21 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       <View accessibilityRole="radiogroup" accessibilityLabel="Sort appointments" style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
         {([["soonest","Soonest available"],["price","Lowest listed service price"]] as const).map(([value,label])=>{
           const checked=discoveryOrder===value;
-          return <Pressable key={value} accessibilityRole="radio" accessibilityState={{checked}} aria-checked={checked} onPress={()=>setDiscoveryOrder(value)}
+          // Pressable on web does not activate a radio's onPress from the keyboard.
+          const webKeys=Platform.OS==="web"?{tabIndex:checked?0 as const:-1 as const,
+            onKeyDown:(event:{key:string;preventDefault:()=>void;currentTarget:HTMLElement})=>{
+              if(event.key===" "||event.key==="Enter"){
+                event.preventDefault();setDiscoveryOrder(value);return;
+              }
+              const next=event.key==="Home"?"soonest":event.key==="End"?"price":
+                ["ArrowDown","ArrowUp","ArrowLeft","ArrowRight"].includes(event.key)?(value==="soonest"?"price":"soonest"):null;
+              if(!next)return;
+              event.preventDefault();
+              event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="radio"]')[next==="soonest"?0:1]?.focus();
+              setDiscoveryOrder(next);
+            }}:{};
+          return <Pressable key={value} {...webKeys} accessibilityRole="radio" accessibilityState={{checked}} aria-checked={checked}
+            onPress={()=>setDiscoveryOrder(value)}
             style={[styles.pill,{minHeight:44,maxWidth:"100%",justifyContent:"center",backgroundColor:checked?"#6846c4":colors.card,
               borderColor:checked?"#a78bfa":colors.border}]}>
             <Text style={{color:checked?"#fff":colors.text}}>{label}</Text>

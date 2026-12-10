@@ -51,6 +51,12 @@ test("Expo Explore sorts current priced cards without fetching and preserves fil
   await expect.poll(order).toEqual(byTime);
   const before=reads.length;
   const price=sort.getByRole("radio",{name:"Lowest listed service price"});
+  const soonest=sort.getByRole("radio",{name:"Soonest available"});
+  await soonest.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(price).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(soonest).toBeFocused();
   await price.focus();
   await page.keyboard.press("Space");
   await expect(price).toHaveAttribute("aria-checked","true");

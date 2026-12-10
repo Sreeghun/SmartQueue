@@ -59,7 +59,8 @@ for(const width of [320,390])test('rolling rules recover without dropping a draf
   await expect(windowDays).toHaveValue('42');
   await expect(save).toBeDisabled();
   expect(await panel.evaluate(element=>element.scrollWidth<=element.clientWidth+1)).toBe(true);
-  await panel.screenshot({path:info.outputPath('rolling-schedule-recovery-'+width+'.png'),animations:'disabled'});
+  await panel.evaluate(node=>node.scrollIntoView({block:'start'}));
+  await page.screenshot({path:info.outputPath('rolling-schedule-recovery-'+width+'.png'),animations:'disabled'});
   await refresh.click();
   await expect(save).toBeEnabled();
   await expect(windowDays).toHaveValue('42');

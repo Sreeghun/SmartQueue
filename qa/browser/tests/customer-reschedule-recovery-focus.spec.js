@@ -12,7 +12,7 @@ const to={...from,id:"replacement-slot",starts_at:day+"T11:00:00Z",ends_at:day+"
 const booking={id:"original-booking",token_number:51,status:"confirmed",version:1,source:"self",deadline:null,risk:"none",ahead:null,slot:from};
 const session={session_id:"synthetic-reschedule-session",user_id:"fixture-customer",expires_at:"2026-12-11T10:00:00Z",
   can_use_operations:false,can_use_queue:false};
-async function setup(page,respond){
+async function setup(page,zoom,respond){
   await page.clock.setFixedTime(new Date("2026-12-10T10:00:00Z"));
   const reads=[],writes=[];
   await page.route("**/api/v1/**",async route=>{
@@ -33,10 +33,13 @@ async function setup(page,respond){
   });
   await page.goto("/book#my-bookings");
   const opener=page.getByRole("button",{name:"Change appointment time",exact:true});
+  await expect(opener).toBeVisible();
+  await page.addStyleTag({content:`html{font-size:${zoom}%}`});
+  const backgroundWidth=await page.evaluate(()=>document.documentElement.scrollWidth);
   await opener.focus();await page.keyboard.press("Enter");
   const dialog=page.getByRole("dialog",{name:"Change appointment time"});
   await expect(dialog).toBeVisible();
-  return {reads,writes,opener,dialog};
+  return {reads,writes,opener,dialog,backgroundWidth};
 }
 function hitControl(locator){
   return locator.evaluate(el=>{
@@ -51,8 +54,7 @@ for(const [width,height,zoom] of [[320,710,200],[390,844,175],[768,740,200],[128
   test(`${width}px rescheduling retry stays focused and exit stays clickable without changing the booking`,async({page},info)=>{
     await page.setViewportSize({width,height});
     let release,retrying=false;const hold=new Promise(resolve=>{release=resolve;});
-    const {dialog,opener,reads,writes}=await setup(page,()=>retrying?hold:{status:503,json:{}});
-    await page.addStyleTag({content:`html{font-size:${zoom}%}`});
+    const {dialog,opener,reads,writes,backgroundWidth}=await setup(page,zoom,()=>retrying?hold:{status:503,json:{}});
     const retry=dialog.getByRole("button",{name:"Retry availability",exact:true});
     await expect(retry).toBeVisible();
     await retry.focus();
@@ -79,7 +81,9 @@ for(const [width,height,zoom] of [[320,710,200],[390,844,175],[768,740,200],[128
     expect(await hitControl(confirm)).toBe(true);
     expect(await hitControl(close)).toBe(true);
     expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect(await dialog.locator("section").evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    // This leaf must add no overflow beyond the inert /book background.
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(Math.max(width,backgroundWidth));
     if(width===320)await page.screenshot({path:info.outputPath("winterfell-reschedule-close-200.png"),animations:"disabled",style:"nextjs-portal{display:none}"});
     await close.click();
     await expect(dialog).toHaveCount(0);

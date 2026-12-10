@@ -2,9 +2,11 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app import schedule_api
 from app.main import app
 from app.models import LiveQueueToken, ScheduleBooking
 
@@ -14,7 +16,9 @@ from test_service_modes import _member
 schedule_client = booking_fixture
 
 
-def test_only_finished_linked_anonymous_walk_ins_join_combined_history(schedule_client: TestClient) -> None:
+def test_only_finished_linked_anonymous_walk_ins_join_combined_history(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     c = schedule_client
     now = datetime.now(UTC)
     owner, ids = setup(c, timezone="UTC" if now.hour < 21 else "Pacific/Honolulu")
@@ -54,6 +58,13 @@ def test_only_finished_linked_anonymous_walk_ins_join_combined_history(schedule_
     called = create(path + "/call-next", {"counter_id": counter["id"], "slot_id": reserve["id"],
         "expected_token_id": token["id"], "expected_version": token["version"]})
     assert c.get(history, headers=receptionist).json() == {"items": [], "capped": False}
+    # Advance only this scheduling fixture to the actual reserved start.
+    class ServiceClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (now + timedelta(minutes=10)).astimezone(tz)
+
+    monkeypatch.setattr(schedule_api, "datetime", ServiceClock)
     action = f"/api/v1/schedule/reception-bookings/{called['id']}"
     started = c.patch(action, headers=owner, json={"action": "start", "expected_version": called["version"]})
     assert started.status_code == 200, started.text
@@ -83,8 +94,8 @@ def test_only_finished_linked_anonymous_walk_ins_join_combined_history(schedule_
     assert result.status_code == 200, result.text
     assert "no-store" in result.headers["Cache-Control"]
     assert result.json() == {"items": [
-        {"token_number": cancelled["token_number"], "status": "cancelled", "closed_at": cancellation["cancelled_at"]},
         {"token_number": token["token_number"], "status": "completed", "closed_at": closed_at},
+        {"token_number": cancelled["token_number"], "status": "cancelled", "closed_at": cancellation["cancelled_at"]},
     ], "capped": False}
     assert c.patch("/api/v1" + path, headers=owner, json={"action": "close", "expected_version": 1}).status_code == 200
     assert c.get(history, headers=receptionist).json() == result.json()

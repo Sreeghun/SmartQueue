@@ -62,3 +62,24 @@
   .main :global(#dependents .sq-list article) { align-items: stretch; flex-direction: column; }
   .main :global(#dependents .sq-actions) { display: grid; grid-template-columns: minmax(0,1fr); }
 }
+
+/* Saved labels can be long, but actions keep a readable touch area on narrow screens. */
+.main :global(#saved-businesses .sq-list article > div) { min-inline-size: 0; }
+.main :global(#saved-businesses .sq-outline) {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+@media (max-width: 450px) {
+  .main :global(#saved-businesses .sq-list article) { align-items: stretch; flex-direction: column; }
+  .main :global(#saved-businesses .sq-actions) {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  .main :global(#saved-businesses .sq-actions .sq-outline) {
+    display: inline-grid;
+    place-items: center;
+    padding-inline: min(.75rem,3vw);
+    text-align: center;
+  }
+}

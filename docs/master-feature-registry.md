@@ -261,3 +261,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Business Workspace can find and reopen active waitlist receipts after reload, in earliest-expiry order. Lookup is tenant scoped and read-only, capped at 50, excludes expired or withdrawn offers and never shows customer identity. Existing rules still govern withdrawal and acceptance.
 
 - Assigned counter operators can repeat one already-called walk-in before starting service. The existing anonymous display shows “Called again” without exposing names, changing the original call time, reshuffling the queue or adding an extra booking. Transfer, hold and external announcements remain separate.
+
+- Cumulative web acceptance verified a single dependent booking with business-local finish-by, cancellation, another customer's explicit waitlist acceptance of the released slot, exact retry, and QR-code check-in followed by start and completion. Separate-tenant reads remained scoped. This covers one production-build browser journey with disposable PostgreSQL, not native or deployed acceptance.

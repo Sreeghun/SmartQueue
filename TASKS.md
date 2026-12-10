@@ -594,3 +594,5 @@ Two individually configured demo APIs now each verify a confirmed booking in the
 The demo site registry now maps only ready, explicitly configured keys to a live local catalog. Hosted CI on the last published commit found six web regressions. Repaired the relevant fixtures and the narrow reception layout in the cloud; results are tracked separately from the published commit.
 
 Customer proposed-time review supports keyboard Back without accepting or declining, and repeated kiosk status checks clearly distinguish pending from confirmed data. The fixed-demo rehearsal validates independent API outage and restart; hosted routing, backups and physical device gates remain open.
+
+Independent runs verified native-app proposal review on Expo web, narrow Counter Operator layout and ordinary booking at the unaffected demo during another API's outage. Still open: physical accessibility, production routing, and full backup recovery.

@@ -17,7 +17,7 @@ from test_appointment_offers import OFFERS, STAFF, _join, _slot
 from test_schedule_api import login, setup
 
 
-@pytest.mark.parametrize("original_outcome", ["declined", "expired", "expired_capacity"])
+@pytest.mark.parametrize("original_outcome", ["declined", "expired", "expired_capacity", "revoked"])
 def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(
     monkeypatch: pytest.MonkeyPatch, original_outcome: str,
 ) -> None:
@@ -68,6 +68,10 @@ def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(
         if original_outcome == "declined":
             assert client.patch(f"{OFFERS}/{original_id}/decline", headers=first,
                                 json={"expected_version": 1}).status_code == 200
+        elif original_outcome == "revoked":
+            withdrawal = client.patch(f"{STAFF}/{original_id}/withdraw", headers=owner,
+                                      json={"expected_version": issued.json()["version"]})
+            assert withdrawal.status_code == 200 and withdrawal.json() == {"status": "revoked"}
         else:
             # Age only this synthetic offer, not global lifetimes or the worker clock.
             with Session(client.app.state.engine) as db, db.begin():
@@ -94,6 +98,21 @@ def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(
             sleep(0.15)
 
     monkeypatch.setenv("SMARTQUEUE_ENABLE_WAITLIST_REOFFER", "true")
+    if original_outcome == "revoked":
+        with TestClient(app, client=actor) as client:
+            assert completed.wait(10), "The reoffer task did not complete its post-withdrawal sweep."
+            assert client.get(f"{STAFF}/{original_id}/status", headers=owner).json() == {
+                "status": "revoked",
+            }
+            for customer in (second, third):
+                assert offered_to(client, customer) == []
+                assert client.get(bookings, headers=customer).json() == []
+            # Ordinary booking confirms the worker did not silently reserve the slot.
+            booked = client.post(bookings, headers=second | {"Idempotency-Key": uuid4().hex},
+                                 json={"slot_id": slot})
+            assert booked.status_code == 201, booked.text
+        return
+
     if original_outcome == "expired_capacity":
         with TestClient(app, client=actor) as client:
             assert completed.wait(10), "The reoffer task did not complete its capacity sweep."

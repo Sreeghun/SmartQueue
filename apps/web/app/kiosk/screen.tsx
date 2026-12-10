@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { apiBase, tokenLabel } from "../../lib/schedule-api";
 import "./kiosk.css";
 import { kioskCopy, kioskLanguages } from "./copy";
@@ -19,6 +19,19 @@ export function KioskScreen() {
   const generation = useRef(0);
   const active = useRef<AbortController | null>(null);
   const clearTicket = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const issue = useRef<HTMLButtonElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
+  const focusAfterIssue = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!focusAfterIssue.current) return;
+    focusAfterIssue.current = false;
+    if (document.activeElement !== document.body && document.activeElement !== issue.current) return;
+    (state.phase === "done" ? next.current : heading.current)?.focus();
+  }, [state.phase]);
+
 
   function startRequest() {
     const controller = new AbortController();
@@ -30,6 +43,9 @@ export function KioskScreen() {
   useEffect(() => {
     const advance = () => ++generation.current;
     const load = () => {
+      if (card.current?.contains(document.activeElement)) {
+        heading.current?.focus();
+      }
       const version = advance();
       active.current?.abort();
       clearTimeout(clearTicket.current);
@@ -89,6 +105,7 @@ export function KioskScreen() {
       });
       if (version !== generation.current) return;
       if ([401, 403, 404, 410].includes(response.status)) {
+        focusAfterIssue.current = document.activeElement === issue.current;
         setState({ phase: "closed" });
         return;
       }
@@ -98,6 +115,7 @@ export function KioskScreen() {
       if (!Number.isSafeInteger(ticket.token_number) || ticket.token_number < 1 ||
         !/^\d{4}-\d{2}-\d{2}$/.test(ticket.business_date) ||
         new Date(ticket.business_date).toString() === "Invalid Date") throw new Error("Invalid ticket");
+      focusAfterIssue.current = document.activeElement === issue.current;
       setState({ phase: "done", ticket });
       clearTicket.current = setTimeout(() => {
         if (version === generation.current) refresh.current();
@@ -118,8 +136,8 @@ export function KioskScreen() {
         <button key={option} type="button" className="sq-outline" lang={option}
           aria-pressed={language===option} onClick={()=>setLanguage(option)}>{kioskLanguages[option]}</button>)}
     </div>
-    <h1>{copy.heading}</h1>
-    <div className="wf-kiosk-card">
+    <h1 ref={heading} tabIndex={-1}>{copy.heading}</h1>
+    <div ref={card} className="wf-kiosk-card">
       <div aria-live="polite" aria-atomic="true">
         {state.phase === "done" && state.ticket ? <>
           <p>{copy.issued}</p>
@@ -130,10 +148,12 @@ export function KioskScreen() {
         </> : <p>{state.phase === "done" ? "" : copy[state.phase]}</p>}
       </div>
       {(state.phase === "ready" || state.phase === "sending" || state.phase === "retry") &&
-        <button type="button" className="sq-primary" disabled={state.phase === "sending"} onClick={() => void checkIn()}>
+        <button ref={issue} type="button" className="sq-primary" aria-disabled={state.phase === "sending"} onClick={() => void checkIn()}>
           {state.phase === "retry" ? copy.again : copy.get}
         </button>}
-      {state.phase === "done" && <button type="button" className="sq-primary" onClick={() => refresh.current()}>{copy.done}</button>}
+      {state.phase === "done" && <button ref={next} type="button" className="sq-primary"
+        onKeyDown={event=>{if(event.repeat&&(event.key==="Enter"||event.key===" "))event.preventDefault();}}
+        onClick={() => refresh.current()}>{copy.done}</button>}
       {(state.phase === "paused" || state.phase === "offline") && <button type="button" className="sq-outline"
         onClick={() => refresh.current()}>{copy.refresh}</button>}
     </div>

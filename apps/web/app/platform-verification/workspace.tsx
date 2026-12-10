@@ -67,6 +67,8 @@ function ReviewQueue({ sessionRef, onExpired }: { sessionRef: string; onExpired:
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<Selection | null>(null);
   const [reason, setReason] = useState<Reason | "">("");
+  const [evidenceRetry, setEvidenceRetry] = useState(false);
+  const [evidenceRevision, setEvidenceRevision] = useState(0);
   const [evidence, setEvidence] = useState<string | null | undefined>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -75,6 +77,13 @@ function ReviewQueue({ sessionRef, onExpired }: { sessionRef: string; onExpired:
   const confirm = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const refresh = useRef<HTMLButtonElement>(null);
+  const retryEvidence = useRef<HTMLButtonElement>(null);
+  const decisionReason = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (!evidenceRetry || evidence === undefined || evidence === null) return;
+    const focus = document.activeElement;
+    if (focus === document.body || focus === retryEvidence.current) decisionReason.current?.focus({preventScroll:true});
+  }, [evidence, evidenceRetry]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -117,18 +126,20 @@ function ReviewQueue({ sessionRef, onExpired }: { sessionRef: string; onExpired:
       } else setEvidence(null);
     });
     return () => controller.abort();
-  }, [onExpired, selected, sessionRef]);
+  }, [onExpired, selected, sessionRef, evidenceRevision]);
 
 
   function loadAgain() {
     setState({ phase: "loading" });
     setSelected(null);
+    setEvidenceRetry(false);
     setReason("");
     setRevision(value => value + 1);
   }
 
   function choose(row: Row, decision: Decision, source: HTMLButtonElement) {
     trigger.current = source;
+    setEvidenceRetry(false);
     setEvidence(undefined);
     setError("");
     setNotice("");
@@ -215,9 +226,17 @@ function ReviewQueue({ sessionRef, onExpired }: { sessionRef: string; onExpired:
         : evidence === null ? "Could not confirm the submitted evidence."
         : evidence === "" ? "No synthetic evidence submitted."
         : "Synthetic registry reference: " + evidence}</p>
+      {(evidence === null || (evidenceRetry && evidence === undefined))&&<button
+        ref={retryEvidence} type="button" className="sq-outline"
+        aria-disabled={busy || evidence === undefined} onClick={() => {
+          if (busy || evidence !== null) return;
+          setEvidenceRetry(true);
+          setEvidence(undefined);
+          setEvidenceRevision(value => value + 1);
+        }}>Retry evidence check</button>}
       <form className="sq-form" onSubmit={event => { event.preventDefault(); void submit(); }}>
         <label>Decision reason
-          <select value={reason} disabled={busy} onChange={event => {
+          <select ref={decisionReason} value={reason} disabled={busy} onChange={event => {
             const candidate = choices.find(value => value === event.target.value);
             setReason(candidate ?? "");
           }}>

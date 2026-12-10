@@ -114,11 +114,113 @@ export function BusinessDetails({business,session}: {business:string;session:Ses
   </div>;
 }
 
-export function SavedBusinesses({ session }: {session:Session}) {
-  const [rows,setRows]=useState<Favorite[]>([]);const [loaded,setLoaded]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState("");
-  const load=useCallback(async(signal?:AbortSignal)=>{try{const data=await request<Favorite[]>(apiBase,"/account/favorites",{sessionRef:session.session_id,signal});if(!signal?.aborted){setRows(data);setLoaded(true);setError("");}}catch(e){if(!signal?.aborted){setRows([]);setLoaded(false);setError(e instanceof Error?e.message:"Saved businesses unavailable.");}}},[session.session_id]);
-  useEffect(()=>{const c=new AbortController();const timer=setTimeout(()=>void load(c.signal),0);return()=>{clearTimeout(timer);c.abort();};},[load]);
-  return <section className="sq-panel" id="saved-businesses" aria-labelledby="saved-businesses-title"><h2 id="saved-businesses-title">Saved businesses</h2>{!loaded&&!error&&<p role="status">Loading saved businesses…</p>}{loaded&&!rows.length&&<p>No saved businesses yet.</p>}<div className="sq-list">{rows.map(r=><article key={r.id}><div><strong>{r.name}</strong><p>{r.category}</p></div><div className="sq-actions">{isBusinessId(r.id)&&<Link className="sq-outline" href={`/business/${r.id.toLowerCase()}`} aria-label={`Open ${r.name} profile`}>View profile</Link>}<button className="sq-outline" aria-label={`Remove ${r.name} from saved businesses`} disabled={busy||!loaded} onClick={async()=>{setBusy(true);try{await request(apiBase,`/account/favorites/${r.id}`,{method:"POST",sessionRef:session.session_id,body:{saved:false}});await load();}catch(e){setError(e instanceof Error?e.message:"Could not remove favorite.");}finally{setBusy(false);}}}>Remove</button></div></article>)}</div>{error&&<p role="alert" className="sq-error">{error}</p>}<button className="sq-outline" disabled={busy} onClick={()=>void load()}>Refresh saved businesses</button></section>;
+type SavedList =
+  | {status:"loading" | "removing"}
+  | {status:"failed";message:string}
+  | {status:"ready";rows:Favorite[];notice?:string};
+
+function decodeSavedBusinesses(payload: unknown): Favorite[] | null {
+  if(!Array.isArray(payload)||payload.length>100)return null;
+  const seen=new Set<string>();
+  const rows: Favorite[]=[];
+  const validText=(value:unknown,max:number):value is string =>
+    typeof value==="string"&&value.length<=2*max&&[...value].length<=max&&value.trim().length>0;
+  for(const candidate of payload as unknown[]){
+    if(!candidate||typeof candidate!=="object")return null;
+    const {id,name,category}=candidate as Record<string,unknown>;
+    if(typeof id!=="string"||!isBusinessId(id)||!validText(name,160)||!validText(category,80))return null;
+    const normalized=id.toLowerCase();
+    if(seen.has(normalized))return null;
+    seen.add(normalized);
+    rows.push({id:normalized,name,category});
+  }
+  return rows;
+}
+
+export function SavedBusinesses({session}: {session:Session}) {
+  return <SavedBusinessesForSession key={session.session_id} sessionRef={session.session_id}/>;
+}
+
+function SavedBusinessesForSession({sessionRef}: {sessionRef:string}) {
+  const [result,setResult]=useState<SavedList>({status:"loading"});
+  const active=useRef<AbortController|null>(null);
+  const refresh=useRef<HTMLButtonElement>(null);
+
+  const fetchList=useCallback(async(signal:AbortSignal,notice?:string)=>{
+    try{
+      const payload=await request<unknown>(apiBase,"/account/favorites",{sessionRef,signal});
+      if(signal.aborted)return;
+      const rows=decodeSavedBusinesses(payload);
+      setResult(rows
+        ? {status:"ready",rows,notice}
+        : {status:"failed",message:"Saved businesses could not be read. Try refreshing."});
+    }catch(error){
+      if(!signal.aborted)setResult({status:"failed",message:error instanceof ApiFailure&&error.message
+        ? error.message : "Saved businesses unavailable. Try refreshing."});
+    }
+  },[sessionRef]);
+
+  const load=useCallback(async()=>{
+    if(active.current)return;
+    const controller=new AbortController();
+    active.current=controller;
+    setResult({status:"loading"});
+    try{await fetchList(controller.signal);}
+    finally{if(active.current===controller)active.current=null;}
+  },[fetchList]);
+
+  useEffect(()=>{
+    const timer=setTimeout(()=>void load(),0);
+    return()=>{
+      clearTimeout(timer);
+      active.current?.abort();
+      active.current=null;
+    };
+  },[load]);
+
+  async function remove(id:string,button:HTMLButtonElement){
+    if(active.current||result.status!=="ready")return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    active.current=controller;
+    // The row is hidden while outcome is unknown; keep keyboard focus in this panel.
+    if(document.activeElement===button)refresh.current?.focus();
+    setResult({status:"removing"});
+    try{
+      const response=await request<unknown>(apiBase,`/account/favorites/${encodeURIComponent(id)}`,{
+        method:"POST",sessionRef,body:{saved:false},signal
+      });
+      if(signal.aborted)return;
+      if(!response||typeof response!=="object"||!("saved" in response)||response.saved!==false)
+        throw new Error("Removal not confirmed");
+      await fetchList(signal,"Business removed from your saved list.");
+    }catch{
+      if(!signal.aborted)setResult({status:"failed",message:"Removal couldn’t be confirmed. Refresh the list before trying again."});
+    }finally{
+      if(active.current===controller)active.current=null;
+    }
+  }
+
+  const pending=result.status==="loading"||result.status==="removing";
+  return <section className="sq-panel" id="saved-businesses" aria-labelledby="saved-businesses-title">
+    <h2 id="saved-businesses-title">Saved businesses</h2>
+    {pending&&<p role="status">{result.status==="removing"?"Removing saved business…":"Loading saved businesses…"}</p>}
+    {result.status==="ready"&&<>
+      {result.notice&&<p role="status">{result.notice}</p>}
+      {!result.rows.length&&<p>No saved businesses yet.</p>}
+      <div className="sq-list">{result.rows.map(row=><article key={row.id}>
+        <div><strong>{row.name}</strong><p>{row.category}</p></div>
+        <div className="sq-actions">
+          <Link className="sq-outline" href={`/business/${row.id}`} aria-label={`Open ${row.name} profile`}>View profile</Link>
+          <button type="button" className="sq-outline" aria-label={`Remove ${row.name} from saved businesses`}
+            onClick={event=>void remove(row.id,event.currentTarget)}>Remove</button>
+        </div>
+      </article>)}</div>
+    </>}
+    {result.status==="failed"&&<p role="alert" className="sq-error">{result.message}</p>}
+    <button type="button" ref={refresh} className="sq-outline" aria-disabled={pending}
+      onClick={()=>{if(!pending)void load();}}>Refresh saved businesses</button>
+  </section>;
 }
 
 export function RateVisit({ booking, session }: {booking:string;session:Session}) {

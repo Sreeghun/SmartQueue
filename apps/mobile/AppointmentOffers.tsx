@@ -9,6 +9,8 @@ type Props = {base: string; token: string; expanded: boolean; onOpen: () => void
 type Review = {id: string; version: number};
 const endpoint = "/appointment-waitlist/offers";
 const POLL_MS = 20_000;
+const refreshFailure = "Could not refresh your appointment offers. Try refreshing.";
+const signedOut = "Your sign-in ended. Sign in again to view your offers.";
 const available = (offer: Offer, now: number) => offer.status === "offered" && Date.parse(offer.expires_at) > now;
 const labels: Record<Status, string> = {
   offered: "Available to accept", accepted: "Accepted", declined: "Declined",
@@ -41,6 +43,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
   const [note, setNote] = useState("");
   const [review, setReview] = useState<Review | null>(null);
   const [uncertain, setUncertain] = useState<Offer | null>(null);
@@ -70,6 +73,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
     const received = Date.now();
     setNow(received);
     setOffers(data);
+    setReadError("");
     // An offer snapshot is not proof that a previous booking write did or did not commit.
     setReview(previous => previous && data.some(item => item.id === previous.id &&
       item.version === previous.version && available(item, received)) ? previous : null);
@@ -90,11 +94,11 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
       if (cause instanceof ApiFailure && cause.status === 401) {
         setOffers(null);
         setReview(null);
-        setError("Your sign-in ended. Sign in again to view your offers.");
+        setReadError(signedOut);
       } else {
         setOffers(null);
         setReview(null);
-        setError("Could not load your appointment offers. Try refreshing.");
+        setReadError(refreshFailure);
       }
     } finally {
       if (pending.current === controller) pending.current = null;
@@ -139,10 +143,13 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
           setReview(null);
           if (cause instanceof ApiFailure && cause.status===401) {
             stopped=true;
-            setError("Your sign-in ended. Sign in again to view your offers.");
+            setReadError(signedOut);
           } else if (cause instanceof ApiFailure && cause.status===429) {
             delay=Math.max(POLL_MS,(cause.retryAfter??20)*1000);
             notBefore=Date.now()+delay;
+            setReadError("Appointment offers are temporarily unavailable. Try again shortly.");
+          } else {
+            setReadError(refreshFailure);
           }
         }
       } finally {
@@ -199,6 +206,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
           setUncertain(null);
           replay.current = null;
           setReview(null);
+          setOffers(null);
           if (cause.status === 401) throw cause;
           setError(cause.code === "OFFER_EXPIRED" ? "This offer expired." :
             cause.code === "CUSTOMER_OVERLAP" ? "You already have an overlapping appointment." :
@@ -256,6 +264,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
     {expanded&&<>
     <Text accessibilityRole="header" style={[copy, styles.heading]}>Appointment slot offers</Text>
     <Text style={copy}>If a slot is offered to you, review the exact time and deadline. No appointment is booked until you confirm acceptance.</Text>
+    {readError ? <Text accessibilityRole="alert" style={copy}>{readError}</Text> : null}
     {error ? <Text accessibilityRole="alert" style={copy}>{error}</Text> : null}
     {note ? <Text accessibilityLiveRegion="polite" style={copy}>{note}</Text> : null}
     {busy && <Text accessibilityLiveRegion="polite" style={copy}>Checking appointment offers…</Text>}

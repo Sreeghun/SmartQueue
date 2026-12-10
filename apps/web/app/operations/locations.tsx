@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
 
 import {listedHoursValid, OpeningHoursFields, type OpeningInterval} from "../book/opening-hours";
 
-type Branch = {opening_hours?: OpeningInterval[]; id: string; name: string; timezone: string; active: boolean; version: number};
+type Branch = {opening_hours?: OpeningInterval[]; public_address?: string | null; id: string; name: string; timezone: string; active: boolean; version: number};
 type Resource = {id: string; branch_id: string; name: string; kind: string; active: boolean; version: number};
 type Page<T> = {items: T[]; next_cursor: string | null};
 type Props = {tenant: Tenant; session: Session; onExpired: () => void};
@@ -54,6 +54,35 @@ function BranchHoursForm({branch,disabled,save}:{branch:Branch;disabled:boolean;
   </form>;
 }
 
+function BranchAddressForm({branch, disabled, save}: {branch: Branch; disabled: boolean; save: Save}) {
+  const guidanceId = useId();
+  const current = branch.public_address ?? "";
+  const [draft, setDraft] = useState(current);
+  const address = draft.trim();
+  const path = "/branches/" + encodeURIComponent(branch.id);
+  const canSave = Boolean(address && address !== current);
+  return <form className="sq-form" aria-label={"Public branch address for " + branch.name} onSubmit={event => {
+    event.preventDefault();
+    if (disabled || !canSave) return;
+    void save(path, "PATCH", {expected_version: branch.version, public_address: address}, "Public branch address saved.");
+  }}>
+    <fieldset className="sq-form" disabled={disabled}>
+      <label>Public branch address
+        <input type="text" maxLength={240} value={draft} aria-describedby={guidanceId}
+          onChange={event => setDraft(event.target.value)}/>
+      </label>
+      <p id={guidanceId}>Anyone can see a listed address on the branch profile. Enter only the public business address, never a private address. WINTERFELL does not verify it automatically. To unlist it, choose Remove public address.</p>
+      <div className="sq-actions">
+        <button type="submit" className="sq-outline" disabled={!canSave}>Save public address</button>
+        {current && <button type="button" className="sq-outline"
+          onClick={() => void save(path, "PATCH", {expected_version: branch.version, public_address: null}, "Public branch address removed.")}>
+          Remove public address
+        </button>}
+      </div>
+    </fieldset>
+  </form>;
+}
+
 function InventoryItem({item, branch, disabled, save}: {
   item: Branch | Resource; branch?: Branch; disabled: boolean; save: Save;
 }) {
@@ -79,6 +108,10 @@ function InventoryItem({item, branch, disabled, save}: {
           : <label>Resource type<input name="kind" defaultValue={item.kind} required maxLength={60}/></label>}
       </InventoryForm>
     </details>
+    {isBranch && item.active && <details>
+      <summary>Public branch address {item.public_address ? "(listed)" : "(not listed)"}</summary>
+      <BranchAddressForm branch={item} disabled={disabled} save={save}/>
+    </details>}
     {isBranch&&item.active&&<details>
       <summary>Branch opening hours</summary>
       <BranchHoursForm key={item.id+":"+item.version} branch={item} disabled={disabled} save={save}/>

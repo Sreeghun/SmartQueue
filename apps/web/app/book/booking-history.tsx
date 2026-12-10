@@ -14,8 +14,9 @@ export function BookingHistory({bookings,asOf,failure,refreshing,renderBooking}:
   return <div className="sq-form">
     {refreshing&&<p role="status">Refreshing your appointments…</p>}
     {failure&&!refreshing?<p className="sq-error" role="alert">
-      {bookings.length?"Could not refresh appointments. Showing the last loaded results without actions.":"Could not load your appointments."}{" "}
-      Use Refresh to try again. {failure}
+      {bookings.length
+        ?<>{failure==="Appointment history could not be read."?failure:"Could not refresh appointments."} Refresh before making changes.</>
+        :<>Could not load your appointments. Use Refresh to try again.</>}
     </p>:!refreshing&&!bookings.length?<p>No appointments booked yet.</p>
       :!failure&&!refreshing&&!attention.items.length&&!upcoming.items.length?<p>No active or upcoming appointments.</p>:null}
     {[attention,upcoming].filter(section=>section.items.length>0).map(section=><section key={section.key}

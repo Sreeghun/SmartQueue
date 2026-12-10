@@ -48,7 +48,7 @@ test("320px malformed or failed reads keep last-known history read-only until ex
   await cancel.focus();
   await page.clock.fastForward(20_000);
   const failure=history.getByRole("alert");
-  await expect(failure).toContainText("Showing the last loaded results without actions.");
+  await expect(failure).toContainText("Refresh before making changes.");
   await expect(failure).toContainText("Appointment history could not be read.");
   await expect(refresh).toBeFocused();
   await expect(card.getByRole("heading",{name:booking.slot.service})).toBeVisible();

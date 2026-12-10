@@ -75,7 +75,7 @@ def install_waiting_room_routes(app: FastAPI) -> None:
     def view(db: Session, lane: LiveQueueSession, grant: WaitingRoomGrant | None) -> DisplayState:
         enabled = bool(grant and grant.revoked_at is None and grant.expires_at > datetime.now(UTC)
                        and lane.status in CURRENT)
-        return DisplayState(enabled=enabled, expires_at=grant.expires_at if enabled and grant else None,
+        return DisplayState(enabled=enabled, expires_at=grant.expires_at.astimezone(UTC) if enabled and grant else None,
                             stations=staff_labels(db, lane))
 
     @app.get("/api/v1/queue/sessions/{session_id}/display", responses=SERVICE_ERRORS)
@@ -109,7 +109,7 @@ def install_waiting_room_routes(app: FastAPI) -> None:
         else:
             row.key_digest, row.expires_at, row.revoked_at = key_digest(secret), expires, None
         audit(db, tenant_id, user_id, "waiting_room_enabled", lane.id, {})
-        out = DisplayStarted(enabled=True, expires_at=expires, stations=staff_labels(db, lane), display_key=secret)
+        out = DisplayStarted(enabled=True, expires_at=expires.astimezone(UTC), stations=staff_labels(db, lane), display_key=secret)
         no_store(response)
         db.commit()
         return out

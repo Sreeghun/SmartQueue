@@ -92,7 +92,7 @@ def install_kiosk_routes(app: FastAPI) -> None:
         if (member is None or member.status != "active" or member.role not in AUTHORITY
                 or eligible_end(db, lane, now) is None):
             return KioskState(enabled=False)
-        return KioskState(enabled=True, expires_at=grant.expires_at)
+        return KioskState(enabled=True, expires_at=grant.expires_at.astimezone(UTC))
 
     @app.get("/api/v1/queue/sessions/{session_id}/kiosk", responses=SERVICE_ERRORS)
     def kiosk_status(session_id: UUID, user_id: Principal, db: Database, tenant_id: TenantSelector,
@@ -123,7 +123,7 @@ def install_kiosk_routes(app: FastAPI) -> None:
         audit(db, tenant_id, user_id, "kiosk_enabled", session_id, {})
         db.commit()
         no_store(response)
-        return KioskStarted(enabled=True, expires_at=expires, kiosk_key=secret)
+        return KioskStarted(enabled=True, expires_at=expires.astimezone(UTC), kiosk_key=secret)
 
     @app.delete("/api/v1/queue/sessions/{session_id}/kiosk", responses=SERVICE_ERRORS)
     def stop_kiosk(session_id: UUID, user_id: Principal, db: Database, tenant_id: TenantSelector,

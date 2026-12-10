@@ -580,3 +580,5 @@ Account review and anonymous waiting-room large text regressions now cover phone
 Scoped large-text checks now cover branch directions/booking links and original-appointment context in the staff proposal dialog. No booking or consent rules changed.
 
 Waitlist review keyboard focus and staff preview validation are implemented with narrow-screen checks. Test data work does not count as production offer delivery.
+
+Narrow self-reschedule retry and private photo review receipt checks are in place. Physical-device and production scanner/storage checks remain open.

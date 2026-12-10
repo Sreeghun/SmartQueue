@@ -433,3 +433,9 @@ The final 11 production Chromium cases passed, including owner/counter layouts, 
 The kiosk and ticket status keep larger translated actions readable and reachable inside their own cards. Reception's service name no longer gets squeezed by the token badge when text is enlarged. The fixes are scoped to layout and do not change camera permissions, review, check-in, QR lifetime, idempotency or kiosk authorization.
 
 Production webpack/TypeScript and web lint passed. Final targeted Chromium: 17 passed, including three actual local API/PostgreSQL journeys. Kiosk issuance recovered a single ticket after an ambiguous response and stopped on revocation; the private ticket followed cancellation; a rendered appointment QR decoded through a synthetic camera stream and started only after explicit staff confirmation. No physical camera, kiosk hardware, production security/service or complete release sign-off was run.
+
+### Account review and token-only waiting-room legibility
+
+Account's inline dependent archive review keeps choice labels intact and separates actions on narrow screens. The public waiting room fits unusually long token and counter identifiers to their card without truncating digits, changing normal ticket size or exposing any underlying label. Offline, empty and revoked displays continue clearing private/stale content. No booking changes, permission changes, queue transitions or schema changes were introduced.
+
+Final evidence: production webpack/TypeScript compiled and 15 targeted Chromium cases passed, including two using the real local API and disposable PostgreSQL. In those, archiving the dependent left the confirmed booking and redacted staff projection unchanged, while the public waiting room displayed only numbered tokens and counters, followed a held/moved call and cleared after revocation. No physical device or live service was used.

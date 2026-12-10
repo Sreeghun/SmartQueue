@@ -318,3 +318,6 @@ Owners and managers can publish or remove a branch street address. A new locatio
 
 ### Optional map search for a published address
 The branch detail pages offer an explicit Google Maps search for the visible, business-published address. The shared formatter uses the fixed Maps search host and encodes only that address. WINTERFELL does not request device location, provide an origin, call a maps API, add tracking parameters, or open an external service before a customer acts. No action appears for unlisted, invalid or overlong addresses. This is not a verified map pin, in-app routing, booking integration or travel estimate. [Maps URL contract](https://developers.google.com/maps/documentation/urls/get-started).
+
+### Branch equipment read recovery
+The Locations tab offers a keyboard-accessible retry for a failed initial read of the selected branch's equipment. It preserves branch selection and issues a single scoped read without a write or full inventory refresh. Reconstructed after cloud restore and verified in Chromium, with separate live disposable PostgreSQL regression for branch hours and archival.

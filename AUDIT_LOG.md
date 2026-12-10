@@ -531,3 +531,6 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 
 ### Combined Phase 1 appointment acceptance
 - Tested runtime `620591945f1ca6e0942b7de9f60854a7a51fc5be` using the production Next.js build, Chromium, real FastAPI and disposable PostgreSQL. The repeatable opt-in journey passed in 46.7 seconds. A Los Angeles browser booked an India-local deadline for a dependent, cancelled it and released the slot. A second customer's waitlist offer booked only after confirmation; exact replay returned the same booking, and a separate tenant could see neither the receipt nor the appointment. Reception checked in using the QR's code without starting service, then Queue Command started at the due time and completed the same appointment. No runtime code changed in this checkpoint; physical integrated phone/camera, native app, hosted CI and production acceptance are not covered.
+
+### 2026-12-10: Rebuild branch equipment retry
+Reconstructed the cloud-only Locations retry from the verified laptop baseline. Restored lockfile-pinned web dependencies and a fresh loopback test stack. Production web build, scoped ESLint, 50 web units and three Chromium cases passed, including a real FastAPI/temporary PostgreSQL branch hours and equipment-archive case. No API or schema change, laptop update or deployment.

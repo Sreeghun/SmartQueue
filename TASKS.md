@@ -516,3 +516,6 @@ Business Workspace lets an owner or manager explicitly publish or remove an addr
 
 ### User-initiated map search
 Web and mobile branch details can open an external Google Maps search using only the published address. The handoff is absent without a valid published address, sends no origin or customer identifiers, and never opens automatically. Six web checks and one Expo web check passed, intercepting the map launch locally with no external request; 50 web and 77 mobile unit tests and the web build and Expo web export passed. No server API, billing, in-app routing or physical-device verification.
+
+## Phase 1: Reconstructed Locations retry
+After restoring the laptop checkpoint, branch equipment retry was rebuilt. Temporary failure preserves the selected branch and prompts a scoped retry. The actual PostgreSQL-backed branch-hours and guarded archival workflow still passes. The rebuild passed three Chromium cases, 50 unit tests, a production build and scoped lint.

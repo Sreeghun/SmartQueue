@@ -280,3 +280,8 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Staff can reopen a disruption and see the customer decision for proposals sent from it, even after resolution. The list remains read-only and excludes customer identity or unrelated proposals.
 - Counter Workspace shows the current projected end of service and lets staff update the minutes remaining. The server keeps future published or reserved appointments safe for the same professional or shared equipment; it does not move bookings.
 - Mobile Explore offers optional professional summaries from fresh, published appointments for the selected business and day, including services, specialties, locations and next available time. “Show times” narrows the list and clears any old selection without booking. It does not imply credential verification or use private inventory.
+
+### Customer discovery and staff waitlist history additions
+
+- Premium customer discovery: booking web and mobile Home/Explore have a consistent new visual hierarchy and a single reduced-motion-aware reveal. Booking rules and access controls are unchanged. Native-device appearance remains unverified.
+- Staff waitlist: closed offers and direct replacement status are now readable after reload, scoped to the selected business. Includes no recipient details and performs no booking writes.

@@ -478,3 +478,8 @@ Verified 11 combined PostgreSQL cases (including shared equipment, consent and i
 
 ### Opt-in local acceptance coverage
 The repeatable runner passed 22 dedicated security/verification tests and one real waitlist-worker lifecycle test on separate disposable PostgreSQL instances. These cases are normally skipped without explicit local setup. The runner also verified rejection of a non-loopback test target without connecting. Production identity, external notifications and physical-device checks remain separate.
+
+### Premium customer discovery and staff waitlist history
+Web booking and the app's Home/Explore now share the black-violet editorial treatment and short, non-looping, reduced-motion-aware entrances. The web phone-width price field wraps without horizontal scrolling. Staff can review closed appointment offers and direct replacement status after reload; the selected business is the security boundary and the list exposes no recipient details.
+Verified 48 web and 69 mobile unit checks, four web Chromium checks, and 15 combined PostgreSQL tests for staff history and adjacent offer/waitlist flows. Migration 0069 upgraded, downgraded and reapplied without schema drift on disposable PostgreSQL. Physical devices and production remain unverified.
+Final discovery verification also passed both phone-width Expo web/API/PostgreSQL journeys, mobile lint/types, Android/iOS/web exports, and the mobile tab-label viewport check.

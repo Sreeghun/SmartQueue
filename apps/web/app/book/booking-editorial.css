@@ -77,7 +77,9 @@
 }
 .wf-editorial-search-grid{display:grid;gap:.85rem;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 .wf-editorial-search-grid>*{min-width:0;margin:0}
-.wf-editorial-booking #discover .wf-editorial-search-grid .sq-search{padding:.7rem .85rem;border-radius:10px}
+.wf-editorial-booking #discover .wf-editorial-search-grid .sq-search{padding:.7rem .85rem;border-radius:10px;min-width:0;max-width:100%}
+.wf-editorial-search-grid label.sq-search{flex-wrap:wrap}
+.wf-editorial-search-grid label.sq-search input{flex-basis:5rem}
 .wf-editorial-search-label{font-size:.84rem;font-weight:650;color:var(--sq-text)}
 .wf-editorial-booking .wf-editorial-search-grid .wf-service-actions .sq-outline{padding:.4rem .8rem;min-height:40px}
 .wf-editorial-booking .wf-editorial-search-grid small{color:var(--sq-muted);line-height:1.4}

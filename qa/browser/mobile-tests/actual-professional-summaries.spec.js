@@ -32,8 +32,17 @@ test('public professional summaries narrow real mobile availability without sele
       const result=await api.get(base+url.pathname.slice('/api/v1'.length)+url.search,{maxRedirects:0,maxRetries:1});
       await route.fulfill({status:result.status(),contentType:'application/json',body:await result.body()});
     });
+    await page.setViewportSize({width:390,height:844});
     await page.goto('/');
-    await page.getByRole('tab',{name:'Explore'}).click();
+    const discover=page.getByRole('button',{name:'Explore appointments',exact:true});
+    await expect(discover).toBeVisible();
+    await expect(page.getByText(/Connection: Failed/)).toHaveCount(0);
+    const tabLabel=await page.getByRole('tab',{name:'My Token'}).getByText('My Token',{exact:true}).boundingBox();
+    expect(tabLabel).not.toBeNull();
+    expect(tabLabel.y+tabLabel.height).toBeLessThanOrEqual(844);
+    await page.screenshot({path:info.outputPath('winterfell-mobile-home.png'),animations:'disabled'});
+    await discover.click();
+    await expect(page.getByLabel('Search',{exact:true})).toBeVisible();
     await page.getByLabel('Search',{exact:true}).fill('Cedar Discovery Studio');
     await page.getByRole('button',{name:'Explore availability',exact:true}).click();
     await page.getByRole('button',{name:'View professional summaries'}).click();

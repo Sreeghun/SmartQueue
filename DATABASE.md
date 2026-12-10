@@ -167,3 +167,5 @@ Migration `0062_business_opening_hours` adds non-null `business_profiles.opening
 Migration `0063_branch_opening_hours` adds non-null `business_branches.opening_hours` JSONB with an empty-array default and an array check. Existing branches start with no listed hours. The branch inventory mutation validates entries, uses the existing version and changes audit, and writes no scheduling records.
 
 Migration `0064_walk_in_call_repeat` adds `schedule_bookings.call_repeated` (false by default). A constraint prohibits a true value without a linked live-queue ticket. The field belongs to the dispatch booking, so later separate calls are not tied to a prior repeat.
+
+Migration `0069_appointment_offer_history` adds a tenant/time index for the paginated staff offer history; it adds no personal data.

@@ -320,3 +320,7 @@ The isolated MFA test configuration can enable `SMARTQUEUE_TEST_REQUIRE_COUNTER_
 Authorized staff can read `GET /api/v1/schedule/disruptions/{incident_id}/proposals` with limit 1–50 and offset 0–10000. Only proposals originally recorded from that incident are listed, including after resolution. Returns the original token reference, old and proposed intervals' start times, expiry and effective customer-decision state, with no customer identity or booking ID. No write or notification occurs.
 
 Assigned counter reads may include `active.expected_end` for service in progress. Setting the estimate uses the existing reception booking PATCH with `action: "extend"`, current `expected_version` and integer `remaining_min`. The estimate may not overlap a protected later appointment for the same professional or assigned equipment. No original start, token, appointment or queue order changes.
+
+### Closed waitlist offer history
+
+`GET /api/v1/appointment-waitlist/staff/offers/history?limit=20&offset=0` gives authorized staff a read-only, paginated history for their selected business. Results show status (accepted, declined, expired or revoked) and direct replacement status, when present. No recipient, booking, waitlist-entry or slot IDs are returned. Limit is at most 50 and offset at most 1000.

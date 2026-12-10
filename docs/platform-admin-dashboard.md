@@ -46,3 +46,35 @@ decision. Exact duplicate attempt records count once; conflicting records are
 rejected. A measured zero-second decision is not treated as unavailable.
 Ten focused tests passed. This calculation is not yet wired into a data source
 or displayed on the dashboard.
+
+### Read-only, database-backed local overview
+
+`/platform-admin` now loads the actual aggregate read at
+`GET /api/v1/platform/admin/overview` through the authenticated same-origin
+transport. It has no public navigation link or mutation controls. The API requires
+both explicit opt-in and an exact configured account UUID on loopback PostgreSQL
+named `smartqueue_test` in test/development; it is disabled in production.
+The configured account is separate from business membership and reviewer rights.
+A single database snapshot supplies the all-time registered count, mutually
+exclusive verification buckets and a 90-day UTC registration trend. No
+business identifiers or customer records are included. Verification decisions
+are test-only, and subscriptions explicitly remain unavailable.
+
+Thirty focused backend checks passed against local PostgreSQL; six Chromium
+checks passed after the optimized build, including one that relayed to a fresh
+disposable API and PostgreSQL and verified that two registered businesses yielded
+one pending and one not submitted. It also verified that a signed-in business
+owner received no figures. The first end-to-end run reused a browser sign-in
+context that revoked the old test session when signing in a second account.
+Separate sign-in contexts corrected the fixture; no session or policy changes
+were needed. The other five Chromium scenarios cover 320/390 at enlarged text
+and desktop, anonymous/expired identity, denied/unsupported/malformed states,
+verified zero and session replacement. No migrations or real grants occurred.
+
+The end-to-end test is opt-in (`SMARTQUEUE_ACTUAL_PLATFORM_ADMIN=1`) and must
+run against a fresh, isolated PostgreSQL database. The harness seeds a synthetic
+`platform-overview-qa@example.com` account using the local server's identity
+digest and configures that UUID as the only grant; the test creates its two
+synthetic tenant fixtures via the ordinary authenticated API. Production
+provider billing, provisioning actual admin grants, privileged access actions,
+real review evidence, and live verification-workload reporting are still open.

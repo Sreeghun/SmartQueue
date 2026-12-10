@@ -545,3 +545,11 @@ The approved Business entry sells a ₹999/month business plan with a three-day 
 Platform operator dashboard is an explicit owner requirement: registration and verification totals, protected verification work queues, audited grant/suspend/restore, billing and delivery status, and scoped support. Existing review tools are local-only; no live platform admin access has been granted. See [Platform Admin dashboard](platform-admin-dashboard.md).
 
 Verified in the cloud: the Business website entry and six-step no-write setup preview, including QR/UPI/bank guidance; 35 local policy tests for price/grace/access/reminder timing and 21 tests for separate platform-admin capabilities and target-bound step-up. Existing test reviewer paths are unchanged. Policy tests are not evidence of live enforcement, payment reconciliation, user onboarding, grant persistence, or reminder delivery.
+
+Local Platform Admin overview now reads PostgreSQL registration and test
+verification aggregates behind an explicit account grant, with no access for an
+ordinary business owner. The 90-day trend and verification counts were verified
+in Chromium and disposable PostgreSQL. Subscription and revenue figures remain
+unavailable rather than zero. Production access, actions, and live billing
+remain open. Mobile waitlist cancellation now requires review and explicit
+confirmation (including real disposable API/PostgreSQL acceptance in Expo web).

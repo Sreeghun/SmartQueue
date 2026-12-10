@@ -2,15 +2,21 @@ import {useIsFocused,useTheme} from "@react-navigation/native";
 import {useEffect,useRef,useState} from "react";
 import {Platform,Pressable,StyleSheet,Text,View} from "react-native";
 import {request} from "../../packages/schedule-client/index";
+import {pushPreferenceMode,readPushState} from "./lib/push-preference";
+import type {PushState} from "./lib/push-preference";
 
 const route="/account/mobile-push";
 const projectId=process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
-type PushState={available:boolean;enabled:boolean};
+
 
 export function PushPreference({base,token}:{base:string;token:string}){
   const focused=useIsFocused();
   const {colors}=useTheme();
+  const mode=pushPreferenceMode(Platform.OS,projectId);
   const [status,setStatus]=useState<PushState|null>(null);
+  const [checking,setChecking]=useState(false);
+  const [loadFailed,setLoadFailed]=useState(false);
+  const [refresh,setRefresh]=useState(0);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const action=useRef<AbortController|null>(null);
@@ -18,24 +24,36 @@ export function PushPreference({base,token}:{base:string;token:string}){
     action.current?.abort();
   },[]);
   useEffect(()=>{
-    if(Platform.OS==="web"||!projectId||!focused||busy)return;
+    if(mode!=="native"||!focused)return;
     const controller=new AbortController();
-    request<PushState>(base,route,{token,signal:controller.signal}).then(
-      value=>{if(!controller.signal.aborted)setStatus(value);},
-      ()=>{if(!controller.signal.aborted){setStatus(null);setMessage("Could not check push settings.");}},
-    );
+    setStatus(null);setChecking(true);setLoadFailed(false);
+    void request<unknown>(base,route,{token,signal:controller.signal}).then(value=>{
+      if(!controller.signal.aborted)setStatus(readPushState(value));
+    }).catch(()=>{
+      if(!controller.signal.aborted)setLoadFailed(true);
+    }).finally(()=>{
+      if(!controller.signal.aborted)setChecking(false);
+    });
     return ()=>controller.abort();
-  },[base,token,focused,busy]);
-  if(Platform.OS==="web"||!projectId)return null;
+  },[base,token,focused,mode,refresh]);
+
+  if(!focused)return null;
+  if(mode!=="native")return <View style={[styles.card,{borderColor:colors.border,backgroundColor:colors.card}]}>
+    <Text accessibilityRole="header" style={[styles.heading,{color:colors.text}]}>Push notifications</Text>
+    <Text style={{color:colors.text}}>{mode==="browser"
+      ?"Device push is not available in this browser. Appointment updates are still available here."
+      :"Device push is not configured for this app build. Appointment updates are still available here."}</Text>
+  </View>;
 
   async function change(){
-    if(!focused||!status||action.current)return;
+    if(!focused||!status||checking||action.current)return;
     const controller=new AbortController();
     action.current=controller;
     setBusy(true);setMessage("");
     try{
       if(status.enabled){
-        setStatus(await request<PushState>(base,route,{method:"DELETE",token,signal:controller.signal}));
+        const value=await request<unknown>(base,route,{method:"DELETE",token,signal:controller.signal});
+        if(!controller.signal.aborted)setStatus(readPushState(value,false));
         return;
       }
       if(!status.available)return;
@@ -56,11 +74,16 @@ export function PushPreference({base,token}:{base:string;token:string}){
       if(!granted){setMessage("Allow notifications in your phone settings, then try again.");return;}
       const {data}=await notifications.getExpoPushTokenAsync({projectId});
       if(controller.signal.aborted)return;
-      setStatus(await request<PushState>(base,route,{
+      const value=await request<unknown>(base,route,{
         method:"PUT",token,body:{address:data},signal:controller.signal,
-      }));
+      });
+      if(!controller.signal.aborted)setStatus(readPushState(value,true));
     }catch{
-      if(!controller.signal.aborted)setMessage("That change wasn’t confirmed. Check your connection and try again.");
+      if(!controller.signal.aborted){
+        // A lost response may have applied the change. Do not expose an action based on the old preference.
+        setStatus(null);setLoadFailed(true);
+        setMessage("That change wasn’t confirmed. Check push settings before changing them again.");
+      }
     }finally{
       if(action.current===controller)action.current=null;
       if(!controller.signal.aborted)setBusy(false);
@@ -72,6 +95,12 @@ export function PushPreference({base,token}:{base:string;token:string}){
     <Text style={{color:colors.text}}>Get a private alert for appointment changes and waitlist offers. It won’t show appointment details.</Text>
     <Text style={{color:colors.text}}>This applies to this sign-in on this device.</Text>
     {status&&!status.available&&<Text style={{color:colors.text}}>Push notifications aren’t available on this server yet.</Text>}
+    {checking&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking push settings.</Text>}
+    {loadFailed&&<><Text accessibilityRole="alert" style={{color:colors.text}}>Could not confirm push settings.</Text>
+      <Pressable accessibilityRole="button" disabled={busy||checking} style={[styles.button,{borderColor:colors.border}]}
+        onPress={()=>{if(!busy&&!checking){setMessage("");setRefresh(n=>n+1);}}}>
+        <Text style={{color:colors.text,fontWeight:"600"}}>Check push settings again</Text>
+      </Pressable></>}
     {status?.available&&<Pressable accessibilityRole="button" accessibilityState={{disabled:busy}} disabled={busy}
       style={[styles.button,{borderColor:colors.border}]} onPress={()=>void change()}>
       <Text style={{color:colors.text,fontWeight:"600"}}>{busy?"Saving…":status.enabled?"Turn off push notifications":"Enable push notifications"}</Text>

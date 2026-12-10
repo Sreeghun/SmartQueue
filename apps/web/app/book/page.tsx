@@ -7,6 +7,7 @@ import type { Booking, GroupBookingReceipt, Slot } from "../../lib/schedule-api"
 import { useSession } from "../session-provider";
 import { SignIn } from "./auth";
 import { Availability } from "./availability";
+import { catalogResponse, InvalidCatalog } from "./catalog-response";
 import { contextualAppointments, parseProfileBookingContext } from "./profile-booking-context";
 import type { ProfileBookingContext } from "./profile-booking-context";
 import { AppointmentCheckInCode } from "./check-in-code";
@@ -33,10 +34,13 @@ import { BookingEditorial, BookingPromise } from "./booking-editorial";
 import "./booking-editorial.css";
 
 const serviceParam=(filter:string)=>filter?"&service="+encodeURIComponent(filter):"";
+const loadingAvailability="Loading availability…";
 const categories=["All", "healthcare", "salon", "diagnostics", "bank", "spa", "other"];
 function BookingCard({booking,onCancel,onReschedule,session,asOf}:{booking:Booking;onCancel:(next:Booking)=>void;onReschedule:()=>void;session:Session;asOf:number}){const {expireSession}=useSession();const s=booking.slot, finish=finishLabel(booking), deadlineState=deadlineLabel(booking), qrMode=asOf>0?appointmentQrMode(booking,asOf):null;return <article className="sq-booking-card"><div className="sq-ticket-head"><span className="sq-kicker">{appointmentStatus(booking.status)}</span><span className="sq-ticket-code">{tokenLabel(booking.token_number)}</span></div><h3>{s.service}</h3>{booking.dependent&&<p>Booked for {booking.dependent.name}</p>}<p>{s.business} · {s.professional}</p>{s.branch_name&&<p>{s.branch_name}</p>}<div className="sq-timing"><div><small>Scheduled start</small><strong>{safeAppointmentTime(s.starts_at,s.timezone)??"Time unavailable"}</strong></div></div>{finish&&<p>{finish}</p>}{activeAppointment(booking.status)&&booking.ahead!=null&&<p>{booking.ahead} earlier active reservations with this professional</p>}{deadlineState&&booking.deadline&&<p className={booking.risk==="at_risk"||booking.risk==="tight"?"sq-error":"sq-positive"}>Finish by {safeAppointmentTime(booking.deadline,s.timezone)??"Time unavailable"} · {deadlineState}</p>}{["confirmed","checked_in"].includes(booking.status)&&<CancelAppointment key={session.session_id+":"+booking.version} booking={booking} sessionRef={session.session_id} snapshotAt={asOf} onCancelled={onCancel} onExpired={()=>expireSession(session.session_id)}/>}{booking.status==="confirmed"&&booking.source==="self"&&s.allocation==="appointment"&&Date.parse(s.starts_at)>asOf&&<button type="button" className="sq-outline" onClick={onReschedule}>Change appointment time</button>}{qrMode&&<AppointmentCheckInCode key={session.session_id+":"+booking.version+":"+qrMode} bookingId={booking.id} sessionRef={session.session_id} mode={qrMode} timezone={s.timezone}/>}{booking.status==="completed"&&<RateVisit key={`${session.session_id}:${booking.id}`} booking={booking.id} session={session}/>}</article>}
 export default function Book(){
   const [business,setBusiness]=useState<string|null>(null);const [businessInfo,setBusinessInfo]=useState<Slot|null>(null);const [browseDay,setBrowseDay]=useState("");const [browseDays,setBrowseDays]=useState<string[]>([]);const [detailSlots,setDetailSlots]=useState<Slot[]>([]);const [detailError,setDetailError]=useState("");const [theme,setTheme]=useState("dark");const [catalog,setCatalog]=useState<{filter:string;slots:Slot[];error:string}|null>(null);const [serviceDraft,setServiceDraft]=useState("");const [serviceFilter,setServiceFilter]=useState("");const [detailFilter,setDetailFilter]=useState("");const catalogSequence=useRef(0);const [bookingSnapshot,setBookingSnapshot]=useState<{sessionRef:string;rows:Booking[];asOf:number}|null>(null);const [query,setQuery]=useState("");const [category,setCategory]=useState("All");const {session,setSession,expireSession,signOut,checking,unavailable,logoutPending}=useSession();const [selected,setSelected]=useState<Slot|null>(null);const [deadline,setDeadline]=useState("");const [acceptedRiskReview,setAcceptedRiskReview]=useState<string|null>(null);const [busy,setBusy]=useState(false);const [notice,setNotice]=useState("");const dialog=useRef<HTMLDialogElement>(null);const key=useRef<{payload:string;key:string}|null>(null);
+  const retryDetail=useRef<(() => void)|null>(null);
+  const detailLoading=detailError===loadingAvailability;
   const [localityDraft,setLocalityDraft]=useState("");
   const [localityFilter,setLocalityFilter]=useState("");
   const [budgetDraft,setBudgetDraft]=useState("");
@@ -78,12 +82,12 @@ export default function Book(){
   const refreshCatalog=useCallback(async(signal?:AbortSignal)=>{
     const revision=++catalogSequence.current;
     try{
-      const slots=await request<Slot[]>(apiBase,catalogPath,{signal});
+      const slots=catalogResponse(await request<unknown>(apiBase,catalogPath,{signal}));
       if(!signal?.aborted&&revision===catalogSequence.current)setCatalog({filter:catalogPath,slots,error:""});
     }catch(e){
       if(!signal?.aborted&&revision===catalogSequence.current)setCatalog(old=>({filter:catalogPath,
-        slots:!activeFinishClock&&old?.filter===catalogPath?old.slots:[],
-        error:e instanceof ApiFailure&&e.code==="CATALOG_FINISH_LIMIT"
+        slots:!(e instanceof InvalidCatalog)&&!activeFinishClock&&old?.filter===catalogPath?old.slots:[],
+        error:e instanceof InvalidCatalog?"Appointments could not be read. Refresh to try again.":e instanceof ApiFailure&&e.code==="CATALOG_FINISH_LIMIT"
           ?"Too many appointments to estimate safely. Narrow by service or locality, or remove the finish-by filter."
           :e instanceof Error?e.message:"Unable to load appointments."}));
     }
@@ -104,10 +108,10 @@ export default function Book(){
       const context=parsed.context;
       setProfileNotice("Checking fresh profile availability…");
       deadlineTimer=setTimeout(()=>{if(!controller.signal.aborted){fallback();controller.abort();}},12_000);
-      void request<Slot[]>(apiBase,catalogDayPath(context.business,context.day),{signal:controller.signal}).then(rows=>{
+      void request<unknown>(apiBase,catalogDayPath(context.business,context.day),{signal:controller.signal}).then(payload=>{
         if(controller.signal.aborted)return;
         const receivedAt=Date.now();
-        const matching=contextualAppointments(rows,context,receivedAt);
+        const matching=contextualAppointments(catalogResponse(payload,{...context,contextual:true}),context,receivedAt);
         if(!matching.length||document.querySelector("dialog[open]")){fallback();return;}
         const first=matching[0];
         setProfileScope({...context,receivedAt,firstStart:Math.min(...matching.map(row=>Date.parse(row.starts_at)))});
@@ -169,16 +173,23 @@ export default function Book(){
     };
     const load=()=>{
       const revision=++sequence;
-      void request<Slot[]>(apiBase,catalogDayPath(business,browseDay)+serviceParam(detailFilter)+budgetParam(detailBudget),{signal:c.signal})
-        .then(rows=>{if(!c.signal.aborted&&revision===sequence)publish(rows);})
+      void request<unknown>(apiBase,catalogDayPath(business,browseDay)+serviceParam(detailFilter)+budgetParam(detailBudget),{signal:c.signal})
+        .then(payload=>{if(!c.signal.aborted&&revision===sequence)publish(catalogResponse(payload,{business,day:browseDay,contextual:!!scope}));})
         .catch(e=>{if(!c.signal.aborted&&revision===sequence){
           clearTimeout(expiry);
-          if(scope)setDetailSlots([]);
-          setDetailError(e instanceof Error?e.message:"Availability unavailable.");
+          setDetailSlots([]);setSelected(null);setDeadline("");setAcceptedRiskReview(null);
+          setDetailError(e instanceof InvalidCatalog?"Availability could not be read. Try checking this date again.":
+            e instanceof Error&&e.message?e.message:"Availability unavailable.");
         }});
     };
+    retryDetail.current=()=>{
+      clearTimeout(expiry);
+      setDetailSlots([]);setSelected(null);setDeadline("");setAcceptedRiskReview(null);
+      setDetailError(loadingAvailability);
+      load();
+    };
     load();const timer=setInterval(load,15000);
-    return()=>{clearInterval(timer);clearTimeout(expiry);c.abort();};
+    return()=>{retryDetail.current=null;clearInterval(timer);clearTimeout(expiry);c.abort();};
   },[business,browseDay,detailFilter,detailBudget,profileScope]);
   const groups=groupBusinesses(filtered);
   const [finishFilter,setFinishFilter]=useState<{business:string;day:string;clock:string}|null>(null);
@@ -253,8 +264,8 @@ export default function Book(){
       {visitDay&&<button type="button" className="sq-outline" onClick={()=>{setVisitDay("");setDiscoveryFinishClock("");}}>Clear visit date</button>}
     </div>
     </div></div>
-    <div className="sq-carousel" aria-label="Business categories">{categories.map(c=><button className="sq-pill" aria-pressed={category===c} key={c} onClick={()=>setCategory(c)}>{c}</button>)}</div>{visibleCatalog?.error&&<p className="sq-error" role="alert">{visibleCatalog.error}</p>}{!visibleCatalog?<p role="status">Loading available appointments…</p>:activeFinishClock&&visibleCatalog.error?null:filtered.length===0?<div className="sq-empty"><CalendarDays size={32}/><h3>No published appointments found</h3><p>Try another search or ask a business to publish available slots.</p></div>:<div className="sq-results">{groups.map(group=>{const s=group[0];return <article className="sq-result wf-business" key={s.tenant_id}><BusinessArt category={s.category}/><div className="sq-result-body"><span className="sq-kicker">{s.category}</span><h3>{s.business}</h3><p>{serviceFilter?`Next available service: ${s.service}`:"Discover services, specialists and available dates."}</p>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<p>{s.service} · Listed price {listedPrice(s.price_minor)}</p>}<div className="sq-result-time"><CalendarDays size={17}/><span>{activeFinishClock?"Matching published time":"Next published time"}<br/><strong>{formatTime(s.starts_at,s.timezone)}</strong></span></div><button className="sq-primary" onClick={()=>{contextRequest.current?.abort();setProfileScope(null);setProfileNotice("");setBusiness(s.tenant_id);setBusinessInfo(s);setDetailFilter(serviceFilter);setDetailBudget(budget);const day=localDate(s.starts_at,s.timezone);setBrowseDay(day);
-      setFinishFilter(activeFinishClock&&day===visitDay?{business:s.tenant_id,day,clock:activeFinishClock}:null);setBrowseDays(calendarDays(localDate(new Date().toISOString(),s.timezone),366));setDetailSlots([]);setDetailError("Loading availability…");choose(null);dialog.current?.showModal();}}>Explore availability <ArrowUpRight size={16}/></button><Link className="sq-outline" href={`/business/${s.tenant_id}`} aria-label={`View profile for ${s.business}`}>Business profile</Link></div></article>;})}</div>}</section>
+    <div className="sq-carousel" aria-label="Business categories">{categories.map(c=><button className="sq-pill" aria-pressed={category===c} key={c} onClick={()=>setCategory(c)}>{c}</button>)}</div>{visibleCatalog?.error&&<p className="sq-error" role="alert">{visibleCatalog.error}</p>}{!visibleCatalog?<p role="status">Loading available appointments…</p>:visibleCatalog.error&&(activeFinishClock||!slots.length)?null:filtered.length===0?<div className="sq-empty"><CalendarDays size={32}/><h3>No published appointments found</h3><p>Try another search or ask a business to publish available slots.</p></div>:<div className="sq-results">{groups.map(group=>{const s=group[0];return <article className="sq-result wf-business" key={s.tenant_id}><BusinessArt category={s.category}/><div className="sq-result-body"><span className="sq-kicker">{s.category}</span><h3>{s.business}</h3><p>{serviceFilter?`Next available service: ${s.service}`:"Discover services, specialists and available dates."}</p>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<p>{s.service} · Listed price {listedPrice(s.price_minor)}</p>}<div className="sq-result-time"><CalendarDays size={17}/><span>{activeFinishClock?"Matching published time":"Next published time"}<br/><strong>{formatTime(s.starts_at,s.timezone)}</strong></span></div><button className="sq-primary" onClick={()=>{contextRequest.current?.abort();setProfileScope(null);setProfileNotice("");setBusiness(s.tenant_id);setBusinessInfo(s);setDetailFilter(serviceFilter);setDetailBudget(budget);const day=localDate(s.starts_at,s.timezone);setBrowseDay(day);
+      setFinishFilter(activeFinishClock&&day===visitDay?{business:s.tenant_id,day,clock:activeFinishClock}:null);setBrowseDays(calendarDays(localDate(new Date().toISOString(),s.timezone),366));setDetailSlots([]);setDetailError(loadingAvailability);choose(null);dialog.current?.showModal();}}>Explore availability <ArrowUpRight size={16}/></button><Link className="sq-outline" href={`/business/${s.tenant_id}`} aria-label={`View profile for ${s.business}`}>Business profile</Link></div></article>;})}</div>}</section>
     <section id="my-bookings" className="sq-section"><div className="sq-section-head"><div><p className="sq-kicker">Your day</p><h2>My bookings</h2></div>{session&&<button className="sq-outline" onClick={()=>void refresh()}>Refresh</button>}</div>{checking?<p role="status">Checking your secure session…</p>:unavailable?<p role="status">Session service unavailable. Use the session retry above.</p>:logoutPending?<p>Complete sign out before signing in again.</p>:!session?<div className="sq-auth"><SignIn onSession={setSession}/></div>:<BookingHistory key={session.session_id} bookings={bookings}
       asOf={bookingSnapshot?.sessionRef===session.session_id?bookingSnapshot.asOf:0}
       failure={bookingFailure?.sessionRef===session.session_id?bookingFailure.message:null}
@@ -269,9 +280,11 @@ export default function Book(){
         revision={bookingSnapshot?.asOf??0} onExpired={onWaitlistSessionExpired} onChanged={()=>void refresh()}/>}
     </section>{session&&!checking&&!unavailable&&!logoutPending&&<><RescheduleProposals key={"reschedule-proposals:"+session.session_id} session={session} bookings={bookings} onExpired={onWaitlistSessionExpired} onAccepted={(next,previousId)=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==previousId&&row.id!==next.id):[])]}));void refresh();}}/><AppointmentWaitlist key={waitlistRevision} session={session} onExpired={onWaitlistSessionExpired}/></>}{notice&&<p role="status" className="sq-notice">{notice}</p>}</main><footer className="sq-footer">WINTERFELL · Estimates are not guaranteed. {session?.can_use_queue&&<Link href="/queue">Staff queue</Link>}</footer>
     {change&&session?.session_id===change.sessionRef&&<RescheduleDialog key={change.booking.id} booking={change.booking} session={session} onClose={()=>setChange(null)} onExpired={onWaitlistSessionExpired} onChanged={next=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==change.booking.id&&row.id!==next.id):[])]}));setChange(null);setNotice("Appointment changed. Your new reference is "+tokenLabel(next.token_number)+".");void refresh();}}/>}
-    <dialog ref={dialog} className="sq-sheet wf-booking-sheet wf-premium-sheet" aria-label="Book your visit" onCancel={e=>{if(busy)e.preventDefault();}} onClose={()=>{setSelected(null);setBusiness(null);setFinishFilter(null);setDetailSlots([]);setAttendee(null);setGroupMode(false);if(profileScope&&detailError)setProfileNotice("The profile availability is no longer available. Explore other appointments below.");setProfileScope(null);}}><div className="sq-sheet-handle"/><button className="sq-close" aria-label="Close booking" disabled={busy} onClick={()=>dialog.current?.close()}>×</button>{business&&<><div className="wf-booking-cover"><BusinessArt category={businessInfo?.category??"other"}/><div><p className="sq-kicker">Your visit / availability</p><h2>{businessInfo?.business??"Select a time"}</h2><p>Choose the day, service and professional that suit you. · {businessInfo?.timezone}</p></div></div><BusinessDetails key={`${business}:${session?.session_id??"guest"}`} business={business} session={session}/><div className="wf-booking-columns"><div className="wf-booking-choices">{profileScope&&<p role="status">Profile filters are active. Choose a time yourself; this link does not reserve an appointment. To explore all businesses, close this sheet.</p>}<VisitCalendar day={browseDay} days={browseDays} disabled={busy} onChange={d=>{if(d===browseDay)return;setBrowseDay(d);setFinishFilter(null);setDetailSlots([]);setDetailError("Loading availability…");choose(null);}}/>{detailError&&<p role="alert" className="sq-error">{detailError}</p>}{detailFilter&&<div className="wf-service-actions"><p>Showing services matching &quot;{detailFilter}&quot;</p><button type="button" className="sq-outline" disabled={busy} onClick={()=>{setDetailFilter("");setDetailSlots([]);setDetailError("Loading availability.");choose(null);}}>Show all services here</button></div>}{detailBudget!==null&&<div className="wf-service-actions">
+    <dialog ref={dialog} className="sq-sheet wf-booking-sheet wf-premium-sheet" aria-label="Book your visit" onCancel={e=>{if(busy)e.preventDefault();}} onClose={()=>{setSelected(null);setBusiness(null);setFinishFilter(null);setDetailSlots([]);setAttendee(null);setGroupMode(false);if(profileScope&&detailError)setProfileNotice("The profile availability is no longer available. Explore other appointments below.");setProfileScope(null);}}><div className="sq-sheet-handle"/><button className="sq-close" aria-label="Close booking" disabled={busy} onClick={()=>dialog.current?.close()}>×</button>{business&&<><div className="wf-booking-cover"><BusinessArt category={businessInfo?.category??"other"}/><div><p className="sq-kicker">Your visit / availability</p><h2>{businessInfo?.business??"Select a time"}</h2><p>Choose the day, service and professional that suit you. · {businessInfo?.timezone}</p></div></div><BusinessDetails key={`${business}:${session?.session_id??"guest"}`} business={business} session={session}/><div className="wf-booking-columns"><div className="wf-booking-choices">{profileScope&&<p role="status">Profile filters are active. Choose a time yourself; this link does not reserve an appointment. To explore all businesses, close this sheet.</p>}<VisitCalendar day={browseDay} days={browseDays} disabled={busy} onChange={d=>{if(d===browseDay)return;setBrowseDay(d);setFinishFilter(null);setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}/>{detailLoading?<p role="status">{loadingAvailability}</p>:detailError&&<p role="alert" className="sq-error">{detailError}</p>}
+      <button type="button" className="sq-outline" style={{minHeight:44}} aria-disabled={busy||detailLoading}
+        onClick={()=>{if(!busy&&!detailLoading)retryDetail.current?.();}}>Check this date again</button>{detailFilter&&<div className="wf-service-actions"><p>Showing services matching &quot;{detailFilter}&quot;</p><button type="button" className="sq-outline" disabled={busy} onClick={()=>{setDetailFilter("");setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}>Show all services here</button></div>}{detailBudget!==null&&<div className="wf-service-actions">
       <p>Maximum listed price: {listedPrice(detailBudget)}</p>
-      <button type="button" className="sq-outline" disabled={busy} onClick={()=>{setDetailBudget(null);setDetailSlots([]);setDetailError("Loading availability.");choose(null);}}>Clear budget here</button>
+      <button type="button" className="sq-outline" disabled={busy} onClick={()=>{setDetailBudget(null);setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}>Clear budget here</button>
     </div>}<div className="sq-form">
       <label>Show times estimated to finish by
         <input type="time" value={finishClock} disabled={busy} aria-describedby="finish-filter-help"
@@ -281,7 +294,7 @@ export default function Book(){
       {finishClock&&<button className="sq-outline" type="button" disabled={busy} onClick={()=>{setFinishFilter(null);choose(null);}}>Clear finish-by filter</button>}
       {finishClock&&finishCutoff===null&&<p role="alert">Choose a valid, unambiguous local time.</p>}
       {finishClock&&finishCutoff!==null&&!detailError&&!matchingSlots.length&&<p role="status">No loaded times meet this finish estimate.</p>}
-    </div><Availability key={`${business}:${browseDay}:${detailFilter}:${detailBudget}:${profileScope?JSON.stringify(profileScope):""}`} profileContext={Boolean(profileScope)} slots={detailSlots} finishCutoff={finishClock?finishCutoff:undefined} selected={current} onSelect={choose} disabled={busy}/>{selected&&!current&&<p role="alert" className="sq-error">This time is no longer available. Select another.</p>}{current&&<a className="sq-outline wf-review-jump" href="#visit-review">Review selected appointment <ArrowUpRight size={16}/></a>}</div><aside id="visit-review" className="wf-booking-review" aria-label="Appointment summary">
+    </div>{!detailError&&<Availability key={`${business}:${browseDay}:${detailFilter}:${detailBudget}:${profileScope?JSON.stringify(profileScope):""}`} profileContext={Boolean(profileScope)} slots={detailSlots} finishCutoff={finishClock?finishCutoff:undefined} selected={current} onSelect={choose} disabled={busy}/>}{selected&&!current&&<p role="alert" className="sq-error">This time is no longer available. Select another.</p>}{current&&<a className="sq-outline wf-review-jump" href="#visit-review">Review selected appointment <ArrowUpRight size={16}/></a>}</div><aside id="visit-review" className="wf-booking-review" aria-label="Appointment summary">
       {session&&<button type="button" className="sq-outline" aria-pressed={groupMode} disabled={busy} onClick={()=>setGroupMode(mode=>!mode)}>Book multiple appointments</button>}
       {groupMode&&session?<div className="sq-form">
         {current&&<BookingAttendee key={session.session_id} session={session} selected={dependentId} disabled={busy}

@@ -537,3 +537,6 @@ Reconstructed the cloud-only Locations retry from the verified laptop baseline. 
 
 ### 2026-12-10: Rebuild Account saved-business recovery
 Reconstructed the cloud-only Saved businesses fix. Initial browser fixtures incorrectly expected the prior navigation audit and supplied a bare array for a waitlist request needing an items envelope. Corrected the fixtures to use the restored Account entry and canonical contracts; rerun passed all seven Chromium fixtures. The existing booking route behavior on malformed waitlist offer data is tracked separately. Scoped ESLint, production build, 50 units, isolated PostgreSQL privacy test and migration drift check passed. No live provider, laptop update or deployment.
+
+### 2026-12-10: Rebuild waitlist and offers read recovery
+Reconstructed validation for successful-but-malformed waitlist responses. Malformed and valid list fixtures verified absence of writes and stale confirmation. Canonical production web build, scoped ESLint, 50 units and five Chromium checks passed, plus the 320 px rerun. Existing local PostgreSQL scenarios verified account-private waitlist joining and existing staff offer withdrawal without changing bookings. No API, schema, laptop or deployment changes.

@@ -324,3 +324,6 @@ The Locations tab offers a keyboard-accessible retry for a failed initial read o
 
 ### Saved-business recovery after cloud restore
 Account validates the private saved-business list before rendering controls. An ambiguous removal must be followed by a read-only refresh before another write. No API, storage, or authorization change. Reverified on the restored web app and separately checked private favorites in disposable PostgreSQL.
+
+### Booking waitlist response recovery after cloud restore
+Invalid waitlist option, entry or offer payloads no longer reach state used by booking screens. Read retries recover in place, a real empty list remains distinguishable, and a stale offer confirmation is closed. Confirmed and uncertain mutation receipts keep their existing handling. No endpoint, booking action, storage or authorization changed.

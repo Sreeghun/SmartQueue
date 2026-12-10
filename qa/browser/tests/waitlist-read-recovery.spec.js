@@ -1,6 +1,8 @@
 import {expect,test} from '@playwright/test';
 
-test('malformed waitlist reads stay unavailable, recover in place, and never book or accept',async({page})=>{
+test.use({viewport:{width:320,height:760},reducedMotion:'reduce'});
+
+test('malformed waitlist reads stay unavailable, recover in place, and never book or accept',async({page},info)=>{
   const now=Date.now();
   await page.clock.install({time:new Date(now)});
   const session={session_id:'waitlist-recovery-fixture',user_id:'customer',
@@ -39,6 +41,8 @@ test('malformed waitlist reads stay unavailable, recover in place, and never boo
   await offerPanel.getByText('Appointment offers',{exact:true}).click();
   await expect(offerPanel.getByRole('alert')).toContainText('Could not check appointment offers.');
   await expect(offerPanel.getByText('No appointment offers yet.')).toHaveCount(0);
+  expect(await offerPanel.evaluate(element=>element.scrollWidth<=element.clientWidth+1)).toBe(true);
+  await offerPanel.screenshot({path:info.outputPath('waitlist-offers-recovery-320.png'),animations:'disabled'});
   await expect.poll(()=>offers).toBe(2);
   await offerPanel.getByRole('button',{name:'Refresh offers'}).click();
   await offerPanel.getByRole('button',{name:'Review offer',exact:true}).click();

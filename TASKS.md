@@ -522,3 +522,6 @@ After restoring the laptop checkpoint, branch equipment retry was rebuilt. Tempo
 
 ## Phase 1: Reconstructed Account saved-business recovery
 Restored malformed-response handling, aborted late account requests, and safe removal recovery without repeating a write. Seven built-web Chromium fixtures (including phone-width keyboard and navigation cases), 50 web units, scoped lint, the production build and an independent PostgreSQL favorites privacy regression passed.
+
+## Phase 1: Reconstructed booking waitlist response recovery
+The booking page stays usable when waitlist data is unavailable or malformed. Read retry does not book an appointment or accept an offer. Five integrated Chromium checks passed, including two actual API/disposable PostgreSQL flows and adjacent booking-history/expiry coverage. The focused case was rerun at 320 px with reduced motion. Production web build, scoped lint and 50 web unit tests passed.

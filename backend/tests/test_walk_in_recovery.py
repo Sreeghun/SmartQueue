@@ -1,6 +1,6 @@
 """A realistic service shift against the API and disposable PostgreSQL."""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -193,7 +193,9 @@ def test_shift_competing_counters_customer_booking_and_missed_call(schedule_clie
     assert c.get("/api/v1/schedule/bookings", headers=customer).json()[0]["status"] == "confirmed"
 
 
-def test_close_missed_call_and_rejoin_are_mutually_exclusive(schedule_client: TestClient) -> None:
+def test_close_missed_call_and_rejoin_are_mutually_exclusive(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     c = schedule_client
     owner, ids = setup(c)
     outsider, _ = setup(c)
@@ -216,6 +218,26 @@ def test_close_missed_call_and_rejoin_are_mutually_exclusive(schedule_client: Te
             LiveQueueToken.id == UUID(target["id"]), LiveQueueToken.tenant_id == UUID(owner["X-Tenant-ID"]),
         ).values(status="skipped", version=2))
     assert c.patch(close, headers=owner, json={"expected_version": 1}).status_code == 409
+
+    # Kolkata rolls over at 18:30 UTC. The old lane is still open, and UTC
+    # hasn't changed date, but the missed token must no longer be rejoinable.
+    business_day = date.fromisoformat(lane.json()["business_date"])
+    rollover = datetime.combine(business_day, time(18, 30), UTC)
+
+    class LocalMidnightClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return rollover.astimezone(tz)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(live_queue_api, "datetime", LocalMidnightClock)
+        late = c.patch(f"{prefix}/rejoin", headers=owner, json={"expected_version": 2})
+        assert (late.status_code, late.json()["code"]) == (409, "QUEUE_NOT_REJOINABLE")
+        missed, = c.get(f"{path}/skipped-tokens", headers=owner).json()
+        assert (missed["id"], missed["token_number"], missed["version"], missed["rejoin_block"]) == (
+            target["id"], target["token_number"], 2, "inactive_queue",
+        )
+        assert [row["id"] for row in c.get(f"{path}/tokens", headers=owner).json()] == [next_in_line["id"]]
 
     def resolve(endpoint: str):
         return c.patch(endpoint, headers=owner, json={"expected_version": 2})

@@ -351,3 +351,6 @@ Customers can order validated Explore results by soonest availability or the INR
 
 ### Staff cancelled-ticket UI and mobile ordering parity
 Queue Command now exposes recently closed tickets on demand to authorized staff (cancelled anonymous walk-ins from the selected queue and business day only). Only public token numbers and local closure times are shown; the scoped list does not write or change dispatch. Mobile Explore shares the website's soonest and displayed-INR-price order semantics with responsive touch targets and tested web keyboard controls. Rating sort, physical native interaction and completed-visit history remain open.
+
+### Compact group-history and reception recovery
+Private group history uses one disclosure; unchanged polling does not close a review, and changed or unreadable data cannot leave old receipt actions usable while checking. Reception camera close/rejection returns keyboard focus without another screen. Explicit review and confirmation remain required, and early start refusal still offers Check in only. Actual synthetic QR flow and private group checkout passed with disposable PostgreSQL; physical camera acceptance remains open.

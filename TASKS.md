@@ -549,3 +549,6 @@ Explore sorts by earliest availability or the listed service price shown on a re
 
 ## Phase 1: Mobile sorting and staff cancelled-ticket screen
 Mobile Explore sorts by soonest availability or the displayed listed INR price. Queue Command lets authorized staff open today's recently closed walk-in tickets for their selected queue. Four Expo Chromium cases and four production web Chromium cases passed, including actual disposable PostgreSQL discovery and staff cancellation. Mobile and web units, builds, lint and types passed. Physical devices and completed-visit history remain open.
+
+## Phase 1: Group receipt and Reception recovery
+My bookings keeps one compact group disclosure and validates the receipt before enabling actions. Routine unchanged polls no longer interrupt a review. Reception QR restores keyboard focus after camera close or denial, keeps check-in available when it is too early to start, and does not add a tab or step. Nine distinct production Chromium checks (two with real disposable PostgreSQL), 53 web units, strict scoped lint and build passed.

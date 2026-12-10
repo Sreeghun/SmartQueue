@@ -377,3 +377,9 @@ Mobile Profile now rejects incomplete or malformed dependent lists without showi
 Staff kiosk management now clears an expired or unconfirmed link, requires a fresh status check before another change, and never automatically repeats issuance or revocation. Production webpack build and scoped lint passed; 320/390 px browser fixtures, adjacent kiosk language coverage and the real disposable PostgreSQL one-ticket/revocation path passed. Five targeted database tests passed across dependents and kiosk with no migration drift. No change to kiosk authorization, grant expiry, ticket allocation or production access.
 
 Mobile navigation: all five labels fit at 320 and 390 px, with no change to tab identity or workflow. Expo Chromium verified keyboard focus and the light/dark colors behind the rounded corners; native physical-device insets and assistive gestures remain unverified.
+
+### Mobile waitlist and staff waiting-room response recovery
+
+Mobile replaces unverified waitlist data only after validating the response. An uncertain change requires one explicit read-only reload before another join/cancel; it is never sent again automatically. Verified reload preserves a still-eligible selection. Actual Expo web/API/PostgreSQL exercised history, join and cancel with no new booking and a separate offer that booked only after explicit acceptance. 87 mobile units, lint, typecheck and Expo exports passed.
+
+Staff display management clears Open and Copy if expiry or an uncertain change makes the link unusable, and requires a fresh status check before another change. The anonymous projection and authorization are unchanged; only numbered counters and tickets are displayed publicly. Production webpack, lint, four Chromium checks including actual display/revocation with disposable PostgreSQL, and six targeted PostgreSQL tests across waitlist/display passed with no migration drift. Real hardware release acceptance remains open.

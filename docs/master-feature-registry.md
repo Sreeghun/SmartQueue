@@ -366,3 +366,6 @@ The dependent profile list only reports empty after a valid authenticated respon
 
 ### Branch booking handoff and synthetic reviewer read recovery
 Branch booking hands off a verified location and date if the limited public preview omits that branch. It never preselects a time and rechecks availability on booking entry. The synthetic local reviewer workspace can retry a failed evidence read without changing the selected decision reason or eligibility. Real identity and evidence verification remain separate production requirements.
+
+### Updates proposal retry and sanitized gallery lifecycle
+Mobile Updates distinguishes verified no pending changes from a failed check, keeps one read-only retry, and does not bypass the server's cooldown on tab return. Local gallery verification uses a real image decoder and synthetic scanner responses to show that only reviewed sanitized bytes are published by the owner, and withdrawal blocks public reads. Production scanning, independently verified scanner identity, storage, and native delivery acceptance remain open.

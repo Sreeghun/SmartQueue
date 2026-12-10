@@ -564,3 +564,6 @@ The existing dependent disclosure reloads on open, hides an unverified list and 
 
 ## Phase 1: Preserve branch booking context and retry test evidence
 When the limited appointment preview omits an eligible branch, its public profile keeps the verified branch and business-local date in the booking link. No time is selected. Test verification reviewers can retry evidence without leaving the review; eligibility and confirmation stay unchanged. Twenty-six distinct Chromium and 53 web unit checks passed.
+
+## Phase 1: Mobile Updates recovery and sanitized gallery acceptance
+Updates distinguishes unavailable proposal data from a verified empty list and retries with one read-only control. Opening the tab again still honors server retry timing. New disposable-stack coverage verifies publishing exactly the reviewed sanitized photo and taking it offline on withdrawal. Nine Expo-browser, 85 mobile unit and 31 integrated PostgreSQL checks passed.

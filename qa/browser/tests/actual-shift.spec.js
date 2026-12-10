@@ -9,9 +9,11 @@ const otp = '640625';
 
 const ticketScenario=process.env.SMARTQUEUE_TICKET_PREVIEW==='1';
 const closeScenario=process.env.SMARTQUEUE_CLOSE_MISSED==='1';
-const cancelScenario=process.env.SMARTQUEUE_CANCEL_WAITING==='1';
+const cancelHistoryScenario=process.env.SMARTQUEUE_CLOSED_TICKET_HISTORY==='1';
+const cancelScenario=cancelHistoryScenario||process.env.SMARTQUEUE_CANCEL_WAITING==='1';
 test.use({trace:'off', screenshot:'off', video:'off'});
-test(ticketScenario?'real ticket preview: shows an existing walk-in ticket without printing':
+test(cancelHistoryScenario?'real API shift: cancelled ticket appears in scoped staff history':
+  ticketScenario?'real ticket preview: shows an existing walk-in ticket without printing':
   cancelScenario?'real API shift: cancelling a waiting ticket requires deliberate confirmation':
   closeScenario?'real API shift: receptionist closes a missed ticket and its public QR updates':
   'real API shift: browser marks a missed call and rejoins the original token', async ({ page, playwright, browser }, testInfo) => {
@@ -89,7 +91,7 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
 
     // Adapt the browser's localhost-origin request to the backend's test-only
     // HTTPS origin and real signed test cookie. Forward actual payloads and responses.
-    const closeWrites=[], cancelWrites=[];
+    const closeWrites=[], cancelWrites=[], historyReads=[];
     await page.route('**/api/v1/**',async route=>{
       const req=route.request();
       const observed=await req.allHeaders();
@@ -99,6 +101,9 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
         if(observed[field])headers[field]=observed[field];
       }
       const data=req.postDataBuffer();
+      if(path.pathname.endsWith('/closed-tickets')){
+        historyReads.push([req.method(),path.pathname,observed['x-tenant-id']]);
+      }
       if(path.pathname.endsWith('/close-missed')){
         closeWrites.push({method:req.method(),path:path.pathname,body:req.postDataJSON()});
       }
@@ -171,6 +176,23 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
       expect(await call('/ticket-status','GET',{Authorization:'Ticket '+originalReference})).toEqual(called);
       const bookings=await call('/schedule/bookings','GET',customer.headers);
       expect(bookings.find(row=>row.id===saved.id)).toMatchObject({status:'confirmed',slot:{id:appointment.id}});
+      if(cancelHistoryScenario){
+        expect(historyReads).toEqual([]);
+        const disclosure=page.getByText('Recently closed tickets',{exact:true}).first();
+        await disclosure.focus();
+        await page.keyboard.press('Enter');
+        const history=page.getByRole('region',{name:'Recently closed tickets'});
+        await expect(history.getByText(label,{exact:true})).toBeVisible();
+        await expect(history.getByRole('link')).toHaveCount(0);
+        await expect(history.getByText(tokenLabel(first.token_number),{exact:true})).toHaveCount(0);
+        const refresh=history.getByRole('button',{name:'Refresh closed tickets'});
+        await refresh.focus();
+        await page.keyboard.press('Enter');
+        await expect(refresh).toBeFocused();
+        await expect(history.getByText(label,{exact:true})).toBeVisible();
+        await expect.poll(()=>historyReads).toEqual(Array.from({length:2},()=>['GET','/api/v1'+lanePath+'/closed-tickets',tenant.id]));
+        expect(cancelWrites).toHaveLength(1);
+      }
       return;
     }
     page.once('dialog',dialog=>dialog.accept());

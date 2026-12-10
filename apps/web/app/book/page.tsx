@@ -68,6 +68,8 @@ export default function Book(){
   const [minimumRating,setMinimumRating]=useState(0);
   const [discoveryOrder,setDiscoveryOrder]=useState<DiscoveryOrder>("soonest");
   const [visitDay,setVisitDay]=useState("");
+  const visitDateField=useRef<HTMLInputElement>(null);
+  const discoveryFinishField=useRef<HTMLInputElement>(null);
   const [discoveryFinishClock,setDiscoveryFinishClock]=useState("");
   const activeFinishClock=isVisitDay(visitDay)&&localClockPattern.test(discoveryFinishClock)?discoveryFinishClock:"";
   const catalogPath="/schedule/catalog?limit=100&one_per_business=true"+serviceParam(serviceFilter)+
@@ -312,15 +314,15 @@ export default function Book(){
       </label>
       <small id="rating-filter-help">Uses the average of visible ratings from completed visits.</small>
     </div>
-    <div className="sq-form">
-      <label>Visit date<input type="date" value={visitDay} aria-describedby="visit-day-help"
+    <div className="sq-form wf-discovery-visit">
+      <label>Visit date<input ref={visitDateField} type="date" value={visitDay} aria-describedby="visit-day-help"
         onChange={e=>{setVisitDay(e.target.value);if(!e.target.value)setDiscoveryFinishClock("");}}/></label>
       <small id="visit-day-help">Search the date in each business’s timezone.</small>
-      <label>Estimated finish by<input type="time" value={discoveryFinishClock} disabled={!isVisitDay(visitDay)}
+      <label>Estimated finish by<input ref={discoveryFinishField} type="time" value={discoveryFinishClock} disabled={!isVisitDay(visitDay)}
         aria-describedby="discovery-finish-help" onChange={e=>setDiscoveryFinishClock(e.target.value)}/></label>
-      <small id="discovery-finish-help">Choose a visit date first. Matches include a buffer in each business’s local time, not a guaranteed finish.</small>
-      {discoveryFinishClock&&<button type="button" className="sq-outline" onClick={()=>setDiscoveryFinishClock("")}>Clear discovery finish-by</button>}
-      {visitDay&&<button type="button" className="sq-outline" onClick={()=>{setVisitDay("");setDiscoveryFinishClock("");}}>Clear visit date</button>}
+      <small id="discovery-finish-help">{!isVisitDay(visitDay)&&"Choose a visit date first. "}Matches include a buffer in each business’s local time, not a guaranteed finish.</small>
+      {discoveryFinishClock&&<button type="button" className="sq-outline" onClick={()=>{discoveryFinishField.current?.focus();setDiscoveryFinishClock("");}}>Clear discovery finish-by</button>}
+      {visitDay&&<button type="button" className="sq-outline" onClick={()=>{visitDateField.current?.focus();setVisitDay("");setDiscoveryFinishClock("");}}>Clear visit date</button>}
     </div>
     </div></div>
     <div className="sq-form wf-discovery-order">

@@ -217,3 +217,21 @@ dialog.wf-booking-sheet[open] {
 .wf-editorial-booking > .sq-main {
   overflow-wrap: anywhere;
 }
+
+.wf-discovery-visit {
+  min-inline-size:0;
+}
+.wf-discovery-visit :is(input,button) {
+  min-block-size:44px;
+  min-inline-size:0;
+  box-sizing:border-box;
+}
+.wf-discovery-visit button {
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+@media (max-width:480px) {
+  .wf-discovery-visit input {
+    padding-inline:clamp(6px,2vw,12px);
+  }
+}

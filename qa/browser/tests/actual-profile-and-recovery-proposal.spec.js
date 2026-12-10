@@ -51,13 +51,19 @@ test('real guest profile context and staff recovery preserve explicit customer c
         {method:request.method(),headers,...(body?{data:body}:{}),maxRedirects:0});
       await route.fulfill({status:reply.status(),contentType:'application/json',body:await reply.body()});
     });
+    await page.setViewportSize({width:320,height:790});
+    await page.emulateMedia({reducedMotion:'reduce'});
     const appointment=page.getByRole('dialog',{name:'Book your visit'});
     for(const path of ['/business/'+tenant.id,
       '/business/'+tenant.id+'/professionals/'+otherProfessional.id,
       '/business/'+tenant.id+'/branches/'+Buffer.from(branch.name).toString('hex')]){
       await page.goto(path);
+      await page.addStyleTag({content:'html{font-size:150%}'});
       const link=page.getByRole('link',{name:'Go to appointment booking'});
       await expect(link).toHaveAttribute('href',new RegExp('/book\\?business='+tenant.id+'&day='+date));
+      const box=await link.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x+box.width).toBeLessThanOrEqual(321);
       await link.click();
       await expect(appointment.getByRole('button',{name:/^11:00.*Recovery stylist.*Consultation/})).toHaveAttribute('aria-pressed','false');
     }
@@ -70,11 +76,20 @@ test('real guest profile context and staff recovery preserve explicit customer c
     await options.getByRole('button',{name:'Check alternatives'}).click();
     await options.getByRole('button',{name:'Review as proposal'}).click();
     const dialog=page.getByRole('dialog',{name:'Propose a new time'});
+    await page.addStyleTag({content:'html{font-size:150%}'});
     await dialog.getByRole('button',{name:/Recovery stylist/}).click();
     const send=dialog.getByRole('button',{name:'Send proposal to customer'});
     await expect(send).toBeDisabled();
-    await dialog.getByRole('button',{name:'Review selection'}).click();
+    const review=dialog.getByRole('button',{name:'Review selection'});
+    const bounds=await review.boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x+bounds.width).toBeLessThanOrEqual(321);
+    await review.press('Enter');
     await expect(send).toBeEnabled();
+    const sendBounds=await send.boundingBox();
+    expect(sendBounds.x).toBeGreaterThanOrEqual(0);
+    expect(sendBounds.x+sendBounds.width).toBeLessThanOrEqual(321);
+    await send.click({trial:true});
     expect(await call(customer.api,'/schedule/reschedule-proposals','GET',customer.auth)).toEqual([]);
     await page.screenshot({path:testInfo.outputPath('calendar-proposal.png'),animations:'disabled'});
     expect(writePaths).toEqual([]);

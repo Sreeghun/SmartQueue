@@ -1,0 +1,7 @@
+.form { min-inline-size: 0; grid-template-columns: minmax(0, 1fr); }
+.form button {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  padding-inline: min(.85rem, 4vw);
+  white-space: normal;
+}

@@ -2,6 +2,7 @@ import {useEffect, useId, useRef, useState} from "react";
 import type {ReactNode} from "react";
 import {apiBase, request} from "../../lib/schedule-api";
 import type {Booking} from "../../lib/schedule-api";
+import styles from "./reservation-lookup.module.css";
 
 function positiveReference(value:string):number|null{
   const match=/^(?:WF-)?([0-9]{1,16})$/i.exec(value.trim());
@@ -10,7 +11,7 @@ function positiveReference(value:string):number|null{
   return reference>0&&Number.isSafeInteger(reference)?reference:null;
 }
 
-type Lookup = {phase:"idle"|"loading"|"failed"}|{phase:"ready";booking:Booking|null};
+type Lookup = {phase:"idle"|"editing"|"loading"|"failed"}|{phase:"ready";booking:Booking|null};
 
 export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boardAvailable}:{
   bookings:Booking[];renderBooking:(row:Booking,readOnly:boolean)=>ReactNode;tenant:string;sessionRef?:string;boardAvailable:boolean;
@@ -20,6 +21,7 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
   const [lookup,setLookup]=useState<Lookup>({phase:"idle"});
   const [invalid,setInvalid]=useState(false);
   const activeRequest=useRef<AbortController|null>(null);
+  const input=useRef<HTMLInputElement>(null);
   useEffect(()=>()=>activeRequest.current?.abort(),[]);
   const found=lookup.phase==="ready"?lookup.booking:null;
   const current=found?bookings.find(row=>row.id===found.id&&row.version>=found.version):undefined;
@@ -28,8 +30,7 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
   async function find(){
     const number=positiveReference(draft);
     setInvalid(number===null);
-    if(number===null||!sessionRef||!tenant)return;
-    activeRequest.current?.abort();
+    if(number===null||!sessionRef||!tenant||activeRequest.current)return;
     const controller=new AbortController();
     const {signal}=controller;
     activeRequest.current=controller;
@@ -42,24 +43,37 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
       setLookup({phase:"ready",booking:rows[0]??null});
     }catch{
       if(!signal.aborted)setLookup({phase:"failed"});
+    }finally{
+      if(activeRequest.current===controller)activeRequest.current=null;
     }
   }
 
+  function edit(value:string){
+    if(lookup.phase!=="idle"&&positiveReference(value)!==positiveReference(draft)){
+      activeRequest.current?.abort();
+      activeRequest.current=null;
+      setLookup({phase:"editing"});
+    }
+    setDraft(value);
+    setInvalid(false);
+  }
+
   return <>
-    <form className="sq-form" onSubmit={event=>{event.preventDefault();void find();}}>
+    <form className={`sq-form ${styles.form}`} onSubmit={event=>{event.preventDefault();void find();}}>
       <label>Booking reference
-        <input type="search" value={draft} maxLength={21} placeholder="WF-0001"
-          aria-describedby={help} aria-invalid={invalid} onChange={event=>{setDraft(event.target.value);setInvalid(false);}}/>
+        <input ref={input} type="search" value={draft} maxLength={21} placeholder="WF-0001"
+          aria-describedby={help} aria-invalid={invalid} onChange={event=>edit(event.target.value)}/>
       </label>
       <small id={help}>Find an exact reference, including older bookings for the selected business.</small>
       <div className="sq-actions">
-        <button className="sq-outline" type="submit" disabled={!sessionRef||!tenant}>Find booking</button>
+        <button className="sq-outline" type="submit" disabled={!sessionRef||!tenant} aria-disabled={lookup.phase==="loading"}>Find booking</button>
         {lookup.phase!=="idle"&&<button className="sq-outline" type="button" onClick={()=>{
-          activeRequest.current?.abort();setDraft("");setLookup({phase:"idle"});setInvalid(false);
+          activeRequest.current?.abort();activeRequest.current=null;setDraft("");setLookup({phase:"idle"});setInvalid(false);input.current?.focus();
         }}>Clear lookup</button>}
       </div>
       {invalid&&<p role="alert" className="sq-error">Enter a booking reference such as WF-0001 or 1.</p>}
     </form>
+    {lookup.phase==="editing"&&!invalid&&<p role="status">Select Find booking to check the new reference.</p>}
     {lookup.phase==="loading"&&<p role="status">Looking up the booking…</p>}
     {lookup.phase==="failed"&&<p role="alert" className="sq-error">Could not look up this booking. Try again.</p>}
     {lookup.phase==="ready"&&<p role="status">{lookup.booking?"1 matching booking.":"No matching reference for this business."}</p>}

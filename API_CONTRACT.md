@@ -298,3 +298,7 @@ The scoped staff offer-status receipt for an opted-in declined or expired offer 
 
 ### Repeat a called walk-in ticket
 The staff reception-booking PATCH accepts `action: "recall"` with the current `expected_version`. The caller must be actively assigned to the selected counter. Only a current business-day walk-in call in an open or paused lane, before service starts, can be repeated once. This increments the booking version and records a schedule event, without dispatching, moving a ticket, extending any deadline, or changing service state. As before, waiting-room viewers get only the ticket number, numbered counter, and a fixed state label; the repeat appears as `Called again`. Assigned station reads expose `active.call_repeated` so the button is not offered twice.
+
+### Finish-by preference when rescheduling a group
+
+Both private group reschedule endpoints (preview and confirmation) accept an optional offset-bearing `deadline` alongside the existing member versions and slot IDs. Omit it to retain existing group and member preferences. Explicit null clears all replacement deadlines; a timestamp updates them together and must follow the latest replacement start. The server recalculates risks, requires explicit risk acceptance where necessary, and does not reserve a slot during preview. The exact deadline field is covered by the confirmation idempotency key; the original checkout response remains immutable while current group reads show the updated preference.

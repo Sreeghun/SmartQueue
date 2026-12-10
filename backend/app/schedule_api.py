@@ -237,6 +237,7 @@ class MoveGroupMember(ApiSchema):
 
 
 class RescheduleGroup(ApiSchema):
+    deadline: AwareDatetime | None = None
     items: list[MoveGroupMember] = Field(min_length=2, max_length=MAX_ACTIVE_CUSTOMER_APPOINTMENTS)
     accept_risk: bool = Field(default=False, strict=True)
 
@@ -1477,7 +1478,8 @@ def install_schedule_routes(app: FastAPI) -> None:
         if preview.risk in {"tight", "at_risk"} and not payload.accept_risk:
             raise error(409, "DEADLINE_RISK", "Estimated completion may exceed the group's deadline.")
         group = ScheduleBookingGroup(id=uuid4(), tenant_id=tenant_id, customer_id=user_id,
-                                     idempotency_key=key, request_hash=fingerprint, receipt={})
+                                     idempotency_key=key, request_hash=fingerprint, receipt={},
+                                     current_deadline=payload.deadline)
         db.add(group)
         db.flush()
         first = allocate_tokens(db, tenant_id, len(slots))
@@ -1513,8 +1515,9 @@ def install_schedule_routes(app: FastAPI) -> None:
         snapshot = GroupBookingReceipt.model_validate(group.receipt)
         items = [booking_view(db, booking, customer_id=group.customer_id) for booking in rows]
         current_slots = [item.slot for item in items if item.status not in RELEASED]
-        finish = (group_finish(current_slots, snapshot.deadline).model_dump() if current_slots
-                  else snapshot.model_dump(exclude={"id", "items"}))
+        current_slots = current_slots or [item.slot for item in items]
+        finish = (group_finish(current_slots, group.current_deadline).model_dump() if current_slots
+                  else snapshot.model_copy(update={"deadline": group.current_deadline}).model_dump(exclude={"id", "items"}))
         return GroupBookingReceipt(id=group.id, items=items, **finish)
 
     @app.get(groups_path, responses=SERVICE_ERRORS)
@@ -1556,7 +1559,8 @@ def install_schedule_routes(app: FastAPI) -> None:
         if set(supplied) != {booking.id for booking in originals}:
             raise error(409, "STALE_GROUP_MEMBERSHIP", "Refresh the full group before retrying.")
 
-        snapshot = GroupBookingReceipt.model_validate(group.receipt)
+        deadline_edited = "deadline" in payload.model_fields_set
+        group_deadline = payload.deadline if deadline_edited else group.current_deadline
         now = datetime.now(UTC)
         replacements: list[GroupItem] = []
         positions: list[int] = []
@@ -1581,17 +1585,18 @@ def install_schedule_routes(app: FastAPI) -> None:
             original.status = "cancelled"
         db.flush()
         _, slots, booking_preview = validate_group(GroupBookingRequest(
-            items=replacements, deadline=snapshot.deadline,
+            items=replacements, deadline=group_deadline,
         ), user_id, db)
         members = []
         for original, slot, view in zip(originals, slots, booking_preview.slots, strict=True):
-            if original.deadline is not None and original.deadline <= slot.starts_at:
+            member_deadline = group_deadline if deadline_edited else original.deadline
+            if member_deadline is not None and member_deadline <= slot.starts_at:
                 raise error(422, "INVALID_DEADLINE", "Finish-by time must be after the replacement start.")
             member_risk = deadline_risk(
-                Forecast(view.estimated_start, view.estimated_finish, view.upper_finish), original.deadline,
+                Forecast(view.estimated_start, view.estimated_finish, view.upper_finish), member_deadline,
             )
             members.append(GroupRescheduleMemberPreview(
-                booking_id=original.id, slot_id=slot.id, deadline=original.deadline, risk=member_risk))
+                booking_id=original.id, slot_id=slot.id, deadline=member_deadline, risk=member_risk))
         requiring_consent = {"tight", "at_risk"}
         preview = GroupReschedulePreview(
             **booking_preview.model_dump(), members=members,
@@ -1621,9 +1626,9 @@ def install_schedule_routes(app: FastAPI) -> None:
         # (ASGI header bytes are decoded as Latin-1). It cannot shadow other schedule receipt keys.
         receipt_key = "group-reschedule:\u0100:" + hashlib.sha256(key.encode()).hexdigest()
         ordered = sorted(payload.items, key=lambda member: member.booking_id)
-        fingerprint = hashlib.sha256(
-            f"group-reschedule:v1:{group_id}:{payload.model_copy(update={'items': ordered}).model_dump_json()}".encode()
-        ).hexdigest()
+        unless_edited = set() if "deadline" in payload.model_fields_set else {"deadline"}
+        canonical = payload.model_copy(update={"items": ordered}).model_dump_json(exclude=unless_edited)
+        fingerprint = hashlib.sha256(f"group-reschedule:v1:{group_id}:{canonical}".encode()).hexdigest()
         recorded = db.get(ScheduleCallReceipt, (tenant_id, user_id, receipt_key))
         if recorded is not None:
             if recorded.request_hash != fingerprint:
@@ -1639,7 +1644,7 @@ def install_schedule_routes(app: FastAPI) -> None:
 
         originals, positions, slots, preview = validate_group_reschedule(db, group, payload, user_id)
         if preview.requires_risk_acceptance and not payload.accept_risk:
-            raise error(409, "DEADLINE_RISK", "Estimated completion may exceed an existing deadline.")
+            raise error(409, "DEADLINE_RISK", "Estimated completion may exceed a finish-by deadline.")
 
         for original in originals:
             original.version += 1
@@ -1649,11 +1654,13 @@ def install_schedule_routes(app: FastAPI) -> None:
 
         first = allocate_tokens(db, tenant_id, len(slots))
         bookings = []
-        for index, (slot, original, position) in enumerate(zip(slots, originals, positions, strict=True)):
+        for index, (slot, original, position, member) in enumerate(
+            zip(slots, originals, positions, preview.members, strict=True)
+        ):
             booking = ScheduleBooking(
                 id=uuid4(), tenant_id=tenant_id, slot_id=slot.id, actor_id=user_id, customer_id=user_id,
                 token_number=first + index, source="self", dependent_id=original.dependent_id,
-                group_id=group.id, group_position=position, deadline=original.deadline, status="confirmed",
+                group_id=group.id, group_position=position, deadline=member.deadline, status="confirmed",
                 version=1, idempotency_key=f"group-move:{uuid4()}", request_hash=fingerprint,
             )
             bookings.append(booking)
@@ -1670,7 +1677,9 @@ def install_schedule_routes(app: FastAPI) -> None:
                                                           view.upper_finish)))
         result = GroupBookingReceipt(id=group.id, items=items, **preview.model_dump(
             exclude={"slots", "members", "requires_risk_acceptance"}))
-        audit(db, tenant_id, user_id, "group_rescheduled", group.id, {"member_count": len(items)})
+        group.current_deadline = preview.deadline
+        audit(db, tenant_id, user_id, "group_rescheduled", group.id,
+              {"member_count": len(items), "deadline_edited": "deadline" in payload.model_fields_set})
         # Persist the successful outcome, without names or QR/check-in data, before commit.
         db.add(ScheduleCallReceipt(tenant_id=tenant_id, actor_id=user_id, key=receipt_key,
                                    request_hash=fingerprint, response=result.model_copy(update={

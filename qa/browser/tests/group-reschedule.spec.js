@@ -1,12 +1,12 @@
 import {expect, test} from "@playwright/test";
 
-test.use({timezoneId:"UTC"});
+test.use({timezoneId:"America/Los_Angeles"});
 
-test("whole-group reschedule previews risk and keeps the key after an ambiguous response",async({page}) => {
+for(const edit of [false,true]) test("whole-group "+(edit?"finish-by edit":"reschedule")+" previews risk and keeps the key after an ambiguous response",async({page},info) => {
   const day=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
   const provider=(id,service,hour,serviceId)=>({
     id,tenant_id:"sample",service,service_id:serviceId,professional:"Sample specialist",
-    business:"Sample Group Studio",category:"salon",timezone:"UTC",allocation:"appointment",published:true,available:true,
+    business:"Sample Group Studio",category:"salon",timezone:"Asia/Kolkata",allocation:"appointment",published:true,available:true,
     specialty:"Salon",starts_at:day+"T"+hour+":00:00Z",ends_at:day+"T"+hour+":30:00Z",
     estimated_start:day+"T"+hour+":00:00Z",estimated_finish:day+"T"+hour+":30:00Z",
     upper_finish:day+"T"+hour+":40:00Z",duration_min:30,buffer_min:10,
@@ -14,13 +14,14 @@ test("whole-group reschedule previews risk and keeps the key after an ambiguous 
   const old=[provider("a","Haircut","09","hair"),provider("b","Nail care","10","nails")];
   const replacements=[provider("a2","Haircut","13","hair"),provider("b2","Nail care","14","nails")];
   const finish={estimated_finish:replacements[1].estimated_finish,upper_finish:replacements[1].upper_finish,
-    deadline:day+"T14:35:00Z",risk:"tight"};
-  let receipt={...finish,id:"example-group",items:old.map((slot,index)=>({
+    deadline:day+(edit?"T14:35:00.000Z":"T14:35:00Z"),risk:"tight"};
+  let receipt={...finish,deadline:edit?day+"T12:05:00Z":finish.deadline,id:"example-group",items:old.map((slot,index)=>({
     id:"old-"+index,slot,token_number:index+1,status:"confirmed",source:"self",version:1,deadline:finish.deadline,risk:"tight",
     dependent:index?{id:"sample-dependent",name:"Casey Example"}:null,
   }))};
   const posted=[];
   let previewed;
+  const deadlineField=edit?{deadline:finish.deadline}:{};
   const expectedItems=[{booking_id:"old-0",expected_version:1,slot_id:"a2"},{booking_id:"old-1",expected_version:1,slot_id:"b2"}];
 
   await page.route("**/api/v1/**",route=>{
@@ -35,17 +36,17 @@ test("whole-group reschedule previews risk and keeps the key after an ambiguous 
     if(path==="/schedule/booking-groups/example-group/reschedule/preview"){
       previewed=req.postDataJSON();
       expect(req.headers()["idempotency-key"]).toBeUndefined();
-      expect(previewed).toEqual({items:expectedItems,accept_risk:false});
+      expect(previewed).toEqual({items:expectedItems,accept_risk:false,...deadlineField});
       return route.fulfill({json:{...finish,slots:replacements,requires_risk_acceptance:true,members:expectedItems.map(
         ({booking_id,slot_id})=>({booking_id,slot_id,deadline:finish.deadline,risk:"tight"})),
       }});
     }
     if(path==="/schedule/booking-groups/example-group/reschedule"){
       expect(req.headers()["x-winterfell-session"]).toBe("group-sample-session");
-      expect(req.postDataJSON()).toEqual({items:expectedItems,accept_risk:true});
+      expect(req.postDataJSON()).toEqual({items:expectedItems,accept_risk:true,...deadlineField});
       posted.push(req.headers()["idempotency-key"]);
       if(posted.length===1){
-        receipt={...receipt,items:receipt.items.map((item,index)=>({
+        receipt={...receipt,deadline:finish.deadline,items:receipt.items.map((item,index)=>({
           ...item,id:"new-"+index,slot:replacements[index],token_number:4+index,
         }))};
         return route.abort("connectionreset");
@@ -63,6 +64,13 @@ test("whole-group reschedule previews risk and keeps the key after an ambiguous 
   await group.getByRole("button",{name:"Change all appointment times"}).click();
   await group.getByLabel("New time for appointment 1").selectOption("a2");
   await group.getByLabel("New time for appointment 2").selectOption("b2");
+  if(edit){
+    await group.getByLabel("Finish-by preference").selectOption("edit");
+    const input=group.getByLabel("New group finish-by time (Asia/Kolkata)");
+    await input.fill(day+"T19:00");
+    await expect(group.getByRole("button",{name:"Review group changes"})).toBeDisabled();
+    await input.fill(day+"T20:05");
+  }
   await group.getByRole("button",{name:"Review group changes"}).click();
   const review=group.getByRole("region",{name:"Change group appointments"});
   await expect(review.getByRole("heading",{name:"Review replacement appointments"})).toBeVisible();
@@ -70,6 +78,7 @@ test("whole-group reschedule previews risk and keeps the key after an ambiguous 
   const confirm=review.getByRole("button",{name:"Confirm all appointment changes"});
   await expect(confirm).toBeDisabled();
   expect(posted).toHaveLength(0);
+  if(edit)await page.screenshot({path:info.outputPath("winterfell-group-reschedule-finish-by.png"),animations:"disabled"});
   await review.getByRole("checkbox",{name:/I accept/}).check();
   await confirm.click();
   await expect(review.getByRole("alert")).toBeVisible();

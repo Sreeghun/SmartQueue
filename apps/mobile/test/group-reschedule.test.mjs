@@ -62,3 +62,19 @@ test("review and commit paths are distinct; only changed commit payloads receive
   assert.equal(groupMoveAttempt(first,{...body},()=>assert.fail("retry must reuse key")),first);
   assert.equal(groupMoveAttempt(first,{...body,accept_risk:false},()=>"second").key,"second");
 });
+
+test("finish-by edits match an exact instant and removal stays distinct from keeping",()=>{
+  const selected={a:slot("new-a"),b:slot("new-b")};
+  const deadline="2026-12-08T16:00:00Z";
+  const edited=groupMoveInput(group,selected,false,now,deadline);
+  const cleared=groupMoveInput(group,selected,false,now,null);
+  const members=[{booking_id:"a",slot_id:"new-a"},{booking_id:"b",slot_id:"new-b"}];
+  const quote={slots:[selected.a,selected.b],members,requires_risk_acceptance:false};
+  assert.equal(edited.deadline,deadline);
+  assert.equal(cleared.deadline,null);
+  assert.equal("deadline" in groupMoveInput(group,selected,false,now),false);
+  assert.equal(matchesGroupPreview({...quote,deadline:"2026-12-08T21:30:00+05:30"},edited),true);
+  assert.equal(matchesGroupPreview({...quote,deadline:null},edited),false);
+  assert.equal(matchesGroupPreview({...quote,deadline},cleared),false);
+  assert.equal(matchesGroupPreview({...quote,deadline:null},cleared),true);
+});

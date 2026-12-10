@@ -345,6 +345,7 @@ class ScheduleBookingGroup(CreatedAt, Base):
     idempotency_key: Mapped[str] = mapped_column(String(128))
     request_hash: Mapped[str] = mapped_column(String(64))
     receipt: Mapped[dict[str, object]] = mapped_column(JSONB)
+    current_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ScheduleBooking(CreatedAt, Base):

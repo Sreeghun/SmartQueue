@@ -3,9 +3,10 @@
 import {useEffect,useRef,useState} from "react";
 import {apiBase,ApiFailure,bookingGroupsPath,catalogDayPath,formatTime,localDate,request} from "../../lib/schedule-api";
 import type {GroupBookingPreview,GroupBookingReceipt,Slot} from "../../lib/schedule-api";
+import {deadlineFieldValue,resolveBookingDeadline} from "./business-local-deadline";
 
 type MemberMove={booking_id:string;expected_version:number;slot_id:string};
-type MoveRequest={items:MemberMove[];accept_risk:boolean};
+type MoveRequest={items:MemberMove[];accept_risk:boolean;deadline?:string|null};
 type Quote=GroupBookingPreview&{requires_risk_acceptance:boolean;members:{booking_id:string;slot_id:string;deadline:string|null;risk:string}[]};
 
 export function GroupRescheduleAction({group,sessionRef,onMoved,onExpired}:{
@@ -30,6 +31,8 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
   const [loading,setLoading]=useState(true);
   const [availabilityError,setAvailabilityError]=useState("");
   const [refresh,setRefresh]=useState(0);
+  const [deadlineMode,setDeadlineMode]=useState<"keep"|"edit"|"clear">("keep");
+  const [deadlineText,setDeadlineText]=useState("");
   const [quote,setQuote]=useState<Quote|null>(null);
   const [acceptRisk,setAcceptRisk]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -37,7 +40,12 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
   const inFlight=useRef<AbortController|null>(null);
   const attempt=useRef<{signature:string;key:string}|null>(null);
   const selections=group.items.map(item=>choices[item.id]??"");
-  const valid=selections.every(Boolean)&&new Set(selections).size===selections.length;
+  const selected=group.items.flatMap(item=>(available[days[item.id]]??[]).filter(slot=>slot.id===choices[item.id]));
+  const anchor=selected.reduce<Slot|undefined>((latest,slot)=>!latest||Date.parse(slot.starts_at)>Date.parse(latest.starts_at)?slot:latest,undefined);
+  const timezone=anchor?.timezone??group.items[0].slot.timezone;
+  const cutoff=deadlineMode==="edit"?resolveBookingDeadline(deadlineText,timezone):null;
+  const validDeadline=deadlineMode!=="edit"||Boolean(anchor&&cutoff!==null&&cutoff>Date.parse(anchor.starts_at));
+  const valid=selections.every(Boolean)&&new Set(selections).size===selections.length&&selected.length===selections.length&&validDeadline;
 
   useEffect(()=>{
     const controller=new AbortController();
@@ -61,10 +69,15 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
     const path=bookingGroupsPath+"/"+encodeURIComponent(group.id)+"/reschedule";
     const body:MoveRequest={items:group.items.map(item=>({
       booking_id:item.id,expected_version:item.version,slot_id:choices[item.id],
-    })),accept_risk:mode==="commit"&&acceptRisk};
+    })),accept_risk:mode==="commit"&&acceptRisk,
+      ...(deadlineMode==="clear"?{deadline:null}:deadlineMode==="edit"&&cutoff!==null?{deadline:new Date(cutoff).toISOString()}:{}),
+    };
     try{
       if(mode==="preview"){
         const result=await request<Quote>(apiBase,path+"/preview",{method:"POST",sessionRef,body,signal:controller.signal});
+        if(body.deadline!==undefined&&(body.deadline===null?result.deadline!==null:
+          !result.deadline||Date.parse(result.deadline)!==Date.parse(body.deadline)))
+          throw new Error("The review did not match the finish-by time you selected. Try again.");
         if(!controller.signal.aborted){setQuote(result);setAcceptRisk(false);}
       }else{
         const signature=JSON.stringify(body);
@@ -108,6 +121,22 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
         {!loading&&!options.length&&!availabilityError&&<p>No eligible times on this date.</p>}
       </fieldset>;
     })}
+    <fieldset disabled={busy}>
+      <legend>Group finish-by time</legend>
+      <p>{group.deadline?"Current preference: "+formatTime(group.deadline,timezone)+" · "+timezone:"No finish-by time is set."}</p>
+      <label>Finish-by preference<select value={deadlineMode} onChange={event=>{
+        const mode=event.target.value as typeof deadlineMode;
+        clearQuote();setDeadlineMode(mode);
+        if(mode==="edit"&&deadlineMode!=="edit")setDeadlineText(group.deadline?deadlineFieldValue(Date.parse(group.deadline),timezone):"");
+      }}>
+        <option value="keep">Keep current preference</option><option value="edit">Set a new finish-by time</option>
+        <option value="clear">Remove finish-by time</option>
+      </select></label>
+      {deadlineMode==="edit"&&<label>New group finish-by time ({timezone})<input type="datetime-local" value={deadlineText}
+        onChange={event=>{clearQuote();setDeadlineText(event.target.value);}}/></label>}
+      {!validDeadline&&deadlineText&&<p role="alert">Choose a valid business-local time after the last replacement starts.</p>}
+      {deadlineMode!=="keep"&&<p>This finish-by preference applies to all replacement appointments.</p>}
+    </fieldset>
     {availabilityError&&<p role="alert">{availabilityError} <button type="button" className="sq-outline"
       onClick={()=>{setLoading(true);setRefresh(value=>value+1);}}>Retry availability</button></p>}
     {error&&<p className="sq-error" role="alert">{error}</p>}
@@ -118,8 +147,9 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
         {quote.members[index]?.deadline&&<span> · Deadline risk: {quote.members[index].risk.replaceAll("_"," ")}</span>}
       </li>)}</ol>
       <p>Estimated group finish: {formatTime(quote.estimated_finish,group.items[0].slot.timezone)} · with buffer {formatTime(quote.upper_finish,group.items[0].slot.timezone)}</p>
+      {quote.deadline&&<p>Finish by {formatTime(quote.deadline,timezone)} · {timezone}</p>}
       {quote.requires_risk_acceptance&&<label className="sq-check"><input type="checkbox" checked={acceptRisk} disabled={busy}
-        onChange={event=>setAcceptRisk(event.target.checked)}/>I accept that one or more appointments may finish after the original deadline.</label>}
+        onChange={event=>setAcceptRisk(event.target.checked)}/>I accept that one or more appointments may finish after the finish-by time.</label>}
       <button type="button" className="sq-primary" disabled={busy||quote.requires_risk_acceptance&&!acceptRisk}
         onClick={()=>void submit("commit")}>{busy?"Changing appointments…":"Confirm all appointment changes"}</button>
     </div>}

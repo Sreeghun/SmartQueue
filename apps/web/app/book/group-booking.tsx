@@ -169,13 +169,13 @@ function verifiedReceipts(value:unknown):value is GroupBookingReceipt[]{
   });
 }
 
-type ReceiptScope={sessionRef:string;revision:number;reload:number;recent:GroupBookingReceipt|null};
+type ReceiptScope={sessionRef:string;revision:string;reload:number;recent:GroupBookingReceipt|null};
 type ReceiptSnapshot=ReceiptScope&({phase:"ready";rows:GroupBookingReceipt[]}|{phase:"failed"});
 
 export function PrivateGroupReceipts({ session, recent, revision, onExpired, onChanged }: {
   session: Session;
   recent: GroupBookingReceipt | null;
-  revision: number;
+  revision: string;
   onExpired: () => void;
   onChanged: () => void;
 }) {

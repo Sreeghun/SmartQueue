@@ -66,31 +66,49 @@ test("My bookings distinguishes invalid group receipts from empty and keeps retr
   expect(writes).toEqual([]);
 });
 
-test("scheduled refresh hides old group actions until the current receipt is verified and reopens the same detail",async({page})=>{
+test("only changed booking versions invalidate group actions and safe refresh restores the expanded detail",async({page})=>{
   await page.clock.install({time:new Date("2026-12-10T10:00:00Z")});
-  let reads=0,release;
+  let groupReads=0,bookingReads=0,release,changed=false;
   const pending=new Promise(resolve=>{release=resolve;});
+  const currentRows=receipt.items.map(item=>({...item,source:"self",ahead:null,risk:"none",deadline:null,actual_finish:null,
+    slot:{...item.slot,estimated_start:start,estimated_finish:end,upper_finish:end,ends_at:end,allocation:"appointment"}}));
+  const updated=[{...currentRows[0],version:2,status:"cancelled"},currentRows[1]];
   await page.route("**/api/v1/**",async route=>{
     const path=new URL(route.request().url()).pathname;
     if(path.endsWith("/auth/web/session"))return route.fulfill({json:{session_id:sessionRef,user_id:"stable-person",
       expires_at,can_use_operations:false,can_use_queue:false}});
-    if(path.endsWith("/schedule/booking-groups"))return route.fulfill(++reads===1?{json:[receipt]}:await pending);
+    if(path.endsWith("/schedule/booking-groups"))return route.fulfill(++groupReads===1?{json:[receipt]}:await pending);
+    if(path.endsWith("/schedule/bookings")){
+      bookingReads++;
+      // An unchanged poll can return the rows in a different order.
+      return route.fulfill({json:changed?updated:bookingReads===1?currentRows:[...currentRows].reverse()});
+    }
     if(path.endsWith("/appointment-waitlist"))return route.fulfill({json:{items:[]}});
     return route.fulfill({json:[]});
   });
   await page.goto("/book#my-bookings");
+  await expect(page.getByRole("heading",{name:"Sample appointment 1",exact:true})).toBeVisible();
   const history=page.getByRole("region",{name:"Private group receipts"});
   await history.getByRole("button",{name:"View group bookings"}).click();
   await history.getByText(/Receipt Studio · 2 appointments/).click();
   const cancel=history.getByRole("button",{name:"Cancel entire group"});
   await expect(cancel).toBeVisible();
+  await cancel.focus();
+  await page.keyboard.press("Enter");
+  const cancelReview=history.getByRole("button",{name:"Confirm group cancellation"});
+  await expect(cancelReview).toBeVisible();
+  await page.clock.fastForward(20_000);
+  await expect.poll(()=>bookingReads).toBeGreaterThanOrEqual(2);
+  await expect(cancelReview).toBeVisible();
+  expect(groupReads).toBe(1);
   try{
+    changed=true;
     await page.clock.fastForward(20_000);
-    await expect.poll(()=>reads).toBe(2);
+    await expect.poll(()=>groupReads).toBe(2);
     await expect(history.getByRole("status")).toHaveText("Loading group bookings…");
-    await expect(cancel).toHaveCount(0);
-    await expect(history.getByText("Sample appointment 1 · Myself")).toBeHidden();
-  }finally{release({json:[receipt]});}
-  await expect(cancel).toBeVisible();
-  await expect(history.getByText("Sample appointment 1 · Myself")).toBeVisible();
+    await expect(cancelReview).toHaveCount(0);
+    await expect(history.getByText("Sample appointment 1 · Myself")).toHaveCount(0);
+  }finally{release({json:[{...receipt,items:updated}]});}
+  await expect(history.getByText("WF-0001 · cancelled",{exact:true})).toBeVisible();
+  await expect(cancel).toHaveCount(0);
 });

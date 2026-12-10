@@ -1,5 +1,5 @@
 "use client";
-import { ArrowUpRight, CalendarDays, Clock3, MapPin, Moon, RefreshCw, Search, Sun } from "lucide-react";
+import { ArrowUpRight, CalendarDays, MapPin, Moon, RefreshCw, Search, Sun } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiBase, ApiFailure, formatTime, request, riskFor, groupBusinesses, tokenLabel, localDate, calendarDays, catalogDayPath } from "../../lib/schedule-api";
@@ -68,6 +68,9 @@ export default function Book(){
   const [change,setChange]=useState<{booking:Booking;sessionRef:string}|null>(null);
   const onWaitlistSessionExpired=useCallback(()=>{if(session)expireSession(session.session_id);},[session,expireSession]);
   const bookings=session&&bookingSnapshot?.sessionRef===session.session_id?bookingSnapshot.rows:[];
+  // Group history watches member changes, not a new timestamp on an unchanged poll.
+  const receiptRevision=JSON.stringify(bookings.map(row=>[row.id,row.version,row.status] as const)
+    .sort(([left],[right])=>left<right?-1:left>right?1:0));
   const [bookingFailure,setBookingFailure]=useState<{sessionRef:string;message:string}|null>(null);
   const refreshBookings=useCallback(async(signal?:AbortSignal)=>{
     if(!session)return;
@@ -289,7 +292,7 @@ export default function Book(){
       }}/>}/>}
       {session&&!checking&&!unavailable&&!logoutPending&&<PrivateGroupReceipts key={"group-receipts:"+session.session_id} session={session}
         recent={recentGroup?.sessionRef===session.session_id?recentGroup.receipt:null}
-        revision={bookingSnapshot?.asOf??0} onExpired={onWaitlistSessionExpired} onChanged={()=>void refresh()}/>}
+        revision={receiptRevision} onExpired={onWaitlistSessionExpired} onChanged={()=>void refresh()}/>}
     </section>{session&&!checking&&!unavailable&&!logoutPending&&<><RescheduleProposals key={"reschedule-proposals:"+session.session_id} session={session} bookings={bookings} onExpired={onWaitlistSessionExpired} onAccepted={(next,previousId)=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==previousId&&row.id!==next.id):[])]}));void refresh();}}/><AppointmentWaitlist key={waitlistRevision} session={session} onExpired={onWaitlistSessionExpired}/></>}{notice&&<p role="status" className="sq-notice">{notice}</p>}</main><footer className="sq-footer">WINTERFELL · Estimates are not guaranteed. {session?.can_use_queue&&<Link href="/queue">Staff queue</Link>}</footer>
     {change&&session?.session_id===change.sessionRef&&<RescheduleDialog key={change.booking.id} booking={change.booking} session={session} onClose={()=>setChange(null)} onExpired={onWaitlistSessionExpired} onChanged={next=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==change.booking.id&&row.id!==next.id):[])]}));setChange(null);setNotice("Appointment changed. Your new reference is "+tokenLabel(next.token_number)+".");void refresh();}}/>}
     <dialog ref={dialog} className="sq-sheet wf-booking-sheet wf-premium-sheet" aria-label="Book your visit" onCancel={e=>{if(busy)e.preventDefault();}} onClose={()=>{setSelected(null);setBusiness(null);setFinishFilter(null);setDetailSlots([]);setAttendee(null);setGroupMode(false);if(profileScope&&detailError)setProfileNotice("The profile availability is no longer available. Explore other appointments below.");setProfileScope(null);}}><div className="sq-sheet-handle"/><button className="sq-close" aria-label="Close booking" disabled={busy} onClick={()=>dialog.current?.close()}>×</button>{business&&<><div className="wf-booking-cover"><BusinessArt category={businessInfo?.category??"other"}/><div><p className="sq-kicker">Your visit / availability</p><h2>{businessInfo?.business??"Select a time"}</h2><p>Choose the day, service and professional that suit you. · {businessInfo?.timezone}</p></div></div><BusinessDetails key={`${business}:${session?.session_id??"guest"}`} business={business} session={session}/><div className="wf-booking-columns"><div className="wf-booking-choices">{profileScope&&<p role="status">Profile filters are active. Choose a time yourself; this link does not reserve an appointment. To explore all businesses, close this sheet.</p>}<VisitCalendar day={browseDay} days={browseDays} disabled={busy} onChange={d=>{if(d===browseDay)return;setBrowseDay(d);setFinishFilter(null);setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}/><div className="wf-service-actions" role="group" aria-label="Availability refresh">{detailLoading?<p role="status">{loadingAvailability}</p>:detailError&&<p role="alert" className="sq-error">{detailError}</p>}

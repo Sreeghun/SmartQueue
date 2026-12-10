@@ -10,6 +10,7 @@ const publicSlot={...booking.slot,id:"public-availability",tenant_id:"discovery-
 const session={access_token:"mobile-fixture-one",user_id:"mobile-user-one",expires_at:"2026-12-11T10:00:00Z"};
 const second={...session,access_token:"mobile-fixture-two",user_id:"mobile-user-two"};
 const path="/api/v1/schedule/bookings";
+const history=page=>page.getByRole("button",{name:"Refresh appointments",exact:true}).locator("..");
 
 async function setup(page,respond){
   await page.clock.install({time:new Date("2026-12-10T10:00:00Z")});
@@ -59,11 +60,11 @@ test("320px My Token keeps failed history read-only and focused refresh doesn't 
   await page.clock.fastForward(20_000);
   const failure=page.getByRole("alert").filter({hasText:"Last loaded visits are read-only."});
   await expect(failure).toBeVisible();
-  await expect(page.getByText(booking.slot.service,{exact:true})).toBeVisible();
+  await expect(history(page).getByText(booking.slot.service,{exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:/Cancel booking|Get QR|Change appointment time/})).toHaveCount(0);
   await expect(page.getByText("No appointments booked yet.",{exact:true})).toHaveCount(0);
   await page.getByRole("tab",{name:"Explore"}).click();
-  await expect(page.getByText(publicSlot.business,{exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Explore availability",exact:true}).locator("..").getByText(publicSlot.business,{exact:true})).toBeVisible();
   await expect(page.getByText(/Connection:.*Appointment history/)).toHaveCount(0);
   await page.getByRole("tab",{name:"My Token"}).click();
 
@@ -98,7 +99,7 @@ test("signing out cancels older history and second account cannot see the first 
   const pending=new Promise(resolve=>{release=resolve;});
   const fixture=await setup(page,(n,auth)=>auth.endsWith(second.access_token)?{json:[]} : n===1?{json:[booking]}:pending);
   await signIn(page);
-  await expect(page.getByText(booking.slot.service,{exact:true})).toBeVisible();
+  await expect(history(page).getByText(booking.slot.service,{exact:true})).toBeVisible();
   try{
     await page.clock.fastForward(20_000);
     await expect.poll(()=>fixture.reads.length).toBe(2);

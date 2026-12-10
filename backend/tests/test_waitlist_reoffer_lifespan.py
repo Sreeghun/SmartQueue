@@ -17,7 +17,7 @@ from test_appointment_offers import OFFERS, STAFF, _join, _slot
 from test_schedule_api import login, setup
 
 
-@pytest.mark.parametrize("original_outcome", ["declined", "expired"])
+@pytest.mark.parametrize("original_outcome", ["declined", "expired", "expired_capacity"])
 def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(
     monkeypatch: pytest.MonkeyPatch, original_outcome: str,
 ) -> None:
@@ -41,6 +41,17 @@ def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(
         response = client.get(OFFERS, headers=headers)
         assert response.status_code == 200, response.json().get("code")
         return response.json()["items"]
+
+    # Observe the actual completed sweep on each lifespan, without replacing its logic.
+    completed = Event()
+    actual_sweep = appointment_reoffer_worker.sweep_due_reoffers
+
+    def observed_sweep(*args, **kwargs):
+        result = actual_sweep(*args, **kwargs)
+        completed.set()
+        return result
+
+    monkeypatch.setattr(appointment_reoffer_worker, "sweep_due_reoffers", observed_sweep)
 
     with TestClient(app, client=actor) as client:
         owner, ids = setup(client, timezone="UTC")
@@ -67,6 +78,12 @@ def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(
                 row.expires_at = now - timedelta(seconds=1)
             assert offered_to(client, first)[0]["status"] == "expired"
         assert offered_to(client, second) == []
+        if original_outcome == "expired_capacity":
+            walk_up = login(client)
+            reserved = client.post(bookings, headers=walk_up | {"Idempotency-Key": uuid4().hex},
+                                   json={"slot_id": slot})
+            assert reserved.status_code == 201
+            capacity_booking = reserved.json()["id"]
 
     monkeypatch.setenv("SMARTQUEUE_ENV", "development")
     monkeypatch.delenv("SMARTQUEUE_ENABLE_WAITLIST_REOFFER")
@@ -77,6 +94,16 @@ def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(
             sleep(0.15)
 
     monkeypatch.setenv("SMARTQUEUE_ENABLE_WAITLIST_REOFFER", "true")
+    if original_outcome == "expired_capacity":
+        with TestClient(app, client=actor) as client:
+            assert completed.wait(10), "The reoffer task did not complete its capacity sweep."
+            assert offered_to(client, second) == []
+            assert offered_to(client, third) == []
+            assert [row["id"] for row in client.get(bookings, headers=walk_up).json()] == [capacity_booking]
+            assert client.patch(f"{bookings}/{capacity_booking}", headers=walk_up,
+                                json={"action": "cancel", "expected_version": 1}).status_code == 200
+        original_outcome = "expired"
+
     with TestClient(app, client=actor) as client:
         deadline = monotonic() + 10
         replacements = offered_to(client, second)
@@ -106,15 +133,7 @@ def test_lifespan_only_reoffers_when_enabled_and_customer_still_confirms(
                             json=request).status_code == 200
 
     # Confirm the restarted task really sweeps, rather than inferring no work from a short sleep.
-    completed = Event()
-    actual_sweep = appointment_reoffer_worker.sweep_due_reoffers
-
-    def observed_sweep(*args, **kwargs):
-        result = actual_sweep(*args, **kwargs)
-        completed.set()
-        return result
-
-    monkeypatch.setattr(appointment_reoffer_worker, "sweep_due_reoffers", observed_sweep)
+    completed.clear()
     with TestClient(app, client=actor) as client:
         assert completed.wait(10), "The restarted reoffer task did not complete a sweep."
         assert client.get(status, headers=owner).json() == {"status": "expired", "replacement_status": "declined"}

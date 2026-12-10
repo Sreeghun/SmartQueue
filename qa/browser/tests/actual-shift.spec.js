@@ -11,6 +11,7 @@ const ticketScenario=process.env.SMARTQUEUE_TICKET_PREVIEW==='1';
 const closeScenario=process.env.SMARTQUEUE_CLOSE_MISSED==='1';
 const cancelHistoryScenario=process.env.SMARTQUEUE_CLOSED_TICKET_HISTORY==='1';
 const cancelScenario=cancelHistoryScenario||process.env.SMARTQUEUE_CANCEL_WAITING==='1';
+const reviewLayout=cancelScenario&&process.env.SMARTQUEUE_QUEUE_REVIEW_LAYOUT==='1';
 test.use({trace:'off', screenshot:'off', video:'off'});
 test(cancelHistoryScenario?'real API shift: cancelled ticket appears in scoped staff history':
   ticketScenario?'real ticket preview: shows an existing walk-in ticket without printing':
@@ -114,7 +115,12 @@ test(cancelHistoryScenario?'real API shift: cancelled ticket appears in scoped s
         {method:req.method(),headers,...(data?{data}:{}),maxRedirects:0});
       await route.fulfill({status:remote.status(),contentType:'application/json',body:await remote.body()});
     });
+    if(reviewLayout){
+      await page.setViewportSize({width:320,height:740});
+      await page.emulateMedia({reducedMotion:'reduce'});
+    }
     await page.goto('/queue');
+    if(reviewLayout)await page.addStyleTag({content:'html{font-size:150%}'});
     const tokenLabel=(number)=>'WF-'+String(number).padStart(4,'0');
     if(visibleDemo){
       await expect(page.getByRole('heading',{name:'Queue command'})).toBeVisible();
@@ -152,6 +158,24 @@ test(cancelHistoryScenario?'real API shift: cancelled ticket appears in scoped s
       await opener.click();
       await expect(review).toBeVisible();
       await expect(keep).toBeFocused();
+      if(reviewLayout){
+        const cancel=review.getByRole('button',{name:'Cancel ticket',exact:true});
+        await expect(keep).toBeInViewport();
+        await expect(cancel).toBeInViewport();
+        await keep.click({trial:true});
+        await cancel.click({trial:true});
+        const rectangles=await Promise.all([keep.boundingBox(),cancel.boundingBox()]);
+        for(const rect of rectangles){
+          expect(rect).not.toBeNull();
+          expect(rect.x).toBeGreaterThanOrEqual(0);
+          expect(rect.x+rect.width).toBeLessThanOrEqual(321);
+        }
+        const [a,b]=rectangles;
+        const intersectionWidth=Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x);
+        const intersectionHeight=Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y);
+        expect(intersectionWidth<=1||intersectionHeight<=1).toBe(true);
+        expect(await review.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
+      }
       if(process.env.SMARTQUEUE_CAPTURE_CANCEL_REVIEW==="1"){
         await review.screenshot({path:testInfo.outputPath("waiting-ticket-review.png"),animations:"disabled"});
       }

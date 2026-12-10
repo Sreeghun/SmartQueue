@@ -52,3 +52,11 @@ routes; it is not a production or owner-management proxy.
 Owner test purge UI fixtures: `SMARTQUEUE_TEST_PURGE_UI=1 npx playwright test test-media-purge.spec.js`.
 The UI requires an explicit development opt-in, a loopback site and API, and
 a successful owner-only status request from the POSIX disposable backend.
+
+## Narrow staff ticket review against the test API
+
+With the loopback test API on port 8188 and the disposable fixture database,
+run `SMARTQUEUE_ACTUAL_SHIFT=1 SMARTQUEUE_CANCEL_WAITING=1 SMARTQUEUE_QUEUE_REVIEW_LAYOUT=1 npx playwright test actual-shift.spec.js`.
+The extra flag runs the existing waiting-ticket cancellation at 320 CSS px and
+150% root text size. It checks distinct, hit-testable Keep and Cancel actions,
+Escape and focus restoration, then explicitly cancels the synthetic ticket.

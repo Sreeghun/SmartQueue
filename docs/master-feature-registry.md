@@ -407,3 +407,9 @@ Staff Queue can now include same-day completed and cancelled anonymous walk-ins 
 Account Security confirms only the specific reviewed non-current session, with Keep as initial keyboard focus. Backgrounding clears the active review, and uncertain revocation requires a fresh scoped list. Actual Expo web and disposable PostgreSQL verified one revocation after losing its response while the current session remained usable. 90 mobile unit tests, Expo export and scoped static checks passed; native hardware and assistive technology remain open.
 
 Owners now get explicit verified request or unavailable status, and an uncertain submission cannot repeat without a read and fresh attestation if still unsubmitted. Actual API/PostgreSQL verified one persisted request and no public verification or booking change. Production webpack, lint and five browser cases passed. The optional local reviewer UI and production identity/evidence gates are unchanged.
+
+### Branch appointment hints and professional test-request recovery
+
+Mobile branch details now show an explicitly published next appointment in branch-local time, separate from opening hours and not a reservation. The hint expires and can be rechecked without selecting or booking a time. Actual Expo web/API/PostgreSQL displayed distinct India-local times for two branches. 91 mobile unit tests and targeted keyboard/touch fixtures passed; physical devices were not tested.
+
+The professional verification test request validates status and receipt, distinguishes absent from unreadable and requires a scoped read after an unconfirmed write. The actual opted-in loopback workflow verified recovery without a duplicate request; a separate production-build Chromium check verified the test UI and reviewer route stay unavailable. No real credentials, public verification, schema, allocation or authorization changed. Seven focused PostgreSQL tests and schema drift check passed.

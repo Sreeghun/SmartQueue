@@ -34,7 +34,15 @@ test('long counter, service and reserve names stay inside a narrow operator pane
   });
   await expect.poll(dimensions).toEqual({pageOverflow:false,panelOverflow:false,selectClipped:false});
   await page.addStyleTag({content:'html {font-size:200% !important;}'});
-  await expect.poll(dimensions).toMatchObject({panelOverflow:false,selectClipped:false});
+  await expect.poll(dimensions).toEqual({pageOverflow:false,panelOverflow:false,selectClipped:false});
+  for (const label of ['Sign out','Toggle theme']) {
+    const control=page.getByRole('button',{name:label,exact:true});
+    await control.scrollIntoViewIfNeeded();
+    expect(await control.evaluate(node=>{
+      const r=node.getBoundingClientRect();
+      return r.left>=0&&r.right<=innerWidth&&node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    })).toBe(true);
+  }
   await expect(reserve).toHaveValue('reserve');
   await expect(station.getByRole('button',{name:'Call WF-0042'})).toBeEnabled();
   expect(methods).toContain('GET');

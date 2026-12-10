@@ -46,3 +46,22 @@
     padding-inline: .4rem;
   }
 }
+
+@media (max-width:480px) {
+  .toolbar {
+    flex-wrap: wrap;
+  }
+
+  .toolbar > span {
+    min-inline-size: 0;
+    flex: 1 0 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .toolbar > button {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    min-block-size: 44px;
+    white-space: normal;
+  }
+}

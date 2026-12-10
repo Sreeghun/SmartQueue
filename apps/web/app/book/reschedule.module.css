@@ -44,3 +44,13 @@
   white-space:normal;
   text-align:center;
 }
+
+@media (max-width:480px) {
+  .content {
+    padding-inline:clamp(12px,4vw,18px);
+  }
+  .content input[type="datetime-local"] {
+    box-sizing:border-box;
+    padding-inline:clamp(6px,2vw,12px);
+  }
+}

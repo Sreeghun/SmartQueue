@@ -33,7 +33,7 @@
 .wf-editorial-booking .wf-editorial-hero h1{
   color:var(--wf-ink);font-family:Georgia,"Times New Roman",serif;font-weight:400;
   font-size:clamp(2.75rem,6.1vw,6.2rem);letter-spacing:-.056em;line-height:.94;
-  margin:.95rem 0 1.4rem;overflow-wrap:normal;
+  margin:.95rem 0 1.4rem;overflow-wrap:anywhere;max-inline-size:100%;
 }
 .wf-editorial-booking .wf-editorial-hero h1 em{font-style:italic;color:var(--wf-metal);font-weight:400}
 .wf-editorial-booking .wf-editorial-hero p:not(.sq-kicker){font-size:clamp(.95rem,1.2vw,1.06rem);max-width:42ch;line-height:1.62}
@@ -90,7 +90,7 @@
 @keyframes wf-editorial-enter{from{opacity:.78;translate:0 8px}to{opacity:1;translate:0 0}}
 @keyframes wf-editorial-object-in{from{opacity:.6;transform:translateY(12px) scale(.985)}to{opacity:1;transform:none}}
 @media(max-width:760px){
-  .wf-editorial-booking .wf-editorial-hero{grid-template-columns:minmax(0,1fr);gap:.7rem;padding:1.35rem;margin-top:.75rem}
+  .wf-editorial-booking .wf-editorial-hero{grid-template-columns:minmax(0,1fr);gap:.7rem;padding-block:1.35rem;padding-inline:clamp(16px,5vw,1.35rem);margin-top:.75rem}
   .wf-editorial-booking .wf-editorial-hero h1{font-size:clamp(2.7rem,10vw,4.8rem);margin:.7rem 0 1rem}
   .wf-editorial-object{min-height:190px;max-width:315px;aspect-ratio:1.4}
   .wf-editorial-number,.wf-editorial-edition{font-size:.54rem}

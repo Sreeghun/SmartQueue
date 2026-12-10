@@ -36,6 +36,14 @@ async function setup(page,zoom,respond){
   await expect(opener).toBeVisible();
   await page.addStyleTag({content:`html{font-size:${zoom}%}`});
   const backgroundWidth=await page.evaluate(()=>document.documentElement.scrollWidth);
+  const heading=page.locator("#booking-hero-title");
+  await expect(heading).toBeVisible();
+  expect(await heading.evaluate(node=>{
+    const intro=node.parentElement.getBoundingClientRect(), hero=node.closest(".wf-editorial-hero").getBoundingClientRect();
+    const range=document.createRange();range.selectNodeContents(node);
+    return [...range.getClientRects()].filter(rect=>rect.width>0).every(rect=>
+      rect.left>=Math.max(intro.left,hero.left)-1&&rect.right<=Math.min(intro.right,hero.right)+1);
+  })).toBe(true);
   await opener.focus();await page.keyboard.press("Enter");
   const dialog=page.getByRole("dialog",{name:"Change appointment time"});
   await expect(dialog).toBeVisible();
@@ -75,6 +83,13 @@ for(const [width,height,zoom] of [[320,710,200],[390,844,175],[768,740,200],[128
     await expect(date).toBeFocused();
     await expect(retry).toHaveCount(0);
     await choices.selectOption(to.id);
+    const deadline=dialog.getByLabel("Optional finish-by deadline", {exact:false});
+    await deadline.scrollIntoViewIfNeeded();
+    expect(await hitControl(deadline)).toBe(true);
+    await deadline.fill(day+"T17:20");
+    await expect(deadline).toHaveValue(day+"T17:20");
+    await dialog.getByRole("button",{name:"Clear finish-by time"}).click();
+    await expect(deadline).toHaveValue("");
     const confirm=dialog.getByRole("button",{name:"Confirm new time",exact:true});
     await confirm.evaluate(node=>node.scrollIntoView({block:"center"}));
     const close=dialog.getByRole("button",{name:"Close rescheduling",exact:true});

@@ -528,3 +528,6 @@ The booking page stays usable when waitlist data is unavailable or malformed. Re
 
 ## Phase 1: Reconstructed walk-in ticket reconnect recovery
 Restored localized Check again and immediate browser reconnect in the private ticket status. Six Chromium checks passed including two real API/disposable PostgreSQL kiosk and QR cases, 50 web units, scoped lint and the production build. Physical camera acceptance stays open.
+
+## Phase 1: Reconstructed website booking availability retry
+Restored validation and a keyboard-accessible same-date retry before rendering available times. Fourteen Chromium cases passed, including two disposable PostgreSQL real flows; scoped lint, 50 units, and the production build passed. The phone-width check was Chromium only, not native.

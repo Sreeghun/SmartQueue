@@ -543,3 +543,6 @@ Reconstructed validation for successful-but-malformed waitlist responses. Malfor
 
 ### 2026-12-10: Rebuild walk-in ticket reconnect recovery
 Rebuilt recovery with EN/HI/TE copy, no duplicate read on simultaneous reconnect and action, preserved language focus, and no retry after a terminal response. Chromium verified 320/390 px recovery, stale-request isolation, language switching, real disposable-PostgreSQL QR status/cancellation, and duplicate-safe kiosk retry/revocation. Six Chromium cases, 50 web units, scoped lint and production web build passed. No laptop, production, database schema, or ticket authorization changes.
+
+### 2026-12-10: Rebuild booking catalog recovery
+The reconstructed website guards invalid discovery and availability data. At 320 px in Chromium, the same-date retry preserved business and date without submitting a booking. The canonical run passed 14 Chromium checks including service discovery and finish-by/reschedule consent against the test API and disposable PostgreSQL, 50 web units, scoped ESLint and the production build. No API, schema or laptop change.

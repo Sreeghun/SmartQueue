@@ -330,3 +330,6 @@ Invalid waitlist option, entry or offer payloads no longer reach state used by b
 
 ### Walk-in ticket reconnect recovery after cloud restore
 Ticket status offers localized manual recovery and immediately rechecks after browser reconnection. Recovery reuses the current read, clears stale display during outages and does not retry a closed reference. The existing private fragment, credential-free read, and terminal and booking policies are unchanged.
+
+### Same-date website booking retry after cloud restore
+Website discovery and the appointment picker reject malformed catalog snapshots before rendering choices. The scoped picker keeps business/date on read retry and will not offer mismatched data. Existing contextual fallback, checkout consent, and server behavior remain unchanged. Mobile parity is not claimed in this rebuild.

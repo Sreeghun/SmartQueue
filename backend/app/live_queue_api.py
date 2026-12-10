@@ -1,5 +1,5 @@
 """Manager-controlled service queue sessions, independent of appointment mutations."""
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -11,10 +11,11 @@ from sqlalchemy.orm import Session
 
 from .models import LiveQueueSession, LiveQueueToken, ScheduleBooking, Service, Tenant, WalkInRejoinPolicy
 from .queue_fairness import PriorityGuard, QueueFairness, priority_wait_guard, queue_fairness
-from .schemas import ApiSchema
+from .schemas import ApiSchema, UtcTimestamp
 from .staff_api import audit
 
 ACTIVE_STATES = ("open", "paused")
+CLOSED_TICKET_HISTORY_LIMIT = 50
 KIOSK_ISSUANCE_KEY_PREFIX = "kiosk:"
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
 TRANSITIONS = {
@@ -63,6 +64,16 @@ class WaitingTokenView(ApiSchema):
 
 class WaitingTokenListItem(WaitingTokenView):
     priority_wait_guard: PriorityGuard | None = None
+
+
+class ClosedTicketView(ApiSchema):
+    token_number: int
+    cancelled_at: UtcTimestamp
+
+
+class ClosedTicketHistory(ApiSchema):
+    items: list[ClosedTicketView]
+    capped: bool
 
 
 class RejoinPolicyView(ApiSchema):
@@ -313,6 +324,35 @@ def install_live_queue_routes(app: FastAPI) -> None:
         return [WaitingTokenListItem(**token_view(row).model_dump(),
                  priority_wait_guard=priority_wait_guard(row, now) if index == 0 and not row.priority_pending else None)
                 for index, row in enumerate(rows)]
+
+    @app.get("/api/v1/queue/sessions/{session_id}/closed-tickets", responses=SERVICE_ERRORS)
+    def closed_tickets(session_id: UUID, user_id: Principal, db: Database,
+                       tenant_id: TenantSelector, response: Response) -> ClosedTicketHistory:
+        # Counter operators may see only their own station; history is a broader staff view.
+        if service_role(db, tenant_id, user_id, lock=False) not in {"owner", "manager", "receptionist"}:
+            raise ApiError(403, "PERMISSION_DENIED", "Only authorized staff can view closed tickets.")
+        lane = session_for_token(db, tenant_id, session_id)
+        tenant = db.get(Tenant, tenant_id)
+        if tenant is None:
+            raise unavailable()
+        response.headers["Cache-Control"] = "private, no-store"
+        zone = ZoneInfo(tenant.timezone)
+        today = datetime.now(UTC).astimezone(zone).date()
+        if lane.business_date != today:
+            return ClosedTicketHistory(items=[], capped=False)
+
+        start = datetime.combine(today, time.min, zone)
+        end = datetime.combine(today + timedelta(days=1), time.min, zone)
+        rows = db.execute(select(LiveQueueToken.token_number, LiveQueueToken.cancelled_at).where(
+            LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == lane.id,
+            LiveQueueToken.status == "cancelled", LiveQueueToken.cancelled_at >= start,
+            LiveQueueToken.cancelled_at < end,
+        ).order_by(LiveQueueToken.cancelled_at.desc(), LiveQueueToken.token_number.desc())
+            .limit(CLOSED_TICKET_HISTORY_LIMIT + 1)).all()
+        return ClosedTicketHistory(items=[
+            ClosedTicketView(token_number=number, cancelled_at=cancelled_at)
+            for number, cancelled_at in rows[:CLOSED_TICKET_HISTORY_LIMIT] if cancelled_at is not None
+        ], capped=len(rows) > CLOSED_TICKET_HISTORY_LIMIT)
 
     @app.get("/api/v1/queue/sessions/{session_id}/skipped-tokens", responses=SERVICE_ERRORS)
     def skipped_walk_ins(session_id: UUID, user_id: Principal, db: Database,

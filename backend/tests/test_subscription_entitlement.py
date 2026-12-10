@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.subscription_entitlement import CURRENCY, MONTHLY_PRICE_MINOR, StaffEntitlement, staff_entitlement
+from app.subscription_entitlement import CURRENCY, MONTHLY_PRICE_MINOR, StaffEntitlement, expiry_reminder, staff_entitlement
 
 PAID_THROUGH = datetime(2032, 2, 29, 18, 30, tzinfo=UTC)
 TICK = timedelta(microseconds=1)
@@ -58,3 +58,52 @@ def test_unverified_or_non_utc_inputs_fail_closed(facts):
 
 def test_monthly_price_is_rupees_converted_to_minor_units():
     assert (CURRENCY, MONTHLY_PRICE_MINOR) == ("INR", 999 * 100)
+
+
+
+@pytest.mark.parametrize(("distance", "expected"), [
+    (timedelta(days=7) + TICK, None),
+    (timedelta(days=7), 7),
+    (timedelta(days=3) + TICK, 7),
+    (timedelta(days=3), 3),
+    (timedelta(days=1) + TICK, 3),
+    (timedelta(days=1), 1),
+    (TICK, 1),
+    (timedelta(0), None),
+    (-timedelta(days=1), None),
+    (-timedelta(days=3), None),
+])
+def test_reminder_returns_only_latest_reached_threshold(distance, expected):
+    milestone = expiry_reminder(tenant_active=True, paid_through=PAID_THROUGH,
+                                payment_verified=True, now=PAID_THROUGH - distance)
+    if expected is None:
+        assert milestone is None
+    else:
+        assert milestone is not None
+        assert milestone.days_before == expected
+        assert milestone.due_at == PAID_THROUGH - timedelta(days=expected)
+
+
+def test_reminder_identity_is_stable_per_period_and_milestone():
+    def milestone(deadline, days):
+        result = expiry_reminder(tenant_active=True, paid_through=deadline,
+                                 payment_verified=True, now=deadline - timedelta(days=days))
+        assert result is not None
+        return result.period_milestone
+
+    assert milestone(PAID_THROUGH, 3) == milestone(PAID_THROUGH, 2)
+    assert milestone(PAID_THROUGH, 3) != milestone(PAID_THROUGH, 1)
+    assert milestone(PAID_THROUGH, 3) != milestone(PAID_THROUGH + timedelta(days=30), 3)
+
+
+@pytest.mark.parametrize("facts", [
+    {"tenant_active": False},
+    {"payment_verified": False},
+    {"paid_through": None},
+    {"paid_through": PAID_THROUGH.astimezone(ZoneInfo("Asia/Kolkata"))},
+    {"now": PAID_THROUGH.replace(tzinfo=None)},
+])
+def test_reminder_requires_verified_active_utc_period(facts):
+    defaults = {"tenant_active": True, "paid_through": PAID_THROUGH,
+                "payment_verified": True, "now": PAID_THROUGH - timedelta(days=3)}
+    assert expiry_reminder(**(defaults | facts)) is None

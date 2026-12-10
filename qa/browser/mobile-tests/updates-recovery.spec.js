@@ -85,7 +85,7 @@ test("390px Updates clears old action on rate limit and honors Retry-After while
   await page.getByRole("tab",{name:"Home"}).click();
   await page.getByRole("tab",{name:"Notifications"}).click();
   await expect(page.getByText("Appointment changes will be checked again shortly.")).toBeVisible();
-  await page.clock.fastForward(55_000);
+  await page.clock.runFor(55_000);
   expect(reads).toHaveLength(2);
   await page.clock.fastForward(6000);
   await expect(page.getByText("No pending appointment changes.",{exact:true})).toBeVisible();

@@ -12,7 +12,7 @@ export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,
   const [showPast,setShowPast]=useState(false);
   const sections=appointmentSections(bookings,now);
   return <View style={styles.stack}>
-    <Pressable accessibilityRole="button" accessibilityState={{disabled:loading}} aria-disabled={loading} onPress={()=>{if(!loading)onRefresh();}}
+    <Pressable accessibilityRole="button" accessibilityState={{disabled:loading}} aria-busy={loading} onPress={()=>{if(!loading)onRefresh();}}
       style={[styles.control,{borderColor:colors.border,backgroundColor:colors.card}]}>
       <Text style={{color:colors.text,fontWeight:"600"}}>{loading?"Refreshing appointments…":"Refresh appointments"}</Text>
     </Pressable>

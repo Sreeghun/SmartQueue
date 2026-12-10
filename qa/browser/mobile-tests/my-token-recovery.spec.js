@@ -79,7 +79,7 @@ test("320px My Token keeps failed history read-only and focused refresh doesn't 
     await page.keyboard.press("Enter");
     const checking=page.getByRole("button",{name:"Refreshing appointments…"});
     await expect(checking).toBeFocused();
-    await expect(checking).toBeDisabled();
+    await expect(checking).toHaveAttribute("aria-busy","true");
     await page.keyboard.press("Enter");
     await expect.poll(()=>fixture.reads.length).toBe(3);
     await expect(page.getByRole("button",{name:"Cancel booking",exact:true})).toHaveCount(0);

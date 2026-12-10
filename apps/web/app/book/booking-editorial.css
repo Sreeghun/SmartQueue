@@ -235,3 +235,10 @@ dialog.wf-booking-sheet[open] {
     padding-inline:clamp(6px,2vw,12px);
   }
 }
+
+/* On phones a wrapped masthead must not cover scrolled-to form fields. */
+@media (max-width:480px) {
+  .wf-editorial-booking .sq-nav {
+    position:static;
+  }
+}

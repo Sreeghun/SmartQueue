@@ -32,10 +32,12 @@ for(const [width,height,zoom] of [[320,710,200],[390,844,175],[768,740,200],[128
     await expect.poll(()=>reads.at(-1)).toEqual([day,'17:20']);
     for(const widget of [date,finish,page.getByRole('button',{name:'Clear discovery finish-by',exact:true})]){
       await widget.scrollIntoViewIfNeeded();
-      expect(await widget.evaluate(node=>{
+      const g=await widget.evaluate(node=>{
         const rect=node.getBoundingClientRect(),hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
-        return rect.height>=44&&rect.width>=44&&rect.left>=0&&rect.right<=innerWidth+1&&node.contains(hit);
-      })).toBe(true);
+        return {left:rect.left,right:rect.right,top:rect.top,height:rect.height,width:rect.width,
+          viewport:innerWidth,hit:node.contains(hit),obstruction:hit?.className,control:node.getAttribute('type')};
+      });
+      expect(g.height>=44&&g.width>=44&&g.left>=0&&g.right<=g.viewport+1&&g.hit,JSON.stringify(g)).toBe(true);
     }
     await page.getByRole('button',{name:'Clear discovery finish-by',exact:true}).press('Enter');
     await expect(finish).toBeFocused();

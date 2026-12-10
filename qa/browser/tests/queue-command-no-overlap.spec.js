@@ -55,6 +55,15 @@ for(const width of [320,390,768,1280]){
     await expect(page.getByLabel("Business date")).toBeVisible();
     const row=page.locator(".wf-queue-row").filter({hasText:String(booking.token_number)});
     await expect(row).toBeVisible();
+    const search=page.getByRole("textbox",{name:"Find token, service or professional"});
+    await expect(search).toBeVisible();
+    const searchWidth=await search.evaluate(input=>{
+      const style=getComputedStyle(input),canvas=document.createElement("canvas");
+      const context=canvas.getContext("2d");
+      context.font=style.font;
+      return input.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-context.measureText(input.placeholder).width;
+    });
+    expect(searchWidth).toBeGreaterThan(0);
     const filterOverflow=await overflow(page.locator(".wf-queue-filters,.wf-queue-filters label"));
     const actionOverflow=await overflow(row.locator(".wf-queue-actions,.wf-queue-actions button"));
     expect({filterOverflow,actionOverflow}).toEqual({filterOverflow:[],actionOverflow:[]});
@@ -69,7 +78,24 @@ for(const width of [320,390,768,1280]){
     await dialog;
     await expect(action).toBeFocused();
     expect(writes).toEqual([]);
-    await page.locator(".wf-floor").screenshot({path:info.outputPath("queue-floor-"+width+".png"),animations:"disabled"});
+    const skip=page.getByRole("link",{name:"Skip to main content"});
+    const skipState=()=>skip.evaluate(link=>{
+      const rect=link.getBoundingClientRect();
+      return {focused:link===document.activeElement,top:rect.top,bottom:rect.bottom};
+    });
+    const closedSkip=await skipState();
+    expect(closedSkip.focused).toBe(false);
+    expect(closedSkip.bottom).toBeLessThan(0);
+    await skip.focus();
+    const openSkip=await skipState();
+    expect(openSkip.focused).toBe(true);
+    expect(openSkip.top).toBeGreaterThanOrEqual(0);
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#wf-main")).toBeFocused();
+    // Capture the user's viewport with filters at top; element screenshots can
+    // expand Chromium's viewport and paint fixed offscreen elements differently.
+    await page.locator(".wf-floor").evaluate(node=>node.scrollIntoView({block:"start"}));
+    await page.screenshot({path:info.outputPath("queue-floor-"+width+".png"),animations:"disabled"});
   });
 
   test("assigned counter name and controls stay contained at "+width,async({page},info)=>{

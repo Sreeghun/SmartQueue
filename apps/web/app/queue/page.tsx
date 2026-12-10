@@ -96,14 +96,14 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
     <QueueFairnessMonitor key={tenant.id+":"+session.session_id} tenant={tenant} session={session} onExpired={onExpired}/>
     <WalkInIntake session={session} tenant={tenant} disabled={pending} onIssued={()=>void refresh()} onExpired={onExpired}/>
     <section className="wf-floor"><div className="wf-floor-head"><div><p className="sq-kicker">Live service floor</p><h2>Reservations & tokens</h2><p>Business timezone: {tenant.timezone} · up to 100 records · refreshes every 10 seconds.</p></div><Link className="sq-outline" href="/operations">Scheduling studio <ArrowUpRight size={16}/></Link></div>
-      <div className={"wf-queue-filters "+styles.dateFilters}>
+      <div className={"wf-queue-filters "+styles.boardFilters}>
         <label>Reservation date <select value={day} disabled={pending} onChange={event=>{
           const next = event.target.value as QueueDay;
           changeWindow(next,next==="date" ? selectedDate||localDate(new Date().toISOString(),tenant.timezone) : "");
         }}><option value="today">Today and overdue</option><option value="tomorrow">Tomorrow</option><option value="upcoming">Upcoming</option><option value="date">Choose a date</option></select></label>
         {day==="date"&&<label>Business date <input type="date" value={selectedDate} disabled={pending} onChange={event=>changeWindow(day,event.target.value)}/></label>}
       </div>
-      <div className="wf-queue-filters"><input aria-label="Find token or professional" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Find token, service or professional"/><label>Show <select value={filter} onChange={e=>setFilter(e.target.value)}><option value="active">Active reservations</option><option value="all">All displayed records</option><option value="checked_in">Checked in</option><option value="serving">In service</option><option value="completed">Completed</option></select></label></div>
+      <div className={"wf-queue-filters "+styles.boardFilters}><label>Find token, service or professional<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="e.g. WF-0042"/></label><label>Show <select value={filter} onChange={e=>setFilter(e.target.value)}><option value="active">Active reservations</option><option value="all">All displayed records</option><option value="checked_in">Checked in</option><option value="serving">In service</option><option value="completed">Completed</option></select></label></div>
       {!loaded?<div className="sq-empty" role="status"><Clock3 size={28}/>{day==="date"&&!selectedDate?"Choose a business date.":error?"Queue unavailable. Refresh to retry.":"Loading queue…"}</div>:shown.length===0?<div className="sq-empty"><Ticket size={32}/><h3>No matching tokens</h3><p>Check your filters or create a reservation in the scheduling studio.</p></div>:<div className="wf-queue-rows">{shown.map(b=><article className="wf-queue-row" key={b.id}>
         <div className="wf-token"><small>QUEUE TOKEN</small><strong>{tokenLabel(b.token_number)}</strong><span>{b.slot.allocation.replaceAll("_"," ")}</span></div>
         <div><span className={`wf-status wf-status-${b.status}`}>{b.call_held?"on hold":b.status.replaceAll("_"," ")}</span><h3>{b.slot.service}</h3><p>{b.slot.professional}</p></div>

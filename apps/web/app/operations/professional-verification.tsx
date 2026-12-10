@@ -19,12 +19,26 @@ function localTest(){
   }catch{return false;}
 }
 
+function validUtc(at:unknown):at is string{
+  if(typeof at!=="string"||
+    !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(at)||
+    !Number.isFinite(Date.parse(at)))return false;
+  return new Date(at).toISOString().slice(0,19)===at.slice(0,19);
+}
+
+function requestStatus(value:unknown):Status|null{
+  if(!value||typeof value!=="object")return null;
+  const {status,submitted_at:at}=value as Record<string,unknown>;
+  if(status==="not_requested"&&at===null)return status;
+  return (status==="requested"||status==="details_changed")&&validUtc(at)?status:null;
+}
+
 const syntheticReference=/^TEST-[A-Z0-9]{8}$/;
 type Evidence={registry_reference:string;submitted_at:string};
 function validEvidence(data:Evidence|null):data is Evidence{
   return !!data&&syntheticReference.test(data.registry_reference)&&
     typeof data.registry_reference==="string"&&data.registry_reference.length===13&&
-    typeof data.submitted_at==="string"&&Number.isFinite(Date.parse(data.submitted_at));
+    validUtc(data.submitted_at);
 }
 
 function OwnerResult({path,tenant,sessionRef,onExpired}:Omit<Scope,"professionals">&{path:string}){
@@ -42,7 +56,7 @@ function OwnerResult({path,tenant,sessionRef,onExpired}:Omit<Scope,"professional
       });
       if(c.signal.aborted)return;
       if(data===null){setMessage("No private test decision has been recorded.");return;}
-      if(!Number.isFinite(Date.parse(data?.decided_at))||
+      if(!validUtc(data?.decided_at)||
         !(data.decision==="approved"&&data.reason==="details_confirmed")&&
         !(data.decision==="rejected"&&["details_mismatch","insufficient_evidence"].includes(data.reason)))
         throw new Error("Invalid test decision");
@@ -123,61 +137,90 @@ function RequestPanel({id,tenant,sessionRef,onExpired}:Omit<Scope,"professionals
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [reload,setReload]=useState(0);
-  const write=useRef<AbortController|null>(null);
+  const [checking,setChecking]=useState(false);
+  const pending=useRef<AbortController|null>(null);
+  const container=useRef<HTMLDivElement>(null);
+  const retry=useRef<HTMLButtonElement>(null);
+  const checkbox=useRef<HTMLInputElement>(null);
+  const receipt=useRef<HTMLParagraphElement>(null);
+  const returnFocus=useRef(false);
   const expire=useEffectEvent(onExpired);
   const path="/professionals/"+encodeURIComponent(id)+"/test-verification-request";
   useEffect(()=>{
     const controller=new AbortController();
-    void request<{status:Status}>(apiBase,path,{tenant,sessionRef,signal:controller.signal}).then(result=>{
+    pending.current=controller;
+    void request<unknown>(apiBase,path,{tenant,sessionRef,signal:controller.signal}).then(result=>{
       if(controller.signal.aborted)return;
-      if(result?.status==="not_requested"||result?.status==="requested"||result?.status==="details_changed"){
-        setStatus(result.status);
-      }else setError("Could not confirm the test request status.");
+      const next=requestStatus(result);
+      if(!next)throw new Error("Invalid test status");
+      setError("");setStatus(next);
     }).catch((e:unknown)=>{
       if(controller.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401)expire();
-      else setError("The local verification test is unavailable.");
+      else setError("Could not confirm the test request status.");
+    }).finally(()=>{
+      if(pending.current===controller){
+        pending.current=null;
+        if(reload>0)setChecking(false);
+      }
     });
-    return ()=>controller.abort();
+    return ()=>{
+      controller.abort();
+      pending.current?.abort();
+      pending.current=null;
+    };
   },[path,tenant,sessionRef,reload]);
-  useEffect(()=>()=>write.current?.abort(),[]);
+  useEffect(()=>{
+    if(!returnFocus.current||busy||checking)return;
+    returnFocus.current=false;
+    const active=document.activeElement;
+    if(active!==document.body&&!container.current?.contains(active))return;
+    (status==="not_requested"?checkbox.current:status?receipt.current:retry.current)?.focus();
+  },[status,error,busy,checking]);
   async function submit(){
-    if(!localTest()||!attested||status!=="not_requested"||write.current)return;
+    if(!localTest()||!attested||status!=="not_requested"||pending.current)return;
     const controller=new AbortController();
-    write.current=controller;
-    setBusy(true);setError("");
+    pending.current=controller;
+    returnFocus.current=!!container.current?.contains(document.activeElement);
+    setBusy(true);setError("");setAttested(false);
     try{
-      const result=await request<{status:Status}>(apiBase,path,{
+      const result=await request<unknown>(apiBase,path,{
         tenant,sessionRef,signal:controller.signal,method:"POST",body:{attested:true},
       });
       if(controller.signal.aborted)return;
-      if(result?.status!=="requested"&&result?.status!=="details_changed")throw new Error("Request was not confirmed.");
-      setStatus(result.status);setAttested(false);
+      const next=requestStatus(result);
+      if(next!=="requested"&&next!=="details_changed")throw new Error("Request was not confirmed.");
+      setStatus(next);
     }catch(e){
       if(controller.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401)onExpired();
       setStatus(null);setError("Request not confirmed. Check status before retrying.");
-    }finally{if(write.current===controller){write.current=null;setBusy(false);}}
+    }finally{if(pending.current===controller){pending.current=null;setBusy(false);}}
   }
-  return <>
-    {error&&<><p role="alert">{error}</p><button type="button" className="sq-outline" onClick={()=>{
-      setError("");setStatus(null);setAttested(false);setReload(value=>value+1);
-    }}>Check test request status</button></>}
+  return <div ref={container} className="sq-form">
+    {error&&<>
+      {!checking&&<p role="alert">{error}</p>}
+      <button ref={retry} type="button" className="sq-outline" aria-disabled={checking} onClick={()=>{
+        if(checking||pending.current)return;
+        returnFocus.current=document.activeElement===retry.current;
+        setChecking(true);setReload(value=>value+1);
+      }}>{checking?"Checking test request status…":"Check test request status"}</button>
+    </>}
     {!status&&!error&&<p role="status">Checking test request status.</p>}
     {status==="requested"&&<>
-      <p role="status">Test request recorded. This is not a public verification.</p>
+      <p role="status" ref={receipt} tabIndex={-1}>Test request recorded. This is not a public verification.</p>
       <EvidencePanel path={"/professionals/"+encodeURIComponent(id)+"/test-verification-evidence"}
         tenant={tenant} sessionRef={sessionRef} onExpired={onExpired}/>
     </>}
-    {status==="details_changed"&&<p role="status">Details changed since the test request. The original receipt remains private.</p>}
+    {status==="details_changed"&&<p role="status" ref={receipt} tabIndex={-1}>Details changed since the test request. The original receipt remains private.</p>}
     {status==="not_requested"&&<>
-      <label className="sq-check"><input type="checkbox" checked={attested} disabled={busy}
+      <label className="sq-check"><input ref={checkbox} type="checkbox" checked={attested} disabled={busy}
         onChange={event=>setAttested(event.target.checked)}/>I attest these synthetic professional details are accurate.</label>
       <button type="button" className="sq-primary" disabled={!attested||busy} onClick={()=>void submit()}>
         {busy?"Recording test request":"Submit test request"}
       </button>
     </>}
-  </>;
+  </div>;
 }
 
 export function ProfessionalVerificationPanel({professionals,...scope}:Scope){

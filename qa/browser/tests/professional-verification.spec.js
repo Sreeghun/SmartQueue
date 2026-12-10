@@ -15,7 +15,7 @@ for(const role of ["owner","manager"]){
       }]}});
       if(path==="/schedule/professionals")return route.fulfill({json:[{id,name:"Synthetic professional"}]});
       if(path==="/businesses/local-verification-tenant/profile")return route.fulfill({json:{description:"Sample studio",locality:"Test locality"}});
-      if(path==="/business-verification/request")return route.fulfill({json:{status:"not_requested"}});
+      if(path==="/business-verification/request")return route.fulfill({json:{status:"not_requested",submitted_at:null}});
       if(path==="/professionals/"+id+"/test-verification-request"){
         expect(req.headers()["x-winterfell-session"]).toBe("local-verification-session");
         expect(req.headers()["x-tenant-id"]).toBe("local-verification-tenant");
@@ -23,7 +23,7 @@ for(const role of ["owner","manager"]){
           expect(req.postDataJSON()).toEqual({attested:true});
           writes++;
         }else reads++;
-        return route.fulfill({json:{status:writes?"requested":"not_requested"}});
+        return route.fulfill({json:{status:writes?"requested":"not_requested",submitted_at:writes?"2026-12-09T06:00:00Z":null}});
       }
       if(path==="/professionals/"+id+"/test-verification-evidence"){
         expect(req.headers()["x-winterfell-session"]).toBe("local-verification-session");
@@ -159,3 +159,104 @@ test("reviewer records a private decision for the displayed test reference",asyn
   await expect(card).toHaveCount(0);
   expect(writes).toBe(1);
 });
+
+test("owner cannot see or call the professional test UI in production",async({page})=>{
+  test.skip(process.env.SMARTQUEUE_TEST_PROFESSIONAL_UI==="1","Requires a production build.");
+  let requests=0;
+  await page.route("**/api/v1/**",async route=>{
+    const path=new URL(route.request().url()).pathname.replace("/api/v1","");
+    if(path==="/auth/web/session")return route.fulfill({json:{
+      session_id:"synthetic-session",expires_at:"2099-01-01T00:00:00Z",can_use_operations:true,
+    }});
+    if(path==="/tenants")return route.fulfill({json:{items:[
+      {id:"synthetic-studio",name:"Synthetic studio",role:"owner",timezone:"UTC",status:"active"},
+    ]}});
+    if(path.includes("/test-verification-"))requests++;
+    return route.fulfill({json:path==="/business-verification/request"?{status:"not_requested",submitted_at:null}:
+      path==="/services"?{items:[]}:[]});
+  });
+  await page.goto("/operations?tab=business-profile");
+  await expect(page.getByRole("button",{name:"Request verification"})).toBeVisible();
+  await expect(page.getByRole("region",{name:"Professional verification test"})).toHaveCount(0);
+  expect(requests).toBe(0);
+});
+
+for(const width of [320,390]){
+  test("professional request recovers without a duplicate or stale write at "+width,async({page},info)=>{
+    test.skip(process.env.SMARTQUEUE_TEST_PROFESSIONAL_UI!=="1","Requires isolated local test mode.");
+    await page.setViewportSize({width,height:800});
+    await page.emulateMedia({reducedMotion:"reduce"});
+    const a="1256e68b-e3e3-4d1d-8222-221154b74126",b="1256e68b-e3e3-4d1d-8222-221154b74127";
+    let writes=0,readsAfterWrite=0,allowRead;
+    const wait=new Promise(resolve=>{allowRead=resolve;});
+    await page.route("**/api/v1/**",async route=>{
+      const req=route.request(),path=new URL(req.url()).pathname.replace("/api/v1","");
+      if(path==="/auth/web/session")return route.fulfill({json:{
+        session_id:"synthetic-session",expires_at:"2099-01-01T00:00:00Z",can_use_operations:true,
+      }});
+      if(path==="/tenants")return route.fulfill({json:{items:[
+        {id:"synthetic-studio",name:"Synthetic studio",role:"owner",timezone:"UTC",status:"active"},
+      ]}});
+      if(path==="/schedule/professionals")return route.fulfill({json:[
+        {id:a,name:"Synthetic professional A"},{id:b,name:"Synthetic professional B"},
+      ]});
+      if(path.endsWith("/test-verification-evidence"))return route.fulfill({json:null});
+      if(path.endsWith("/test-verification-request")){
+        expect(req.headers()["x-winterfell-session"]).toBe("synthetic-session");
+        expect(req.headers()["x-tenant-id"]).toBe("synthetic-studio");
+        if(path.includes(b)){
+          expect(req.method()).toBe("GET");
+          return route.fulfill({json:{status:"details_changed",submitted_at:"2026-12-10T10:00:00Z"}});
+        }
+        if(req.method()==="POST"){
+          expect(req.postDataJSON()).toEqual({attested:true});
+          writes++;
+          return route.fulfill({json:{status:"requested",submitted_at:"2026-02-31T10:00:00Z"}});
+        }
+        if(writes){
+          readsAfterWrite++;
+          if(writes===2)await wait;
+        }
+        return route.fulfill({json:{status:"not_requested",submitted_at:null}});
+      }
+      if(path==="/business-verification/request")return route.fulfill({json:{status:"not_requested",submitted_at:null}});
+      return route.fulfill({json:["/services","/branches","/resources"].includes(path)?{items:[]}:[]});
+    });
+    await page.goto("/operations?tab=business-profile");
+    const panel=page.getByRole("region",{name:"Professional verification test"});
+    const selector=panel.getByLabel("Professional for test request"),attestation=panel.getByRole("checkbox");
+    const submit=panel.getByRole("button",{name:"Submit test request"});
+    const retry=panel.getByRole("button",{name:"Check test request status"});
+    await selector.selectOption(a);
+    await attestation.check();
+    await submit.focus();
+    await page.keyboard.press("Enter");
+    await expect(panel.getByRole("alert")).toHaveText("Request not confirmed. Check status before retrying.");
+    await expect(retry).toBeFocused();
+    await expect(attestation).toHaveCount(0);
+    await panel.screenshot({path:info.outputPath("professional-request-retry-"+width+".png"),animations:"disabled"});
+    await page.keyboard.press("Enter");
+    await expect(attestation).toBeFocused();
+    await expect(attestation).not.toBeChecked();
+    await expect(submit).toBeDisabled();
+    expect(writes).toBe(1);
+    expect(readsAfterWrite).toBe(1);
+    await attestation.check();
+    await submit.focus();
+    await page.keyboard.press("Enter");
+    await expect(retry).toBeFocused();
+    await page.keyboard.press("Enter");
+    const checking=panel.getByRole("button",{name:"Checking test request status…"});
+    await expect(checking).toBeFocused();
+    await expect(checking).toBeDisabled();
+    await page.keyboard.press("Enter");
+    await selector.selectOption(b);
+    await expect(panel.getByRole("status")).toContainText("Details changed since the test request.");
+    allowRead();
+    await expect(attestation).toHaveCount(0);
+    await expect(panel.getByRole("status")).toContainText("Details changed since the test request.");
+    expect(writes).toBe(2);
+    expect(readsAfterWrite).toBe(2);
+    expect(await panel.evaluate(element=>element.scrollWidth<=element.clientWidth)).toBe(true);
+  });
+}

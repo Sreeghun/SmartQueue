@@ -12,11 +12,12 @@ export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,
   const [showPast,setShowPast]=useState(false);
   const sections=appointmentSections(bookings,now);
   return <View style={styles.stack}>
-    <Pressable accessibilityRole="button" accessibilityState={{disabled:loading}} disabled={loading} onPress={onRefresh}
+    <Pressable accessibilityRole="button" accessibilityState={{disabled:loading}} aria-disabled={loading} onPress={()=>{if(!loading)onRefresh();}}
       style={[styles.control,{borderColor:colors.border,backgroundColor:colors.card}]}>
       <Text style={{color:colors.text,fontWeight:"600"}}>{loading?"Refreshing appointments…":"Refresh appointments"}</Text>
     </Pressable>
-    {failed?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Could not refresh appointments. {bookings.length?"Last fetched appointments may be stale; refresh before acting.":"Appointment history is unavailable. Retry when connected."}</Text>
+    {loading?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking your appointments.</Text>
+      :failed?<Text accessibilityRole="alert" style={{color:colors.text}}>Could not refresh appointments. {bookings.length?"Last loaded visits are read-only.":"Try refreshing again."}</Text>
       :!ready?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Loading your appointments…</Text>
       :!bookings.length?<Text style={{color:colors.text}}>No appointments booked yet.</Text>:null}
     {sections.filter(section=>section.key!=="past"&&section.items.length>0).map(section=><View key={section.key} style={styles.stack}>

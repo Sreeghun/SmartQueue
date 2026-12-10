@@ -1,0 +1,115 @@
+import {expect,test} from "@playwright/test";
+
+const start="2026-12-12T10:00:00Z",end="2026-12-12T10:30:00Z";
+const booking={id:"private-visit",token_number:1,status:"confirmed",version:1,source:"self",risk:"none",deadline:null,ahead:null,
+  slot:{id:"private-slot",tenant_id:"sample-studio",business:"Recovery Studio",service:"Synthetic private visit",
+    professional:"Sample stylist",service_id:"sample-service",timezone:"UTC",allocation:"appointment",
+    starts_at:start,ends_at:end,estimated_start:start,estimated_finish:end,upper_finish:end,
+    category:"salon",specialty:"Styling",duration_min:30,buffer_min:0,available:true,published:true}};
+const publicSlot={...booking.slot,id:"public-availability",tenant_id:"discovery-studio",business:"Independent Explore Studio"};
+const session={access_token:"mobile-fixture-one",user_id:"mobile-user-one",expires_at:"2026-12-11T10:00:00Z"};
+const second={...session,access_token:"mobile-fixture-two",user_id:"mobile-user-two"};
+const path="/api/v1/schedule/bookings";
+
+async function setup(page,respond){
+  await page.clock.install({time:new Date("2026-12-10T10:00:00Z")});
+  const writes=[],reads=[];
+  let login=0,catalogReads=0;
+  await page.route("**/api/v1/**",async route=>{
+    const request=route.request(),url=new URL(request.url()),endpoint=url.pathname;
+    if(endpoint==="/api/v1/auth/login")return route.fulfill({json:{challenge_id:"fixture-challenge"}});
+    if(endpoint==="/api/v1/auth/verify-otp")return route.fulfill({json:++login===1?session:second});
+    if(endpoint==="/api/v1/auth/logout")return route.fulfill({status:204});
+    if(request.method()!=="GET")writes.push(endpoint);
+    if(endpoint===path){
+      const auth=request.headers().authorization;
+      expect(["Bearer "+session.access_token,"Bearer "+second.access_token]).toContain(auth);
+      reads.push(auth);
+      return route.fulfill(await respond(reads.length,auth));
+    }
+    if(endpoint.endsWith("/schedule/catalog")){catalogReads++;return route.fulfill({json:[publicSlot]});}
+    if(endpoint.endsWith("/appointment-waitlist"))return route.fulfill({json:{items:[]}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  return {writes,reads,catalogReads:()=>catalogReads};
+}
+
+async function signIn(page){
+  await page.getByRole("tab",{name:"Profile"}).click();
+  await page.getByRole("textbox",{name:"Email",exact:true}).fill("synthetic-user@example.test");
+  await page.getByRole("button",{name:"Request code",exact:true}).click();
+  await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+  await page.getByRole("button",{name:"Verify",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"My Token"}).click();
+}
+
+test.use({reducedMotion:"reduce"});
+
+test("320px My Token keeps failed history read-only and focused refresh doesn't disturb Explore",async({page},info)=>{
+  await page.setViewportSize({width:320,height:790});
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const fixture=await setup(page,n=>n===1?{json:[booking]}:n===2?{json:[{...booking,slot:{...booking.slot,service:{malformed:true}}}]}:
+    n===3?pending:{json:[]});
+  await signIn(page);
+  await expect(page.getByRole("button",{name:"Cancel booking",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Get QR for appointment day",exact:true})).toBeVisible();
+  await page.clock.fastForward(20_000);
+  const failure=page.getByRole("alert").filter({hasText:"Last loaded visits are read-only."});
+  await expect(failure).toBeVisible();
+  await expect(page.getByText(booking.slot.service,{exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:/Cancel booking|Get QR|Change appointment time/})).toHaveCount(0);
+  await expect(page.getByText("No appointments booked yet.",{exact:true})).toHaveCount(0);
+  await page.getByRole("tab",{name:"Explore"}).click();
+  await expect(page.getByText(publicSlot.business,{exact:true})).toBeVisible();
+  await expect(page.getByText(/Connection:.*Appointment history/)).toHaveCount(0);
+  await page.getByRole("tab",{name:"My Token"}).click();
+
+  const refresh=page.getByRole("button",{name:"Refresh appointments",exact:true});
+  await refresh.focus();
+  expect((await refresh.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await refresh.evaluate(node=>node.scrollIntoView({block:"start"}));
+  await page.screenshot({path:info.outputPath("winterfell-my-token-history-recovery.png"),animations:"disabled"});
+  const catalogBefore=fixture.catalogReads();
+  try{
+    await page.keyboard.press("Enter");
+    const checking=page.getByRole("button",{name:"Refreshing appointments…"});
+    await expect(checking).toBeFocused();
+    await expect(checking).toBeDisabled();
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>fixture.reads.length).toBe(3);
+    await expect(page.getByRole("button",{name:"Cancel booking",exact:true})).toHaveCount(0);
+  }finally{release({status:503,json:{message:"Synthetic read failure"}});}
+  await expect(failure).toBeVisible();
+  await expect(refresh).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(page.getByText("No appointments booked yet.",{exact:true})).toBeVisible();
+  await expect(refresh).toBeFocused();
+  expect(fixture.catalogReads()).toBe(catalogBefore);
+  expect(fixture.writes).toEqual([]);
+});
+
+test("signing out cancels older history and second account cannot see the first account's appointment",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const fixture=await setup(page,(n,auth)=>auth.endsWith(second.access_token)?{json:[]} : n===1?{json:[booking]}:pending);
+  await signIn(page);
+  await expect(page.getByText(booking.slot.service,{exact:true})).toBeVisible();
+  try{
+    await page.clock.fastForward(20_000);
+    await expect.poll(()=>fixture.reads.length).toBe(2);
+    const aborted=page.waitForEvent("requestfailed",{predicate:req=>new URL(req.url()).pathname===path});
+    await page.getByRole("tab",{name:"Profile"}).click();
+    await page.getByRole("button",{name:"Sign out",exact:true}).click();
+    await aborted;
+    await signIn(page);
+    await expect(page.getByText("No appointments booked yet.",{exact:true})).toBeVisible();
+  }finally{release({json:[booking]});}
+  await expect(page.getByText(booking.slot.service,{exact:true})).toHaveCount(0);
+  expect(fixture.reads).toEqual(["Bearer "+session.access_token,"Bearer "+session.access_token,"Bearer "+second.access_token]);
+  expect(fixture.writes).toEqual([]);
+});

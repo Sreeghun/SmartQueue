@@ -369,6 +369,9 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const busy=bookingBusy||(groupOpen&&groupWorking===token);
   const dependents=useDependents(base,business?token:undefined);
   const [attendee,setAttendee]=useState<{token:string;id:string}|null>(null);
+  const [attendeeRetryFocused,setAttendeeRetryFocused]=useState<string|null>(null);
+  const attendeeRetryScope=JSON.stringify([token,business,selectedId]);
+  const attendeeLoading=!dependents.profiles&&!dependents.error;
   const dependentId=token&&attendee?.token===token?attendee.id:undefined;
   const dependentValid=!dependentId||!!dependents.profiles?.some(profile=>profile.id===dependentId);
   const account=a.session?JSON.stringify([a.session.user_id,a.session.expires_at]):undefined;
@@ -430,7 +433,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const riskReview=selected&&valid?appointmentRiskReview(selected,deadline,account,dependentId):null;
   const riskAccepted=riskReview!==null&&riskReview===acceptedReview;
   if(acceptedReview!==null&&!riskAccepted)setAcceptedReview(null);
-  const clearChoice=()=>{setAttendee(null);setSelectedId(null);setDeadlineChoice(null);setAcceptedReview(null);key.current=null;};
+  const clearChoice=()=>{setAttendee(null);setAttendeeRetryFocused(null);setSelectedId(null);setDeadlineChoice(null);setAcceptedReview(null);key.current=null;};
   const chooseDeadline=(value:DeadlineChoice)=>{setDeadlineChoice(value);setAcceptedReview(null);};
   const resetFinish=()=>{setFinishDraft("");setFinishFilter(null);setFinishError("");};
   const closeBusiness=()=>{resetFinish();setBusiness(null);setGroupOwner(null);setGroupWorking(null);};
@@ -474,7 +477,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       style={[styles.pill,visitChoice&&styles.visitChoice,{backgroundColor:active?"#6846c4":colors.card,borderColor:active?"#a78bfa":colors.border}]}>
       <Text style={{color:active?"white":colors.text,...(visitChoice&&Platform.OS==="web"?{overflowWrap:"anywhere" as const}:{})}}>{label}</Text>
     </Pressable>;
-  async function confirm(){if(!selected||!token||!valid||busy||detailError||!dependentValid||bookingWrite.current||(needsRiskReview&&!riskAccepted))return;bookingWrite.current=true;setBusy(true);try{const payload=JSON.stringify([token,appointmentInput(selected.id,deadline,riskAccepted,dependentId)]);if(key.current?.payload!==payload)key.current={payload,key:uniqueKey()};await a.book(selected,deadline,riskAccepted,key.current.key,dependentId);setRefreshSequence(n=>n+1);setMessage("Appointment confirmed. See My Token for details.");setBusiness(null);clearChoice();}catch(e){setMessage(errorText(e));if(e instanceof ApiFailure&&e.status===404&&dependentId)void dependents.load();if(e instanceof ApiFailure&&e.code==="SLOT_UNAVAILABLE")setDetail(old=>old.filter(s=>s.id!==selected.id));}finally{bookingWrite.current=false;setBusy(false);}}
+  async function confirm(){if(!selected||!token||!valid||busy||detailError||!dependentValid||bookingWrite.current||(needsRiskReview&&!riskAccepted))return;bookingWrite.current=true;setBusy(true);try{const payload=JSON.stringify([token,appointmentInput(selected.id,deadline,riskAccepted,dependentId)]);if(key.current?.payload!==payload)key.current={payload,key:uniqueKey()};await a.book(selected,deadline,riskAccepted,key.current.key,dependentId);setRefreshSequence(n=>n+1);setMessage("Appointment confirmed. See My Token for details.");setBusiness(null);clearChoice();}catch(e){setMessage(errorText(e));if(e instanceof ApiFailure&&e.status===404&&dependentId){setAcceptedReview(null);void dependents.load();}if(e instanceof ApiFailure&&e.code==="SLOT_UNAVAILABLE")setDetail(old=>old.filter(s=>s.id!==selected.id));}finally{bookingWrite.current=false;setBusy(false);}}
   return <Screen masthead={<DiscoveryMasthead reduced={a.reduced}/>} refreshExtra={()=>setRefreshSequence(n=>n+1)}><Field label="Search" value={query} onChange={setQuery} placeholder="Businesses and categories"/><Panel>{token&&base&&<AppointmentOffers key={token} base={base} token={token} expanded={waitlistOpen}
       onOpen={()=>setWaitlistOpen(true)} onBooked={()=>{setOfferBookingRevision(n=>n+1);void a.refresh();}}/>}<Button secondary onPress={()=>setWaitlistOpen(open=>!open)}>{waitlistOpen?"Hide appointment waitlist":"Open appointment waitlist"}</Button>{waitlistOpen&&(a.session&&base?<AppointmentWaitlist key={account+":"+offerBookingRevision} base={base} token={a.session.access_token}/>:<><Copy muted>Sign in to join or manage the appointment waitlist.</Copy><SignIn/></>)}</Panel><Panel><Copy size={20} weight="700">Search filters</Copy><Field label="Search by service" value={serviceDraft} onChange={setServiceDraft} placeholder="e.g. haircut" maxLength={SERVICE_SEARCH_MAX_LENGTH} onSubmit={applyService}/><Button onPress={applyService}>Find service</Button>{serviceQuery!==""&&<Button secondary onPress={()=>{setServiceDraft("");setServiceQuery("");setRefreshSequence(n=>n+1);}}>Clear service filter</Button>}
     <Field label="Search by area or city" value={localityDraft} onChange={setLocalityDraft}
@@ -607,8 +610,16 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     onPress={()=>setAttendee({token,id:profile.id})} style={[styles.button,{borderColor:(dependentId??"")===profile.id?colors.primary:colors.border}]}>
     <Copy>{(dependentId??"")===profile.id?"✓ ":""}{profile.name}</Copy>
   </Pressable>)}</View>
-  {!!dependents.error&&<><Copy muted>{dependents.error}</Copy><Button secondary disabled={busy} onPress={()=>void dependents.load()}>Retry profiles</Button></>}
-  {!dependentValid&&<Copy muted>That profile is unavailable. Choose yourself or an active profile.</Copy>}
+  {!!dependents.error&&<Text accessibilityRole="alert" style={{color:colors.text}}>{dependents.error}</Text>}
+  {attendeeLoading&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking attendee profiles.</Text>}
+  {(!!dependents.error||attendeeRetryFocused===attendeeRetryScope)&&<Pressable
+    accessibilityRole="button" aria-busy={attendeeLoading}
+    onFocus={()=>setAttendeeRetryFocused(attendeeRetryScope)} onBlur={()=>setAttendeeRetryFocused(null)}
+    onPress={()=>{if(!busy&&dependents.error)void dependents.load();}}
+    style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>
+    <Copy weight="700">Retry profiles</Copy>
+  </Pressable>}
+  {dependents.profiles&&!dependentValid&&<Text accessibilityRole="alert" style={{color:colors.text}}>That profile is unavailable. Choose yourself or an active profile.</Text>}
   {dependents.profiles?.length===0&&<Copy muted>Add a dependent in Profile if you want to book for someone else.</Copy>}
   </View>}{!groupOpen&&<><Copy weight="700">Need to finish by a certain time?</Copy>
     <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>

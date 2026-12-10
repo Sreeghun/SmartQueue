@@ -3,8 +3,8 @@ import {randomUUID} from 'node:crypto';
 const base='http://127.0.0.1:8188/api/v1';
 const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 
-for(const entry of ["reservations","calendar"]){
-test('real '+entry+' proposal moves the booking only after customer consent',async({page,playwright},testInfo)=>{
+for(const entry of ["reservations","calendar","self"]){
+test(entry==='self'?'real customer reschedule recovers availability before moving exactly one booking':'real '+entry+' proposal moves the booking only after customer consent',async({page,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   test.setTimeout(60000);
   const apis=[];
@@ -38,9 +38,16 @@ test('real '+entry+' proposal moves the booking only after customer consent',asy
     const current=await slot('10'), replacement=await slot('11');
     const booking=await create(customer,'/schedule/bookings',{slot_id:current.id});
     const customerBookings=()=>call(customer.api,'/schedule/bookings','GET',customer.auth);
-    let actor=owner;
+    let actor=entry==='self'?customer:owner,availabilityDown=false,readFailures=0;
+    const writes=[];
     await page.route('**/api/v1/**',async route=>{
       const request=route.request(), observed=await request.allHeaders(), url=new URL(request.url());
+      if(availabilityDown&&request.method()==='GET'&&url.pathname.endsWith('/schedule/catalog')&&
+          url.searchParams.get('tenant_id')===tenant.id&&url.searchParams.get('day')===date){
+        readFailures++;
+        return route.fulfill({status:503,json:{detail:'Synthetic availability interruption'}});
+      }
+      if(request.method()!=='GET')writes.push(url.pathname);
       const headers={...web,Cookie:actor.cookie};
       for(const field of ['content-type','x-winterfell-session','x-tenant-id','idempotency-key']){
         if(observed[field])headers[field]=observed[field];
@@ -50,6 +57,41 @@ test('real '+entry+' proposal moves the booking only after customer consent',asy
         {method:request.method(),headers,...(body?{data:body}:{}),maxRedirects:0});
       await route.fulfill({status:reply.status(),contentType:'application/json',body:await reply.body()});
     });
+    if(entry==='self'){
+      await page.setViewportSize({width:320,height:790});
+      await page.emulateMedia({reducedMotion:'reduce'});
+      await page.goto('/book');
+      await page.addStyleTag({content:'html{font-size:150%}'});
+      availabilityDown=true;
+      await page.getByRole('button',{name:'Change appointment time',exact:true}).click();
+      const dialog=page.getByRole('dialog',{name:'Change appointment time'});
+      const retry=dialog.getByRole('button',{name:'Retry availability'});
+      await expect(retry).toBeVisible();
+      await expect(dialog.getByRole('button',{name:'Confirm new time'})).toBeDisabled();
+      expect(readFailures).toBeGreaterThan(0);
+      expect((await customerBookings()).find(row=>row.id===booking.id)?.status).toBe('confirmed');
+      expect(writes).toEqual([]);
+      availabilityDown=false;
+      await retry.press('Enter');
+      const choices=dialog.getByRole('combobox',{name:'New appointment time'});
+      await expect(choices).toBeVisible();
+      await expect(retry).toBeFocused();
+      await expect(choices).toHaveValue('');
+      await choices.selectOption(replacement.id);
+      const confirm=dialog.getByRole('button',{name:'Confirm new time'});
+      const box=await confirm.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x+box.width).toBeLessThanOrEqual(321);
+      expect((await customerBookings()).find(row=>row.id===booking.id)?.status).toBe('confirmed');
+      expect(writes).toEqual([]);
+      await confirm.click();
+      await expect(page.getByText(/Appointment changed. Your new reference is/)).toBeVisible();
+      expect(writes).toEqual(['/api/v1/schedule/bookings/'+booking.id+'/reschedule']);
+      const after=await customerBookings();
+      expect(after.find(row=>row.id===booking.id)?.status).toBe('cancelled');
+      expect(after.filter(row=>row.status==='confirmed').map(row=>row.slot.id)).toEqual([replacement.id]);
+      return;
+    }
     await page.goto('/operations?tab='+entry);
     if(entry==="calendar"){
       const calendar=page.getByRole('region',{name:'Appointment calendar'});

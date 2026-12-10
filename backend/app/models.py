@@ -375,6 +375,8 @@ class ScheduleBooking(CreatedAt, Base):
         CheckConstraint("(counter_id IS NULL) = (live_queue_token_id IS NULL)", name="ck_booking_dispatch_link"),
         Index("uq_booking_busy_counter", "tenant_id", "counter_id", unique=True,
               postgresql_where=text("counter_id IS NOT NULL AND status IN ('checked_in', 'serving')")),
+        CheckConstraint("NOT call_repeated OR live_queue_token_id IS NOT NULL",
+                        name="ck_booking_repeat_requires_queue"),
         CheckConstraint("token_number > 0", name="ck_booking_token"),
         CheckConstraint("status IN ('confirmed', 'checked_in', 'serving', 'completed', 'cancelled', 'no_show', 'skipped')",
                         name="ck_booking_status"),
@@ -401,6 +403,7 @@ class ScheduleBooking(CreatedAt, Base):
     status: Mapped[str] = mapped_column(String(16), server_default="confirmed")
     live_queue_token_id: Mapped[UUID | None] = mapped_column()
     counter_id: Mapped[UUID | None] = mapped_column()
+    call_repeated: Mapped[bool] = mapped_column(server_default=text("false"))
     deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     actual_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     actual_finish: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

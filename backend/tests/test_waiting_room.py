@@ -62,6 +62,14 @@ def test_waiting_room_grants_are_redacted_tenant_scoped_and_revocable(
     ]}
     assert booking["id"] not in response.text and counter["id"] not in response.text
     assert "Private station label" not in response.text
+    action = f"/api/v1/schedule/reception-bookings/{called['id']}"
+    recall = c.patch(action, headers=owner, json={"action": "recall", "expected_version": 1})
+    assert recall.status_code == 200, recall.text
+    assert c.get(public, headers=access).json() == {"tokens": [
+        {"token_number": ticket["token_number"], "state": "Called again", "counter": "Counter 1"},
+    ]}
+    assert c.patch(f"/api/v1/schedule/reception-bookings/{booking['id']}", headers=owner,
+                   json={"action": "recall", "expected_version": 1}).status_code == 409
     assert "display_key" not in c.get(setting, headers=owner).text
     new_key = c.post(setting, headers=owner).json()["display_key"]
     assert new_key != key and c.get(public, headers=access).status_code == 404
@@ -83,7 +91,7 @@ def test_waiting_room_grants_are_redacted_tenant_scoped_and_revocable(
         scope.setattr(waiting_room_api, "datetime", Future)
         assert c.get(public, headers=valid).status_code == 404
     assert c.patch(f"/api/v1/schedule/reception-bookings/{called['id']}", headers=owner,
-                   json={"action": "cancel", "expected_version": 1}).status_code == 200
+                   json={"action": "cancel", "expected_version": 2}).status_code == 200
     assert c.get(public, headers=valid).json() == {"tokens": []}
     waiting = c.get(lane_path+"/tokens", headers=owner).json()[0]
     assert c.patch(f"{lane_path}/tokens/{waiting['id']}/cancel", headers=owner,

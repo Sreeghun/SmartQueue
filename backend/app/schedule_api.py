@@ -100,7 +100,7 @@ class NewWalkIn(ApiSchema):
 
 
 class BookingAction(ApiSchema):
-    action: Literal["check_in", "start", "complete", "cancel", "no_show", "extend", "skip"]
+    action: Literal["check_in", "start", "complete", "cancel", "no_show", "extend", "skip", "recall"]
     expected_version: int = Field(ge=1, strict=True)
     remaining_min: int | None = Field(default=None, ge=1, le=1440, strict=True)
     skip_reason: Literal["not_present", "not_ready"] | None = None
@@ -1918,6 +1918,22 @@ def install_schedule_routes(app: FastAPI) -> None:
             if appointment_qr:
                 audit(db, selected_tenant, user_id, "appointment_qr_started", b.id,
                       {"version": b.version + 1})
+        elif action == "recall" and b.status == "checked_in" and b.live_queue_token_id is not None:
+            if b.counter_id is None:
+                raise error(409, "INVALID_TRANSITION", "Only an assigned walk-in call can be repeated.")
+            assigned_counter(db, selected_tenant, user_id, b.counter_id)
+            if b.call_repeated:
+                raise error(409, "CALL_ALREADY_REPEATED", "This ticket was already called again.")
+            lane = db.scalar(select(LiveQueueSession).join(LiveQueueToken, (
+                (LiveQueueToken.tenant_id == LiveQueueSession.tenant_id)
+                & (LiveQueueToken.session_id == LiveQueueSession.id)
+            )).where(LiveQueueToken.tenant_id == selected_tenant, LiveQueueToken.id == b.live_queue_token_id,
+                     LiveQueueToken.status == "called", LiveQueueSession.status.in_(("open", "paused"))))
+            tenant = db.get(Tenant, selected_tenant)
+            if lane is None or tenant is None or lane.business_date != now.astimezone(ZoneInfo(tenant.timezone)).date():
+                raise error(409, "INVALID_TRANSITION", "Only today's active walk-in call can be repeated.")
+            # The repeat is a display cue, not a fresh call or a dispatch operation.
+            b.call_repeated = True
         elif action == "extend" and b.status == "serving" and payload.remaining_min is not None:
             protect_counter_appointments(now + timedelta(minutes=payload.remaining_min + slot.buffer_min))
             b.expected_end = now + timedelta(minutes=payload.remaining_min)
@@ -1957,7 +1973,8 @@ def install_schedule_routes(app: FastAPI) -> None:
             b.status = "no_show"
         else:
             raise error(409, "INVALID_TRANSITION", "This action is not currently allowed.")
-        b.check_in_digest = b.check_in_expires_at = b.check_in_version = None
+        if action != "recall":
+            b.check_in_digest = b.check_in_expires_at = b.check_in_version = None
         b.version += 1
         db.add(ScheduleEvent(tenant_id=selected_tenant, actor_id=user_id, booking_id=b.id,
                              action=action, version=b.version))

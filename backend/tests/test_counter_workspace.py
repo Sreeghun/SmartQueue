@@ -1,4 +1,5 @@
 """Assigned station views never inherit general reservations access."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -70,12 +71,24 @@ def test_counter_workspace_shows_only_assignments_and_loses_access_on_revocation
     booking = called.json()["id"]
     active = c.get(view, headers=staff).json()[0]["active"]
     assert active["id"] == booking and active["status"] == "checked_in"
-    assert set(active) == {"id", "number", "version", "status", "starts_at"}
+    assert not active["call_repeated"]
+    assert set(active) == {"id", "number", "version", "status", "starts_at", "call_repeated"}
+    transition = f"/api/v1/schedule/reception-bookings/{booking}"
+    body = {"action": "recall", "expected_version": 1}
+    assert c.patch(transition, headers=other, json=body).status_code == 404
+    assert c.patch(transition, headers=owner, json=body).status_code == 403
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        repeats = list(pool.map(lambda _: c.patch(transition, headers=staff, json=body), range(2)))
+    assert sorted(r.status_code for r in repeats) == [200, 409]
+    repeated = next(r.json() for r in repeats if r.status_code == 200)
+    assert repeated == called.json() | {"version": 2}
+    assert c.get(view, headers=staff).json()[0]["active"] == active | {"call_repeated": True, "version": 2}
+    assert c.patch(transition, headers=staff, json=body | {"expected_version": 2}).json()[
+        "code"] == "CALL_ALREADY_REPEATED"
     assert c.put(assignment, headers=owner, json={"assigned": False}).status_code == 200
     assert c.get(view, headers=staff).json() == []
-    transition = f"/api/v1/schedule/reception-bookings/{booking}"
-    assert c.patch(transition, headers=staff, json={"action": "cancel", "expected_version": 1}).status_code == 403
-    assert c.patch(transition, headers=owner, json={"action": "cancel", "expected_version": 1}).status_code == 200
+    assert c.patch(transition, headers=staff, json={"action": "cancel", "expected_version": 2}).status_code == 403
+    assert c.patch(transition, headers=owner, json={"action": "cancel", "expected_version": 2}).status_code == 200
     revoked = c.post(f"/api/v1/staff/members/{member}/revoke", headers=owner)
     assert revoked.status_code == 200, revoked.text
     assert c.get(view, headers=staff).status_code == 404

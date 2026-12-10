@@ -9,7 +9,7 @@ type Ticket = {id:string;number:number;version:number};
 type Station = {
   id:string;name:string;service:string;session_id:string|null;session_status:string|null;
   waiting:number;next_token:Ticket|null;
-  active:(Ticket & {status:"checked_in"|"serving";starts_at:string})|null;
+  active:(Ticket & {status:"checked_in"|"serving";starts_at:string;call_repeated?:boolean})|null;
 };
 type Available = {counters:{id:string}[];slots:{id:string;professional:string;starts_at:string}[];timezone:string;auto_reserve_version?:number|null};
 
@@ -106,9 +106,9 @@ export function CounterWorkspace({session,tenant,onExpired}:{
       return tokenLabel(result.token_number)+" called to "+row.name+".";
     },true);
   }
-  function advance(row:Station,action:"start"|"complete"|"cancel"|"skip"){
+  function advance(row:Station,action:"start"|"complete"|"cancel"|"skip"|"recall"){
     const token=row.active;
-    if(!token||busy)return;
+    if(!token||busy||(action==="recall"&&(reading.current||token.status!=="checked_in"||token.call_repeated)))return;
     if(action==="cancel"&&!window.confirm("Cancel the call for "+tokenLabel(token.number)+"?"))return;
     if(action==="skip"&&!window.confirm("Mark "+tokenLabel(token.number)+" as not present and release the counter?"))return;
     void perform(async()=>{
@@ -116,7 +116,7 @@ export function CounterWorkspace({session,tenant,onExpired}:{
         ...scope,method:"PATCH",body:{action,expected_version:token.version,
           ...(action==="skip"?{skip_reason:"not_present"}:{})},
       });
-      return tokenLabel(token.number)+({start:" is now being served.",complete:" completed.",cancel:" call cancelled.",skip:" marked not present."}[action]);
+      return tokenLabel(token.number)+({start:" is now being served.",complete:" completed.",cancel:" call cancelled.",skip:" marked not present.",recall:" called again to "+row.name+"."}[action]);
     },true);
   }
   return <>
@@ -135,11 +135,13 @@ export function CounterWorkspace({session,tenant,onExpired}:{
       return <section key={row.id} className="sq-panel sq-form" aria-label={row.name}>
         <div><p className="sq-kicker">{row.service}</p><h2>{row.name}</h2>
           <p>{row.waiting} waiting · {row.session_status==="open"?"Queue open":row.session_status==="paused"?"Queue paused":"No open queue"}</p></div>
-        {active?<><p><strong>{tokenLabel(active.number)}</strong> · {active.status==="serving"?"In service":"Called · "+formatTime(active.starts_at,tenant.timezone)}</p>
+        {active?<><p><strong>{tokenLabel(active.number)}</strong> · {active.status==="serving"?"In service":(active.call_repeated?"Called again · ":"Called · ")+formatTime(active.starts_at,tenant.timezone)}</p>
           <div className="sq-actions">
             {active.status==="checked_in"?<>
               <button className="sq-primary" disabled={busy||asOf===null||Date.parse(active.starts_at)>asOf}
                 onClick={()=>advance(row,"start")}>Start service</button>
+              {!active.call_repeated&&<button className="sq-outline" disabled={busy||refreshing}
+                onClick={()=>advance(row,"recall")}>Call again</button>}
               <button className="sq-outline" disabled={busy} onClick={()=>advance(row,"skip")}>Mark not present</button>
               <button className="sq-outline" disabled={busy} onClick={()=>advance(row,"cancel")}>Cancel call</button>
             </>:<button className="sq-primary" disabled={busy} onClick={()=>advance(row,"complete")}>Complete service</button>}

@@ -520,3 +520,6 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 
 ### Recovery of active waitlist receipts
 - 14 focused PostgreSQL tests, Ruff, mypy, 47 web unit tests, lint, production build and five Chromium scenarios passed. The real browser recovered an issued hold after clearing screen state by reloading, rechecked the current receipt, then withdrew it without changing a confirmed booking. PostgreSQL verified tenant and role scoping, no-store and recipient redaction, and exclusion at the exact expiry deadline and after withdrawal.
+
+### One repeat per active walk-in call
+- Migration 0064 upgraded, rolled back and reapplied on disposable PostgreSQL, with no Alembic drift. Seven focused PostgreSQL tests, Ruff, mypy, 47 web unit tests, production build, lint and three Chromium cases passed. Real Chrome showed the same ticket and counter change to “Called again” when an assigned operator used the new action. PostgreSQL verified assignment and tenant scoping, one winner in concurrent recalls and no change to the original booking beyond the recall flag and version. The waiting-room grant still revokes and clears the display.

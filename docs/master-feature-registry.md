@@ -259,3 +259,5 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 - Business Workspace waitlist receipts let owners and managers withdraw a live temporary offer after review. The action is version-checked, tenant scoped and audited. It releases only the selected hold, races safely with customer acceptance, and neither removes the customer from the waitlist nor creates a replacement offer.
 
 - Business Workspace can find and reopen active waitlist receipts after reload, in earliest-expiry order. Lookup is tenant scoped and read-only, capped at 50, excludes expired or withdrawn offers and never shows customer identity. Existing rules still govern withdrawal and acceptance.
+
+- Assigned counter operators can repeat one already-called walk-in before starting service. The existing anonymous display shows “Called again” without exposing names, changing the original call time, reshuffling the queue or adding an extra booking. Transfer, hold and external announcements remain separate.

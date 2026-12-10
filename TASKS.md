@@ -440,3 +440,6 @@ Owners and managers can now review and withdraw a temporary offer from its issui
 
 ### Recover an active waitlist receipt
 Staff can find their selected business's active waitlist offers after a reload. The list shows scheduling details and hold deadlines without revealing the recipients. Opening a receipt rechecks status; it neither changes the offer nor books.
+
+### Repeat a walk-in call from an assigned counter
+An assigned operator can show “Called again” once for the same already-called walk-in. It stays on the same counter, retains the original timing and queue order, and does not start service or send a notification.

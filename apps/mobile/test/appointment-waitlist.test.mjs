@@ -38,3 +38,20 @@ test("append preserves order and removes duplicates without replacing rows alrea
   const older = {id:"older",status:"expired"};
   assert.deepEqual(appendWaitlistEntries([first], [{id:first.id,status:"expired"},older,older]), [first,older]);
 });
+
+test("waitlist reads only accept complete pages with actionable identifiers", async () => {
+  const {readWaitlistOptions,readWaitlistEntries,readWaitlistEntry}=await import("../lib/appointment-waitlist.ts");
+  const id="ab123456-1234-4234-8234-123456789abc";
+  const option={service_id:id,business:"Synthetic Studio",service:"Consultation",timezone:"Asia/Kolkata"};
+  const entry={id,service_id:id,business:option.business,service:option.service,day:"2027-01-15",status:"waiting",version:1};
+  assert.deepEqual(readWaitlistOptions({items:[option]}),[option]);
+  assert.deepEqual(readWaitlistEntries({items:[],next_after:null}),{items:[],next_after:null});
+  assert.deepEqual(readWaitlistEntries({items:[entry],next_after:id}),{items:[entry],next_after:id});
+  assert.throws(()=>readWaitlistOptions({items:[{...option,timezone:"Invalid/Zone"}]}));
+  for(const value of [null,{items:[null]},{items:[entry,entry]},{items:[entry],next_after:"bad"},
+    {items:[{...entry,day:"2027-02-30"}]},{items:[{...entry,version:0}]}]){
+    assert.throws(()=>readWaitlistEntries(value));
+  }
+  assert.throws(()=>readWaitlistEntries({items:[entry],next_after:id},id));
+  assert.throws(()=>readWaitlistEntry({...entry,status:"unknown"}));
+});

@@ -1,0 +1,83 @@
+import {expect,test} from "@playwright/test";
+
+const id="ab123456-1234-4234-8234-123456789abc", serviceId="cd123456-1234-4234-8234-123456789abc";
+const option={service_id:serviceId,business:"Synthetic Studio",service:"Consultation",timezone:"UTC"};
+const entry={...option,id,day:"2027-01-02",status:"waiting",version:1};
+const endpoint="/api/v1/appointment-waitlist";
+const account={access_token:"waitlist-profile-fixture",user_id:"sample-user",expires_at:"2027-02-02T10:00:00Z"};
+async function setup(page,respond){
+  await page.clock.install({time:new Date("2027-01-02T10:00:00Z")});
+  let reads=0;const writes=[];
+  await page.route("**/api/v1/**", async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture"}});
+    if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:account});
+    if(path===endpoint+"/options")return route.fulfill({json:{items:[option]}});
+    if(path===endpoint&&req.method()==="GET"){
+      expect(req.headers().authorization).toBe("Bearer "+account.access_token);
+      return route.fulfill(await respond(++reads));
+    }
+    if(path.startsWith(endpoint+"/")&&req.method()!=="GET"||path===endpoint&&req.method()==="POST"){
+      writes.push({method:req.method(),body:req.postDataJSON()});
+      return route.fulfill({status:503,json:{detail:"Synthetic write failure"}});
+    }
+    if(path.includes("/schedule/"))return route.fulfill({json:[]});
+    return route.fulfill({json:{items:[]}});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Profile"}).click();
+  await page.getByRole("textbox",{name:"Email",exact:true}).fill("example@example.test");
+  await page.getByRole("button",{name:"Request code",exact:true}).click();
+  await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+  await page.getByRole("button",{name:"Verify",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"Explore"}).click();
+  await page.getByRole("button",{name:"Open appointment waitlist"}).click();
+  return {reads:()=>reads,writes};
+}
+
+test.use({reducedMotion:"reduce"});
+
+test("320px malformed waitlist is unavailable rather than empty and retries once with stable focus", async({page},info)=>{
+  await page.setViewportSize({width:320,height:790});
+  let release;const pending=new Promise(resolve=>{release=resolve;});
+  const fixture=await setup(page,n=>n===1?{json:{items:[null],next_after:null}}:pending);
+  const reload=page.getByRole("button",{name:"Reload waitlist",exact:true});
+  await expect(reload).toBeVisible();
+  await expect(page.getByText("No waitlist entries yet.")).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Join waitlist",exact:true})).toHaveCount(0);
+  await reload.focus();
+  expect((await reload.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByText("Appointment waitlist",{exact:true}).evaluate(node=>node.scrollIntoView({block:"center"}));
+  await page.screenshot({path:info.outputPath("winterfell-waitlist-recovery.png"),animations:"disabled"});
+  try{
+    await page.keyboard.press("Enter");
+    await expect(reload).toBeFocused();
+    await expect(reload).toHaveAttribute("aria-busy","true");
+    await page.keyboard.press("Enter");
+    await expect.poll(fixture.reads).toBe(2);
+  }finally{release({json:{items:[],next_after:null}});}
+  await expect(page.getByText("No waitlist entries yet.")).toBeVisible();
+  await expect(reload).toBeFocused();
+  expect(fixture.writes).toEqual([]);
+});
+
+test("390px unconfirmed cancellation stays read-only until verified reload; selection is preserved",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const fixture=await setup(page,n=>({json:{items:[n===1?entry:{...entry,status:"cancelled",version:2}],next_after:null}}));
+  const service=page.getByRole("button",{name:"Synthetic Studio / Consultation",exact:true});
+  await service.click();
+  await page.getByRole("button",{name:"2 Jan 2027",exact:true}).click();
+  const cancel=page.getByRole("button",{name:/Cancel waitlist entry for Consultation/});
+  await cancel.click();
+  await expect(page.getByText(/The change was not confirmed/)).toBeVisible();
+  await expect(cancel).toBeDisabled();
+  await expect(page.getByRole("button",{name:"Join waitlist",exact:true})).toBeDisabled();
+  await page.getByRole("button",{name:"Reload waitlist",exact:true}).click();
+  await expect(page.getByText(/2 Jan 2027 · Cancelled/)).toBeVisible();
+  await expect(cancel).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Join waitlist",exact:true})).toBeEnabled();
+  expect(fixture.writes).toEqual([{method:"PATCH",body:{expected_version:1}}]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

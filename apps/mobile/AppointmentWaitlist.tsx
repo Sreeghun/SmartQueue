@@ -2,23 +2,20 @@ import {useTheme} from "@react-navigation/native";
 import {useCallback, useEffect, useRef, useState} from "react";
 import {Pressable, ScrollView, StyleSheet, Text, View} from "react-native";
 import {ApiFailure, request} from "../../packages/schedule-client/index";
-import {waitlistPath, waitlistPageSize, waitlistOptionsPath, waitlistCancelPath, waitlistDays, waitlistEntriesPath, waitlistEntryCursor, appendWaitlistEntries, type WaitlistEntriesPage} from "./lib/appointment-waitlist";
+import {waitlistPath, waitlistPageSize, waitlistOptionsPath, waitlistCancelPath, waitlistDays, waitlistEntriesPath, waitlistEntryCursor, appendWaitlistEntries, readWaitlistOptions, readWaitlistEntries, readWaitlistEntry, type WaitlistOption as Option, type WaitlistEntry as Entry, type WaitlistEntriesPage} from "./lib/appointment-waitlist";
 
-type Option = {service_id: string; business: string; service: string; timezone: string};
-type Entry = {id: string; service_id: string; business: string; service: string; day: string; status: "waiting" | "cancelled" | "expired" | "fulfilled"; version: number};
-type Items<T> = {items: T[]};
 type Props = {base: string; token: string};
 
 const dateLabel = (day: string) => new Date(day + "T12:00:00Z").toLocaleDateString("en-IN", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
 });
 
-function Action({label, onPress, disabled = false, selected}: {
-  label: string; onPress: () => void; disabled?: boolean; selected?: boolean;
+function Action({label, onPress, disabled = false, selected, busy = false}: {
+  label: string; onPress: () => void; disabled?: boolean; selected?: boolean; busy?: boolean;
 }) {
   const {colors} = useTheme();
   return <Pressable accessibilityRole="button" accessibilityState={{disabled, selected}}
-    disabled={disabled} onPress={onPress}
+    disabled={disabled} aria-busy={busy} onPress={()=>{if(!busy)onPress();}}
     style={[styles.action, {backgroundColor:selected ? "#6846c4" : colors.background,
       borderColor:selected ? "#a78bfa" : colors.border, opacity:disabled ? 0.5 : 1}]}>
     <Text style={{color:selected ? "white" : colors.text}}>{label}</Text>
@@ -35,7 +32,8 @@ function ScopedWaitlist({base, token}: Props) {
   const [busy, setBusy] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [entryCursor, setEntryCursor] = useState<string>();
-  const firstPageCount = useRef(0);
+  const [failure, setFailure] = useState<"reload"|"services"|"entries"|null>(null);
+  const [reloadFocused,setReloadFocused] = useState(false);
   const [options, setOptions] = useState<Option[]>([]);
   const [cursor, setCursor] = useState<string>();
   const [serviceId, setServiceId] = useState("");
@@ -43,11 +41,12 @@ function ScopedWaitlist({base, token}: Props) {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const pending = useRef<AbortController | null>(null);
+  const canMutate=ready&&!busy&&!failure;
   const selected = options.find(option => option.service_id === serviceId);
   const dates = selected ? waitlistDays(selected.timezone) : [];
   const duplicate = entries.some(entry => entry.status === "waiting" && entry.service_id === serviceId && entry.day === day);
 
-  const run = useCallback(async (operation: (signal: AbortSignal) => Promise<void>) => {
+  const run = useCallback(async (kind: "reload"|"services"|"entries"|"mutation", operation: (signal: AbortSignal) => Promise<void>) => {
     if (pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
@@ -57,11 +56,13 @@ function ScopedWaitlist({base, token}: Props) {
     try {
       await operation(controller.signal);
     } catch (cause) {
-      if (!controller.signal.aborted) {
-        if (cause instanceof ApiFailure && cause.status === 401) setError("Your sign-in ended. Sign in again in Profile.");
-        else if (cause instanceof ApiFailure && cause.status === 409) setError("Could not update the waitlist. Reload it to check availability and limits.");
-        else setError("Could not reach the waitlist. Try again.");
-      }
+      if (controller.signal.aborted) return;
+      controller.abort();
+      setFailure(kind==="mutation"?"reload":kind);
+      if (kind==="mutation") setError("The change was not confirmed. Reload the waitlist to check before trying again.");
+      else if (cause instanceof ApiFailure && cause.status === 401) setError("Your sign-in ended. Sign in again in Profile.");
+      else setError("Could not reach the waitlist. Try again.");
+      setBusy(false);
     } finally {
       if (pending.current === controller) pending.current = null;
       if (!controller.signal.aborted) setBusy(false);
@@ -70,24 +71,21 @@ function ScopedWaitlist({base, token}: Props) {
 
   const replaceEntries = useCallback((page: WaitlistEntriesPage<Entry>) => {
     const first = appendWaitlistEntries([], page.items);
-    firstPageCount.current = first.length;
     setEntries(first);
     setEntryCursor(waitlistEntryCursor(page));
   }, []);
 
-  const reload = useCallback(() => run(async signal => {
-    setEntryCursor(undefined);
+  const reload = useCallback(() => run("reload",async signal => {
     const [services, current] = await Promise.all([
-      request<Items<Option>>(base, waitlistOptionsPath(), {signal}),
-      request<WaitlistEntriesPage<Entry>>(base, waitlistEntriesPath(), {token, signal}),
+      request<unknown>(base, waitlistOptionsPath(), {signal}).then(readWaitlistOptions),
+      request<unknown>(base, waitlistEntriesPath(), {token, signal}).then(value=>readWaitlistEntries(value)),
     ]);
     if (signal.aborted) return;
-    setOptions(services.items);
-    setCursor(services.items.length === waitlistPageSize ? services.items.at(-1)?.service_id : undefined);
-    setServiceId("");
-    setDay("");
+    setOptions(services);
+    setCursor(services.length === waitlistPageSize ? services.at(-1)?.service_id : undefined);
     replaceEntries(current);
     setReady(true);
+    setFailure(null);
   }), [base, token, run, replaceEntries]);
 
   useEffect(() => {
@@ -100,56 +98,66 @@ function ScopedWaitlist({base, token}: Props) {
   }, [reload]);
 
   function more() {
-    if (!cursor) return;
-    void run(async signal => {
-      const response = await request<Items<Option>>(base, waitlistOptionsPath(cursor), {signal});
+    if (!cursor||(failure&&failure!=="services")) return;
+    void run("services",async signal => {
+      const response = readWaitlistOptions(await request<unknown>(base,waitlistOptionsPath(cursor),{signal}));
+      if(response.some(row=>row.service_id<=cursor))throw new Error("Invalid service page.");
       if (signal.aborted) return;
-      setOptions(old => [...old, ...response.items]);
-      setCursor(response.items.length === waitlistPageSize ? response.items.at(-1)?.service_id : undefined);
+      setOptions(old => [...old, ...response]);
+      setCursor(response.length === waitlistPageSize ? response.at(-1)?.service_id : undefined);
+      setFailure(null);
     });
   }
 
   function moreEntries() {
-    if (!entryCursor) return;
+    if (!entryCursor||(failure&&failure!=="entries")) return;
     const after = entryCursor;
-    void run(async signal => {
-      const page = await request<WaitlistEntriesPage<Entry>>(base, waitlistEntriesPath(after), {token, signal});
+    void run("entries",async signal => {
+      const page = readWaitlistEntries(await request<unknown>(base,waitlistEntriesPath(after),{token,signal}),after);
       if (signal.aborted) return;
       setEntries(old => appendWaitlistEntries(old, page.items));
       setEntryCursor(waitlistEntryCursor(page, after));
+      setFailure(null);
     });
   }
 
-  async function refreshAfterMutation(signal: AbortSignal, optimistic: (rows: Entry[]) => Entry[]) {
-    setEntryCursor(undefined);
-    const size = firstPageCount.current;
-    setEntries(rows => optimistic(rows.slice(0, size)));
+  async function refreshAfterMutation(signal: AbortSignal) {
     try {
-      const page = await request<WaitlistEntriesPage<Entry>>(base, waitlistEntriesPath(), {token, signal});
-      if (!signal.aborted) replaceEntries(page);
+      const page=readWaitlistEntries(await request<unknown>(base,waitlistEntriesPath(),{token,signal}));
+      if (!signal.aborted) {
+        replaceEntries(page);
+        setFailure(null);
+      }
     } catch {
-      if (!signal.aborted) setError("The change was saved, but the list could not refresh. Reload to see all entries.");
+      if (!signal.aborted) {
+        setFailure("reload");
+        setError("The change was saved, but the list could not refresh. Reload to see all entries.");
+      }
     }
   }
 
   function join() {
-    if (!selected || !day || duplicate || !waitlistDays(selected.timezone).includes(day)) return;
-    void run(async signal => {
-      const entry = await request<Entry>(base, waitlistPath, {method:"POST", token, signal, body:{service_id:serviceId, day}});
-      if (signal.aborted) return;
+    if (!canMutate||!selected||!day||duplicate||!dates.includes(day)) return;
+    void run("mutation",async signal => {
+      const entry=readWaitlistEntry(await request<unknown>(base,waitlistPath,{method:"POST",token,signal,body:{service_id:serviceId,day}}));
+      if(signal.aborted)return;
+      if(entry.service_id!==serviceId||entry.day!==day||entry.status!=="waiting")throw new Error("Unexpected waitlist entry.");
       setNote("Added to the waitlist. No appointment was reserved.");
-      await refreshAfterMutation(signal, rows => [entry, ...rows.filter(row => row.id !== entry.id)]);
+      await refreshAfterMutation(signal);
     });
   }
 
   function cancel(entry: Entry) {
-    void run(async signal => {
-      const updated = await request<Entry>(base, waitlistCancelPath(entry.id), {
-        method:"PATCH", token, signal, body:{expected_version:entry.version},
-      });
-      if (signal.aborted) return;
+    if(!canMutate||!entries.some(row=>row.id===entry.id&&row.version===entry.version&&row.status==="waiting"))return;
+    void run("mutation",async signal => {
+      const updated=readWaitlistEntry(await request<unknown>(base,waitlistCancelPath(entry.id),{
+        method:"PATCH",token,signal,body:{expected_version:entry.version},
+      }));
+      if(signal.aborted)return;
+      if(updated.id!==entry.id||updated.service_id!==entry.service_id||updated.day!==entry.day||
+        updated.version<=entry.version||updated.status!=="cancelled")throw new Error("Unexpected waitlist entry.");
       setNote("Waitlist entry cancelled.");
-      await refreshAfterMutation(signal, rows => rows.map(row => row.id === updated.id ? updated : row));
+      await refreshAfterMutation(signal);
     });
   }
 
@@ -160,33 +168,37 @@ function ScopedWaitlist({base, token}: Props) {
     {error && <Text accessibilityRole="alert" style={copy}>{error}</Text>}
     {note && <Text accessibilityLiveRegion="polite" style={copy}>{note}</Text>}
     {busy && <Text accessibilityLiveRegion="polite" style={copy}>Working on the waitlist…</Text>}
-    {!!error && <Action label="Reload waitlist" disabled={busy} onPress={() => void reload()}/>}
+    {(failure==="reload"||reloadFocused)&&<Pressable accessibilityRole="button" aria-busy={busy}
+      onFocus={()=>setReloadFocused(true)} onBlur={()=>setReloadFocused(false)} onPress={()=>{if(!busy)void reload();}}
+      style={[styles.action,{backgroundColor:colors.background,borderColor:colors.border}]}>
+      <Text style={copy}>Reload waitlist</Text>
+    </Pressable>}
     {ready && <View style={styles.section}>
       <Text accessibilityRole="header" style={copy}>Choose a service</Text>
-      {!options.length && <Text style={copy}>No services are accepting waitlist entries right now.</Text>}
+      {!failure&&!options.length && <Text style={copy}>No services are accepting waitlist entries right now.</Text>}
       <ScrollView horizontal contentContainerStyle={styles.choices}>
         {options.map(option => <Action key={option.service_id} label={option.business + " / " + option.service}
-          selected={option.service_id === serviceId} disabled={busy} onPress={() => {setServiceId(option.service_id);setDay("");setError("");setNote("");}}/>)}
+          selected={option.service_id === serviceId} disabled={!canMutate} onPress={() => {setServiceId(option.service_id);setDay("");setError("");setNote("");}}/>)}
       </ScrollView>
-      {cursor && <Action label="Load more services" disabled={busy} onPress={more}/>}
+      {cursor && <Action label="Load more services" disabled={!!failure&&failure!=="services"} busy={busy} onPress={more}/>}
       {selected && <>
         <Text accessibilityRole="header" style={copy}>Choose a date ({selected.timezone})</Text>
         <ScrollView horizontal contentContainerStyle={styles.choices}>
-          {dates.map(value => <Action key={value} selected={value === day} disabled={busy} label={dateLabel(value)}
+          {dates.map(value => <Action key={value} selected={value === day} disabled={!canMutate} label={dateLabel(value)}
             onPress={() => {setDay(value);setError("");setNote("");}}/>)}
         </ScrollView>
         {duplicate && <Text style={copy}>You already joined this waitlist for the selected date.</Text>}
-        <Action label="Join waitlist" onPress={join} disabled={busy || !day || duplicate || !dates.includes(day)}/>
+        <Action label="Join waitlist" onPress={join} disabled={!canMutate || !day || duplicate || !dates.includes(day)}/>
       </>}
       <Text accessibilityRole="header" style={copy}>Your waitlist entries</Text>
-      {!entries.length && <Text style={copy}>No waitlist entries yet.</Text>}
+      {!failure&&!entries.length && <Text style={copy}>No waitlist entries yet.</Text>}
       {entries.map(entry => <View key={entry.id} style={[styles.entry,{borderColor:colors.border}]}>
         <Text style={copy}>{entry.business} / {entry.service}</Text>
         <Text style={copy}>{dateLabel(entry.day)} · {entry.status === "waiting" ? "Waiting" : entry.status === "expired" ? "Expired" : entry.status === "fulfilled" ? "Booked" : "Cancelled"}</Text>
-        {entry.status === "waiting" && <Action disabled={busy} label={"Cancel waitlist entry for " + entry.service + " on " + dateLabel(entry.day)}
+        {entry.status === "waiting" && <Action disabled={!canMutate} label={"Cancel waitlist entry for " + entry.service + " on " + dateLabel(entry.day)}
           onPress={() => cancel(entry)}/>}
       </View>)}
-      {entryCursor && <Action label="Load older waitlist entries" disabled={busy} onPress={moreEntries}/>}
+      {entryCursor && <Action label="Load older waitlist entries" disabled={!!failure&&failure!=="entries"} busy={busy} onPress={moreEntries}/>}
     </View>}
   </View>;
 }

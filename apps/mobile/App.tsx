@@ -263,7 +263,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
         if(!controller.signal.aborted)setSearchResult({query:searchPath,sequence:refreshSequence,rows:[],error:e instanceof ApiFailure&&e.code==="CATALOG_FINISH_LIMIT"?"Too many appointments to estimate safely. Try a more specific area or service.":errorText(e)});
       });
     };
-    update();const timer=setInterval(update,20000);
+    update();const timer=setInterval(update,visitFinish?60000:20000);
     return()=>{active?.abort();clearInterval(timer);};
   },[filtered,refreshSequence,searchPath,visitDay,visitFinish]);
   const applyService=()=>{setServiceQuery(serviceFilterText(serviceDraft));setRefreshSequence(n=>n+1);};

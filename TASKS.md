@@ -467,3 +467,4 @@ The catalog accepts a selected date plus an optional conservative local finish c
 
 ### Test-only MFA for adding counter assignments
 The isolated owner MFA flow verifies the precise member and counter and commits one use with the assignment. Normal operations and production enforcement remain unchanged.
+Mobile Explore has parity and carries the cutoff into the business picker. Real Chromium/API/PostgreSQL verification covered the cutoff and adjacent service/date search on web, and an inclusive buffered boundary in differing business timezones in Expo web. Android/iOS/web exports, 65 mobile unit tests, both lints, and the web production build passed. The MFA action and discovery Disruption Tracker regression passed together on PostgreSQL; no production enforcement.

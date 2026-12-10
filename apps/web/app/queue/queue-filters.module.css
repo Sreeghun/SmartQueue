@@ -35,3 +35,14 @@
     flex: none;
   }
 }
+
+@media (701px <= width <= 1050px) {
+  .sidebar:global(.wf-command-sidebar) {
+    padding-inline: .6rem;
+  }
+
+  .sidebar :global(nav) a {
+    gap: .35rem;
+    padding-inline: .4rem;
+  }
+}

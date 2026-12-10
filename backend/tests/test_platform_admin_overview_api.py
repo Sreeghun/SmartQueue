@@ -93,7 +93,7 @@ def test_platform_overview_counts_real_registrations_with_exclusive_utc_trend(
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "private, no-store"
     overview = response.json()
-    assert set(overview) == {"registeredBusinesses", "verification", "registrationTrend", "subscriptions"}
+    assert set(overview) == {"registeredBusinesses", "verification", "registrationTrend", "subscriptions", "verificationWorkload"}
     assert overview["subscriptions"] is None
     assert overview["registeredBusinesses"] - before["registeredBusinesses"] == 4
     assert overview["registeredBusinesses"] == sum(overview["verification"].values())
@@ -105,3 +105,70 @@ def test_platform_overview_counts_real_registrations_with_exclusive_utc_trend(
     assert changed == {first_day.date().isoformat(): 1, (now - timedelta(days=1)).date().isoformat(): 1,
                        now.date().isoformat(): 1}
     assert all(set(point) == {"day", "count"} for point in overview["registrationTrend"])
+
+
+def test_verification_workload_distinguishes_absent_zero_and_measured_durations(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import platform_admin_overview_api
+
+    c = schedule_client
+    admin = login(c)
+    admin_id = account_id(c, admin)
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_PLATFORM_OVERVIEW_TEST", "true")
+    monkeypatch.setenv("SMARTQUEUE_PLATFORM_OVERVIEW_TEST_ACCOUNT_ID", str(admin_id))
+    as_of = datetime(2014, 4, 1, 18, 30, tzinfo=UTC)
+    period_start = as_of - timedelta(days=90)
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return as_of.astimezone(tz)
+
+    monkeypatch.setattr(platform_admin_overview_api, "datetime", FixedClock)
+
+    def read():
+        response = c.get(PATH, headers=admin)
+        assert response.status_code == 200, response.text
+        return response.json()["verificationWorkload"]
+
+    def record(submitted, decided=None):
+        owner = login(c)
+        owner_id = account_id(c, owner)
+        registration = c.post("/api/v1/business-applications", headers=owner, json={
+            "name": "Local workload fixture", "slug": f"qa-{uuid4().hex}", "category": "salon",
+        })
+        assert registration.status_code == 201, registration.text
+        tenant_id = UUID(registration.json()["id"])
+        with Session(c.app.state.engine) as db, db.begin():
+            db.execute(verification_requests.insert().values(
+                tenant_id=tenant_id, requested_by=owner_id, submitted_at=submitted,
+                business_name="Synthetic", business_slug=f"qa-{uuid4().hex}", business_category="salon",
+            ))
+            if decided is not None:
+                db.execute(verification_test_decisions.insert().values(
+                    tenant_id=tenant_id, reviewed_by=admin_id, decided_at=decided,
+                    decision="approved", reason="details_confirmed",
+                ))
+
+    empty = read()
+    assert empty == {
+        "periodStart": period_start.isoformat().replace("+00:00", "Z"),
+        "asOf": as_of.isoformat().replace("+00:00", "Z"),
+        "completedInPeriod": 0, "medianTurnaroundSeconds": None,
+        "pendingAsOfEnd": 0, "oldestPendingSeconds": None,
+    }
+    record(period_start, period_start)
+    zero = read()
+    assert (zero["completedInPeriod"], zero["medianTurnaroundSeconds"]) == (1, 0)
+
+    record(period_start - timedelta(seconds=3, milliseconds=500), period_start)
+    record(period_start - timedelta(days=1), period_start - timedelta(microseconds=1))
+    record(as_of - timedelta(seconds=1), as_of)
+    record(period_start - timedelta(days=10))
+    record(as_of)
+    measured = read()
+    assert (measured["completedInPeriod"], measured["medianTurnaroundSeconds"]) == (2, 1)
+    assert (measured["pendingAsOfEnd"], measured["oldestPendingSeconds"]) == (2, 100 * 86400)
+    record(as_of - timedelta(seconds=1), as_of - timedelta(seconds=2))
+    assert read() is None

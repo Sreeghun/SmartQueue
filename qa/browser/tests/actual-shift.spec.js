@@ -87,6 +87,7 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
 
     // Adapt the browser's localhost-origin request to the backend's test-only
     // HTTPS origin and real signed test cookie. Forward actual payloads and responses.
+    const closeWrites=[];
     await page.route('**/api/v1/**',async route=>{
       const req=route.request();
       const observed=await req.allHeaders();
@@ -96,6 +97,9 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
         if(observed[field])headers[field]=observed[field];
       }
       const data=req.postDataBuffer();
+      if(path.pathname.endsWith('/close-missed')){
+        closeWrites.push({method:req.method(),path:path.pathname,body:req.postDataJSON()});
+      }
       const remote=await api.fetch('http://127.0.0.1:8188'+path.pathname+path.search,
         {method:req.method(),headers,...(data?{data}:{}),maxRedirects:0});
       await route.fulfill({status:remote.status(),contentType:'application/json',body:await remote.body()});
@@ -163,9 +167,38 @@ test(ticketScenario?'real ticket preview: shows an existing walk-in ticket witho
       await page.getByText('Waiting tokens for Consultation',{exact:true}).click();
       await page.getByRole('button',{name:'Find missed calls'}).click();
       const label=tokenLabel(first.token_number);
-      page.once('dialog',dialog=>dialog.accept());
-      await page.getByRole('button',{name:'Close missed ticket '+label}).click();
+      const [missed]=await call(lanePath+'/skipped-tokens','GET',scope);
+      expect(missed.id).toBe(first.id);
+      const opener=page.getByRole('button',{name:'Close missed ticket '+label});
+      const confirm=page.getByRole('dialog',{name:'Close missed ticket '+label+'?'});
+      const keep=confirm.getByRole('button',{name:'Keep ticket',exact:true});
+      await opener.click();
+      await expect(confirm).toBeVisible();
+      await expect(keep).toBeFocused();
+      await keep.click();
+      await expect(confirm).toBeHidden();
+      await expect(opener).toBeFocused();
+      expect(closeWrites).toEqual([]);
+
+      await opener.click();
+      await expect(keep).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(confirm).toBeHidden();
+      await expect(opener).toBeFocused();
+      expect(closeWrites).toEqual([]);
+      expect(await call(lanePath+'/skipped-tokens','GET',scope)).toEqual([missed]);
+      const beforeClose=await call('/ticket-status','GET',{Authorization:'Ticket '+originalReference});
+      expect(beforeClose).toMatchObject({status:'skipped',token_number:first.token_number});
+
+      await opener.click();
+      await confirm.getByRole('button',{name:'Close ticket',exact:true}).click();
+      await expect(confirm).toBeHidden();
       await expect(page.getByText('Missed ticket '+label+' closed.')).toBeVisible();
+      await expect(page.getByRole('button',{name:'Find missed calls'})).toBeFocused();
+      expect(closeWrites).toEqual([{
+        method:'PATCH',path:'/api/v1'+lanePath+'/tokens/'+first.id+'/close-missed',
+        body:{expected_version:missed.version},
+      }]);
       expect(await call(lanePath+'/skipped-tokens','GET',scope)).toEqual([]);
       expect((await call(lanePath+'/tokens','GET',scope)).map(row=>row.id)).toEqual([next.id]);
       const bookings=await call('/schedule/bookings','GET',customer.headers);

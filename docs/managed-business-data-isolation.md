@@ -1,0 +1,34 @@
+# Managed business service: isolation and recovery gates
+
+WINTERFELL runs and maintains branded booking sites and a staff workspace for subscribing businesses. Businesses control their own services, staff, availability, and appointments. The target uses one maintained application codebase. A separate operational database and scoped runtime credentials are assigned to each business. The current application still uses a tenant-scoped shared database; this document does not enable dedicated routing or authorize a migration.
+
+## Data boundaries
+
+| Store | Owns | Does not own |
+| --- | --- | --- |
+| Platform database | Business account, verified domain/site mapping, subscription entitlement, invoice/payment ledger, provisioning state and references to business database secrets | Appointment records, queues, patient or other customer details, or application database passwords |
+| Business database | That business's service, resource, staff, appointment and queue records | Another business's records or the platform payment ledger |
+| Public discovery projection | Explicitly published business facts and eligible public availability, with expiry and source scope | Private roster information, raw appointment rows, credentials or billing records |
+
+Keep identity and membership scope explicit; deciding how central accounts map to business-local memberships is an integration gate. The server resolves both the business host or slug and the authenticated session to the same business before accessing private data. Cosmetic branding and client-provided identifiers never select database credentials. An unknown, disabled or mismatched business fails closed; it never falls back to a default business database. Keep current tenant checks as defense in depth after implementing routed databases.
+
+## Provisioning and restores
+
+1. Allocate a stable business identifier, dedicated database and narrowly privileged runtime role. Keep migration and restore privileges outside the application process. Do not create paid resources or accept real customer data as part of the demo.
+2. Provision one business at a time with a safe retry identifier. Apply and verify the approved migrations, then publish its configured site mapping only after successful readiness checks. Keep platform billing out of the business restore workload.
+3. Test using two clearly fictional businesses. Use a normal authorized booking flow in each, verify that each staff view shows only its own data, and verify that public links resolve to the correct business and local date without creating a booking.
+4. Rehearse a native database backup and restore for business A as a new isolated recovery database. Verify restored schema/version, operational rows, permissions and representative appointment and queue flows before any routing change. Prove business B's appointments and ability to book remain unchanged. A row export/import exercise is useful evidence, but does not satisfy this backup gate.
+5. Before a pilot, define retention and deletion policy, encryption, backup access controls, recovery objectives and monitoring. Document a per-business cutover and rollback with explicit authority, audit records and no interruption to unrelated businesses. Deployments, live backups and real tenant migration require separate approval.
+
+## Acceptance still open
+
+- Real site mapping to independent databases throughout API, background jobs, caches, media, audit and notifications; no connection or pool reuse across businesses.
+- Runtime role permissions, migrations and drift verification across real application schemas and released versions.
+- Native encrypted backups and usable restores, including audit evidence and an unrelated business remaining available.
+- Subscription entitlement, billing reconciliation and failure handling in the platform database. No real payments or provider callbacks are part of this proof.
+
+## First rehearsal evidence
+
+- Applied current WINTERFELL Alembic head `0070_public_branch_address` to both fresh disposable PostgreSQL application databases and ran `alembic check` on each. Each contained only its assigned synthetic business fixture. This migration check did not run application traffic on dedicated databases.
+- Production-build Chromium: 15 passed. A new two-business fixture opened each ordinary public booking path, selected the business-local calendar date automatically without selecting an appointment time, and observed no mutations. A real API/PostgreSQL regression on the current shared-database app preserved appointment consent. Neither verifies dedicated website routing.
+- `python scripts/verify-demo-database-isolation.py --pg-bin <postgres-bin>`: on PostgreSQL 17.12, two demo business databases and a distinct platform database used separate roles. The business runtime roles could read and insert synthetic rows in their own database and were denied all seven tested out-of-scope connections. A fixture export from business A was replayed into a fresh recovery database. Original A and B retained exact rows, and B's existing connection remained usable across the rehearsal. This is not a native backup or a test of historic booking data.

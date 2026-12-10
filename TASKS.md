@@ -586,3 +586,5 @@ Narrow self-reschedule retry and private photo review receipt checks are in plac
 Booking headline reflow and disruption inventory retry are implemented. Record equipment incidents only after a fresh branch inventory selection. The responsive audit records verification scope; physical-device and production checks remain open.
 
 Self-reschedule uses separate, accessible finish-by fields; incomplete edits cannot submit, and the explicit Clear action restores focus. Staff retry keeps keyboard focus during repeated inventory failures. Device and cross-engine verification remain open.
+
+Managed business subscription direction: separate operational databases and branded booking sites, with platform-only billing. Isolated demo checks are documented in `docs/managed-business-data-isolation.md`; dedicated application routing, full native backups and production onboarding remain open.

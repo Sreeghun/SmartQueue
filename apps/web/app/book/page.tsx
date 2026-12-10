@@ -37,6 +37,20 @@ import "./booking-editorial.css";
 const serviceParam=(filter:string)=>filter?"&service="+encodeURIComponent(filter):"";
 const unreadableCatalog=(error:unknown)=>error instanceof InvalidCatalog||error instanceof SyntaxError;
 const loadingAvailability="Loading availability…";
+class UnreadableBookingSnapshot extends Error {}
+function receiptSnapshotRevision(value:unknown):string|null {
+  if(!Array.isArray(value))return null;
+  const entries:(readonly [string,number,string])[]=[];
+  for(const row of value as unknown[]){
+    if(!row||typeof row!=="object")return null;
+    const {id,version,status,slot}=row as Record<string,unknown>;
+    if(typeof id!=="string"||!id||typeof status!=="string"||!status||
+      typeof version!=="number"||!Number.isSafeInteger(version)||version<1||!slot||typeof slot!=="object")return null;
+    entries.push([id,version,status]);
+  }
+  return JSON.stringify(entries.sort(([left],[right])=>left<right?-1:left>right?1:0));
+}
+
 const categories=["All", "healthcare", "salon", "diagnostics", "bank", "spa", "other"];
 function BookingCard({booking,onCancel,onReschedule,session,asOf}:{booking:Booking;onCancel:(next:Booking)=>void;onReschedule:()=>void;session:Session;asOf:number}){const {expireSession}=useSession();const s=booking.slot, finish=finishLabel(booking), deadlineState=deadlineLabel(booking), qrMode=asOf>0?appointmentQrMode(booking,asOf):null;return <article className="sq-booking-card"><div className="sq-ticket-head"><span className="sq-kicker">{appointmentStatus(booking.status)}</span><span className="sq-ticket-code">{tokenLabel(booking.token_number)}</span></div><h3>{s.service}</h3>{booking.dependent&&<p>Booked for {booking.dependent.name}</p>}<p>{s.business} · {s.professional}</p>{s.branch_name&&<p>{s.branch_name}</p>}<div className="sq-timing"><div><small>Scheduled start</small><strong>{safeAppointmentTime(s.starts_at,s.timezone)??"Time unavailable"}</strong></div></div>{finish&&<p>{finish}</p>}{activeAppointment(booking.status)&&booking.ahead!=null&&<p>{booking.ahead} earlier active reservations with this professional</p>}{deadlineState&&booking.deadline&&<p className={booking.risk==="at_risk"||booking.risk==="tight"?"sq-error":"sq-positive"}>Finish by {safeAppointmentTime(booking.deadline,s.timezone)??"Time unavailable"} · {deadlineState}</p>}{["confirmed","checked_in"].includes(booking.status)&&<CancelAppointment key={session.session_id+":"+booking.version} booking={booking} sessionRef={session.session_id} snapshotAt={asOf} onCancelled={onCancel} onExpired={()=>expireSession(session.session_id)}/>}{booking.status==="confirmed"&&booking.source==="self"&&s.allocation==="appointment"&&Date.parse(s.starts_at)>asOf&&<button type="button" className="sq-outline" onClick={onReschedule}>Change appointment time</button>}{qrMode&&<AppointmentCheckInCode key={session.session_id+":"+booking.version+":"+qrMode} bookingId={booking.id} sessionRef={session.session_id} mode={qrMode} timezone={s.timezone}/>}{booking.status==="completed"&&<RateVisit key={`${session.session_id}:${booking.id}`} booking={booking.id} session={session}/>}</article>}
 export default function Book(){
@@ -68,20 +82,22 @@ export default function Book(){
   const [change,setChange]=useState<{booking:Booking;sessionRef:string}|null>(null);
   const onWaitlistSessionExpired=useCallback(()=>{if(session)expireSession(session.session_id);},[session,expireSession]);
   const bookings=session&&bookingSnapshot?.sessionRef===session.session_id?bookingSnapshot.rows:[];
+  const [bookingFailure,setBookingFailure]=useState<{sessionRef:string;message:string;unreadable:boolean}|null>(null);
   // Group history watches member changes, not a new timestamp on an unchanged poll.
-  const receiptRevision=JSON.stringify(bookings.map(row=>[row.id,row.version,row.status] as const)
-    .sort(([left],[right])=>left<right?-1:left>right?1:0));
-  const [bookingFailure,setBookingFailure]=useState<{sessionRef:string;message:string}|null>(null);
+  const receiptRevision=bookingFailure?.sessionRef===session?.session_id&&bookingFailure?.unreadable
+    ?"unreadable":receiptSnapshotRevision(bookings)??"unreadable";
   const refreshBookings=useCallback(async(signal?:AbortSignal)=>{
     if(!session)return;
     try{
-      const rows=await request<Booking[]>(apiBase,"/schedule/bookings",{sessionRef:session.session_id,signal});
+      const payload=await request<unknown>(apiBase,"/schedule/bookings",{sessionRef:session.session_id,signal});
       if(signal?.aborted)return;
-      setBookingSnapshot({sessionRef:session.session_id,asOf:Date.now(),rows});
+      if(receiptSnapshotRevision(payload)===null)throw new UnreadableBookingSnapshot("Appointment history could not be read.");
+      setBookingSnapshot({sessionRef:session.session_id,asOf:Date.now(),rows:payload as Booking[]});
       setBookingFailure(null);
     }catch(e){
       if(signal?.aborted)return;
-      setBookingFailure({sessionRef:session.session_id,message:e instanceof Error?e.message:"Unable to reach the booking service."});
+      setBookingFailure({sessionRef:session.session_id,message:e instanceof Error?e.message:"Unable to reach the booking service.",
+        unreadable:e instanceof UnreadableBookingSnapshot||e instanceof SyntaxError});
       if(e instanceof ApiFailure&&e.status===401){expireSession(session.session_id);setBookingSnapshot(null);}
     }
   },[session,expireSession]);

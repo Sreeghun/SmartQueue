@@ -21,6 +21,7 @@ for(const width of [320,390])test('rolling rules recover without dropping a draf
     if(path==='/auth/web/session')return route.fulfill({json:session});
     if(path==='/tenants')return route.fulfill({json:{items:[tenant]}});
     if(path==='/services')return route.fulfill({json:{items:[service]}});
+    if(path==='/branches'||path==='/resources')return route.fulfill({json:{items:[],next_cursor:null}});
     if(path==='/schedule/professionals')return route.fulfill({json:[professional]});
     if(path.startsWith('/schedule/recurring')){
       expect(req.headers()['x-tenant-id']).toBe(tenant.id);

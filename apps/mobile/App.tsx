@@ -686,14 +686,41 @@ function MyTokenContent(){const a=useApp();const focused=useIsFocused(); const t
       <Button secondary disabled={cancelling||!cancelReady} onPress={()=>void confirmCancel(b)}>{cancelling?"Cancelling…":"Confirm cancellation"}</Button>
     </Panel>
     :<Button secondary disabled={cancelling||!cancelReady} onPress={()=>{setCancelIssue(null);setConfirm({id:b.id,version:b.version});}}>Cancel booking</Button>)}</Panel>;}}/></>}</Screen>}
-function Notifications({navigation}:BottomTabScreenProps<AppTabs,"Notifications">){const a=useApp();const token=a.session?.access_token;const risky=a.bookings.filter(b=>["confirmed","checked_in","serving"].includes(b.status)&&["tight","at_risk"].includes(b.risk));return <Screen heading="Updates" kicker="Appointment monitoring" detail="Find time changes, waitlist offers, and alerts about upcoming visits.">{base&&token&&<AppointmentOffers key={token} base={base} token={token}
+function NotificationDeadlineWarnings(){
+  const a=useApp();
+  const {colors}=useTheme();
+  const risky=a.session&&a.historyReady&&!a.historyFailed&&!a.historyRefreshing
+    ?a.bookings.filter(b=>["confirmed","checked_in","serving"].includes(b.status)&&["tight","at_risk"].includes(b.risk))
+    :[];
+  const state=!a.session?"signed-out":a.historyRefreshing?"checking":a.historyFailed?"failed":!a.historyReady?"checking":"ready";
+  return <Panel>
+    <Text accessibilityRole="header" style={{color:colors.text,fontSize:20,fontWeight:"700"}}>Deadline warnings</Text>
+    {state==="signed-out"?<Copy>Sign in to check deadline warnings.</Copy>
+      :state==="failed"?<Text accessibilityRole="alert" style={{color:colors.text}}>Could not check deadline warnings.</Text>
+      :state==="checking"?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking deadline warnings.</Text>
+      :!risky.length?<Copy>No active deadline warnings.</Copy>:risky.map(b=><View key={b.id} style={{gap:6}}>
+        <Copy weight="700">Deadline may be at risk</Copy>
+        <Copy>{b.slot.service} · {b.slot.business}</Copy>
+        <Copy muted>{finishLabel(b)}</Copy>
+      </View>)}
+    {a.session&&<Pressable accessibilityRole="button" accessibilityLabel="Check deadline warnings"
+      accessibilityState={{busy:a.historyRefreshing,disabled:a.historyRefreshing}}
+      aria-busy={a.historyRefreshing} aria-disabled={a.historyRefreshing}
+      style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}
+      onPress={()=>{if(!a.historyRefreshing)void a.refreshHistory();}}>
+      <Text style={{color:colors.text,fontWeight:"600",textAlign:"center"}}>Check deadline warnings</Text>
+    </Pressable>}
+  </Panel>;
+}
+
+function Notifications({navigation}:BottomTabScreenProps<AppTabs,"Notifications">){const a=useApp();const token=a.session?.access_token;return <Screen heading="Updates" kicker="Appointment monitoring" detail="Find time changes, waitlist offers, and alerts about upcoming visits.">{base&&token&&<AppointmentOffers key={token} base={base} token={token}
   expanded={false} onOpen={()=>navigation.navigate("Explore",{openOffers:true})}/>}
   {base&&token&&<ProposalUpdate key={"proposal-update:"+token} base={base} token={token}>{expiresAt=>
     <Panel><Copy weight="700">A business proposed a new time</Copy>
       <Copy>Your current appointment is still booked. Review the proposed time in My Token.</Copy>
       <Button onPress={()=>{if(Date.now()<expiresAt)navigation.navigate("My Token");}}>Review appointment change</Button>
     </Panel>}</ProposalUpdate>}
-  {risky.length?risky.map(b=><Panel key={b.id}><Copy weight="700">Deadline may be at risk</Copy><Copy>{b.slot.service} · {b.slot.business}</Copy><Copy muted>Estimated finish {formatTime(b.slot.estimated_finish,b.slot.timezone)}</Copy></Panel>):<Panel><Copy>No active deadline warnings.</Copy></Panel>}{base&&token&&<PushPreference key={"mobile-push:"+token} base={base} token={token}/>}<Copy muted>In-app estimates refresh while the app is open.</Copy></Screen>}
+  <NotificationDeadlineWarnings/>{base&&token&&<PushPreference key={"mobile-push:"+token} base={base} token={token}/>}<Copy muted>In-app estimates refresh while the app is open.</Copy></Screen>}
 function ProfileDependents({token}:{token:string}){
   const {colors}=useTheme();
   const a=useApp();

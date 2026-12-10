@@ -4,7 +4,7 @@
 Run with the project's pinned backend dependencies and PostgreSQL binaries:
     python scripts/verify-demo-database-routing.py --pg-bin /usr/lib/postgresql/17/bin
 
-Creates a fresh PostgreSQL cluster on loopback:55483 and pre-binds ephemeral
+Creates a fresh PostgreSQL cluster on loopback:55484 and pre-binds ephemeral
 loopback HTTP ports. Uses only local test-mode OTP and disposable synthetic data.
 Also tests a same-cluster synthetic recovery snapshot, not portable backup or HA.
 """
@@ -32,7 +32,7 @@ import psycopg
 from psycopg import sql
 
 HOST = "127.0.0.1"
-PG_PORT = 55483
+PG_PORT = 55484
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = {"Origin": "https://winterfell.test", "X-Winterfell-Web": "1"}
 OTP = "640625"
@@ -61,6 +61,7 @@ class PublishedSlot:
     customer: dict[str, str]
     service: str
     professional: str
+    starts_at: datetime
 
 
 @dataclass(frozen=True)
@@ -125,13 +126,13 @@ def login(port: int, email: str) -> dict[str, str]:
     return {**ORIGIN, "Cookie": "; ".join(cookies), "X-Winterfell-Session": session["session_id"]}
 
 
-def seed(port: int, tag: str, suffix: str, starts: str) -> PublishedSlot:
+def seed(port: int, tag: str, suffix: str, starts: datetime) -> PublishedSlot:
     # Both dedicated databases admit the same globally unique slug and account
     # identifiers independently. Booking/service labels reveal the concrete route.
     owner = login(port, f"routing-owner-{suffix}@example.com")
     customer = login(port, f"routing-customer-{suffix}@example.com")
     tenant, _ = request(port, "/api/v1/tenants", "POST", headers=owner, status=201, data={
-        "name": f"Synthetic Demo {tag.upper()}", "slug": "routing-demo", "category": "salon", "timezone": "UTC",
+        "name": f"Synthetic Demo {tag.upper()}", "slug": "routing-demo", "category": "salon", "timezone": "Asia/Kolkata",
     })
     scoped = {**owner, "X-Tenant-ID": tenant["id"]}
     service, _ = request(port, "/api/v1/services", "POST", headers=scoped, status=201, data={
@@ -140,10 +141,10 @@ def seed(port: int, tag: str, suffix: str, starts: str) -> PublishedSlot:
     professional, _ = request(port, "/api/v1/schedule/professionals", "POST", headers=scoped, status=201,
                               data={"name": f"Synthetic staff {tag.upper()}", "specialty": "Consultation"})
     slot, _ = request(port, "/api/v1/schedule/slots", "POST", headers=scoped, status=201, data={
-        "service_id": service["id"], "professional_id": professional["id"], "starts_at": starts,
+        "service_id": service["id"], "professional_id": professional["id"], "starts_at": starts.isoformat(),
         "allocation": "appointment", "published": True, "buffer_min": 0,
     })
-    return PublishedSlot(tenant["id"], slot["id"], owner, customer, service["id"], professional["id"])
+    return PublishedSlot(tenant["id"], slot["id"], owner, customer, service["id"], professional["id"], starts)
 
 
 def book(port: int, published: PublishedSlot) -> Receipt:
@@ -151,7 +152,8 @@ def book(port: int, published: PublishedSlot) -> Receipt:
                          headers={**published.customer, "Idempotency-Key": str(uuid4())},
                          data={"slot_id": published.slot})
     return Receipt(published.tenant, published.slot, published.owner, published.customer, published.service,
-                   published.professional, booking["id"])
+                   published.professional, published.starts_at, booking["id"])
+
 
 def assert_history(port: int, local: Receipt, *further: Receipt) -> None:
     tenant_rows, _ = request(port, "/api/v1/tenants", headers=local.owner)
@@ -164,6 +166,15 @@ def assert_history(port: int, local: Receipt, *further: Receipt) -> None:
     for history in (customer, staff):
         confirm(sorted((row["id"], row["slot"]["tenant_id"], row["slot"]["id"], row["status"]) for row in history) == expected,
                 "Booking history returned data outside the local demo")
+        for row in history:
+            receipt = next(item for item in (local, *further) if item.booking == row["id"])
+            slot = row["slot"]
+            confirm(
+                slot["timezone"] == "Asia/Kolkata"
+                and datetime.fromisoformat(slot["starts_at"]) == receipt.starts_at
+                and datetime.fromisoformat(slot["ends_at"]) == receipt.starts_at + timedelta(minutes=30),
+                "Booking history changed the expected timezone or appointment time range",
+            )
 
 
 def pg_env(extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -306,8 +317,8 @@ def run() -> None:
             print(f"PASS: Demo {item.tag.upper()} ready, scoped database {item.db}, role {item.runtime}, revision {revision}")
 
         suffix = uuid4().hex
-        starts = datetime.now(UTC) + timedelta(days=2)
-        published = [seed(port, item.tag, suffix, starts.isoformat())
+        starts = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=15, second=0, microsecond=0)
+        published = [seed(port, item.tag, suffix, starts)
                      for port, item in zip(ports, instances, strict=True)]
         dispatcher = DemoCatalog(*ports)
         for site, slot in zip(("coral-demo", "marigold-demo"), published, strict=True):
@@ -358,7 +369,7 @@ def run() -> None:
 
         # Book the exact scoped slot a customer was just able to discover, using
         # Marigold's ordinary web session while Coral is still stopped.
-        outage_booking = book(ports[1], replace(published[1], slot=spare_slots[1]))
+        outage_booking = book(ports[1], replace(published[1], slot=spare_slots[1], starts_at=spare_start))
         confirm(outage_booking.booking not in {receipt.booking for receipt in result},
                 "Marigold's outage booking did not create a distinct receipt")
         assert_history(ports[1], result[1], outage_booking)
@@ -414,9 +425,9 @@ def run() -> None:
         recovered_catalog, _ = request(recovery_port, "/api/v1/schedule/catalog?visit_day=" + spare_start.date().isoformat())
         confirm([(row["tenant_id"], row["id"]) for row in recovered_catalog]
                 == [(result[0].tenant, spare_slots[0])], "Recovery catalog does not match Coral's exact spare slot")
-        recovered_booking = book(recovery_port, replace(published[0], slot=spare_slots[0]))
+        recovered_booking = book(recovery_port, replace(published[0], slot=spare_slots[0], starts_at=spare_start))
         assert_history(recovery_port, result[0], recovered_booking)
-        print("PASS: Coral-only recovery snapshot served the exact booking and spare slot under a separate runtime")
+        print("PASS: Coral-only recovery snapshot served the exact booking, appointment times and spare slot under a separate runtime")
 
         start_api(instances[0], restart_listener, secrets_for_restart[0])
         assert_history(ports[0], result[0])

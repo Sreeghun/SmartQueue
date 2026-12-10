@@ -1,0 +1,93 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import { apiBase, ApiFailure, formatTime, localDate, request, tokenLabel } from "../../lib/schedule-api";
+import type { Session, Tenant } from "../../lib/schedule-api";
+import styles from "./closed-ticket-history.module.css";
+
+type Ticket = {token_number:number; cancelled_at:string};
+type History = {items:Ticket[]; capped:boolean};
+type State = {status:"idle"|"loading"|"failed"|"denied"}|{status:"ready"; history:History};
+const limit=50;
+const utc=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+const hasHistoryRole=(role:Tenant["role"])=>["owner","manager","receptionist"].includes(role);
+const record=(data:unknown):data is Record<string,unknown>=>typeof data==="object"&&data!==null&&!Array.isArray(data);
+
+function decode(data:unknown,businessDate:string,timezone:string):History{
+  if(!record(data)||typeof data.capped!=="boolean"||!Array.isArray(data.items)||data.items.length>limit||
+      (data.capped&&data.items.length!==limit))throw new Error("Invalid closed ticket history");
+  const ids=new Set<number>();
+  const items=data.items.map((row:unknown)=>{
+    if(!record(row)||typeof row.token_number!=="number"||!Number.isSafeInteger(row.token_number)||
+       row.token_number<1||ids.has(row.token_number)||typeof row.cancelled_at!=="string"||
+       !utc.test(row.cancelled_at)||!Number.isFinite(Date.parse(row.cancelled_at)))
+      throw new Error("Invalid closed ticket history");
+    if(new Date(row.cancelled_at).toISOString().slice(0,19)!==row.cancelled_at.slice(0,19)||
+       localDate(row.cancelled_at,timezone)!==businessDate)throw new Error("Invalid closed ticket date");
+    ids.add(row.token_number);
+    return {token_number:row.token_number,cancelled_at:row.cancelled_at};
+  });
+  return {items,capped:data.capped};
+}
+
+type Props={session:Session;tenant:Tenant;laneId:string;businessDate:string;onExpired:()=>void};
+
+function HistoryPanel({session,tenant,laneId,businessDate,onExpired}:Props){
+  const title=useId();
+  const open=useRef(false);
+  const running=useRef<AbortController|null>(null);
+  const [state,setState]=useState<State>({status:"idle"});
+  useEffect(()=>()=>running.current?.abort(),[]);
+
+  async function read(){
+    if(!open.current||running.current)return;
+    const controller=new AbortController();
+    running.current=controller;
+    setState({status:"loading"});
+    try{
+      const data=await request<unknown>(apiBase,`/queue/sessions/${encodeURIComponent(laneId)}/closed-tickets`,{
+        tenant:tenant.id,sessionRef:session.session_id,signal:controller.signal,
+      });
+      if(!controller.signal.aborted)setState({status:"ready",history:decode(data,businessDate,tenant.timezone)});
+    }catch(cause){
+      if(controller.signal.aborted)return;
+      if(cause instanceof ApiFailure&&cause.status===401){
+        setState({status:"denied"});onExpired();
+      }else setState({status:cause instanceof ApiFailure&&[403,404].includes(cause.status)?"denied":"failed"});
+    }finally{
+      if(running.current===controller)running.current=null;
+    }
+  }
+
+  return <details className={styles.history} onToggle={event=>{
+    open.current=event.currentTarget.open;
+    if(open.current)void read();
+    else{
+      running.current?.abort();running.current=null;
+      setState({status:"idle"});
+    }
+  }}>
+    <summary id={title}>Recently closed tickets</summary>
+    {state.status!=="idle"&&<section aria-labelledby={title}>
+      <p>Cancelled walk-in tickets from this queue’s current business day.</p>
+      <button type="button" className="sq-outline" aria-disabled={state.status==="loading"}
+        onClick={()=>void read()}>Refresh closed tickets</button>
+      {state.status==="loading"&&<p role="status">Loading closed tickets.</p>}
+      {state.status==="failed"&&<p role="alert" className="sq-error">Could not load closed tickets. Use Refresh closed tickets to try again.</p>}
+      {state.status==="denied"&&<p role="alert" className="sq-error">Closed tickets are not available for this queue or account.</p>}
+      {state.status==="ready"&&(!state.history.items.length?<p role="status">No closed tickets for this queue today.</p>:<>
+        {state.history.capped&&<p role="status">Showing the latest 50 closed tickets. Earlier closures are not shown.</p>}
+        <ul>{state.history.items.map(row=><li key={row.token_number}>
+          <strong>{tokenLabel(row.token_number)}</strong>
+          <time dateTime={row.cancelled_at}>{formatTime(row.cancelled_at,tenant.timezone)}</time>
+        </li>)}</ul>
+      </>)}
+    </section>}
+  </details>;
+}
+
+export function ClosedTicketHistory(props:Props){
+  if(!hasHistoryRole(props.tenant.role))return null;
+  const key=JSON.stringify([props.session.session_id,props.tenant.id,props.tenant.role,props.tenant.timezone,props.laneId,props.businessDate]);
+  return <HistoryPanel key={key} {...props}/>;
+}

@@ -6,6 +6,7 @@ import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/
 import type { Session, Tenant } from "../../lib/schedule-api";
 import { TicketPreview } from "./ticket-preview";
 import { AutoWalkInWindow } from "./auto-walk-in-window";
+import { ClosedTicketHistory } from "./closed-ticket-history";
 import styles from "./ticket-action.module.css";
 
 type Token = { id:string; token_number:number; status:string; version:number; priority_pending?:boolean; priority_bypassed?:boolean; priority_wait_guard?:"long_wait"|"wait_unknown" };
@@ -306,6 +307,8 @@ export function WaitingTokens({session,tenant,laneId,businessDate,serviceName,di
       <button type="button" className="sq-outline" disabled={disabled||busy||token.rejoin_block==="inactive_queue"}
         onClick={event=>openReview("close-missed",token,event.currentTarget)}>Close missed ticket {tokenLabel(token.token_number)}</button>
     </li>)}</ul>)}
+    {open&&<ClosedTicketHistory session={session} tenant={tenant} laneId={laneId}
+      businessDate={businessDate} onExpired={onExpired}/>}
     {review&&<dialog ref={reviewDialog} className={styles.dialog}
       aria-labelledby={reviewTitle} aria-describedby={reviewDescription}
       onCancel={event=>{event.preventDefault();dismissReview(true);}}>

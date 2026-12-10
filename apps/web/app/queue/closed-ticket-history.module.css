@@ -1,0 +1,23 @@
+.history {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.history summary,
+.history button {
+  min-block-size: 44px;
+}
+.history summary {
+  align-content: center;
+}
+.history :is(summary,button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.history ul {
+  display: grid;
+  gap: .4rem;
+  padding-inline-start: 1.25rem;
+}
+.history li time {
+  display: block;
+}

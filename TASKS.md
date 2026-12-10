@@ -588,3 +588,5 @@ Booking headline reflow and disruption inventory retry are implemented. Record e
 Self-reschedule uses separate, accessible finish-by fields; incomplete edits cannot submit, and the explicit Clear action restores focus. Staff retry keeps keyboard focus during repeated inventory failures. Device and cross-engine verification remain open.
 
 Managed business subscription direction: separate operational databases and branded booking sites, with platform-only billing. Isolated demo checks are documented in `docs/managed-business-data-isolation.md`; dedicated application routing, full native backups and production onboarding remain open.
+
+Two individually configured demo APIs now each verify a confirmed booking in their own database and private histories. Managed website routing, centralized entitlement and full backup recovery remain open. The discovery date/finish-by resets restore keyboard focus at all four checked widths.

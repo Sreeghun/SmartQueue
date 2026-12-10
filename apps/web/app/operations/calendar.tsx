@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatTime, localDate, tokenLabel } from "../../lib/schedule-api";
 import type { Booking, Session, Slot, Tenant } from "../../lib/schedule-api";
 import styles from "./calendar.module.css";
@@ -17,13 +17,15 @@ function label(date: string, options: Intl.DateTimeFormatOptions): string {
     .format(new Date(`${date}T12:00:00Z`));
 }
 
-export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded, offset, onDayChange, onPageChange, onReserve, bookings, asOf, tenant, session, onExpired }: {
+export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded, loadStatus, onRetry, offset, onDayChange, onPageChange, onReserve, bookings, asOf, tenant, session, onExpired }: {
   slots: Slot[];
   bookings: Booking[]; asOf: number; tenant: Tenant; session: Session; onExpired: () => void;
   selectedDate: string;
   timezone: string;
   busy: boolean;
   loaded: boolean;
+  loadStatus: "loading" | "available" | "unavailable";
+  onRetry: () => void;
   offset: number;
   onDayChange: (day: string) => void;
   onPageChange: (offset: number) => void;
@@ -41,6 +43,18 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
   const drag=useRef<MoveSource|null>(null);
   const result=useRef<HTMLParagraphElement>(null);
   const heading=useRef<HTMLHeadingElement>(null);
+  const [retrying,setRetrying]=useState(false);
+  const retryButton=useRef<HTMLButtonElement>(null);
+  const selectedContext=useRef<HTMLParagraphElement>(null);
+  useEffect(()=>{
+    if(!retrying||loadStatus==="loading")return;
+    const focus=document.activeElement;
+    if(loadStatus==="available"&&(focus===document.body||focus===retryButton.current)){
+      selectedContext.current?.focus({preventScroll:true});
+    }
+    const frame=requestAnimationFrame(()=>setRetrying(false));
+    return ()=>cancelAnimationFrame(frame);
+  },[loadStatus,retrying]);
   const opener=useRef<HTMLButtonElement|null>(null);
   const scope={tenant,session};
   const active=moveSource(source,scope,bookings,asOf);
@@ -56,10 +70,14 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
     else setNotice("That interval can’t replace this booking. Select a fresh time for the same service.");
   }
 
+  function selectDay(day:string){
+    setRetrying(false);
+    onDayChange(day);
+  }
   function moveWeek(days: number) {
     const next = shiftCalendarDay(firstDate, days);
     setFirstDate(next);
-    onDayChange(next);
+    selectDay(next);
   }
 
   return <section className={`sq-section ${styles.calendar}`} aria-labelledby="schedule-calendar-heading">
@@ -72,7 +90,7 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
         <button type="button" className="sq-icon" aria-label="Previous week" onClick={() => moveWeek(-7)}>
           <ChevronLeft size={18}/>
         </button>
-        <button type="button" className="sq-outline" onClick={() => { setFirstDate(today); if(selectedDate!==today){onDayChange(today);}else if(offset!==0){onPageChange(0);} }}>
+        <button type="button" className="sq-outline" onClick={() => { setFirstDate(today); if(selectedDate!==today){selectDay(today);}else if(offset!==0){onPageChange(0);} }}>
           Today
         </button>
         <button type="button" className="sq-icon" aria-label="Next week" onClick={() => moveWeek(7)}>
@@ -91,18 +109,18 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
         key={date}
         aria-label={label(date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
         aria-pressed={selectedDate === date}
-        onClick={() => { if(date!==selectedDate){onDayChange(date);} }}
+        onClick={() => { if(date!==selectedDate){selectDay(date);} }}
       >
         <span>{label(date, { weekday: "short" })}</span>
         <strong>{label(date, { day: "numeric" })}</strong>
         <small>{date===selectedDate&&loaded?`${daySlots.length} loaded`:"Not loaded"}</small>
       </button>)}
     </div>:<div className={styles.navigation} aria-label="Choose adjacent business date">
-      <button type="button" className="sq-outline" onClick={()=>{const day=shiftCalendarDay(selectedDate,-1);setFirstDate(day);onDayChange(day);}}>Previous day</button>
-      <button type="button" className="sq-outline" onClick={()=>{const day=shiftCalendarDay(selectedDate,1);setFirstDate(day);onDayChange(day);}}>Next day</button>
+      <button type="button" className="sq-outline" onClick={()=>{const day=shiftCalendarDay(selectedDate,-1);setFirstDate(day);selectDay(day);}}>Previous day</button>
+      <button type="button" className="sq-outline" onClick={()=>{const day=shiftCalendarDay(selectedDate,1);setFirstDate(day);selectDay(day);}}>Next day</button>
     </div>}
     <div className={styles.header}>
-      <p aria-live="polite">{label(selectedDate, { day: "numeric", month: "long", year: "numeric" })} · {timezone}</p>
+      <p ref={selectedContext} tabIndex={-1} aria-live="polite">{label(selectedDate, { day: "numeric", month: "long", year: "numeric" })} · {timezone}</p>
       <label className={styles.filter}>Capacity
         <select value={capacity} onChange={event => setCapacity(event.target.value)}>
           <option value="all">All intervals</option>
@@ -136,7 +154,15 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
       {source&&<button type="button" className="sq-outline" onClick={()=>{setSource(null);setNotice("");}}>Clear move selection</button>}
     </section>}
     {notice&&<p ref={result} role="status" tabIndex={-1}>{notice}</p>}
-    {!loaded ? <p role="status" className={styles.empty}>Loading selected date or availability unavailable. Use Refresh if needed.</p> : !daySlots.length
+    {!loaded ? <div className={styles.loadState}>
+      {loadStatus==="unavailable"?<p role="alert">Couldn’t load this date’s intervals.</p>:
+        <p role="status">Loading intervals for the selected date.</p>}
+      {(loadStatus==="unavailable"||retrying)&&<button type="button" ref={retryButton} className="sq-outline"
+        aria-disabled={loadStatus==="loading"} onClick={()=>{
+          if(loadStatus==="loading"||retrying)return;
+          setRetrying(true);onRetry();
+        }}>Retry selected date</button>}
+    </div> : !daySlots.length
       ? <p className={styles.empty}>No loaded intervals for this date and capacity filter.</p>
       : <div className={styles.grid} role="list" aria-label="Loaded intervals">{daySlots.map(slot => {
         const hint=calendarMoveHint(source,scope,bookings,slot,selectedDate,asOf);

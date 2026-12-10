@@ -75,3 +75,6 @@
 .moveSource{display:flex;align-items:center;gap:.4rem;max-width:100%}
 .moveGrip{cursor:grab;user-select:none;color:var(--sq-muted);font-size:.78rem;border:1px dashed var(--sq-line);border-radius:8px;padding:.7rem .45rem}
 .moveGrip:active{cursor:grabbing}
+
+.loadState{display:grid;justify-items:start;gap:.5rem;padding-block:.5rem;min-width:0}
+.loadState button:focus-visible,.header [tabindex="-1"]:focus{outline:2px solid var(--sq-accent);outline-offset:3px}

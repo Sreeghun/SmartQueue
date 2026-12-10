@@ -55,6 +55,17 @@ for(const width of [320,390,768,1280]){
     await expect(page.getByLabel("Business date")).toBeVisible();
     const row=page.locator(".wf-queue-row").filter({hasText:String(booking.token_number)});
     await expect(row).toBeVisible();
+    const sideNav=page.getByRole("navigation",{name:"Business navigation"});
+    if(width>700) {
+      // Tablet and desktop use a vertical rail. Mobile's horizontal rail may scroll.
+      expect(await overflow(sideNav)).toEqual([]);
+      expect(await overflow(sideNav.getByRole("link"))).toEqual([]);
+      expect(await overflow(sideNav.locator("a span"))).toEqual([]);
+      const current=sideNav.getByRole("link",{name:"Queue command"});
+      await current.focus();
+      await expect(current).toBeFocused();
+      await expect(current).toHaveAttribute("aria-current","page");
+    }
     const search=page.getByRole("textbox",{name:"Find token, service or professional"});
     await expect(search).toBeVisible();
     const searchWidth=await search.evaluate(input=>{

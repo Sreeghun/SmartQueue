@@ -16,3 +16,22 @@
   width: 100%;
   min-width: 0;
 }
+
+@media (min-width: 701px) {
+  .sidebar :global(nav) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar :global(nav) a {
+    min-width: 0;
+  }
+
+  .sidebar :global(nav) a span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .sidebar :global(nav) svg {
+    flex: none;
+  }
+}

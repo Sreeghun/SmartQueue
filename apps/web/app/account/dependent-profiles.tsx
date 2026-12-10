@@ -6,6 +6,16 @@ import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
 type Profile={id:string;name:string};
 const endpoint="/account/dependents";
 
+const readError="Could not load dependent profiles.";
+const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function isProfile(value:unknown):value is Profile {
+  return typeof value==="object" && value!==null &&
+    "id" in value && typeof value.id==="string" && uuid.test(value.id) &&
+    "name" in value && typeof value.name==="string" && value.name.trim()!=="" &&
+    Array.from(value.name).length<=80 && !/[\p{C}\p{Z}]/u.test(value.name.replaceAll(" ",""));
+}
+
 export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onExpired:()=>void}){
   const [profiles,setProfiles]=useState<Profile[]|null>(null);
   const [name,setName]=useState("");
@@ -14,14 +24,22 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
+  const [retryVisible,setRetryVisible]=useState(false);
+  const retry=useRef<HTMLButtonElement>(null);
+  const summary=useRef<HTMLElement>(null);
   const operation=useRef<AbortController|null>(null);
 
   useEffect(()=>()=>operation.current?.abort(),[]);
 
   async function load(signal:AbortSignal){
-    const result=await request<{items:Profile[]}>(apiBase,endpoint,{sessionRef,signal});
-    if(!Array.isArray(result.items))throw new Error("Could not load dependent profiles.");
-    if(!signal.aborted)setProfiles(result.items);
+    const result=await request<{items?:unknown}|null>(apiBase,endpoint,{sessionRef,signal});
+    const items=result?.items;
+    if(!Array.isArray(items)||items.length>10||!items.every(isProfile)||
+      new Set(items.map(profile=>profile.id.toLowerCase())).size!==items.length)throw new Error(readError);
+    if(signal.aborted)return;
+    if(retry.current && document.activeElement===retry.current)summary.current?.focus();
+    setRetryVisible(false);
+    setProfiles(items);
   }
 
   async function run(task:(signal:AbortSignal)=>Promise<void>,write=false){
@@ -40,8 +58,12 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
         setReview(null);
         setError("The change was not confirmed. Check the profile list before trying again.");
         try{await load(signal);}catch(reload){
-          if(!signal.aborted&&reload instanceof ApiFailure&&reload.status===401)onExpired();
+          if(signal.aborted)return;
+          if(reload instanceof ApiFailure&&reload.status===401)onExpired();
+          else setRetryVisible(true);
         }
+      }else if(!write){
+        setProfiles(null);setReview(null);setRetryVisible(true);setError(readError);
       }else{
         setError(cause instanceof Error?cause.message:"Could not update dependent profiles.");
       }
@@ -59,7 +81,8 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
         method:"POST",sessionRef,signal,body:{name:cleaned,confirm_authority:true},
       });
       if(signal.aborted)return;
-      setProfiles(old=>old?[...old.filter(profile=>profile.id!==added.id),added]:[added]);
+      if(!isProfile(added)||profiles.some(profile=>profile.id.toLowerCase()===added.id.toLowerCase()))throw new Error(readError);
+      setProfiles([...profiles,added]);
       setName("");setAuthority(false);setReview(null);setNotice("Dependent profile added.");
     },true);
   }
@@ -75,15 +98,25 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
   }
 
   return <details id="dependents" className="sq-panel wf-config-card" onToggle={event=>{
-    if(event.currentTarget.open&&profiles===null&&!error)void run(load);
+    if(event.currentTarget.open){
+      void run(load);
+    }else{
+      operation.current?.abort();
+      operation.current=null;
+      setProfiles(null);setName("");setAuthority(false);setReview(null);
+      setBusy(false);setRetryVisible(false);setError("");setNotice("");
+    }
   }}>
-    <summary>Dependent profiles</summary>
+    <summary ref={summary}>Dependent profiles</summary>
     <p>Add someone you are authorized to book for. Profiles are private to your account.</p>
     <p>Use a name only. Do not enter contact details, dates of birth or medical information.</p>
     {error&&<p role="alert" className="sq-error">{error}</p>}
     {notice&&<p role="status" className="sq-positive">{notice}</p>}
-    {profiles===null?(busy?<p role="status">Loading dependent profiles.</p>:
-      <button type="button" className="sq-outline" onClick={()=>void run(load)}>Load dependent profiles</button>):<>
+    {profiles===null?<>
+      {busy&&<p role="status">Loading dependent profiles.</p>}
+      {retryVisible&&<button ref={retry} type="button" className="sq-outline" aria-disabled={busy}
+        onClick={()=>void run(load)}>Retry dependent profiles</button>}
+    </>:<>
       {!profiles.length?<p>No active dependent profiles.</p>:<div className="sq-list">
         {profiles.map(profile=><article key={profile.id}><div><strong>{profile.name}</strong>
           {review===profile.id&&<p>Archive this profile? You cannot select it for new appointments. Existing appointments stay booked.</p>}

@@ -1,0 +1,81 @@
+import {expect,test} from "@playwright/test";
+
+const session={session_id:"dependent-read-test",user_id:"synthetic-account",expires_at:"2099-01-02T00:00:00Z",
+  can_use_operations:false,can_use_queue:false};
+const profile={id:"745a428e-5785-44c9-a956-495a36c04500",name:"Synthetic dependent"};
+
+test.use({viewport:{width:320,height:790},reducedMotion:"reduce"});
+
+test("Account hides unverified dependents and recovers by keyboard at 320px",async({page})=>{
+  let release,releaseRetry;
+  const held=new Promise(resolve=>{release=resolve;});
+  const heldRetry=new Promise(resolve=>{releaseRetry=resolve;});
+  const fixtures=[{json:{items:[profile]}},held,heldRetry,
+    {json:{items:[profile,{id:"bad-id",name:"Partial result"}]}},{json:[]},{json:{items:[]}},
+    {status:401,json:{message:"Expired"}}];
+  const reads=[],writes=[];
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=="GET"){
+      writes.push([req.method(),path]);
+      return route.fulfill({status:405,json:{}});
+    }
+    if(path.endsWith("/auth/web/session"))return route.fulfill({json:session});
+    if(path.endsWith("/account/dependents")){
+      reads.push(req.headers()["x-winterfell-session"]);
+      return route.fulfill(await fixtures.shift());
+    }
+    if(path.endsWith("/tenants")||path.endsWith("/appointment-waitlist"))return route.fulfill({json:{items:[]}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/account#dependents");
+  const panel=page.locator("#dependents");
+  const summary=panel.locator("summary");
+  const retry=panel.getByRole("button",{name:"Retry dependent profiles"});
+  const empty=panel.getByText("No active dependent profiles.");
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await panel.getByRole("button",{name:"Archive "+profile.name}).click();
+  await expect(panel.getByRole("button",{name:"Confirm archive"})).toBeVisible();
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).not.toHaveAttribute("open","");
+  await page.keyboard.press("Enter");
+  async function expectPrivateStateCleared(){
+    await expect(panel.getByText(profile.name,{exact:true})).toHaveCount(0);
+    await expect(panel.getByRole("button",{name:/archive|add dependent/i})).toHaveCount(0);
+    await expect(empty).toHaveCount(0);
+  }
+  try{
+    await expect(panel.getByRole("status")).toHaveText("Loading dependent profiles.");
+    await expectPrivateStateCleared();
+  }finally{release({status:503,json:{message:"Unavailable"}});}
+  for(let attempt=0;attempt<4;attempt++){
+    await expect(panel.getByRole("alert")).toHaveText("Could not load dependent profiles.");
+    await expectPrivateStateCleared();
+    await expect(retry).toHaveCount(1);
+    if(attempt===0)await retry.focus();
+    await expect(retry).toBeFocused();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.keyboard.press("Enter");
+    if(attempt===0){
+      try{
+        await expect(panel.getByRole("status")).toHaveText("Loading dependent profiles.");
+        await expect(panel.getByRole("button")).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expectPrivateStateCleared();
+        expect(reads).toHaveLength(3);
+      }finally{releaseRetry({json:{items:[profile,profile]}});}
+    }
+  }
+  await expect(empty).toBeVisible();
+  await expect(summary).toBeFocused();
+  await expect(panel.getByRole("button",{name:"Add dependent"})).toBeDisabled();
+  await summary.press("Enter");
+  await expect(panel).not.toHaveAttribute("open","");
+  await summary.press("Enter");
+  await expect(page.getByRole("textbox",{name:"Email"})).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  expect(reads).toEqual(Array(7).fill(session.session_id));
+  expect(writes).toEqual([]);
+});

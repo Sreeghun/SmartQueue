@@ -163,20 +163,25 @@ def main() -> None:
                   "and seven denied out-of-scope CONNECT attempts")
 
             a_before = receipt(rows(DATABASES["A"], CLIENTS["A"]))
-            b_before = receipt(rows(DATABASES["B"], CLIENTS["B"]))
-            export = work / "a-fixture.json"
-            export.write_bytes(a_before)
-            with connect(DATABASES["restore"], CLIENTS["A"]) as connection:
-                check(connection.execute("SELECT to_regclass('public.fixture_markers')").fetchone() == (None,),
-                      "Rehearsal database was not empty")
-            payload = [(marker, value) for marker, value in json.loads(export.read_bytes())]
-            fixture(DATABASES["restore"], "A", payload)
-            check(receipt(rows(DATABASES["restore"], CLIENTS["A"])) == a_before, "Restored A markers differ")
-            check(receipt(rows(DATABASES["A"], CLIENTS["A"])) == a_before, "Original A changed")
-            check(receipt(rows(DATABASES["B"], CLIENTS["B"])) == b_before, "Business B changed")
+            b_read = "SELECT marker, amount FROM public.fixture_markers ORDER BY marker"
+            with connect(DATABASES["B"], CLIENTS["B"]) as b_session:
+                b_pid = b_session.info.backend_pid
+                b_before = receipt(b_session.execute(b_read).fetchall())
+                export = work / "a-fixture.json"
+                export.write_bytes(a_before)
+                with connect(DATABASES["restore"], CLIENTS["A"]) as connection:
+                    check(connection.execute("SELECT to_regclass('public.fixture_markers')").fetchone() == (None,),
+                          "Rehearsal database was not empty")
+                payload = [(marker, value) for marker, value in json.loads(export.read_bytes())]
+                fixture(DATABASES["restore"], "A", payload)
+                check(receipt(rows(DATABASES["restore"], CLIENTS["A"])) == a_before, "Restored A markers differ")
+                check(receipt(rows(DATABASES["A"], CLIENTS["A"])) == a_before, "Original A changed")
+                check(receipt(b_session.execute(b_read).fetchall()) == b_before, "Business B changed")
+                check(b_session.info.backend_pid == b_pid, "Business B session changed")
             print(f"PASS: A logical fixture export/replay restored {len(payload)} exact rows "
                   f"(SHA-256 {hashlib.sha256(a_before).hexdigest()}); original A unchanged")
-            print(f"PASS: B kept {len(expected['B'])} exact rows (SHA-256 {hashlib.sha256(b_before).hexdigest()})")
+            print(f"PASS: B kept {len(expected['B'])} exact rows and its original connection "
+                  f"(SHA-256 {hashlib.sha256(b_before).hexdigest()})")
             print("Scope: synthetic fixture only; not full pg_dump/pg_restore, app routing, or production verification.")
         finally:
             if (cluster / "postmaster.pid").exists():

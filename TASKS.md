@@ -443,3 +443,6 @@ Staff can find their selected business's active waitlist offers after a reload. 
 
 ### Repeat a walk-in call from an assigned counter
 An assigned operator can show “Called again” once for the same already-called walk-in. It stays on the same counter, retains the original timing and queue order, and does not start service or send a notification.
+
+### Mobile Updates: proposed appointment change
+Customers see a pending proposal in Updates and open the existing My Token review. Viewing the alert is read-only, and the current appointment stays booked until the replacement is explicitly accepted. Verified with 62 mobile unit tests, lint and type checks, Android/iOS/web exports, and six Chromium scenarios including real proposal and waitlist acceptance against disposable PostgreSQL.

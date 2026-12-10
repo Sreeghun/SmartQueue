@@ -7,8 +7,8 @@ test('customer can review a new time, retry a conflict, and confirm the change',
   const day=new Date(Date.now()+86400000).toISOString().slice(0,10);
   const session={session_id:'move-session',user_id:'move-user',expires_at:new Date(Date.now()+1800000).toISOString(),can_use_operations:false,can_use_queue:false};
   const base={tenant_id:'move-tenant',service_id:'move-service',business:'Move fixture',category:'salon',timezone:'UTC',professional:'Test stylist',specialty:'Hair',service:'Test service',duration_min:30,buffer_min:0,allocation:'appointment',available:true,published:true};
-  const previous={...base,id:'old-slot',starts_at:day+'T10:00:00Z',ends_at:day+'T10:30:00Z',estimated_finish:day+'T10:30:00Z',upper_finish:day+'T10:30:00Z'};
-  const next={...previous,id:'new-slot',starts_at:day+'T11:00:00Z',ends_at:day+'T11:30:00Z',estimated_finish:day+'T11:30:00Z',upper_finish:day+'T11:30:00Z'};
+  const previous={...base,id:'old-slot',starts_at:day+'T10:00:00Z',estimated_start:day+'T10:00:00Z',ends_at:day+'T10:30:00Z',estimated_finish:day+'T10:30:00Z',upper_finish:day+'T10:30:00Z'};
+  const next={...previous,id:'new-slot',starts_at:day+'T11:00:00Z',estimated_start:day+'T11:00:00Z',ends_at:day+'T11:30:00Z',estimated_finish:day+'T11:30:00Z',upper_finish:day+'T11:30:00Z'};
   const old={id:'existing-booking',token_number:1,slot:previous,source:'self',status:'confirmed',deadline:day+'T12:30:49.123Z',risk:'on_track',version:1};
   const moved={...old,id:'replacement',token_number:2,slot:next};
   const requests=[];

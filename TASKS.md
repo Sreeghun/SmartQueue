@@ -552,3 +552,6 @@ Mobile Explore sorts by soonest availability or the displayed listed INR price. 
 
 ## Phase 1: Group receipt and Reception recovery
 My bookings keeps one compact group disclosure and validates the receipt before enabling actions. Routine unchanged polls no longer interrupt a review. Reception QR restores keyboard focus after camera close or denial, keeps check-in available when it is too early to start, and does not add a tab or step. Nine distinct production Chromium checks (two with real disposable PostgreSQL), 53 web units, strict scoped lint and build passed.
+
+## Phase 1: Individual appointment recovery and waitlist lapse
+My bookings keeps its single Refresh control. When appointment history cannot be verified, last-known cards are read-only; the retry does not reload discovery and an older response cannot override it. An opt-in development-worker regression verifies expiry handoff to the next eligible customer without automatic booking, and no chained offer after restart. Nine distinct Chromium cases, 53 web units, and 30 PostgreSQL tests passed.

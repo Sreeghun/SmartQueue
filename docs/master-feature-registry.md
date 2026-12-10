@@ -354,3 +354,6 @@ Queue Command now exposes recently closed tickets on demand to authorized staff 
 
 ### Compact group-history and reception recovery
 Private group history uses one disclosure; unchanged polling does not close a review, and changed or unreadable data cannot leave old receipt actions usable while checking. Reception camera close/rejection returns keyboard focus without another screen. Explicit review and confirmation remain required, and early start refusal still offers Check in only. Actual synthetic QR flow and private group checkout passed with disposable PostgreSQL; physical camera acceptance remains open.
+
+### Single-appointment history and waitlist development acceptance
+Appointment history validates new data before enabling actions. The existing Refresh is read-only and stays keyboard accessible; last-known cards are view-only during failed verification and cannot reappear from a superseded account read. The opt-in development worker now has an actual PostgreSQL lifespan regression covering expiration, FIFO reoffer without automatic booking, and one-shot behavior across restart. Production operation and real delivery are not enabled by this test.

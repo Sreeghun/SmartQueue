@@ -13,6 +13,7 @@ import { profileBookingHref } from "../../book/profile-booking-context";
 import { branchVisitHref } from "./branch-visit-link";
 import { availabilityLifetime, branchPath, branchesPath, professionalComparison, professionalAppointments, professionalPath, profilePaths, publishedAppointments, visibleBranches } from "./profile-data";
 import { PublicTestGallery } from "./public-test-gallery";
+import { ProfileHeadingArrival } from "./profile-heading-arrival";
 import styles from "./public-profile.module.css";
 
 import { OpeningHours } from "../../book/opening-hours";
@@ -91,7 +92,7 @@ function Appointments({businessId,path,timezone}:{businessId:string;path:string;
   const professionals=result.phase==="ready"?professionalComparison(explicitlyPublished(result.data),businessId,result.receivedAt):[];
   return <section className={"sq-panel "+styles.panel} aria-labelledby="profile-appointments" data-preview-focus tabIndex={-1}>
     <p className="sq-kicker">Appointments</p>
-    <h2 id="profile-appointments">Upcoming published times</h2>
+    <ProfileHeadingArrival id="profile-appointments">Upcoming published times</ProfileHeadingArrival>
     <p className={styles.muted}>A preview of available appointments. Confirm the date and time in booking.</p>
     {result.phase==="loading"&&<p role="status">Checking appointment availability…</p>}
     {(result.phase==="failed"||result.phase==="missing")&&<>
@@ -238,7 +239,7 @@ function BranchDirectory({businessId}:{businessId:string}){
   const {result,retry}=useBranchPreview(businessId);
   const branches=result.phase==="ready"?visibleBranches(result.data,result.receivedAt):[];
   return <section className={"sq-panel "+styles.panel} aria-labelledby="profile-branches" data-preview-focus tabIndex={-1}>
-    <h2 id="profile-branches">Branches with published availability</h2>
+    <ProfileHeadingArrival id="profile-branches">Branches with published availability</ProfileHeadingArrival>
     {result.phase==="loading"&&<p role="status">Loading branches.</p>}
     {(result.phase==="missing"||result.phase==="failed")&&<>
       <p className="sq-error" role="alert">Could not load public branches right now.</p>

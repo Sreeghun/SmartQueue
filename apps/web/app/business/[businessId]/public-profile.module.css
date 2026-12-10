@@ -126,3 +126,13 @@
   }
   .shell :global(.sq-icon) { flex: none; margin-inline-start: auto; }
 }
+
+/* Keep the heading box and booking controls still; only the rendered title text moves. */
+.arrival > span { display: block; }
+@media (prefers-reduced-motion: no-preference) {
+  .arrival[data-profile-arrived="true"] > span { animation: profile-heading-arrival 480ms cubic-bezier(.2,.64,.3,1); }
+}
+@keyframes profile-heading-arrival {
+  from { opacity: .86; translate: 0 5px; }
+  to { opacity: 1; translate: 0 0; }
+}

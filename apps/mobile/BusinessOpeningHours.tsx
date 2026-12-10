@@ -1,7 +1,8 @@
 import {useEffect,useState} from "react";
-import {Pressable,Text,View} from "react-native";
+import {Linking,Platform,Pressable,Text,View} from "react-native";
 import {useTheme} from "@react-navigation/native";
 import {request} from "../../packages/schedule-client/index";
+import {publicAddressMapsUrl} from "../../packages/schedule-client/public-address-maps";
 import {businessProfilePath} from "./lib/saved-paths";
 import {branchOpeningHours,businessOpeningHours,openingIntervalLabel,weekdays,type PublishedHours} from "./lib/business-opening-hours";
 
@@ -17,6 +18,33 @@ export function BusinessOpeningHours({base,businessId,branchName}:Props){
       <Text style={{color:colors.text,fontSize:17,fontWeight:"700"}}>{(expanded?"Hide ":"View ")+label}</Text>
     </Pressable>
     {expanded&&<HoursList key={JSON.stringify([base,businessId,branchName])} base={base} businessId={businessId} branchName={branchName}/>}
+  </View>;
+}
+function PublicAddress({address}:{address:string}){
+  const {colors}=useTheme();
+  const [failed,setFailed]=useState(false);
+  const url=publicAddressMapsUrl(address);
+  function openMaps(){
+    if(!url)return;
+    if(Platform.OS==="web"){
+      if(typeof window!=="undefined")window.open(url,"_blank","noopener,noreferrer");
+      return;
+    }
+    setFailed(false);
+    void Linking.openURL(url).catch(()=>setFailed(true));
+  }
+  const copy={color:colors.text};
+  return <View style={{gap:3}}>
+    <Text style={[copy,{fontWeight:"600"}]}>Business-provided address</Text>
+    <Text style={copy}>{address}</Text>
+    {url&&<>
+      <Pressable accessibilityRole="link" accessibilityLabel="Search in Google Maps" accessibilityHint="Opens an external map search" onPress={openMaps}
+        style={{minHeight:48,alignSelf:"flex-start",justifyContent:"center",paddingVertical:8,paddingRight:12}}>
+        <Text style={[copy,{fontWeight:"600",textDecorationLine:"underline"}]}>Search in Google Maps</Text>
+        <Text style={copy}>Opens externally</Text>
+      </Pressable>
+      {failed&&<Text accessibilityLiveRegion="polite" style={copy}>Could not open Google Maps. The address is shown above.</Text>}
+    </>}
   </View>;
 }
 function HoursList({base,businessId,branchName}:Props){
@@ -45,10 +73,7 @@ function HoursList({base,businessId,branchName}:Props){
           style={{minHeight:48,justifyContent:"center"}}><Text style={copy}>Retry {branchName?"branch ":""}opening hours</Text></Pressable>
       </>:<>
         {branchName&&<Text style={[copy,{fontWeight:"700"}]}>{branchName}</Text>}
-        {branchName&&result.publicAddress&&<View style={{gap:3}}>
-          <Text style={[copy,{fontWeight:"600"}]}>Business-provided address</Text>
-          <Text style={copy}>{result.publicAddress}</Text>
-        </View>}
+        {branchName&&result.publicAddress&&<PublicAddress key={result.publicAddress} address={result.publicAddress}/>}
         {result.rows.length?<><Text style={copy}>Business-provided hours ({result.timezone}). Check appointment availability for holiday changes.</Text>
         {weekdays.map((day,weekday)=>{
           const intervals=result.rows.filter(row=>row.weekday===weekday);

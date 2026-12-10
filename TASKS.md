@@ -519,3 +519,6 @@ Web and mobile branch details can open an external Google Maps search using only
 
 ## Phase 1: Reconstructed Locations retry
 After restoring the laptop checkpoint, branch equipment retry was rebuilt. Temporary failure preserves the selected branch and prompts a scoped retry. The actual PostgreSQL-backed branch-hours and guarded archival workflow still passes. The rebuild passed three Chromium cases, 50 unit tests, a production build and scoped lint.
+
+## Phase 1: Reconstructed Account saved-business recovery
+Restored malformed-response handling, aborted late account requests, and safe removal recovery without repeating a write. Seven built-web Chromium fixtures (including phone-width keyboard and navigation cases), 50 web units, scoped lint, the production build and an independent PostgreSQL favorites privacy regression passed.

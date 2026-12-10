@@ -534,3 +534,6 @@ Added tenant-scoped branch/equipment checks to the bounded public availability q
 
 ### 2026-12-10: Rebuild branch equipment retry
 Reconstructed the cloud-only Locations retry from the verified laptop baseline. Restored lockfile-pinned web dependencies and a fresh loopback test stack. Production web build, scoped ESLint, 50 web units and three Chromium cases passed, including a real FastAPI/temporary PostgreSQL branch hours and equipment-archive case. No API or schema change, laptop update or deployment.
+
+### 2026-12-10: Rebuild Account saved-business recovery
+Reconstructed the cloud-only Saved businesses fix. Initial browser fixtures incorrectly expected the prior navigation audit and supplied a bare array for a waitlist request needing an items envelope. Corrected the fixtures to use the restored Account entry and canonical contracts; rerun passed all seven Chromium fixtures. The existing booking route behavior on malformed waitlist offer data is tracked separately. Scoped ESLint, production build, 50 units, isolated PostgreSQL privacy test and migration drift check passed. No live provider, laptop update or deployment.

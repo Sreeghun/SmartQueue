@@ -321,3 +321,6 @@ The branch detail pages offer an explicit Google Maps search for the visible, bu
 
 ### Branch equipment read recovery
 The Locations tab offers a keyboard-accessible retry for a failed initial read of the selected branch's equipment. It preserves branch selection and issues a single scoped read without a write or full inventory refresh. Reconstructed after cloud restore and verified in Chromium, with separate live disposable PostgreSQL regression for branch hours and archival.
+
+### Saved-business recovery after cloud restore
+Account validates the private saved-business list before rendering controls. An ambiguous removal must be followed by a read-only refresh before another write. No API, storage, or authorization change. Reverified on the restored web app and separately checked private favorites in disposable PostgreSQL.

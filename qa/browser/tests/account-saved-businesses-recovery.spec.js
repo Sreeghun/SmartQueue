@@ -12,6 +12,8 @@ async function setup(page){
   await page.route("**/api/v1/**",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(path==="/api/v1/auth/web/session")return route.fulfill({json:session});
+    if(path==="/api/v1/tenants"||path.startsWith("/api/v1/appointment-waitlist"))
+      return route.fulfill({json:{items:[]}});
     if(path==="/api/v1/account/favorites"){
       reads.push(path);
       expect(req.method()).toBe("GET");
@@ -33,8 +35,8 @@ test.use({viewport:{width:320,height:790},reducedMotion:"reduce"});
 test("malformed successful reads do not become visible rows or a genuinely empty saved list",async({page},info)=>{
   const {fixtures,reads,writes}=await setup(page);
   fixtures.push({json:null},{json:{items:[]}},{json:[business,{...business,id:"invalid"}]},{json:[]});
-  await page.goto("/account");
-  await page.getByRole("navigation",{name:"Account sections"}).getByRole("link",{name}).click();
+  await page.goto("/account#saved-businesses");
+  await panel(page).scrollIntoViewIfNeeded();
   for(let index=0;index<3;index++){
     await expect.poll(()=>reads.length).toBe(index+1);
     await expect(panel(page).getByRole("alert")).toHaveText("Saved businesses could not be read. Try refreshing.");

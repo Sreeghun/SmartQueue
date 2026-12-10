@@ -289,3 +289,7 @@ The staff screen now handles the test-only staff-removal step-up end to end in t
 ### Product-wide premium design pass
 
 Visual refinements cover web discovery, public business/professional/branch profiles, account, Operations, Queue Command, kiosk, waiting room, ticket status, and shared test-only reviewer presentation. Mobile Home, Explore, My Token, Updates, Profile and the appointment picker share the same look. No access or workflow changes. New routes, release accessibility audit and physical devices remain separate.
+
+### Calendar consent and mobile cancellation acceptance
+- Business Workspace Calendar supports a keyboard-selectable replacement and returns focus to the initiating control when the review closes, or to the sent confirmation after submission. The real browser/PostgreSQL journey confirms preview and Escape do not write, sending does not move the original or hold the replacement, and only customer acceptance changes the confirmed slot.
+- My Token cancellation review passed in Expo web with the real API and disposable PostgreSQL: a dependent's visit shows the original reference and business-local time, Keep sends no write, and explicit confirmation cancels only that visit with its expected version. A second visit stays confirmed. Physical-device acceptance remains open.

@@ -3,7 +3,7 @@ import {expect,test} from '@playwright/test';
 
 const apiBase='http://127.0.0.1:8199/api/v1';
 
-test('My Token cancels only the reviewed dependent visit, only after explicit confirmation',async({page,playwright})=>{
+test('My Token cancels only the reviewed dependent visit, only after explicit confirmation',async({page,playwright},info)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_GROUP_BOOKING!=='1','Requires the isolated loopback test API.');
   test.setTimeout(60_000);
   const api=await playwright.request.newContext();
@@ -56,6 +56,7 @@ test('My Token cancels only the reviewed dependent visit, only after explicit co
     const reference='WF-'+String(selected.token_number).padStart(4,'0');
 
     await page.getByRole('tab',{name:'My Token'}).click();
+    await page.getByRole('button',{name:'Refresh appointments',exact:true}).click();
     const close=page.getByRole('button',{name:'Keep appointment',exact:true});
     const confirm=page.getByRole('button',{name:'Confirm cancellation',exact:true});
     const cancel=page.getByRole('button',{name:'Cancel booking',exact:true});
@@ -66,6 +67,8 @@ test('My Token cancels only the reviewed dependent visit, only after explicit co
     await expect(page.getByText(service.name+' · '+reference,{exact:true})).toBeVisible();
     await expect(page.getByText('Booked for Sample dependent',{exact:true})).toHaveCount(2);
     await expect(page.getByText(/1:30 pm · Asia\/Kolkata/i)).toHaveCount(2);
+    await confirm.scrollIntoViewIfNeeded();
+    await page.screenshot({path:info.outputPath('winterfell-mobile-cancellation-review.png'),animations:'disabled'});
     expect(writes).toEqual([]);
     expect(await statusOf(selected.id)).toBe('confirmed');
 

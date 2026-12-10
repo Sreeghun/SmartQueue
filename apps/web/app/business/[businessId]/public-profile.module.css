@@ -76,3 +76,16 @@
 @media (max-width: 350px) {
   .shell :global(.sq-brand) { letter-spacing: .03em; }
 }
+
+.branchAddress {
+  display: grid;
+  gap: .5rem;
+  min-width: 0;
+  padding: .85rem 1rem;
+  border: 1px solid var(--profile-edge, var(--sq-line));
+  border-radius: 14px;
+  background: var(--sq-bg);
+}
+.branchAddress dt { font-size: .82rem; font-weight: 650; color: var(--profile-metal, var(--sq-text)); }
+.branchAddress dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
+.branchAddress p { font-size: .85rem; }

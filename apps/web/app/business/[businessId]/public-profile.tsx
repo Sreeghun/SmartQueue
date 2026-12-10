@@ -200,7 +200,18 @@ function ProfessionalAvailability({business,professionalId,path}:{business:Profi
   </>;
 }
 
-type PublicBranch={opening_hours?:OpeningInterval[];name:string;timezone:string;next_appointment:string};
+type PublicBranch={
+  opening_hours?:OpeningInterval[];
+  public_address?:string|null;
+  name:string;
+  timezone:string;
+  next_appointment:string;
+};
+
+function publishedAddress(value:unknown):string|null{
+  if(typeof value!=="string"||value.length>480||Array.from(value).length>240||/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value))return null;
+  return value.trim()||null;
+}
 
 function BranchDirectory({businessId}:{businessId:string}){
   const {result,retry}=usePublicData<PublicBranch[]>(branchesPath(businessId),true);
@@ -253,12 +264,16 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
   if(!branch)return <section className={"sq-panel "+styles.panel}><h1>Branch not currently listed</h1>
     <p>No eligible published appointments are listed for this branch right now.</p>
   </section>;
+  const publicAddress=publishedAddress(branch.public_address);
   return <section className={"sq-panel "+styles.panel}>
     <p className="sq-kicker">Branch · {business.name}</p>
     <h1>{branch.name}</h1>
     <p><strong>Branch timezone:</strong> {branch.timezone}</p>
     <p><strong>Next published appointment: </strong><time dateTime={branch.next_appointment}>{formatTime(branch.next_appointment,branch.timezone)}</time></p>
-    <p className={styles.muted}>Availability can change. No street address or directions have been verified for this branch.</p>
+    {publicAddress?<div className={styles.branchAddress}>
+      <dl><dt>Business-provided address</dt><dd>{publicAddress}</dd></dl>
+      <p className={styles.muted}>This address was published by the business. Map coordinates and directions have not been verified. Availability can change.</p>
+    </div>:<p className={styles.muted}>Availability can change. No street address or directions have been verified for this branch.</p>}
     <OpeningHours hours={branch.opening_hours} timezone={branch.timezone} branch/>
     <BranchAppointments business={business} branch={branch}/>
   </section>;

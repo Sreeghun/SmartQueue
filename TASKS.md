@@ -543,3 +543,6 @@ The Expo Explore date picker retries safely, and professional summaries remain u
 
 ## Phase 1: Explore photo depth and active-session expiry
 Desktop Explore cards have restrained, photo-only hover depth. The title, price and booking actions remain stationary; touch and reduced-motion users get no tilt. A narrow search-grid fix removes 320 px horizontal overflow. Active-session lists show UTC expiry on cookie and bearer routes with no lifetime or permission changes. Seven Chromium cases, 50 web units, the production build, and 21 backend tests passed against the integrated checkout.
+
+## Phase 1: Explore sorting and cancelled walk-in history
+Explore sorts by earliest availability or the listed service price shown on a result. It preserves the active filters and booking destination on refresh. Staff have a private, read-only endpoint for today's cancelled anonymous walk-ins in a selected lane, capped at 50. A staff screen and completed-visit history are separate work. Seven Chromium cases, 53 web units, the production build and 15 PostgreSQL tests passed.

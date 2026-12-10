@@ -345,3 +345,6 @@ Mobile Explore validates appointment data before browse, search, the date picker
 
 ### Explore motion and active-session timestamp parity
 Premium UI now includes scoped, photo-only depth on fine-pointer Explore hover without moving labels, prices or actions. The effect is absent for reduced motion and touch; 320 px simulated touch and real desktop Chromium interactions passed. Native motion remains a separate requirement. Account active-session lists serialize expiry in UTC on both account transports; disposable PostgreSQL confirmed identical instants across UTC and Asia/Kolkata. TTL, roles, storage and cookie policy are unchanged.
+
+### Explore ordering and staff cancelled walk-in history
+Customers can order validated Explore results by soonest availability or the INR service price shown, with unlisted prices last; sorting is local to loaded results and does not add calls or change the booking context. Ratings are not returned by the catalog, so highest-rated sorting is not included. A staff-only same-day, lane-scoped history returns up to 50 cancelled anonymous walk-in token numbers and UTC cancellation times. The API is tested; staff UI and completed-visit reporting remain open.

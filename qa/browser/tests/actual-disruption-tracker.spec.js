@@ -93,6 +93,10 @@ test('real disruption tracker opens a reviewed recovery proposal without moving 
     const [pending]=await call(client.api,'/schedule/reschedule-proposals','GET',client.headers,undefined,200);
     expect(pending.replacement.id).toBe(alternative.id);
     expect(pending.status).toBe('pending');
+    await page.getByRole('button',{name:'View proposal status'}).click();
+    const status=page.getByRole('region',{name:'Disruption proposal status'});
+    await expect(status.getByText(label+' · Awaiting customer',{exact:true})).toBeVisible();
+    expect(writes).toHaveLength(2);
     await page.getByRole('button',{name:'Mark resolved'}).click();
     await page.getByRole('button',{name:'Confirm resolution'}).click();
     await expect(page.getByText('Disruption marked resolved. No appointments changed.')).toBeVisible();
@@ -104,5 +108,11 @@ test('real disruption tracker opens a reviewed recovery proposal without moving 
     const accepted=await call(client.api,'/schedule/reschedule-proposals/'+pending.id+'/accept','POST',
       {...client.headers,'Idempotency-Key':randomUUID()},{},201);
     expect(accepted.slot.id).toBe(alternative.id);
-  }finally{await Promise.all(contexts.map(api=>api.dispose()));}
+    await page.getByLabel('Include resolved disruptions').check();
+    await page.getByRole('button',{name:'View proposal status'}).click();
+    await expect(status.getByText(label+' · Accepted',{exact:true})).toBeVisible();
+    await expect(status).not.toContainText(booked.id);
+    await status.screenshot({path:info.outputPath('winterfell-disruption-proposal-outcome.png'),animations:'disabled'});
+    expect(writes).toHaveLength(3);
+  }finally{await page.unrouteAll({behavior:"wait"});await Promise.all(contexts.map(api=>api.dispose()));}
 });

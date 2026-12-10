@@ -31,7 +31,7 @@ test('counter staff updates a serving estimate without moving a reservation',asy
   await expect(desk.getByText(/Current estimated finish.*5:00 pm/)).toBeVisible();
   await remaining.fill('45');
   await desk.getByRole('button',{name:'Update finish estimate'}).click();
-  await expect(page.getByRole('alert')).toContainText('protected appointment');
+  await expect(page.getByRole('alert').filter({hasText:'protected appointment'})).toBeVisible();
   await remaining.fill('12');
   await desk.getByRole('button',{name:'Update finish estimate'}).click();
   await expect(page.getByRole('status').filter({hasText:'finish estimate updated'})).toBeVisible();

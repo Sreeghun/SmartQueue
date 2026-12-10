@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/schedule-api";
 import type { Booking, Professional, Session } from "../../lib/schedule-api";
 import { estimatedFinishCutoff } from "../../../../packages/schedule-client/finish-filter";
+import { DisruptionProposalStatus } from "./disruption-proposal-status";
 import { RecoveryOptionsAction } from "./recovery-options";
 import { ProposalDialog } from "./reschedule-proposal";
 import type { RecoveryProposalSelection } from "./recovery-proposal-selection";
@@ -212,6 +213,7 @@ export function DisruptionTracker({tenant,session,timezone,canManage,professiona
         <p>{item.blocks_appointments&&!item.resolved_at?"Blocks new appointments in this window":"Not blocking new appointments"}</p>
         <p>{item.subject_label} · {formatTime(item.start_at,timezone)} to {formatTime(item.end_at,timezone)}</p>
         <button type="button" className="sq-outline" disabled={busy} onClick={()=>void showImpact(item.id)}>View affected appointments</button>
+        <DisruptionProposalStatus incident={item.id} tenant={tenant} sessionRef={sessionRef} timezone={timezone} onExpired={onExpired}/>
         {canManage&&!item.resolved_at&&<button type="button" className="sq-outline" disabled={busy}
           onClick={()=>{setResolve(item.id);setImpact(null);}}>Mark resolved</button>}
         {resolve===item.id&&<div><p>Resolve this disruption and lift its block, if any? Existing bookings won’t change.</p>

@@ -44,8 +44,9 @@ function RatingEditor({booking,sessionRef}:{booking:string;sessionRef:string}){
   },[sessionRef,url]);
 
   useEffect(()=>{
-    void read();
+    const timer=setTimeout(()=>void read(),0);
     return ()=>{
+      clearTimeout(timer);
       active.current?.abort();
       active.current=null;
     };

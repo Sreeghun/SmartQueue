@@ -76,7 +76,7 @@ test("320px Updates retries invalid proposal reads in place, distinguishes verif
 test("390px Updates clears old action on rate limit and honors Retry-After while foregrounded",async({page})=>{
   await page.setViewportSize({width:390,height:844});
   const {reads,readTimes,writes}=await setup(page,n=>n===1?{json:[proposal]}:
-    n===2?{status:429,headers:{"Retry-After":"60"},json:{code:"RATE_LIMIT"}}:{json:[]});
+    n===2?{status:429,headers:{"Retry-After":"60","Access-Control-Expose-Headers":"Retry-After"},json:{code:"RATE_LIMIT"}}:{json:[]});
   const review=page.getByRole("button",{name:"Review appointment change",exact:true});
   await expect(review).toBeVisible();
   await page.clock.fastForward(20_000);

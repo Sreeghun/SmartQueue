@@ -22,3 +22,16 @@ The Platform Admin dashboard belongs to the platform operator, not to an ordinar
 ## Premium dashboard appearance
 
 Use a midnight-violet background, ivory type and restrained gold highlights; use stable, uncluttered cards and direct labels. Lead with business registration, verification and access KPIs, then three charts: registrations by week (line or area), paid/grace/expired split (donut with counts and percentages), and verification state (horizontal bars). Keep chart periods and denominators clear. Every chart needs an accessible numerical equivalent and must remain readable without color or hover. Distinguish data not available from a real zero; do not invent counts. Keep essential verification and access tasks separate from decorative effects, and preserve responsive sizing and reduced motion.
+
+### Analysis, not decoration
+
+- **Registrations:** distinct businesses whose first registration occurred within the selected range. Use business reporting timezone and show the selected range and as-of timestamp.
+- **Conversion funnel:** registered → submitted verification → approved → first verified paid activation. Use the same registration cohort and deduplicate by business at every stage. Label recent cohorts as incomplete where later events may still arrive; do not mix historical totals and period counts.
+- **Verification turnaround:** median elapsed time from submitted to decided for completed reviews in the period. Show the sample size; pending reviews are a separate backlog and should show aging, not appear as zero-duration decisions.
+- **Renewals:** upcoming renewals and grace cutoff from verified paid-through records. Distinguish businesses due, successfully renewed, and expired using explicit denominators. Keep renewal monitoring separate from payment collection.
+- **Revenue:** display verified collected amounts and refunds separately from estimated monthly recurring plan value. Never use plan price times all registrations as actual revenue.
+- **Drill-down:** use a clear date range control and explicit links from KPI/legend items into authorized filtered business or verification lists. All views reuse the same metric definitions. Tables provide the same numerical information as visual charts, including exact values and empty/unavailable distinctions. Do not load details into the overview just to support drill-down.
+
+## Cloud verification checkpoint
+
+The presentational chart module accepts supplied overview data and shows KPIs, a registration trend with keyboard-accessible daily values, and separate verification and subscription breakdowns. Missing subscription data is unavailable, not zero. Three production-build Chromium fixtures passed at 320/390 px with larger text and at desktop width. Fixture data and the temporary page were not committed. The platform policy and same-cohort funnel calculation are tested separately. No protected overview route, platform grants, analytics reporting database or actual payment/subscription reporting is enabled.

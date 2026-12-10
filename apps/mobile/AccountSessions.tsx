@@ -6,8 +6,9 @@ import {listAccountSessions,revokeAccountSession} from "./lib/account-sessions";
 import type {AccountSession} from "./lib/account-sessions";
 
 type Props={base:string;token:string;onExpired:()=>void};
-type Snapshot={rows:AccountSession[];notice?:string};
+type Snapshot={rows:AccountSession[];expiresAt:number;notice?:string};
 type Review={snapshot:Snapshot;id:string};
+const expiredList="An active session expired. Check the list again before revoking.";
 
 export function AccountSessions(props:Props){
   return <ScopedSessions key={JSON.stringify([props.base,props.token])} {...props}/>;
@@ -20,6 +21,7 @@ function ScopedSessions({base,token,onExpired}:Props){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const pending=useRef<AbortController|null>(null);
+  const panel=useRef<View>(null);
   const refreshButton=useRef<View>(null);
   const keepButton=useRef<View>(null);
   const reviewButtons=useRef(new Map<string,View>());
@@ -43,14 +45,30 @@ function ScopedSessions({base,token,onExpired}:Props){
       if(document.activeElement===document.body)reviewButtons.current.get(returnFocus.current)?.focus();
       returnFocus.current=null;
     }
-    if(!review&&busy&&restoreRefresh.current){
+    if(!review&&(busy||error)&&restoreRefresh.current){
       if(document.activeElement===document.body)refreshButton.current?.focus();
       restoreRefresh.current=false;
     }
-  },[review,busy]);
+  },[review,busy,error]);
+
+  useEffect(()=>{
+    if(!snapshot)return;
+    const {expiresAt}=snapshot;
+    let timer:ReturnType<typeof setTimeout>;
+    function checkExpiry(){
+      const remaining=expiresAt-Date.now();
+      if(remaining>0){timer=setTimeout(checkExpiry,Math.min(remaining,2_147_483_647));return;}
+      if(pending.current)return;
+      restoreRefresh.current=Platform.OS==="web"&&Boolean((panel.current as unknown as HTMLElement|null)?.contains(document.activeElement));
+      setSnapshot(null);setReview(null);setError(expiredList);
+    }
+    timer=setTimeout(checkExpiry,Math.min(2_147_483_647,Math.max(0,expiresAt-Date.now())));
+    return ()=>clearTimeout(timer);
+  },[snapshot]);
 
   function reviewOther(id:string){
-    if(pending.current||!snapshot||!snapshot.rows.some(row=>row.session_id===id&&!row.current))return;
+    if(pending.current||!snapshot||snapshot.expiresAt<=Date.now()||
+      !snapshot.rows.some(row=>row.session_id===id&&!row.current))return;
     setReview({snapshot,id});
   }
   function keep(){
@@ -62,7 +80,7 @@ function ScopedSessions({base,token,onExpired}:Props){
     if(pending.current)return;
     if(target){
       const verified=review?.snapshot===snapshot&&review.id===target.session_id&&snapshot?.rows.find(row=>row.session_id===target.session_id);
-      if(!verified||verified.current||Date.parse(verified.expires_at)<=Date.now()){
+      if(!verified||verified.current||snapshot.expiresAt<=Date.now()){
         setSnapshot(null);setReview(null);setError("This session list has changed. Check again before revoking.");
         return;
       }
@@ -79,7 +97,12 @@ function ScopedSessions({base,token,onExpired}:Props){
       }
       const updated=await listAccountSessions(base,token,controller.signal);
       if(controller.signal.aborted)return;
-      setSnapshot({rows:updated,notice:target?"Session revoked. Active sessions refreshed.":undefined});
+      const expiresAt=Math.min(...updated.map(row=>Date.parse(row.expires_at)));
+      if(expiresAt<=Date.now()){
+        setError(target?"Session revoked. Check again to refresh the list.":expiredList);
+        return;
+      }
+      setSnapshot({rows:updated,expiresAt,notice:target?"Session revoked. Active sessions refreshed.":undefined});
     }catch(cause){
       if(pending.current!==controller)return;
       if(cause instanceof ApiFailure&&cause.status===401){onExpired();return;}
@@ -93,7 +116,7 @@ function ScopedSessions({base,token,onExpired}:Props){
 
   const controls=[styles.button,{borderColor:colors.border}];
   const text={color:colors.text};
-  return <View style={[styles.panel,{backgroundColor:colors.card,borderColor:colors.border}]}>
+  return <View ref={panel} style={[styles.panel,{backgroundColor:colors.card,borderColor:colors.border}]}>
     <Text accessibilityRole="header" style={[text,{fontSize:22,fontWeight:"700"}]}>Account security</Text>
     <Text style={text}>Review your active sign-ins. You can revoke another session without signing out here.</Text>
     <Pressable ref={refreshButton} accessibilityRole="button" aria-busy={busy}

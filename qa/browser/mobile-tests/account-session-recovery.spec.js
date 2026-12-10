@@ -4,8 +4,10 @@ const current={session_id:"11111111-1111-4111-8111-111111111111",created_at:"202
 const other={...current,session_id:"22222222-2222-4222-8222-222222222222",created_at:"2026-12-10T08:00:00Z",current:false};
 const auth="/api/v1/auth/sessions",session={access_token:"fixture-session",user_id:"fixture-user",expires_at:current.expires_at};
 
-async function setup(page,reply,revoke){
-  await page.clock.setFixedTime(new Date("2026-12-10T10:00:00Z"));
+async function setup(page,reply,revoke,advanceClock=false){
+  const time=new Date("2026-12-10T10:00:00Z");
+  if(advanceClock)await page.clock.install({time});
+  else await page.clock.setFixedTime(time);
   const reads=[],writes=[];
   await page.route("**/api/v1/**",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
@@ -115,4 +117,43 @@ test.describe("touch browser",()=>{
     expect(f.writes).toHaveLength(1);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
+});
+
+for(const width of [320,390])test("An expired verified session clears a pending review without sending a request at "+width,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  const nearExpiry={...other,expires_at:"2026-12-10T10:00:15Z"};
+  const f=await setup(page,n=>({json:n===1?[current,nearExpiry]:n===2?[current,nearExpiry]:[current]}),undefined,true);
+  await page.getByRole("button",{name:"Review active sessions",exact:true}).click();
+  const review=page.getByRole("button",{name:"Review revocation",exact:true});
+  const keep=page.getByRole("button",{name:"Keep session",exact:true});
+  const revoke=page.getByRole("button",{name:"Confirm revocation",exact:true});
+  const check=page.getByRole("button",{name:"Check sessions again",exact:true});
+  const elsewhere=page.getByRole("button",{name:"Sign out",exact:true});
+  const notice=page.getByText("An active session expired. Check the list again before revoking.",{exact:true});
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  await review.focus();
+  await page.keyboard.press("Enter");
+  await expect(keep).toBeFocused();
+  const box=await revoke.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  if(width===390)await elsewhere.focus();
+  await page.clock.fastForward(16_000);
+  await expect(notice).toBeVisible();
+  await expect(revoke).toHaveCount(0);
+  await expect(page.getByText("Other session",{exact:true})).toHaveCount(0);
+  await expect(page.getByText("This is your only active session.",{exact:true})).toHaveCount(0);
+  await expect(width===320?check:elsewhere).toBeFocused();
+  expect(f.reads).toHaveLength(1);
+  expect(f.writes).toEqual([]);
+
+  await check.click();
+  await expect(notice).toBeVisible();
+  await expect(review).toHaveCount(0);
+  expect(f.reads).toHaveLength(2);
+  await check.click();
+  await expect(page.getByText("This is your only active session.",{exact:true})).toBeVisible();
+  expect(f.reads).toHaveLength(3);
+  expect(f.writes).toEqual([]);
 });

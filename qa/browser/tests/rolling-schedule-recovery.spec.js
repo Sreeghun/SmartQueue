@@ -26,7 +26,7 @@ for(const width of [320,390])test('rolling rules recover without dropping a draf
       expect(req.headers()['x-tenant-id']).toBe(tenant.id);
       expect(req.headers()['x-winterfell-session']).toBe(session.session_id);
       if(req.method()==='GET'){
-        if(++reads===1)return route.fulfill({json:[{...rule,opens:null}]});
+        if(++reads===1)return route.fulfill({json:[{...rule,first_date:'2030-02-30'}]});
         if(reads===3){await periodic;return route.fulfill({status:503,json:{message:'Temporary read outage'}});}
         return route.fulfill({json:[current]});
       }

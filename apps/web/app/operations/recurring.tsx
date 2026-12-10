@@ -7,7 +7,8 @@ import { apiBase, ApiFailure, formatTime, localDate, request } from "../../lib/s
 import type { Professional, RecurringRule, Service, Session, Tenant } from "../../lib/schedule-api";
 
 const endpoint="/schedule/recurring";
-const date=(value:unknown)=>typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value));
+const date=(value:unknown)=>typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
+  Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
 const clock=(value:unknown)=>typeof value==="string"&&/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$/.test(value);
 const counter=(value:unknown,min=0,max=Number.MAX_SAFE_INTEGER)=>typeof value==="number"&&Number.isSafeInteger(value)&&value>=min&&value<=max;
 const identifier=(value:unknown)=>typeof value==="string"&&value.length>0&&value.length<=64;
@@ -23,6 +24,8 @@ function isRule(value:unknown):value is RecurringRule{
     typeof r.active==="boolean"&&typeof r.next_refresh_at==="string"&&Number.isFinite(Date.parse(r.next_refresh_at))&&
     [r.created,r.existing,r.conflicts,r.skipped_days].every(value=>counter(value));
 }
+const sameRule=(row:RecurringRule,expected:RecurringRule)=>row.id===expected.id&&
+  row.professional_id===expected.professional_id&&row.service_id===expected.service_id;
 const revisionOf=(r:RecurringRule)=>JSON.stringify([r.id,r.active,r.branch_id,r.resource_id,r.first_date,r.opens,r.closes,
   r.weekdays,r.break_start,r.break_end,r.buffer_min,r.walk_in_every,r.horizon_days,r.closed_dates]);
 
@@ -134,7 +137,7 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
         first_date:first,opens:data.get("opens"),closes:data.get("closes"),weekdays:data.getAll("weekday").map(Number),
         break_start:data.get("break_start")||null,break_end:data.get("break_end")||null,buffer_min:Number(data.get("buffer")),
         walk_in_every:Number(data.get("reserve")),horizon_days:Number(data.get("horizon")),closed_dates:closed},
-      row=>editing?row.id===editing.id:row.professional_id===data.get("professional")&&row.service_id===data.get("service"),
+      row=>editing?sameRule(row,editing)&&row.active===editing.active:row.professional_id===data.get("professional")&&row.service_id===data.get("service"),
       row=>`Rule saved · ${row.created} intervals added · ${row.conflicts} conflicts preserved.`,true);
   }
   function change(rule:RecurringRule,action:"resume"|"stop"){
@@ -142,7 +145,7 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
     if(!window.confirm(action==="resume"?"Resume generation with the saved policy?":
       "Stop future automatic generation? Existing published slots and bookings will remain."))return;
     void write(endpoint+"/"+encodeURIComponent(rule.id)+"/"+action,"POST",undefined,
-      row=>row.id===rule.id&&row.active===(action==="resume"),
+      row=>sameRule(row,rule)&&row.active===(action==="resume"),
       ()=>action==="resume"?"Automatic generation resumed.":"Automatic generation stopped. Existing intervals remain.");
   }
   const candidates=professionals.filter(p=>!rules.some(r=>r.professional_id===p.id));

@@ -82,6 +82,9 @@ test("390px Updates clears old action on rate limit and honors Retry-After while
   await expect(page.getByText("Appointment changes will be checked again shortly.")).toBeVisible();
   await expect(review).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Retry appointment changes"})).toHaveCount(0);
+  await page.getByRole("tab",{name:"Home"}).click();
+  await page.getByRole("tab",{name:"Notifications"}).click();
+  await expect(page.getByText("Appointment changes will be checked again shortly.")).toBeVisible();
   await page.clock.fastForward(55_000);
   expect(reads).toHaveLength(2);
   await page.clock.fastForward(6000);

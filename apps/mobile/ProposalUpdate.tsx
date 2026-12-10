@@ -17,6 +17,7 @@ export function ProposalUpdate({base,token,children}:{
   const [state,setState]=useState<ProposalState|null>(null);
   const [manual,setManual]=useState<Scope|null>(null);
   const retry=useRef<(()=>void)|null>(null);
+  const throttle=useRef<(Scope&{until:number})|null>(null);
   const snapshot=state?.base===base&&state.token===token?state:null;
   const usedRetry=manual?.base===base&&manual.token===token;
 
@@ -26,8 +27,9 @@ export function ProposalUpdate({base,token,children}:{
     const web=Platform.OS==="web"&&typeof document!=="undefined";
     const visible=()=>web?!document.hidden:AppState.currentState==="active";
     let stopped=false;
-    let notBefore=0;
-    let throttleUntil=0;
+    const saved=throttle.current;
+    let throttleUntil=saved?.base===base&&saved.token===token?saved.until:0;
+    let notBefore=throttleUntil;
     let pollTimer:ReturnType<typeof setTimeout>|undefined;
     let expiryTimer:ReturnType<typeof setTimeout>|undefined;
     let current:AbortController|undefined;
@@ -68,6 +70,7 @@ export function ProposalUpdate({base,token,children}:{
         }else if(cause instanceof ApiFailure&&cause.status===429){
           delay=Math.max(pollMs,(cause.retryAfter??20)*1000);
           throttleUntil=Date.now()+delay;
+          throttle.current={...scope,until:throttleUntil};
           setState({...scope,phase:"limited"});
         }else setState({...scope,phase:"failed"});
       }finally{
@@ -75,10 +78,13 @@ export function ProposalUpdate({base,token,children}:{
         if(current===controller){current=undefined;notBefore=Date.now()+delay;schedule();}
       }
     }
+    function clearInteractiveState(){
+      setState(old=>old?.base===base&&old.token===token&&old.phase==="limited"&&Date.now()<throttleUntil?old:null);
+    }
     function onVisibility(){
       if(visible()){schedule();return;}
       clearTimeout(pollTimer);clearTimeout(expiryTimer);
-      current?.abort();current=undefined;setState(null);
+      current?.abort();current=undefined;clearInteractiveState();
     }
     retry.current=()=>void poll(true);
     if(web)document.addEventListener("visibilitychange",onVisibility);
@@ -88,7 +94,7 @@ export function ProposalUpdate({base,token,children}:{
       stopped=true;retry.current=null;clearTimeout(pollTimer);clearTimeout(expiryTimer);
       current?.abort();current=undefined;
       if(web)document.removeEventListener("visibilitychange",onVisibility);
-      subscription?.remove();setState(null);
+      subscription?.remove();clearInteractiveState();
     };
   },[base,focused,token]);
 

@@ -32,6 +32,7 @@ async function setup(page,respond,save){
   });
   await page.goto("/book#my-bookings");
   const history=page.locator("#my-bookings"),card=history.getByRole("article").filter({hasText:booking.slot.service});
+  await history.getByText("Past appointments (1)",{exact:true}).click();
   await expect(card.getByRole("heading",{name:booking.slot.service,exact:true})).toBeVisible();
   return {card,writes,reads,history};
 }

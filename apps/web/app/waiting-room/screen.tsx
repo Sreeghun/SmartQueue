@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { apiBase, tokenLabel } from "../../lib/schedule-api";
 
 import { displayTokens, type DisplayToken } from "./display-data";
@@ -70,11 +70,18 @@ export function WaitingRoom(){
       </div>
     </header>
     <section aria-label="Current calls" aria-live="polite" aria-relevant="additions text" className="wf-display-grid">
-      {board.tokens.map(t=><article className="wf-display-ticket" data-state={t.state} key={t.token_number}>
-        <span className="sq-kicker">{t.state}</span>
-        <strong>{tokenLabel(t.token_number)}</strong>
-        <span>{t.counter}</span>
-      </article>)}
+      {board.tokens.map(t=>{
+        const token=tokenLabel(t.token_number);
+        const widthHints={
+          "--wf-token-characters":token.length,
+          "--wf-counter-digits":t.counter.length-"Counter ".length,
+        } as CSSProperties;
+        return <article className="wf-display-ticket" data-state={t.state} key={t.token_number} style={widthHints}>
+          <span className="sq-kicker">{t.state}</span>
+          <strong>{token}</strong>
+          <span>{t.counter}</span>
+        </article>;
+      })}
     </section>
     {board.tokens.length===0&&<div className="wf-display-empty">
       <p>{board.status==="ready"?"Please wait for your token to be called.":

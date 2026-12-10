@@ -497,3 +497,5 @@ The same-cluster database rehearsal additionally checks that exact seeded appoin
 ### Waitlist worker and occupied capacity
 
 The disposable PostgreSQL application lifecycle test verifies that a filled slot receives no replacement offer while a confirmed booking occupies it. After ordinary cancellation and development app restart, only the next eligible waiter receives an offer; no booking is created automatically and the replacement cannot chain. Fifteen targeted PostgreSQL tests passed. Production worker deployment and delivery remain open.
+
+A disposable PostgreSQL walk-in recovery scenario verifies that an open lane stops accepting missed-ticket rejoin at local midnight in Asia/Kolkata even while the UTC calendar date is unchanged. Rejection preserves ticket number, version, history and FIFO position of the next waiting ticket. Seven targeted tests passed; a cross-day recovery policy remains open.

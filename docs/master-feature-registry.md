@@ -427,3 +427,9 @@ Queue Command date, search/status and sidebar links stay within their regions wh
 Build checks: production web webpack/TypeScript and Expo web/Android/iOS exports completed. Android and iOS exports are bundle evidence, not screen or hardware evidence. Mobile unit suite passed 91 tests; Expo Chromium passed the final 11-case targeted set, including one actual API/PostgreSQL branch-hours journey. The narrow interim tab-build failures were fixed by removing the web tab bar's fixed inline height and rechecking glyphs and final scroll position.
 
 The final 11 production Chromium cases passed, including owner/counter layouts, adjacent estimate and stale-review checks, and one deliberate cancellation at 320 px through the disposable PostgreSQL API. Earlier layout failures were retained as regression assertions. No full release, physical-device or production-service verification was performed.
+
+### Kiosk, ticket status and Reception QR layout
+
+The kiosk and ticket status keep larger translated actions readable and reachable inside their own cards. Reception's service name no longer gets squeezed by the token badge when text is enlarged. The fixes are scoped to layout and do not change camera permissions, review, check-in, QR lifetime, idempotency or kiosk authorization.
+
+Production webpack/TypeScript and web lint passed. Final targeted Chromium: 17 passed, including three actual local API/PostgreSQL journeys. Kiosk issuance recovered a single ticket after an ambiguous response and stopped on revocation; the private ticket followed cancellation; a rendered appointment QR decoded through a synthetic camera stream and started only after explicit staff confirmation. No physical camera, kiosk hardware, production security/service or complete release sign-off was run.

@@ -572,3 +572,5 @@ Updates distinguishes unavailable proposal data from a verified empty list and r
 Added geometry and interaction checks for the customer booking sheet, staff workspace navigation and Expo web booking dates. Native text sizing and the remaining screen matrix are still open.
 
 Queue Command date/search/rail and enlarged-text app tab checks are implemented. The 320 px waiting-ticket confirmation runs with the opt-in disposable API integration test. Real phone scaling and the remaining screen matrix are open.
+
+Localized kiosk actions and Reception QR review now reflow at enlarged text. Test-matrix evidence is recorded in the UI/UX audit; physical camera and kiosk acceptance remain open.

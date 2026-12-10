@@ -777,7 +777,7 @@ function AppNavigator({isDark}:{isDark:boolean}){
       tabBarItemStyle:{flex:route.name==="My Token"?1.2:1,borderRadius:15},
       tabBarInactiveTintColor:palette.muted,
       tabBarAccessibilityLabel:route.name,
-      tabBarLabel:({color})=><Text dataSet={{wfTabLabel:""}}
+      tabBarLabel:({color})=><Text nativeID={"wf-tab-label-"+route.name.toLowerCase().replace(" ","-")}
         style={{color,fontWeight:"600",textAlign:"center",maxWidth:"100%",
           ...Platform.select({web:{},default:{fontSize:12}})}}>
         {route.name==="Notifications"?"Updates":route.name}

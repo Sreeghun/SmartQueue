@@ -88,7 +88,7 @@ function Appointments({businessId,path,timezone}:{businessId:string;path:string;
 
 function ProfileShell({children}:{children:ReactNode}){
   const [theme,setTheme]=useState("dark");
-  return <div className="sq-shell wf-customer" data-theme={theme}>
+  return <div className={"sq-shell wf-customer "+styles.shell} data-theme={theme}>
     <header className="sq-nav">
       <Link className="sq-brand" href="/book">WINTERFELL<span className="sq-ai">BOOKING</span></Link>
       <button className="sq-icon" type="button" aria-label={theme==="dark"?"Use light mode":"Use dark mode"}

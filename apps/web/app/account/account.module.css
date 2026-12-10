@@ -1,0 +1,44 @@
+.shell {
+  --account-metal: #dec8a7;
+  --account-edge: color-mix(in srgb, var(--sq-line) 76%, var(--account-metal));
+}
+.nav :global(.sq-brand) { letter-spacing: .16em; }
+.nav :global(.sq-outline) { min-height: 44px; white-space: nowrap; }
+.main { max-width: 1120px; }
+.main > section { display: grid; gap: 1.25rem; }
+.intro {
+  padding: clamp(1.4rem,5vw,3.6rem);
+  border: 1px solid var(--account-edge);
+  border-radius: clamp(20px,3vw,30px);
+  background: radial-gradient(ellipse at 93% 0%, #7751cf24, transparent 65%), var(--sq-surface);
+}
+.intro :global(.sq-kicker) { color: var(--account-metal); }
+.intro h1 {
+  margin: .65rem 0 .7rem;
+  color: var(--sq-text);
+  font: 400 clamp(2.5rem,6vw,4.6rem)/1 Georgia, serif;
+  letter-spacing: -.05em;
+  overflow-wrap: anywhere;
+}
+.intro > p:last-child, .status { color: var(--sq-muted); line-height: 1.6; }
+.main :global(.sq-auth), .main :global(.sq-panel) {
+  border-color: var(--account-edge);
+  border-radius: 19px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.main :global(.sq-panel h2) {
+  font-family: Georgia, serif;
+  font-size: clamp(1.3rem,3vw,1.65rem);
+  font-weight: 400;
+  margin-bottom: .55rem;
+}
+.main :global(.sq-ops-grid) { align-items: start; }
+.main :global(div.sq-auth) { width: min(100%, 460px); max-width: none; padding: clamp(1rem, 3vw, 1.8rem); }
+@media (prefers-reduced-motion: no-preference) {
+  .intro { animation: account-settle .42s ease-out both; }
+  @keyframes account-settle { from { opacity: .8; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
+}
+@media (max-width: 450px) {
+  .nav :global(.sq-outline) { margin-left: auto; }
+}

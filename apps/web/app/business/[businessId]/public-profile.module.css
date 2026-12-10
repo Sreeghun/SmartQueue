@@ -45,3 +45,34 @@
 .branchPreview button{justify-self:start}
 .gallery { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .75rem; list-style: none; padding: 0; }
 .gallery img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; border-radius: .65rem; }
+
+/* Match the booking studio without changing profile content or actions. */
+.shell {
+  --profile-metal: #dec8a7;
+  --profile-edge: color-mix(in srgb, var(--sq-line) 83%, var(--profile-metal));
+}
+.shell[data-theme="light"] { --profile-metal: #755630; }
+.shell :global(.sq-nav) { justify-content: space-between; }
+.shell :global(.sq-brand) { letter-spacing: .12em; }
+.shell :global(.sq-icon) { min-width: 44px; min-height: 44px; }
+.main { gap: 1.15rem; max-width: 1040px; }
+.hero,.panel { border-color: var(--profile-edge); }
+.hero,.panel:has(> h1) {
+  padding: clamp(1.35rem, 4vw, 3rem);
+  background: radial-gradient(ellipse at 95% 0%, color-mix(in srgb, var(--sq-accent) 14%, transparent), transparent 64%), var(--sq-surface);
+  border-radius: clamp(20px, 3vw, 32px);
+}
+.main :global(.sq-kicker), .locality>svg,.times svg { color: var(--profile-metal); }
+.hero .copy h1, .panel h1 {
+  font: 400 clamp(2.5rem, 5.9vw, 4.6rem)/1 Georgia, serif;
+  letter-spacing: -.055em;
+}
+.panel h2 { font-family: Georgia, serif; font-weight: 400; }
+.rating,.times li,.comparison li { border-color: var(--profile-edge); }
+@media (prefers-reduced-motion: no-preference) {
+  .hero { animation: profile-settle .44s ease-out both; }
+  @keyframes profile-settle { from { opacity: .8; translate: 0 7px; } to { opacity: 1; translate: 0 0; } }
+}
+@media (max-width: 350px) {
+  .shell :global(.sq-brand) { letter-spacing: .03em; }
+}

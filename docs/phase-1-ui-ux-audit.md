@@ -621,3 +621,30 @@ change the application. Production-built Chromium checked 320/390 px
 at 175%, desktop at 150%, reduced motion, keyboard and containment.
 Real disposable application and preparation databases verified the
 same scoped path, unchanged workspace access and no request on jump.
+
+### Staff Calendar → Today across business midnight
+
+At 320 px/200%, 390 px/150% and desktop, Kolkata midnight leaves the
+chosen day alone until the staff member activates Today. Two scoped
+reads and no writes were observed; focus remains reachable and no bars
+or labels spill. Adjacent actual disposable PostgreSQL proposal
+verification preserves the original appointment until customer consent.
+
+### Customer Discover → business text excluded all scoped results
+
+Only a text miss over a successful nonempty scope offers Clear business
+search. It restores keyboard focus and preserves service, locality,
+business date and finish time, without new reads, writes or booking
+selection. 320/390 at 175% and desktop at 150% Chromium verified the
+compact card, contained focus outline, reduced motion and distinct genuine
+catalog empty/recovery states.
+
+### Mobile My Token → exact staff proposal acceptance receipt
+
+The app verifies the new booking, business, exact reviewed slot/time,
+timezone and confirmed status before replacing the original in history.
+A mismatched response retains the prior card and offers one deliberate
+same-key, same-consent check. 320/390 px Expo fixtures distinguished this
+from verified success and verified keyboard/touch and no overflow.
+Real disposable PostgreSQL proposal acceptance and decline also passed;
+native hardware and provider delivery remain unverified.

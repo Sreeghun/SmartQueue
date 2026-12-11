@@ -966,3 +966,22 @@ repeating it. Physical device and live continuity remain open.
 - An owner can continue to the next incomplete item in the verified
   test-only saved setup, without selecting or saving it automatically.
   Completing the checklist does not change application or access status.
+
+## Previously booked visits and push consent
+
+- Closing a booking date after QR preview blocks new reservations and
+  preserves the existing appointment. A real receptionist test session
+  can check in once, start, and complete that original booking.
+- Opting out deletes pending push hints; re-enrollment does not replay
+  them. The original appointment remains unchanged, and only a fresh
+  proposal produces one local simulated send.
+- Staff Calendar’s Today action uses the business-local date when the
+  button is activated, even after an overnight session. It does not
+  change the selected date automatically.
+- Discovery can clear only the business-name search when that text hides
+  otherwise eligible results. Search focus, service, place, date and
+  finish-by filters are preserved; no appointment selection or request.
+- Mobile verifies the exact new appointment receipt before replacing the
+  original after a staff proposal. An unconfirmed reply preserves the
+  appointment and retains the same consent and request key for a
+  deliberate retry.

@@ -1033,3 +1033,27 @@ the anonymous waiting-room hold/move/recall. The browser fixtures
 checked 320/390/768/1280/1920 widths as applicable, larger text,
 reduced motion, focus, and stale state. The opt-in preparation UI did
 not enable server billing or activation.
+
+### 2026-12-11 IST: Reception continuity and push consent
+
+Verified the retained clean 7151936 baseline before five isolated
+workstreams. Root integrated 18 focused appointment check-in,
+closure, recovery and mobile push PostgreSQL tests; Ruff and Alembic
+drift checks passed. The worker tests used a real receptionist test
+session and a controlled clock for service start/completion; no
+physical camera test. The push worker used only a simulated sender,
+including opt-out/re-enrollment; no external traffic or live token.
+
+Exact worker changes verified the mobile proposal outcome in Expo web,
+104 units, lint/types and seven Chromium fixture checks. One separate
+real disposable FastAPI/PostgreSQL lifecycle passed. Customer search
+passed six Chromium and staff Calendar nine, both production build/TS,
+lint and 54 web units in their isolated worktrees. Calendar's real
+proposal check still requires customer consent. No new database schema,
+performance tuning, production configuration, or device checks.
+
+The integrated production webpack/TypeScript build, 54 web units and
+eight Chromium cases passed. Three wide/narrow customer search and
+three local-midnight Calendar fixtures passed alongside actual
+disposable PostgreSQL service discovery and calendar consent flows.
+No physical QR or native push verification is implied.

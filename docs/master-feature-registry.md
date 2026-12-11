@@ -914,3 +914,19 @@ The opt-in owner checklist resumes at the next unfinished saved
 step without writing or affecting workspaces. The anonymous display
 keeps call actions separate from hold/service status; mobile routing
 opens only the selected waitlist view, not an acceptance action.
+
+### Previously booked visits on a closed date and push consent
+
+On a closed appointment date, disposable PostgreSQL proves an existing
+confirmed booking can still be previewed, checked in, started and
+completed by reception without changing its slot. No new bookings are
+admitted. The push opt-out rehearsal removes queued hints; signing up
+again does not replay them or mutate appointments. A later proposal
+stages one new hint to the local simulated sender. Physical QR or
+provider delivery is separate evidence.
+
+Calendar Today derives the current business date at activation, not
+mount. Discover can clear a nonmatching business search without
+affecting other verified filters. Mobile staff-proposal acceptance
+requires the reviewed appointment receipt before replacing the original
+display. No new booking, authorization or queue rules.

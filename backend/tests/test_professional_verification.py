@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -381,3 +381,68 @@ def test_independent_concurrent_reviewers_publish_only_one_private_decision(
         )).all()
         assert len(audits) == 1 and audits[0].actor_id == reviewer_ids[winner]
         assert audits[0].detail == {"decision": receipt["decision"], "reason": receipt["reason"]}
+
+
+def test_accepting_staff_invitation_removes_one_professional_from_review_queue(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_TEST_PROFESSIONAL_VERIFICATION", "true")
+    owner, target = setup(c)
+    neighbor, adjacent = setup(c)
+    independent = login(c)
+    identity = {"channel": "email", "identifier": f"reviewer-{uuid4().hex}@example.com"}
+    challenge = c.post("/api/v1/auth/register", json=identity)
+    assert challenge.status_code == 202
+    session = c.post("/api/v1/auth/verify-otp", json={
+        "challenge_id": challenge.json()["challenge_id"], "code": "640625",
+    })
+    assert session.status_code == 200
+    reviewer = {"Authorization": "Bearer " + session.json()["access_token"]}
+
+    with Session(c.app.state.engine) as db, db.begin():
+        for actor in (reviewer, independent):
+            principal = access_session(db, c.app.state.secret, actor["Authorization"].removeprefix("Bearer "))
+            assert principal is not None
+            db.execute(insert(verification_reviewers).values(user_id=principal.user_id))
+
+    prof, neighboring_prof = target["professional_id"], adjacent["professional_id"]
+    ref = "TEST-AFFIELD1"
+    for actor, subject, reference in ((owner, prof, ref), (neighbor, neighboring_prof, "TEST-AFFIELD2")):
+        base = f"/api/v1/professionals/{subject}/test-verification-"
+        assert c.post(base + "request", headers=actor, json={"attested": True}).status_code == 200
+        assert c.post(base + "evidence", headers=actor, json={"registry_reference": reference}).status_code == 200
+
+    queue = "/api/v1/platform/professional-verification/test-pending"
+
+    def read_queue(actor: dict[str, str]) -> dict[str, dict[str, str]]:
+        response = c.get(queue, headers=actor)
+        assert response.status_code == 200
+        assert "no-store" in response.headers["Cache-Control"]
+        return {row["professional_id"]: row for row in response.json()}
+
+    before = read_queue(reviewer)
+    assert prof in before and neighboring_prof in before
+    invitation = c.post("/api/v1/staff/invitations", headers=owner, json=identity | {"role": "manager"})
+    assert invitation.status_code == 201
+    assert read_queue(reviewer) == before  # A pending invitation is not staff membership.
+
+    accepted = c.post(f"/api/v1/account/invitations/{invitation.json()['id']}/accept", headers=reviewer)
+    assert accepted.status_code == 200, accepted.text
+    assert read_queue(reviewer) == {key: row for key, row in before.items() if key != prof}
+    assert read_queue(independent) == before
+    owner_result = f"/api/v1/professionals/{prof}/test-verification-result"
+    assert c.get(owner_result, headers=owner).json() is None  # No implicit decision from a role change.
+
+    receipt = c.post(
+        f"/api/v1/platform/professional-verification/{owner['X-Tenant-ID']}/{prof}/test-decision",
+        headers=independent, json={
+            "decision": "approved", "reason": "details_confirmed", "registry_reference": ref,
+        },
+    )
+    assert receipt.status_code == 200, receipt.text
+    assert c.get(owner_result, headers=owner).json() == receipt.json()
+    assert read_queue(reviewer)[neighboring_prof] == before[neighboring_prof]
+    assert c.get(
+        f"/api/v1/professionals/{neighboring_prof}/test-verification-result", headers=neighbor,
+    ).json() is None

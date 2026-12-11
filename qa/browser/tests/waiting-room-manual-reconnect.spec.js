@@ -1,6 +1,6 @@
 import {expect,test} from "@playwright/test";
 
-for(const [width,textSize] of [[320,200],[390,150]]){
+for(const [width,textSize] of [[320,200],[390,150],[1280,125]]){
   test("waiting-room reconnect is keyboard-safe with enlarged text at "+width,async({page},info)=>{
     await page.setViewportSize({width,height:800});
     await page.emulateMedia({reducedMotion:"reduce"});
@@ -22,21 +22,24 @@ for(const [width,textSize] of [[320,200],[390,150]]){
     const hidden=page.getByText("Token information is hidden until the connection is restored.");
     const status=page.getByRole("status");
     await expect(retry).toBeVisible();
+    await expect(status).toHaveText("Connection interrupted. This display will retry.");
     expect((await retry.boundingBox()).height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await expect(retry).toHaveCSS("animation-name","none");
     await page.keyboard.press("Tab");
     if(!await retry.evaluate(el=>el===document.activeElement))await page.keyboard.press("Tab");
     await expect(retry).toBeFocused();
-    await page.screenshot({path:info.outputPath("waiting-room-reconnect.png"),animations:"disabled",fullPage:true});
+    if(width===390)await page.screenshot({path:info.outputPath("waiting-room-reconnect.png"),animations:"disabled",fullPage:true,style:"nextjs-portal{display:none}"});
     await page.keyboard.press("Enter");
     const checking=page.getByRole("button",{name:"Checking…"});
     await expect(checking).toBeDisabled();
     await expect(checking).toBeFocused();
+    await expect(status).toHaveText("Checking the queue connection…");
     await page.keyboard.press("Enter");
     await expect(hidden).toBeVisible();
     expect(requests).toBe(2);
     completeRetry({});
+    await expect(status).toHaveText("Connection interrupted. This display will retry.");
     await expect(retry).toBeFocused();
     await page.keyboard.press("Space");
     await expect(status).toHaveText("Live queue display");

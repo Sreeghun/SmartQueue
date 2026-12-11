@@ -91,7 +91,7 @@ export function WaitingRoom(){
 
   const statusMessage={loading:"Connecting to the queue…",ready:board.tokens.length?"Live queue display":"No tokens called yet.",
     closed:"This display link is unavailable. Ask reception for a new one.",
-    offline:"Connection interrupted. Reconnecting…"}[board.status];
+    offline:checking?"Checking the queue connection…":"Connection interrupted. This display will retry."}[board.status];
   return <main id="wf-main" className="wf-display wf-public-queue" tabIndex={-1}>
     <header className="wf-display-head">
       <div><p className="sq-kicker wf-floor-brand">WINTERFELL / SERVICE FLOOR</p>

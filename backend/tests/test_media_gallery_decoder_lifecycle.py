@@ -99,6 +99,27 @@ class _SplitSyntheticDecoder:
         return Raster("jpeg", 6, 4, pixels)
 
 
+def _process_synthetic_jpeg(
+    c: TestClient, owner: dict[str, str], gallery_stores: tuple[Path, Path],
+    split: _SplitSyntheticDecoder | None, source: bytes,
+) -> bytes:
+    # These two benign peers assert transport only; neither is a malware engine.
+    with (fake_scanner(b"stream: OK\x00") as (source_port, original_packets),
+          fake_scanner(b"stream: OK\x00") as (derivative_port, derivative_packets)):
+        ports = iter((source_port, derivative_port))
+
+        class SyntheticProtocolScanner:
+            def scan(self, data: bytes) -> ScanVerdict:
+                return ClamdScanner(port=next(ports)).scan(data)
+
+        worker = MediaWorker(c.app.state.engine, *gallery_stores, tenant_id=UUID(owner["X-Tenant-ID"]),
+                             scanner=SyntheticProtocolScanner(), decoder=split if split is not None else PillowRasterDecoder())
+        assert worker.drain() == {"ready": 1}
+    assert original_packets == [source]
+    png, = derivative_packets
+    return png
+
+
 def test_owner_gallery_serves_only_the_reviewed_sanitized_png_and_honors_withdrawal(
     loopback_client: TestClient, gallery_stores: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -131,20 +152,7 @@ def test_owner_gallery_serves_only_the_reviewed_sanitized_png_and_honors_withdra
     assert c.put(_OWNER, headers=owner, json=_payload(media)).status_code == 409
     assert c.get(listing).json() == []
 
-    # These two benign peers assert transport only; neither is a malware engine.
-    with (fake_scanner(b"stream: OK\x00") as (source_port, original_packets),
-          fake_scanner(b"stream: OK\x00") as (derivative_port, derivative_packets)):
-        ports = iter((source_port, derivative_port))
-
-        class SyntheticProtocolScanner:
-            def scan(self, data: bytes) -> ScanVerdict:
-                return ClamdScanner(port=next(ports)).scan(data)
-
-        worker = MediaWorker(c.app.state.engine, *gallery_stores, tenant_id=UUID(owner["X-Tenant-ID"]),
-                             scanner=SyntheticProtocolScanner(), decoder=split if split is not None else PillowRasterDecoder())
-        assert worker.drain() == {"ready": 1}
-    assert original_packets == [source]
-    png, = derivative_packets
+    png = _process_synthetic_jpeg(c, owner, gallery_stores, split, source)
     assert png.startswith(PNG_SIGNATURE) and _MARKER not in png and png != source
     if split is not None:
         split.run("inspect", data=png)
@@ -173,4 +181,35 @@ def test_owner_gallery_serves_only_the_reviewed_sanitized_png_and_honors_withdra
     assert c.get(f"{listing}/{media}").status_code == 404
     assert c.get(f"{public}/{media}").status_code == 404
     assert c.get(_path(media) + "/preview", headers=owner).status_code == 404
-    assert png in [path.read_bytes() for path in gallery_stores[1].iterdir()]
+    original_derivatives = {path.name: path.read_bytes() for path in gallery_stores[1].iterdir()}
+    assert list(original_derivatives.values()) == [png]
+
+    repeated = c.post("/api/v1/business-media?purpose=gallery",
+                      headers=owner | {"Content-Type": "image/jpeg"}, content=source)
+    assert repeated.status_code == 201, repeated.text
+    replacement = UUID(repeated.json()["id"])
+    assert replacement != media
+    new_png = _process_synthetic_jpeg(c, owner, gallery_stores, split, source)
+    assert new_png.startswith(PNG_SIGNATURE) and _MARKER not in new_png
+    derivatives = {path.name: path.read_bytes() for path in gallery_stores[1].iterdir()}
+    assert all(derivatives.get(name) == data for name, data in original_derivatives.items())
+    new_derivatives = derivatives.keys() - original_derivatives.keys()
+    assert len(new_derivatives) == 1 and derivatives[new_derivatives.pop()] == new_png
+
+    for route in (public, listing):
+        assert c.get(route).json() == []
+        assert c.get(f"{route}/{media}").status_code == 404
+        assert c.get(f"{route}/{replacement}").status_code == 404
+    current = c.get(_OWNER, headers=owner)
+    assert current.status_code == 200, current.text
+    version = current.json()["version"]
+    assert c.put(_OWNER, headers=owner, json=_payload(replacement, version=version)).status_code == 409
+    assert _approved(c, manager, replacement) == new_png
+    assert c.get(listing).json() == []
+    published = c.put(_OWNER, headers=owner, json=_payload(replacement, version=version))
+    assert published.status_code == 200, published.text
+    for route in (public, listing):
+        assert c.get(route).json() == [{"media_id": str(replacement)}]
+        assert c.get(f"{route}/{media}").status_code == 404
+        served = c.get(f"{route}/{replacement}")
+        assert served.status_code == 200 and served.content == new_png

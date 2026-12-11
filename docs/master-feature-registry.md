@@ -994,3 +994,19 @@ A disposable PostgreSQL browser scenario verified that the other
 session ended, the current browser stayed signed in, and the write
 was not repeated. Billing workload, mobile history, and counter
 status recovery were verified against the UI audit matrix.
+
+### Renewal rollback and timezone verification
+
+A synthetic renewal whose audit transaction fails leaves the paid period
+and its reminder eligibility unchanged. After retry commits, the next
+reminder period is only eligible for that business; another business's
+leased reminder remains valid. The disposable ledger records rehearsal
+completion, not delivery, and no payment or reminder was sent.
+Seven targeted scheduling and queue-grant tests also passed in each of
+two non-UTC PostgreSQL session timezones.
+
+A paused queue cannot resume after its business-local date changes.
+Disposable PostgreSQL verified the Kolkata midnight case while the
+UTC date was unchanged: the old lane stayed paused and its waiting
+ticket remained, while staff could resolve and close it before
+opening today's empty lane. Same-day resume remains available.

@@ -1132,3 +1132,9 @@ laptop, account setting, provider or database schema changed.
 - Canonical Next webpack production build/TypeScript, focused web ESLint, 54 web units and 105 mobile units passed. Isolated Expo export and five mobile browser checks passed. Actual disposable PostgreSQL Account scenario passed in its worker after browser sign-out with a lost response; current browser survived, without replay.
 - No provider delivery, live charge, native device, real scanner or production acceptance was attempted in this batch.
 - Integrated Chromium fixtures: 17 passed at narrow, enlarged and desktop layouts; no skips.
+
+### 2026-12-11 09:30 UTC cloud integration
+- Restored and verified `c7d2c03`, then integrated five independent packages: reminder continuity `d0a1dc2`, mobile group receipts `571d9a8`, staff week/day navigation `fc2e481`, customer availability `7169154`, and prior-business-date queue enforcement `c023970`.
+- Canonical PostgreSQL: 23 reminder, outbox and settlement checks; 9 queue/counter checks; 7 timezone/grant checks in each of Asia/Kolkata and America/New_York. Worker broader queue suite passed 18. Ruff, mypy (91 files) and migration drift passed.
+- Canonical Next webpack production build/TypeScript, 54 web and 105 mobile units, and 6 Chromium checks passed. The latter includes the real loopback API/PostgreSQL missed-call/rejoin shift. Separate customer/staff focused ESLint and browser checks, Expo web export/types/lint, and four mobile Chromium checks passed. No combined skips or failures.
+- Laptop, GitHub, live services, actual payment/reminder delivery and physical devices unchanged or untested.

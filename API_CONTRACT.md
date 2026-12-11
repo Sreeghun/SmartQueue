@@ -76,7 +76,7 @@ See [Counter OpenAPI draft](docs/counter.openapi.draft.json). Owners and manager
 
 ## Live service queue sessions (draft)
 
-The [queue session OpenAPI draft](docs/live-queue.openapi.draft.json) defines staff listing, manager opening, and versioned pause/resume/close. Scope comes from the authenticated tenant context. Business date comes from the server in the tenant's timezone. A closed session cannot reopen; its service can open another session. This does not modify appointment reservations or allocate a token.
+The [queue session OpenAPI draft](docs/live-queue.openapi.draft.json) defines staff listing, manager opening, and versioned pause/resume/close. Scope comes from the authenticated tenant context. Business date comes from the server in the tenant's timezone. Resuming a paused session from a prior business date returns `409 QUEUE_DAY_CHANGED` and preserves its tickets and version; staff can still resolve remaining work and close the session. A closed session cannot reopen; its service can open another session. This does not modify appointment reservations or allocate a token.
 
 ## General reception waiting tokens
 

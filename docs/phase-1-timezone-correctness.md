@@ -36,3 +36,9 @@ read-only. Business-local day selection and timezone labels are unchanged.
 Verification: seven focused suites passed all 27 PostgreSQL tests in UTC and
 all 27 in Asia/Kolkata. Live OpenAPI retained date-time formats and nullable
 variants. No stored appointment time, allocation rule or database schema changed.
+
+## Latest cloud regression
+Seven targeted scheduling and queue-grant checks passed with fresh disposable
+PostgreSQL in each of Asia/Kolkata and America/New_York (14 checks, no skips).
+This supplements the previous UTC comparison; it does not certify untested
+API timestamps or close the performance investigation.

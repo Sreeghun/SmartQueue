@@ -740,3 +740,23 @@ passed through desktop.
 A real disposable API/PostgreSQL scenario signed out a second
 authenticated browser even though the response was lost, kept the
 current browser signed in and recovered with one explicit read.
+
+### Mobile group receipt review
+My Token announces collapsed/expanded state for the receipt rather than
+marking it selected. The appointment count is visible before opening,
+and keyboard focus stays on the disclosure. Four Expo Chromium fixtures
+passed for group cancellation/rescheduling and 320/390 px at 125%
+text with reduced motion. No network or consent flow changed. Native
+device and real screen-reader verification remain open.
+
+### Customer availability and staff week/day navigation
+A chosen time that becomes unavailable clears the selected time, deadline
+and consent even if other times remain. Browsing preferences survive a
+read failure; the customer must choose again after recovery, not restore
+the previous choice automatically. Chromium fixtures covered a 503,
+320/390 px at 175%, and 1280 px at 150%.
+
+The staff calendar carries the selected weekday into the next or previous
+week. Day view moves the week only when stepping past its visible edge.
+Keyboard tests at 320/390 px with 150% text verified the exact dates and
+no schedule writes; related calendar and reception fixtures passed.

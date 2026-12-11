@@ -1032,3 +1032,9 @@ repeating it. Physical device and live continuity remain open.
 - [x] Show mobile past appointments in accessible batches and require a fresh counter read after an uncertain write.
 - [ ] Verify production reminder delivery, real antivirus scanning and remaining native/physical acceptance separately.
 - [x] Confirm browser sign-out of another session without risking the current session or repeating an uncertain request.
+
+## Phase 1: Expired selections, weekday navigation and renewal continuity
+- [x] Clear unavailable appointments from customer review without resetting browsing filters or carrying consent.
+- [x] Preserve the selected weekday across staff calendar navigation and expose mobile group receipt size and expanded state.
+- [x] Verify tenant-local reminder eligibility after failed and committed renewal against disposable PostgreSQL.
+- [x] Keep a prior-day paused lane from resuming; preserve old tickets and support staff cleanup and closure.

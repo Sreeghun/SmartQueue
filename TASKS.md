@@ -717,3 +717,19 @@ from the allowed snapshot, showing actual zero or unavailable rather
 than guessing. Mobile Account prevents history transitions from
 restoring private device rows or a stale revocation review. Native-device,
 live verification, billing and entitlement checks remain open.
+
+## Subscription cutoff rehearsal, Business guide, and mobile booking receipt
+
+The disposable tenant and billing tests preserve existing confirmed visits
+before and after a verified renewal while another business keeps booking.
+The policy denies workspace access at the 72-hour cutoff, without
+running route enforcement. Choose and verify bounded continuity for
+already confirmed visits before production expiry can be enabled.
+
+The Business guide remembers open guidance until Restart. Mobile Explore
+recognizes only the exact confirmed appointment, retains the same key for
+a deliberate ambiguous-result retry, and opens My Token from its visible
+confirmation. Verified 41 backend PostgreSQL/policy cases and Ruff;
+web build/types/lint/54 units and 8 Chromium including real pending
+application handoff; mobile lint/types/101 units, Expo export and 5
+Chromium including a real disposable API/PG booking and reschedule.

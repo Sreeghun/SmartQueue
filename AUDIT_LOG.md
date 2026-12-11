@@ -657,3 +657,17 @@ test-editor flag-off skips. Mobile: 99 units, lint/types, Expo web,
 seven Chromium cases; baseline retained a stale session on simulated
 pagehide, candidate cleared it without a write. No physical/native,
 production, payment, laptop or GitHub work.
+
+### 2026-12-11 IST: Subscription cutoff rehearsal and booking receipt
+
+Exact 4a53906 recovered from the private verified cumulative bundle; the
+cloud checkout again opened at b5baf51. Restore was fast-forward only.
+41 targeted policy and PostgreSQL tests plus Ruff passed; the synthetic
+appointment spans the cutoff, confirmed histories remain unchanged, and
+renewal replay adds no second settlement. Scheduling tenants share a test
+database, separate from the ledger; no route enforcement or payments.
+Web scoped lint, 54 units, production build/types and eight Chromium
+cases passed (one actual API/PostgreSQL). Mobile 101 units, lint/types,
+Expo web export and four 320/390 Chrome fixtures passed, plus one actual
+loopback API/PostgreSQL booking and reschedule. No native/device,
+production, laptop or GitHub changes.

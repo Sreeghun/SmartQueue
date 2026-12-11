@@ -297,3 +297,24 @@ reduced motion) showed a baseline stale session and then verified it
 clears. No revoked session, automatic refresh, or restored stale read.
 Tests dispatch lifecycle events; actual browser cache and native device
 checks are not claimed.
+
+### Revisiting public Business guidance
+
+Previously opened guidance now remains open when customers revisit a
+setup step, and Restart clears remembered disclosures. Keyboard focus
+still moves to the selected heading. Tested at 320/390 px with 150% type,
+1280 px desktop, reduced motion, minimum 44 px action height and no
+sideways overflow or writes. A real disposable API/PostgreSQL journey
+also verified the guide still opens only the existing pending
+application. Checkout and activation remain off.
+
+### Mobile booking confirmation and explicit recovery
+
+Explore no longer shows success from a mismatched receipt. An uncertain
+request stays recoverable after closing the sheet; one explicit retry
+uses the original request and key. Verified success is brought into
+view without motion and links directly to My Token. The 320/390 px
+fixture tests covered enlarged text, keyboard and no sideways overflow.
+An actual Expo browser/API/disposable PostgreSQL run verified a real
+appointment receipt with business-local finish-by time and subsequent
+rescheduling. No native-device behavior was verified.

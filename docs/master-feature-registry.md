@@ -663,3 +663,23 @@ Mobile Account clears device sessions and any revoke prompt on browser
 page history transitions. A late response cannot bring private rows
 back, and the user must recheck before revoking a session. Physical/native
 behavior and actual history-cache restoration remain open.
+
+The subscription cutoff rehearsal keeps confirmed appointments unchanged,
+shows the policy moves from grace to locked at exactly 72 hours, and
+shows a separate tenant can still book. A verified test renewal resumes
+the same business's entitlement; replay adds no duplicate settlement.
+The API remained ungated in this rehearsal. Reception continuity after
+real expiry, new-booking cutoff handling and enforcement are release
+gates, not completed features.
+
+The public Business guide remembers which preparation disclosures were
+opened during that visit. Restart clears them. This is not the Account
+draft, does not write browser storage, and does not submit a business or
+collect payment.
+
+Mobile Explore verifies the exact single-appointment receipt before
+displaying confirmation, including reviewed slot, tenant, service,
+start, deadline and dependent where applicable. An uncertain reply offers
+a deliberate retry using the same request and key, not a new booking.
+A verified confirmation remains visible after closing the booking sheet
+and links to My Token without any extra booking write.

@@ -41,6 +41,8 @@ function ScopedWaitlist({base, token, headingRef}: Props) {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const pending = useRef<AbortController | null>(null);
+  const entriesHeading = useRef<Text>(null);
+  const moreEntriesButton = useRef<View>(null);
   const [cancelReview,setCancelReview]=useState<{id:string;version:number}|null>(null);
   const followFocus=useRef<{id:string;target:"keep"|"cancel";from:Element}|null>(null);
   function reviewCancellation(entry:Entry,open:boolean){
@@ -132,7 +134,12 @@ function ScopedWaitlist({base, token, headingRef}: Props) {
       const page = readWaitlistEntries(await request<unknown>(base,waitlistEntriesPath(after),{token,signal}),after);
       if (signal.aborted) return;
       setEntries(old => appendWaitlistEntries(old, page.items));
-      setEntryCursor(waitlistEntryCursor(page, after));
+      const next = waitlistEntryCursor(page, after);
+      // The button disappears on the last page. Keep keyboard users in the
+      // entries section, but do not interrupt someone who moved focus.
+      if (!next && Platform.OS === "web" && moreEntriesButton.current === document.activeElement)
+        entriesHeading.current?.focus();
+      setEntryCursor(next);
       setFailure(null);
     });
   }
@@ -206,7 +213,7 @@ function ScopedWaitlist({base, token, headingRef}: Props) {
         {duplicate && <Text style={copy}>You already joined this waitlist for the selected date.</Text>}
         <Action label="Join waitlist" onPress={join} disabled={!canMutate || !day || duplicate || !dates.includes(day)}/>
       </>}
-      <Text accessibilityRole="header" style={copy}>Your waitlist entries</Text>
+      <Text ref={entriesHeading} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})} style={copy}>Your waitlist entries</Text>
       {!failure&&!entries.length && <Text style={copy}>No waitlist entries yet.</Text>}
       {entries.map(entry => <View key={entry.id} style={[styles.entry,{borderColor:colors.border}]}>
         <Text style={copy}>{entry.business} / {entry.service}</Text>
@@ -219,7 +226,7 @@ function ScopedWaitlist({base, token, headingRef}: Props) {
         </>:<Action disabled={!canMutate} label={"Cancel waitlist entry for " + entry.service + " on " + dateLabel(entry.day)}
           onPress={()=>reviewCancellation(entry,true)} buttonRef={node=>focusReview(entry.id,"cancel",node)}/>)}
       </View>)}
-      {entryCursor && <Action label="Load older waitlist entries" disabled={!!failure&&failure!=="entries"} busy={busy} onPress={moreEntries}/>}
+      {entryCursor && <Action label="Load older waitlist entries" disabled={!!failure&&failure!=="entries"} busy={busy} onPress={moreEntries} buttonRef={moreEntriesButton}/>}
     </View>}
   </View>;
 }

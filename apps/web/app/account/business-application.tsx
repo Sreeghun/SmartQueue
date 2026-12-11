@@ -7,7 +7,8 @@ const showPreparation=process.env.NEXT_PUBLIC_SMARTQUEUE_ENABLE_ONBOARDING_DRAFT
 
 type Draft={name:string;slug:string;category:string;timezone:string};
 type Entry=Draft&{id:string;role:string;status:"pending"|"active"|"suspended"};
-type Lookup={items:Entry[];complete:boolean};
+type Lookup={items:Entry[];cursor:string|null};
+const maxApplicationPages=5;
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const isRecord=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==="object"&&!Array.isArray(value);
 function string(value:unknown,max:number):value is string{
@@ -32,7 +33,28 @@ function read(value:unknown):Lookup|null{
     if(!item||keys.has(item.slug)||ids.has(item.id.toLowerCase()))return null;
     keys.add(item.slug);ids.add(item.id.toLowerCase());items.push(item);
   }
-  return {items,complete:value.next_cursor===null};
+  return {items,cursor:value.next_cursor as string|null};
+}
+async function readApplications(sessionRef:string,signal:AbortSignal):Promise<Entry[]>{
+  const entries:Entry[]=[];
+  const seenIds=new Set<string>(),seenSlugs=new Set<string>(),seenCursors=new Set<string>();
+  let cursor:string|null=null;
+  for(let index=0;index<maxApplicationPages;index++){
+    const params=new URLSearchParams({limit:"100"});
+    if(cursor!==null)params.set("cursor",cursor);
+    const page=read(await request<unknown>(apiBase,"/tenants?"+params,{sessionRef,signal}));
+    if(!page)break;
+    for(const item of page.items){
+      const id=item.id.toLowerCase();
+      if(seenIds.has(id)||seenSlugs.has(item.slug))throw new Error("Duplicate membership.");
+      seenIds.add(id);seenSlugs.add(item.slug);entries.push(item);
+    }
+    cursor=page.cursor;
+    if(cursor===null)return entries;
+    if(!page.items.length||seenCursors.has(cursor))break;
+    seenCursors.add(cursor);
+  }
+  throw new Error("The membership list could not be verified in full.");
 }
 function matches(item:Entry,draft:Draft){
   return item.role==="owner"&&item.slug===draft.slug&&item.name===draft.name&&
@@ -54,6 +76,7 @@ export function BusinessApplication({sessionRef,onExpired}:{sessionRef:string;on
   const focusPending=useRef(false);
   const focusDraft=useRef(false);
   const form=useRef<HTMLFormElement>(null);
+  const refresh=useRef<HTMLButtonElement>(null);
   const verification=useRef<HTMLButtonElement>(null);
   const submit=useRef<HTMLButtonElement>(null);
   const takeFocus=useRef(false);
@@ -79,16 +102,17 @@ export function BusinessApplication({sessionRef,onExpired}:{sessionRef:string;on
     if(active.current)return;
     if(draft){setCanReturn(false);setError("");}
     try{
-      const result=await run("listing",async signal=>{
-        const data=read(await request<unknown>(apiBase,"/tenants?limit=100",{sessionRef,signal}));
-        if(!data)throw new Error("Unverified membership response.");
-        return data;
-      });
+      const result=await run("listing",signal=>readApplications(sessionRef,signal));
       if(!result)return;
+      const pending=result.filter(item=>item.role==="owner"&&item.status==="pending");
+      if(!draft&&document.activeElement===refresh.current){
+        if(pending.length)focusPending.current=true;
+        else heading.current?.focus();
+      }
       setListError(false);
-      setItems(result.items.filter(item=>item.role==="owner"&&item.status==="pending"));
+      setItems(pending);
       if(!draft)return;
-      const item=result.items.find(row=>matches(row,draft));
+      const item=result.find(row=>matches(row,draft));
       if(item){
         if(document.activeElement===verification.current){
           if(item.status==="pending")focusPending.current=true;
@@ -97,7 +121,7 @@ export function BusinessApplication({sessionRef,onExpired}:{sessionRef:string;on
         if(item.status==="pending")setNewApplication(false);
         setUncertain(null);form.current?.reset();
         setNotice(item.status==="pending"?"Application found. It is pending verification.":"Business application found. Check its current status in your account.");
-      }else if(!result.complete||result.items.some(row=>row.slug===draft.slug)){
+      }else if(result.some(row=>row.slug===draft.slug)){
         setError("This submission could not be confirmed. Check again before trying to submit it.");
       }else{
         setCanReturn(true);
@@ -171,13 +195,13 @@ export function BusinessApplication({sessionRef,onExpired}:{sessionRef:string;on
         <PreparationSnapshot key={sessionRef+":"+item.id} id={item.id} sessionRef={sessionRef} onExpired={onExpired}/>}</article>)}
       <p>No need to apply again. This page does not collect payment.</p>
       {!newApplication&&!uncertain&&<div className={styles.applicationActions}>
-        <button type="button" className="sq-outline" aria-disabled={busy!==null} onClick={()=>void reload()}>Refresh applications</button>
+        <button ref={refresh} type="button" className="sq-outline" aria-disabled={busy!==null} onClick={()=>void reload()}>Refresh applications</button>
         <button type="button" className="sq-outline" onClick={()=>{focusDraft.current=true;setNewApplication(true);}}>Apply for a different business</button>
       </div>}
     </div>}
     {listError&&!uncertain&&<div>
       <p role="status">Application list unavailable.</p>
-      <button type="button" className="sq-outline" aria-disabled={busy!==null} onClick={()=>void reload()}>Refresh applications</button>
+      <button ref={refresh} type="button" className="sq-outline" aria-disabled={busy!==null} onClick={()=>void reload()}>Refresh applications</button>
     </div>}
     {showForm&&<form className="sq-form" ref={form} onSubmit={send}>
       <label>Business name<input name="name" required maxLength={160} readOnly={busy==="submitting"||!!uncertain}/></label>

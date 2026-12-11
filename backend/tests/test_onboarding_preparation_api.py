@@ -4,11 +4,12 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
+from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, inspect, select, update
+from sqlalchemy import create_engine, inspect, select, text, update
 from sqlalchemy.engine import make_url
 
 from app.main import app
@@ -252,7 +253,33 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
             assert client.get(path, headers=owner).status_code == 404
             with main_engine.begin() as conn:
                 conn.execute(update(Membership).where(Membership.user_id == owner_id).values(status="active"))
-                conn.execute(update(Tenant).where(Tenant.id == application_id).values(status="active"))
+
+            # A latest-revision save starts while a separate platform decision
+            # holds the application row. It must recheck eligibility after that
+            # decision commits, even though its initial snapshot saw pending.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                with main_engine.begin() as decision, main_engine.connect() as observer:
+                    blocker_pid = decision.scalar(text("SELECT pg_backend_pid()"))
+                    decision.execute(update(Tenant).where(Tenant.id == application_id).values(status="active"))
+                    in_flight = pool.submit(client.put, path, headers=owner, json=body)
+                    deadline = monotonic() + 5
+                    while not observer.scalar(text("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM pg_stat_activity
+                            WHERE datname = current_database()
+                              AND :blocker_pid = ANY(pg_blocking_pids(pid))
+                        )
+                    """), {"blocker_pid": blocker_pid}):
+                        assert not in_flight.done(), "Save did not wait for the eligibility decision"
+                        assert monotonic() < deadline, "Save never reached the application row lock"
+                        sleep(0.01)
+                rejected = in_flight.result(timeout=5)
+            assert rejected.status_code == 404, rejected.text
+            assert rejected.headers["Cache-Control"] == "private, no-store"
+            assert rejected.json()["code"] == "RESOURCE_NOT_FOUND"
+            preserved = repo.read(scope)
+            assert preserved is not None and preserved.revision == 6
+            assert preserved.completed_steps == tuple(PreparationStep)
             assert client.get(path, headers=owner).status_code == 404
             assert client.put(path, headers=owner, json=body).status_code == 404
 

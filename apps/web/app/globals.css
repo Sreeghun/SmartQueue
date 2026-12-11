@@ -95,3 +95,25 @@ tr:last-child td { border-bottom: none; }
 .wf-service-filter,.wf-service-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem}.wf-service-filter{margin-top:.75rem}.wf-service-filter .sq-search{flex:1 1 16rem}.wf-service-actions p{margin:.4rem 0;color:var(--sq-muted)}
 
 .wf-availability-date{font-size:1rem;font-weight:700;margin:0 0 .7rem;line-height:1.4;overflow-wrap:anywhere}
+
+.wf-empty-visit-date {
+  display: grid;
+  gap: .65rem;
+  justify-items: start;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.wf-empty-visit-date .sq-outline {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  white-space: normal;
+}
+/* Calendar controls must fit the sheet at enlarged text size, not widen its scroller. */
+@media (max-width: 400px) {
+  .wf-booking-sheet .wf-booking-columns { grid-template-columns: minmax(0, 1fr); }
+  .wf-booking-sheet .wf-month-panel { grid-template-columns: minmax(0, 1fr); padding: .65rem; }
+  .wf-booking-sheet .wf-month-toolbar { flex-wrap: wrap; }
+  .wf-booking-sheet .wf-month-day { min-inline-size: 0; padding-inline: 0; }
+  .wf-booking-choices input { min-inline-size: 0; max-inline-size: 100%; }
+}

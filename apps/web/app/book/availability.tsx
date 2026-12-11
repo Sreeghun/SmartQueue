@@ -7,11 +7,13 @@ import type { Slot } from "../../lib/schedule-api";
 import { listedPrice } from "../../lib/service-price";
 import { fitsEstimatedFinish } from "../../../../packages/schedule-client/finish-filter";
 
-export function Availability({slots,selected,onSelect,disabled,profileContext=false,finishCutoff}:{slots:Slot[];selected:Slot|null;onSelect:(s:Slot|null)=>void;disabled:boolean;profileContext?:boolean;finishCutoff?:number|null}){
+export function Availability({slots,selected,onSelect,disabled,profileContext=false,finishCutoff,hideChoices=false}:{slots:Slot[];selected:Slot|null;onSelect:(s:Slot|null)=>void;disabled:boolean;profileContext?:boolean;finishCutoff?:number|null;hideChoices?:boolean}){
   const [service,setService]=useState("");
   const [professional,setProfessional]=useState("");
   const [location,setLocation]=useState("");
   const serviceHeading=useRef<HTMLHeadingElement>(null);
+  // Keep explicit preferences when a successful polling snapshot briefly has no times.
+  if(hideChoices)return null;
   const locations=availableLocations(slots);
   const localSlots=slotsAtLocation(slots,location);
   const services=[...new Map(localSlots.map(s=>[serviceKey(s),s])).entries()];

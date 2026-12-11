@@ -1056,3 +1056,19 @@ and a synthetic paid term whose grace cutoff matched the second receipt
 exactly. Only the earlier visit stayed eligible for the limited staff
 read; both visits remained confirmed in their customer history and
 the ledger was unchanged. No production entitlement enforcement changed.
+
+### Authenticator recovery after expired setup
+
+A disposable PostgreSQL identity rehearsal confirmed that an expired
+replacement neither rotates the old authenticator nor ends existing
+sessions. A separately verified recovery with an unused backup code
+preserves sessions until explicit authenticator confirmation, then
+rotates the factor and requires a new sign-in. This does not enable
+production MFA, recovery or identity delivery.
+
+### Scoped gallery withdrawal and purge
+The local gallery rehearsal published two test photos. Withdrawing and
+confirming deletion of one removed it from the manifest and both public
+asset paths without changing the still-published sibling. The deleted
+photo could not be republished. Real antivirus scanning and production
+storage and deletion remain unverified.

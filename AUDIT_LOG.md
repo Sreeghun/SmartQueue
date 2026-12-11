@@ -1162,3 +1162,9 @@ laptop, account setting, provider or database schema changed.
 - Canonical disposable PostgreSQL: 3 reschedule and 2 persisted subscription continuity tests passed, clean migration drift. Broader workers verified 5 scheduling/closure and 36 subscription checks with targeted Ruff and clean diffs.
 - Canonical 105 mobile units and isolated Expo export/lint/types and five Chromium fixtures passed. No laptop, production, native hardware or live provider changes.
 - Canonical production webpack/TypeScript, 54 web units and 8 combined Chromium passed (including real disposable QR start and check-in receipt recovery). Worker-generated large build caches cleaned after their exact tests.
+
+### 2026-12-11 10:07 UTC extra cloud integration
+- Verified base `8cfe87d`. Integrated fresh recovery rehearsal `894a206`, gallery withdrawal/purge `3005f22`, mobile QR sizing `af87e42` and test screenshot mask `548c45d`, web decline confirmation `70659b9` and test owner recovery focus `4be71ab`.
+- Canonical disposable PostgreSQL: one renewed recovery acceptance and eight gallery/purge checks passed; Ruff and media migration drift passed. Worker broader enrollment suite passed 11. No real scanner binary/signatures were available in this cloud run; synthetic gallery processing is not malware scanning.
+- Canonical 105 mobile units, isolated Expo export/types/lint and eight Chromium fixtures including decoded QR at 200% zoom passed. Browser layout evidence masks the synthetic QR. Web worker targeted lint/production build/TypeScript and fixtures passed; MFA was intentionally classified as test-only. No native devices, production, real data, payments or identity delivery.
+- Canonical production webpack/TypeScript with explicit local MFA fixture flag, 54 web units and 12 combined Chromium passed, including real disposable staff offer recovery and withdrawal. No production flag changes.

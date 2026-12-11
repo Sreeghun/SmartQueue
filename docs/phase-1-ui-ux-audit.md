@@ -855,3 +855,27 @@ Cancelling even while verification is pending does not assign staff.
 Chromium checked 320/390 px, 150%, reduced motion and the original
 scoped proof checks. At 320 px the control header wraps instead of
 extending the page. No authorization changes.
+
+### Mobile appointment QR fit
+The QR now uses whole cells fitted to the measured card content width
+rather than the device width. Its quiet zone remains visible. Expo
+Chromium decoded the fixture at 320 px at 125% and 200% zoom and
+390 px at 200%; Checked in and Serving remained distinct, and issue
+still required an explicit action. This was not a physical camera or
+native-device test.
+
+### Web waitlist offer release
+Declining a web offer now requires explicit confirmation. Keep offer
+gets first keyboard focus, and Keep or Escape restores the original
+action. The review clears when the disclosure closes and stale or
+expired offers cannot be acted on. Chromium verified the exact one
+decline request only after confirmation at 320/390 px, 150% text and
+reduced motion. No appointment is created by declining.
+
+### Test owner authenticator stages
+The explicit test-only owner panel hands keyboard focus to the relevant
+step and returns it to the initiating action on close. It accurately
+directs a previously enrolled test owner to test recovery instead of
+saying no recovery exists. Chromium used 320/390 px, 150% text and
+reduced motion. No real identity proof is sent and production enrollment
+and recovery remain disabled.

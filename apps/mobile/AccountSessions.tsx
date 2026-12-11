@@ -20,6 +20,7 @@ function ScopedSessions({base,token,onExpired}:Props){
   const [review,setReview]=useState<Review|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [hidden,setHidden]=useState(false);
   const pending=useRef<AbortController|null>(null);
   const panel=useRef<View>(null);
   const refreshButton=useRef<View>(null);
@@ -27,6 +28,8 @@ function ScopedSessions({base,token,onExpired}:Props){
   const reviewButtons=useRef(new Map<string,View>());
   const returnFocus=useRef<string|null>(null);
   const restoreRefresh=useRef(false);
+  const hideFocus=useRef(false);
+  const hideButton=useRef<View>(null);
   const pageActive=useRef(true);
 
   useEffect(()=>{
@@ -36,7 +39,8 @@ function ScopedSessions({base,token,onExpired}:Props){
         restoreRefresh.current=true;
       }
       pending.current?.abort();pending.current=null;
-      setSnapshot(null);setReview(null);setBusy(false);setError("");
+      setSnapshot(null);setReview(null);setBusy(false);setError("");setHidden(false);
+      hideFocus.current=false;
       returnFocus.current=null;
     }
     const subscription=AppState.addEventListener("change",state=>{if(state!=="active")suspend();});
@@ -65,6 +69,10 @@ function ScopedSessions({base,token,onExpired}:Props){
 
   useEffect(()=>{
     if(Platform.OS!=="web")return;
+    if(hideFocus.current){
+      hideFocus.current=false;
+      if(document.activeElement===document.body)refreshButton.current?.focus();
+    }
     if(review&&document.activeElement===document.body)keepButton.current?.focus();
     if(!review&&returnFocus.current){
       if(document.activeElement===document.body)reviewButtons.current.get(returnFocus.current)?.focus();
@@ -74,7 +82,7 @@ function ScopedSessions({base,token,onExpired}:Props){
       if(document.activeElement===document.body)refreshButton.current?.focus();
       restoreRefresh.current=false;
     }
-  },[review,busy,error]);
+  },[review,busy,error,hidden]);
 
   useEffect(()=>{
     if(!snapshot)return;
@@ -101,6 +109,13 @@ function ScopedSessions({base,token,onExpired}:Props){
     returnFocus.current=review.id;
     setReview(null);
   }
+  function hide(){
+    if(!snapshot||pending.current)return;
+    hideFocus.current=Platform.OS==="web"&&document.activeElement===(hideButton.current as unknown as HTMLElement|null);
+    returnFocus.current=null;
+    restoreRefresh.current=false;
+    setSnapshot(null);setReview(null);setError("");setHidden(true);
+  }
   async function run(target?:AccountSession){
     if(pending.current||(Platform.OS==="web"&&(!pageActive.current||document.visibilityState!=="visible")))return;
     if(target){
@@ -112,7 +127,7 @@ function ScopedSessions({base,token,onExpired}:Props){
       restoreRefresh.current=Platform.OS==="web"&&document.activeElement!==document.body;
     }
     const controller=new AbortController();pending.current=controller;
-    setBusy(true);setSnapshot(null);setReview(null);setError("");
+    setBusy(true);setSnapshot(null);setReview(null);setError("");setHidden(false);
     const timer=setTimeout(()=>controller.abort(),10000);
     let confirmed=false;
     try{
@@ -149,6 +164,10 @@ function ScopedSessions({base,token,onExpired}:Props){
       accessibilityState={{disabled:busy}} onPress={()=>{if(!busy)void run();}} style={controls}>
       <Text style={[text,styles.buttonLabel]}>{busy?"Checking sessions…":error?"Check sessions again":snapshot?"Refresh sessions":"Review active sessions"}</Text>
     </Pressable>
+    {snapshot&&<Pressable ref={hideButton} accessibilityRole="button" onPress={hide} style={controls}>
+      <Text style={[text,styles.buttonLabel]}>Hide session details</Text>
+    </Pressable>}
+    {hidden&&<Text accessibilityLiveRegion="polite" style={text}>Session details hidden. No devices were signed out.</Text>}
     {!!error&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
     {!!snapshot?.notice&&<Text accessibilityLiveRegion="polite" style={text}>{snapshot.notice}</Text>}
     {snapshot?.rows.length===1&&<Text style={text}>This is your only active session.</Text>}

@@ -190,3 +190,40 @@ for(const width of [320,390])test("Account hides private sessions across browser
   expect(f.reads).toHaveLength(2);
   expect(f.writes).toEqual([]);
 });
+
+for(const width of [320,390])test("Hide session details clears the review without signing out at "+width,async({page},info)=>{
+  await page.setViewportSize({width,height:810});
+  const f=await setup(page,()=>({json:[current,other]}));
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  const initial=page.getByRole("button",{name:"Review active sessions",exact:true});
+  const hide=page.getByRole("button",{name:"Hide session details",exact:true});
+  const review=page.getByRole("button",{name:"Review revocation",exact:true});
+  const confirm=page.getByRole("button",{name:"Confirm revocation",exact:true});
+  await initial.press("Enter");
+  await review.press("Enter");
+  await expect(confirm).toBeVisible();
+  const box=await hide.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  await hide.press("Enter");
+  await expect(initial).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByText("Other session",{exact:true})).toHaveCount(0);
+  await expect(page.getByText("This session",{exact:true})).toHaveCount(0);
+  const notice=page.getByText("Session details hidden. No devices were signed out.",{exact:true});
+  await expect(notice).toBeVisible();
+  expect(f.reads).toHaveLength(1);
+  expect(f.writes).toEqual([]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  if(width===320){
+    await notice.scrollIntoViewIfNeeded();
+    await page.screenshot({path:info.outputPath("winterfell-sessions-hidden.png"),animations:"disabled"});
+  }
+  await initial.press("Enter");
+  await expect(review).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  expect(f.reads).toHaveLength(2);
+  expect(f.writes).toEqual([]);
+});

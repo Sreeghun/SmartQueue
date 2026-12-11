@@ -162,3 +162,75 @@ def test_rolling_assignment_generation_revision_and_archive(schedule_client: Tes
     assert c.get(SCHEDULE + "/bookings", headers=customer).json()[0]["id"] == booked.json()["id"]
     assert c.post(rule_path + "/stop", headers=owner).status_code == 200
     assert c.post(rule_path + "/resume", headers=owner).status_code == 404
+
+
+def test_resource_reactivation_restores_pending_alternative_but_never_moves_booking(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    manager = _member(c, owner, "manager")
+    desk = _member(c, owner, "receptionist")
+    customer = login(c)
+    other = login(c)
+    branch = _branch(c, owner, "Synthetic staffed branch")
+    regular = _resource(c, owner, branch["id"], "Regular station")
+    alternate = _resource(c, owner, branch["id"], "Temporary station")
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+
+    def create(fields: dict, at: datetime) -> str:
+        result = c.post(SLOTS, headers=owner, json=fields | {
+            "starts_at": at.isoformat(), "published": True, "buffer_min": 0,
+        })
+        assert result.status_code == 201, result.text
+        return result.json()["id"]
+
+    original = create(ids | assign(branch, regular), start)
+    replacement = create(ids | assign(branch, alternate), start + timedelta(hours=1))
+    unrelated = create(ids | professional(c, owner, "Separate operator") | assign(branch, regular),
+                       start + timedelta(hours=1))
+    bookings = SCHEDULE + "/bookings"
+    issued = c.post(bookings, headers=customer | {"Idempotency-Key": uuid4().hex}, json={"slot_id": original})
+    assert issued.status_code == 201, issued.text
+    original_receipt = issued.json()
+    proposal = c.post(f"{SCHEDULE}/reception-bookings/{original_receipt['id']}/proposals", headers=desk,
+                      json={"slot_id": replacement, "expected_version": 1})
+    assert proposal.status_code == 201, proposal.text
+    proposed = proposal.json()
+    accept = f"{SCHEDULE}/reschedule-proposals/{proposed['id']}/accept"
+    consent = customer | {"Idempotency-Key": uuid4().hex}
+    inventory = "/api/v1/resources/" + alternate["id"]
+
+    def catalog() -> set[str]:
+        result = c.get(SCHEDULE + "/catalog",
+                       params={"tenant_id": owner["X-Tenant-ID"], "day": start.date().isoformat()})
+        assert result.status_code == 200, result.text
+        return {row["id"] for row in result.json()}
+
+    assert {replacement, unrelated} <= catalog()
+    archived = c.patch(inventory, headers=manager, json={"active": False, "expected_version": 1})
+    assert archived.status_code == 200, archived.text
+    assert replacement not in catalog() and unrelated in catalog()
+    rejected = c.post(accept, headers=consent, json={})
+    for path, actor in ((bookings, other), (SCHEDULE + "/reception-bookings", desk)):
+        unavailable = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex},
+                             json={"slot_id": replacement})
+        assert unavailable.status_code == 409 and unavailable.json()["code"] == "SLOT_UNAVAILABLE", unavailable.text
+    assert rejected.status_code == 409 and rejected.json()["code"] == "SLOT_UNAVAILABLE", rejected.text
+    assert c.get(bookings, headers=customer).json() == [original_receipt]
+
+    adjacent = c.post(bookings, headers=other | {"Idempotency-Key": uuid4().hex}, json={"slot_id": unrelated})
+    assert adjacent.status_code == 201, adjacent.text
+    restored = c.patch(inventory, headers=manager,
+                       json={"active": True, "expected_version": archived.json()["version"]})
+    assert restored.status_code == 200, restored.text
+    assert replacement in catalog() and unrelated not in catalog()
+    assert c.get(bookings, headers=customer).json() == [original_receipt]
+    moved = c.post(accept, headers=consent, json={})
+    assert moved.status_code == 201 and moved.json()["slot"]["id"] == replacement, moved.text
+    assert c.get(bookings, headers=other).json() == [adjacent.json()]
+    archived_again = c.patch(inventory, headers=manager,
+                             json={"active": False, "expected_version": restored.json()["version"]})
+    assert archived_again.status_code == 200, archived_again.text
+    replay = c.post(accept, headers=consent, json={})
+    assert replay.status_code == 201 and replay.json()["id"] == moved.json()["id"], replay.text

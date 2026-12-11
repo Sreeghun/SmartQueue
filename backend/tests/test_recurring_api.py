@@ -1,12 +1,16 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, time, timedelta
+from threading import Event
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, update
+from sqlalchemy import event, func, select, update
 
+from app import recurring
 from app.main import app
-from app.models import RecurringSchedule
+from app.models import RecurringSchedule, WorkspaceAudit
 from app.recurring import refresh_due
 from test_schedule_api import login, schedule_client as booking_fixture, setup
 
@@ -184,3 +188,99 @@ def test_paused_revision_resumes_around_new_resource_occupation(schedule_client:
     assert catalog(eligible) == open_slots
     assert c.get(path + "/bookings", headers=original_customer).json() == original
     assert c.get(path + "/bookings", headers=other_customer).json() == competing
+
+
+def test_stop_serializes_with_rolling_refresh_and_preserves_confirmed_visit(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    customer = login(c)
+    zone = ZoneInfo("Asia/Kolkata")
+    now = datetime.now(UTC)
+    today = now.astimezone(zone).date()
+    day = today + timedelta(days=1)
+    base = "/api/v1/schedule"
+    created = c.post(base + "/recurring", headers=owner, json=ids | {
+        "first_date": day.isoformat(), "opens": "09:00", "closes": "09:30",
+        "weekdays": list(range(7)), "buffer_min": 0, "horizon_days": 7,
+    })
+    assert created.status_code == 201, created.text
+    rule_id = UUID(created.json()["id"])
+
+    def public(day_to_read):
+        response = c.get(base + "/catalog", params={"tenant_id": owner["X-Tenant-ID"],
+                                                    "day": day_to_read.isoformat()})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    [first] = public(day)
+    created_visit = c.post(base + "/bookings", headers=customer | {"Idempotency-Key": uuid4().hex},
+                           json={"slot_id": first["id"]})
+    assert created_visit.status_code == 201, created_visit.text
+    receipt = c.get(base + "/bookings", headers=customer).json()
+    seventh, eighth = today + timedelta(days=7), today + timedelta(days=8)
+    assert public(seventh) == public(eighth) == []
+
+    engine = app.state.engine
+    with engine.begin() as conn:
+        oldest = conn.scalar(select(func.min(RecurringSchedule.next_refresh_at)).where(RecurringSchedule.active))
+        conn.execute(update(RecurringSchedule).where(RecurringSchedule.id == rule_id).values(
+            next_refresh_at=min(oldest or now, now) - timedelta(seconds=1)))
+
+    sweep_clock = now + timedelta(days=1)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return sweep_clock.astimezone(tz)
+
+    monkeypatch.setattr(recurring, "datetime", Clock)
+    refresh_entered, allow_refresh, stop_lock_requested = Event(), Event(), Event()
+    materialize = recurring.materialize
+
+    def pause_our_refresh(db, rule, tenant, service, current):
+        if rule.id == rule_id:
+            refresh_entered.set()
+            assert allow_refresh.wait(8), "Timed out waiting for staff Stop"
+        return materialize(db, rule, tenant, service, current)
+
+    def observe_lock(_conn, _cursor, statement, _parameters, _context, _executemany):
+        # The sweep already holds this lock. Observe Stop reaching its tenant
+        # lock, not simply its request thread starting.
+        if refresh_entered.is_set() and "FROM tenants" in statement and "FOR UPDATE OF tenants" in statement:
+            stop_lock_requested.set()
+
+    monkeypatch.setattr(recurring, "materialize", pause_our_refresh)
+    stop = f"{base}/recurring/{rule_id}/stop"
+    event.listen(engine, "before_cursor_execute", observe_lock)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            refreshed = pool.submit(refresh_due, engine)
+            try:
+                assert refresh_entered.wait(4), "Rolling refresh never reached materialization"
+                stopping = pool.submit(c.post, stop, headers=owner)
+                assert stop_lock_requested.wait(4), "Staff Stop never requested its tenant lock"
+                assert not stopping.done()
+            finally:
+                allow_refresh.set()
+            refreshed.result(timeout=10)
+            stopped = stopping.result(timeout=10)
+    finally:
+        event.remove(engine, "before_cursor_execute", observe_lock)
+
+    assert stopped.status_code == 200 and stopped.json()["active"] is False, stopped.text
+    assert stopped.json()["created"] == 1
+    [last_published] = public(seventh)
+    assert c.post(stop, headers=owner).json()["active"] is False
+
+    sweep_clock = now + timedelta(days=2)
+    refresh_due(engine)
+    assert public(seventh) == [last_published]
+    assert public(eighth) == []
+    assert c.get(base + "/bookings", headers=customer).json() == receipt
+    with engine.connect() as conn:
+        count = conn.scalar(select(func.count()).select_from(WorkspaceAudit).where(
+            WorkspaceAudit.subject_id == rule_id, WorkspaceAudit.action == "recurring_stopped",
+        ))
+    assert count == 1

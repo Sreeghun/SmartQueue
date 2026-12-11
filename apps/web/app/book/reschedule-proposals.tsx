@@ -11,6 +11,13 @@ const endpoint="/schedule/reschedule-proposals";
 const labels:Record<string,string>={pending:"Awaiting your decision",accepted:"Accepted",declined:"Declined",expired:"Expired",superseded:"Booking changed"};
 const at=(slot:Slot)=>formatTime(slot.starts_at,slot.timezone);
 
+function sameProposal(expected:Proposal,received:Proposal|undefined|null):boolean {
+  return Boolean(received&&received.id===expected.id&&received.booking_id===expected.booking_id&&
+    received.current?.id===expected.current.id&&received.current?.tenant_id===expected.current.tenant_id&&
+    received.replacement?.id===expected.replacement.id&&received.replacement?.tenant_id===expected.replacement.tenant_id&&
+    Date.parse(received.expires_at)===Date.parse(expected.expires_at));
+}
+
 export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
   session:Session;bookings:Booking[];onExpired:()=>void;onAccepted:(booking:Booking,previousId:string)=>void;
 }){
@@ -25,6 +32,9 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
   const [reload,setReload]=useState(0);
   const [clock,setClock]=useState(0);
   const [uncertain,setUncertain]=useState<Attempt|null>(null);
+  const [uncertainDecline,setUncertainDecline]=useState<Proposal|null>(null);
+  const feedback=useRef<HTMLDivElement>(null);
+  const needsFocus=useRef(false);
   const operation=useRef<AbortController|null>(null);
   const read=useRef<AbortController|null>(null);
   const retry=useRef<Attempt|null>(null);
@@ -33,7 +43,7 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
 
   useEffect(()=>()=>operation.current?.abort(),[]);
   useEffect(()=>{
-    if(busy)return;
+    if(busy||uncertainDecline)return;
     const controller=new AbortController();
     read.current=controller;
     async function load(){
@@ -49,7 +59,46 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
     void load();
     const timer=setInterval(()=>void load(),20000);
     return()=>{clearInterval(timer);controller.abort();};
-  },[busy,reload,sessionRef]);
+  },[busy,reload,sessionRef,uncertainDecline]);
+
+  useEffect(()=>{
+    if(!busy&&needsFocus.current){
+      needsFocus.current=false;
+      feedback.current?.focus();
+    }
+  },[busy]);
+
+  function checkDecline(){
+    if(!uncertainDecline||operation.current)return;
+    const proposal=uncertainDecline;
+    const controller=new AbortController();
+    operation.current=controller;
+    setBusy(true);setError("");setNotice("");
+    void (async()=>{
+      try{
+        const next=await request<Proposal[]>(apiBase,endpoint,{sessionRef,signal:controller.signal});
+        if(controller.signal.aborted)return;
+        const observed=Array.isArray(next)?next.find(item=>sameProposal(proposal,item)):undefined;
+        if(!observed||!Object.hasOwn(labels,observed.status)){
+          setError("The decision is still unverified. No new decision was sent.");
+          return;
+        }
+        setItems(old=>old?.map(item=>item.id===proposal.id?{...item,status:observed.status}:item)??null);
+        setClock(Date.now());setLoadError("");setUncertainDecline(null);
+        if(observed.status==="declined")setNotice("Proposal declined. Your current appointment stays booked.");
+        else if(observed.status==="pending"&&Date.parse(observed.expires_at)>Date.now())
+          setNotice("No decision is recorded yet. Review the proposed time before deciding again.");
+        else setNotice("This proposal is no longer pending. Check My appointments for your current booking.");
+      }catch(cause){
+        if(controller.signal.aborted)return;
+        if(cause instanceof ApiFailure&&cause.status===401){onExpired();return;}
+        setError("Could not check the decision. No new decision was sent.");
+      }finally{
+        if(operation.current===controller)operation.current=null;
+        if(!controller.signal.aborted){needsFocus.current=true;setBusy(false);}
+      }
+    })();
+  }
 
   const deadlineRisk=(proposal:Proposal)=>{
     const deadline=bookings.find(booking=>booking.id===proposal.booking_id)?.deadline;
@@ -57,7 +106,7 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
   };
 
   function decide(proposal:Proposal,accept:boolean,replay=false){
-    if(operation.current)return;
+    if(operation.current||uncertainDecline)return;
     const previous=retry.current;
     if(replay){if(!accept||previous?.proposal.id!==proposal.id)return;}
     else if(previous||proposal.status!=="pending"||Date.parse(proposal.expires_at)<=Date.now()
@@ -82,7 +131,9 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
         }else{
           const updated=await request<Proposal>(apiBase,path+"/decline",{...options,body:{}});
           if(controller.signal.aborted)return;
-          setItems(old=>old?.map(item=>item.id===proposal.id?updated:item)??null);
+          if(!sameProposal(proposal,updated)||updated.status!=="declined")throw new Error("Unverified decline response");
+          needsFocus.current=true;
+          setItems(old=>old?.map(item=>item.id===proposal.id?{...item,status:"declined"}:item)??null);
           setNotice("Proposal declined. Your current appointment stays booked.");
         }
         retry.current=null;setReview("");setRisk(false);setNeedsRisk("");setUncertain(null);
@@ -90,6 +141,12 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
         if(controller.signal.aborted)return;
         if(cause instanceof ApiFailure&&cause.status===401){onExpired();return;}
         const definitive=cause instanceof ApiFailure&&cause.status<500&&![408,429].includes(cause.status);
+        if(!attempt&&!definitive){
+          needsFocus.current=true;
+          setUncertainDecline(proposal);setReview("");setRisk(false);
+          setError("The server did not confirm the decline. Check the decision without sending it again.");
+          return;
+        }
         if(attempt&&!definitive){
           setUncertain(attempt);setReview("");
           setError("The server response did not confirm the change. Check this decision before trying again.");
@@ -106,14 +163,17 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
     })();
   }
 
-  if(!items?.length&&!loadError&&!notice&&!uncertain)return null;
+  if(!items?.length&&!loadError&&!notice&&!uncertain&&!uncertainDecline)return null;
   return <section className="sq-section" aria-labelledby="proposed-appointment-heading">
     <div className={"sq-section-head "+styles.heading}><h2 id="proposed-appointment-heading">Proposed appointment changes</h2>
-      <button type="button" className="sq-outline" disabled={busy} onClick={()=>setReload(n=>n+1)}>Refresh proposed changes</button></div>
+      <button type="button" className="sq-outline" disabled={busy||!!uncertainDecline} onClick={()=>setReload(n=>n+1)}>Refresh proposed changes</button></div>
     <p>Your current appointment stays booked unless you accept a new time.</p>
     {loadError&&<p role="alert" className="sq-error">{loadError}</p>}
-    {error&&<p role="alert" className="sq-error">{error}</p>}
-    {notice&&<p role="status" className="sq-positive">{notice}</p>}
+    {(error||notice||uncertainDecline)&&<div ref={feedback} tabIndex={-1} role="group" aria-label="Proposal decision result">
+      {error&&<p role="alert" className="sq-error">{error}</p>}
+      {notice&&<p role="status" className="sq-positive">{notice}</p>}
+      {uncertainDecline&&<button type="button" className="sq-outline" disabled={busy} onClick={checkDecline}>Check decline status</button>}
+    </div>}
     {uncertain&&<button type="button" className="sq-outline" disabled={busy} onClick={()=>decide(uncertain.proposal,true,true)}>Check acceptance</button>}
     <div className={"sq-list "+styles.list}>{items?.map(proposal=>{
       const status=proposal.status==="pending"&&Date.parse(proposal.expires_at)<=clock?"expired":proposal.status;
@@ -129,10 +189,10 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
           {deadlineRisk(proposal)&&<label className="sq-check"><input type="checkbox" checked={risk} disabled={busy} onChange={e=>setRisk(e.target.checked)}/> I accept that this appointment may finish after my deadline.</label>}
         </div>}
       </div>{status==="pending"&&<div className={"sq-actions "+styles.actions}>
-        <button type="button" className="sq-outline" aria-expanded={reviewing} disabled={busy||!!uncertain}
+        <button type="button" className="sq-outline" aria-expanded={reviewing} disabled={busy||!!uncertain||!!uncertainDecline}
           onClick={()=>{setReview(reviewing?"":proposal.id);setRisk(false);}}>{reviewing?"Back without deciding":"Review proposed time"}</button>
-        {reviewing&&<button type="button" className="sq-primary" disabled={busy||!!uncertain||(deadlineRisk(proposal)&&!risk)} onClick={()=>decide(proposal,true)}>Accept new time</button>}
-        <button type="button" className="sq-outline" disabled={busy||!!uncertain} onClick={()=>decide(proposal,false)}>Decline and keep current appointment</button>
+        {reviewing&&<button type="button" className="sq-primary" disabled={busy||!!uncertain||!!uncertainDecline||(deadlineRisk(proposal)&&!risk)} onClick={()=>decide(proposal,true)}>Accept new time</button>}
+        <button type="button" className="sq-outline" disabled={busy||!!uncertain||!!uncertainDecline} onClick={()=>decide(proposal,false)}>Decline and keep current appointment</button>
       </div>}</article>;
     })}</div>
   </section>;

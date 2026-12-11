@@ -151,3 +151,65 @@ for (const [width,height,zoom] of [[320,710,200],[390,844,175],[768,820,175],[12
     expect(writes).toEqual([]);
   });
 }
+
+for (const [width,zoom,ambiguous] of [[320,200,'wrong-receipt'],[390,175,'network']]) {
+  test(`check an ambiguous decline without resending it at ${width}px`,async({page},testInfo)=>{
+    await page.setViewportSize({width,height:844});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    const now=new Date('2026-12-10T10:00:00Z');
+    await page.clock.setFixedTime(now);
+    const session={session_id:'decline-recovery',user_id:'fixture-user',
+      expires_at:'2026-12-13T00:00:00Z',can_use_operations:false,can_use_queue:false};
+    const {booking,proposal}=fixture('Extended appointment and follow-up consultation',42,'2026-12-12',session);
+    const writes=[];
+    let recoveryReads=0;
+    await page.route('**/api/v1/**',route=>{
+      const req=route.request(),path=new URL(req.url()).pathname.replace('/api/v1','');
+      if(path===endpoint+'/'+proposal.id+'/decline'&&req.method()==='POST'){
+        writes.push(path);
+        return ambiguous==='network'?route.abort('failed'):
+          route.fulfill({json:{...proposal,booking_id:'wrong-booking',status:'declined'}});
+      }
+      if(req.method()!=='GET'){writes.push(path);return route.fulfill({status:405,json:{}});}
+      if(path==='/auth/web/session')return route.fulfill({json:session});
+      if(path==='/schedule/bookings')return route.fulfill({json:[booking]});
+      if(path===endpoint){
+        if(!writes.length)return route.fulfill({json:[proposal]});
+        if(++recoveryReads===1)return route.fulfill({json:[{...proposal,booking_id:'wrong-booking',status:'declined'}]});
+        return route.fulfill({json:[{...proposal,status:'declined'}]});
+      }
+      if(path.startsWith('/appointment-waitlist'))return route.fulfill({json:{items:[]}});
+      return route.fulfill({json:[]});
+    });
+    await page.goto('/book');
+    await page.addStyleTag({content:`html{font-size:${zoom}%}`});
+    const region=page.getByRole('region',{name:'Proposed appointment changes'});
+    const feedback=region.getByRole('group',{name:'Proposal decision result'});
+    const decline=region.getByRole('button',{name:'Decline and keep current appointment'});
+    const check=region.getByRole('button',{name:'Check decline status'});
+    await decline.press('Enter');
+    await expect(feedback).toBeFocused();
+    await expect(feedback.getByRole('alert')).toContainText('did not confirm the decline');
+    await expect(decline).toBeDisabled();
+    await page.keyboard.press('Tab');
+    await expect(check).toBeFocused();
+    await check.scrollIntoViewIfNeeded();
+    expect(await check.evaluate(node=>{
+      const r=node.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+      return r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth+1&&node.contains(hit);
+    })).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({path:testInfo.outputPath('decline-recovery.png')});
+    await page.keyboard.press('Enter');
+    await expect(feedback.getByRole('alert')).toContainText('still unverified');
+    await expect(feedback.getByRole('status')).toHaveCount(0);
+    await expect(feedback).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(check).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(feedback.getByRole('status')).toContainText('Your current appointment stays booked.');
+    await expect(feedback).toBeFocused();
+    await expect(page.locator('#my-bookings').getByText('WF-0042',{exact:true})).toBeVisible();
+    expect(writes).toEqual([endpoint+'/'+proposal.id+'/decline']);
+  });
+}

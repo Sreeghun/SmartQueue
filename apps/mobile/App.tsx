@@ -749,7 +749,34 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   return <Screen scrollRef={exploreScroll} masthead={<DiscoveryMasthead reduced={a.reduced}/>} refreshExtra={()=>setRefreshSequence(n=>n+1)}>{bookingConfirmed&&<Panel>
     <Text ref={bookingNotice} onLayout={revealBookingNotice} {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})} accessibilityLiveRegion="polite" style={{color:colors.text}}>Appointment confirmed. See My Token for details.</Text>
     <Button onPress={()=>{setConfirmed(null);navigation.navigate("My Token");}}>View My Token</Button>
-  </Panel>}{!business&&recoveryPanel}<Field label="Search" value={query} onChange={setQuery} placeholder="Businesses and categories"/><Panel>{token&&base&&<AppointmentOffers key={token} base={base} token={token} expanded={waitlistOpen}
+  </Panel>}{!business&&recoveryPanel}<Field label="Search" value={query} onChange={setQuery} placeholder="Businesses and categories"/><Panel>
+      <Text accessibilityRole="header" style={{color:colors.text,fontSize:18,fontWeight:"700"}}>Sort appointments</Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Sort appointments" style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
+        {([["soonest","Soonest available"],["price","Lowest listed service price"]] as const).map(([value,label])=>{
+          const checked=discoveryOrder===value;
+          // Pressable on web does not activate a radio's onPress from the keyboard.
+          const webKeys=Platform.OS==="web"?{tabIndex:checked?0 as const:-1 as const,
+            onKeyDown:(event:{key:string;preventDefault:()=>void;currentTarget:HTMLElement})=>{
+              if(event.key===" "||event.key==="Enter"){
+                event.preventDefault();setDiscoveryOrder(value);return;
+              }
+              const next=event.key==="Home"?"soonest":event.key==="End"?"price":
+                ["ArrowDown","ArrowUp","ArrowLeft","ArrowRight"].includes(event.key)?(value==="soonest"?"price":"soonest"):null;
+              if(!next)return;
+              event.preventDefault();
+              event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="radio"]')[next==="soonest"?0:1]?.focus();
+              setDiscoveryOrder(next);
+            }}:{};
+          return <Pressable key={value} {...webKeys} accessibilityRole="radio" accessibilityState={{checked}} aria-checked={checked}
+            onPress={()=>setDiscoveryOrder(value)}
+            style={[styles.pill,{minHeight:44,maxWidth:"100%",justifyContent:"center",backgroundColor:checked?"#6846c4":colors.card,
+              borderColor:checked?"#a78bfa":colors.border}]}>
+            <Text style={{color:checked?"#fff":colors.text,flexShrink:1}}>{label}</Text>
+          </Pressable>;
+        })}
+      </View>
+      <Copy muted>Sorts these results by the service shown on each card. Unlisted prices go last.</Copy>
+    </Panel><Panel>{token&&base&&<AppointmentOffers key={token} base={base} token={token} expanded={waitlistOpen}
       headingRef={offersHeading} onOpen={focusHeading=>{setWaitlistOpen(true);if(focusHeading)setWaitlistFocus("offers");}}
       onBooked={()=>{setOfferBookingRevision(n=>n+1);void a.refresh();}}/>}
       <Button secondary expanded={waitlistOpen} onPress={()=>{setWaitlistOpen(!waitlistOpen);setWaitlistFocus(waitlistOpen?null:"entries");}}>{waitlistOpen?"Hide appointment waitlist":"Open appointment waitlist"}</Button>
@@ -817,33 +844,6 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       </>}
       {visitFinishError&&<Text accessibilityRole="alert" style={{color:colors.text}}>{visitFinishError}</Text>}
     </>}
-    </Panel><Panel>
-      <Copy weight="700">Sort appointments</Copy>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Sort appointments" style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
-        {([["soonest","Soonest available"],["price","Lowest listed service price"]] as const).map(([value,label])=>{
-          const checked=discoveryOrder===value;
-          // Pressable on web does not activate a radio's onPress from the keyboard.
-          const webKeys=Platform.OS==="web"?{tabIndex:checked?0 as const:-1 as const,
-            onKeyDown:(event:{key:string;preventDefault:()=>void;currentTarget:HTMLElement})=>{
-              if(event.key===" "||event.key==="Enter"){
-                event.preventDefault();setDiscoveryOrder(value);return;
-              }
-              const next=event.key==="Home"?"soonest":event.key==="End"?"price":
-                ["ArrowDown","ArrowUp","ArrowLeft","ArrowRight"].includes(event.key)?(value==="soonest"?"price":"soonest"):null;
-              if(!next)return;
-              event.preventDefault();
-              event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="radio"]')[next==="soonest"?0:1]?.focus();
-              setDiscoveryOrder(next);
-            }}:{};
-          return <Pressable key={value} {...webKeys} accessibilityRole="radio" accessibilityState={{checked}} aria-checked={checked}
-            onPress={()=>setDiscoveryOrder(value)}
-            style={[styles.pill,{minHeight:44,maxWidth:"100%",justifyContent:"center",backgroundColor:checked?"#6846c4":colors.card,
-              borderColor:checked?"#a78bfa":colors.border}]}>
-            <Text style={{color:checked?"#fff":colors.text}}>{label}</Text>
-          </Pressable>;
-        })}
-      </View>
-      <Copy muted>Sorts these results by the service shown on each card. Unlisted prices go last.</Copy>
     </Panel><View accessibilityLabel="Business categories" style={styles.visitChoices}>{categories.map(c=>pill(c,category===c,()=>setCategory(c),c,false,true))}</View>{message&&!business&&<Copy muted>{message}</Copy>}{a.session&&<Panel key={account}><Copy size={20} weight="700">Saved businesses</Copy>{!!saved.error&&<Text accessibilityRole="alert" style={{color:colors.text}}>{saved.error}</Text>}{(!!saved.error||savedRetryFocused===token)&&<Pressable accessibilityRole="button" aria-busy={saved.busy}
       onFocus={()=>setSavedRetryFocused(token)} onBlur={()=>setSavedRetryFocused(undefined)} onPress={()=>{if(!saved.busy)void saved.load();}}
       style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>

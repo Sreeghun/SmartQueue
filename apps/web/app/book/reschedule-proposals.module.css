@@ -5,7 +5,7 @@
   min-inline-size:0;
   overflow-wrap:anywhere;
 }
-.heading button,.actions button {
+.heading button,.actions button,.feedback button {
   min-block-size:44px;
   max-inline-size:100%;
   white-space:normal;

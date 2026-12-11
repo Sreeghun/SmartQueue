@@ -220,3 +220,61 @@ for (const [width,zoom,ambiguous] of [[320,200,'wrong-receipt'],[390,175,'networ
     expect(writes).toEqual([endpoint+'/'+proposal.id+'/decline']);
   });
 }
+
+for (const [width,zoom,moveFocus] of [[320,200,false],[390,175,true]]) {
+  test(`acceptance feedback is reachable without stealing focus at ${width}px`,async({page},testInfo)=>{
+    await page.setViewportSize({width,height:844});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.clock.setFixedTime(new Date('2026-12-10T10:00:00Z'));
+    const session={session_id:'acceptance-recovery',user_id:'fixture-user',
+      expires_at:'2026-12-13T00:00:00Z',can_use_operations:false,can_use_queue:false};
+    const {booking,proposal}=fixture('Extended appointment and follow-up consultation',42,'2026-12-12',session);
+    const moved={...booking,id:'booking-43',token_number:43,slot:proposal.replacement};
+    const keys=[];
+    let accepted=false,resume;
+    const unblock=new Promise(resolve=>{resume=resolve;});
+    await page.route('**/api/v1/**',async route=>{
+      const req=route.request(),path=new URL(req.url()).pathname.replace('/api/v1','');
+      if(path===endpoint+'/'+proposal.id+'/accept'&&req.method()==='POST'){
+        keys.push(req.headers()['idempotency-key']);
+        if(keys.length===1)return route.fulfill({status:503,json:{message:'Temporary issue.'}});
+        await unblock;
+        accepted=true;
+        return route.fulfill({status:201,json:moved});
+      }
+      if(path==='/auth/web/session')return route.fulfill({json:session});
+      if(path==='/schedule/bookings')return route.fulfill({json:[accepted?moved:booking]});
+      if(path===endpoint)return route.fulfill({json:[{...proposal,status:accepted?'accepted':'pending'}]});
+      if(path.startsWith('/appointment-waitlist'))return route.fulfill({json:{items:[]}});
+      return route.fulfill({json:[]});
+    });
+    await page.goto('/book');
+    await page.addStyleTag({content:`html{font-size:${zoom}%}`});
+    const region=page.getByRole('region',{name:'Proposed appointment changes'});
+    const feedback=region.getByRole('group',{name:'Proposal decision result'});
+    const check=feedback.getByRole('button',{name:'Check acceptance'});
+    await region.getByRole('button',{name:'Review proposed time'}).press('Enter');
+    expect(keys).toEqual([]);
+    await region.getByRole('button',{name:'Accept new time'}).press('Enter');
+    await expect(feedback).toBeFocused();
+    await expect(feedback).toHaveAccessibleDescription(/did not confirm the change/);
+    await page.keyboard.press('Tab');
+    await expect(check).toBeFocused();
+    await check.scrollIntoViewIfNeeded();
+    expect(await check.evaluate(node=>{
+      const r=node.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+      return r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth+1&&node.contains(hit);
+    })).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({path:testInfo.outputPath('acceptance-recovery.png')});
+    await page.keyboard.press('Enter');
+    await expect.poll(()=>keys.length).toBe(2);
+    const myAppointments=page.getByRole('heading',{name:'My bookings',exact:true});
+    if(moveFocus)await myAppointments.focus();
+    resume();
+    await expect(feedback).toHaveAccessibleDescription(/Appointment changed. Your new reference is WF-0043/);
+    await expect(moveFocus?myAppointments:feedback).toBeFocused();
+    await expect(page.locator('#my-bookings').getByText('WF-0043',{exact:true})).toBeVisible();
+    expect(keys).toEqual([expect.any(String),keys[0]]);
+  });
+}

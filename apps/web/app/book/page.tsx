@@ -90,7 +90,7 @@ export default function Book(){
   const contextRequest=useRef<AbortController|null>(null);
   const [attendee,setAttendee]=useState<{sessionRef:string;id:string;name:string}|null>(null);
   const [groupMode,setGroupMode]=useState(false);
-  const [recentSingle,setRecentSingle]=useState<{sessionRef:string;id:string}|null>(null);
+  const [recentSingle,setRecentSingle]=useState<{sessionRef:string;id:string;focus:boolean}|null>(null);
   const [recentGroup,setRecentGroup]=useState<{sessionRef:string;receipt:GroupBookingReceipt}|null>(null);
   const dependentId=attendee?.sessionRef===session?.session_id?attendee?.id??"":"";
   const [waitlistRevision,setWaitlistRevision]=useState(0);
@@ -306,7 +306,7 @@ export default function Book(){
       setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[booking,...(
         old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==booking.id):[]
       )]}));
-      setRecentSingle({sessionRef:session.session_id,id:booking.id});
+      setRecentSingle({sessionRef:session.session_id,id:booking.id,focus:!!dialog.current?.open&&document.visibilityState==="visible"&&document.hasFocus()});
       dialog.current?.close();setSelected(null);setBusiness(null);
       await refresh();
     }catch(cause){
@@ -408,7 +408,7 @@ export default function Book(){
       {session&&!checking&&!unavailable&&!logoutPending&&<PrivateGroupReceipts key={"group-receipts:"+session.session_id} session={session}
         recent={recentGroup?.sessionRef===session.session_id?recentGroup.receipt:null}
         revision={receiptRevision} onExpired={onWaitlistSessionExpired} onChanged={()=>void refresh()}/>}
-    </section>{session&&!checking&&!unavailable&&!logoutPending&&<><RescheduleProposals key={"reschedule-proposals:"+session.session_id} session={session} bookings={bookings} onExpired={onWaitlistSessionExpired} onAccepted={(next,previousId)=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==previousId&&row.id!==next.id):[])]}));void refresh();}}/><AppointmentWaitlist key={waitlistRevision} session={session} onExpired={onWaitlistSessionExpired}/></>}{notice&&<p role="status" className="sq-notice">{notice}</p>}<SingleBookingConfirmation receiptId={session&&!unavailable&&!logoutPending&&recentSingle?.sessionRef===session.session_id&&!notice?recentSingle.id:null}/></main><footer className="sq-footer">WINTERFELL · Estimates are not guaranteed. {session?.can_use_queue&&<Link href="/queue">Staff queue</Link>}</footer>
+    </section>{session&&!checking&&!unavailable&&!logoutPending&&<><RescheduleProposals key={"reschedule-proposals:"+session.session_id} session={session} bookings={bookings} onExpired={onWaitlistSessionExpired} onAccepted={(next,previousId)=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==previousId&&row.id!==next.id):[])]}));void refresh();}}/><AppointmentWaitlist key={waitlistRevision} session={session} onExpired={onWaitlistSessionExpired}/></>}{notice&&<p role="status" className="sq-notice">{notice}</p>}<SingleBookingConfirmation receiptId={session&&!unavailable&&!logoutPending&&recentSingle?.sessionRef===session.session_id&&!notice?recentSingle.id:null} focusOnArrival={recentSingle?.focus??false} onView={()=>bookingsHeading.current?.focus()}/></main><footer className="sq-footer">WINTERFELL · Estimates are not guaranteed. {session?.can_use_queue&&<Link href="/queue">Staff queue</Link>}</footer>
     {!historyFailure&&change&&session?.session_id===change.sessionRef&&<RescheduleDialog key={change.booking.id} booking={change.booking} session={session} onClose={()=>setChange(null)} onExpired={onWaitlistSessionExpired} onChanged={next=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==change.booking.id&&row.id!==next.id):[])]}));setChange(null);setNotice("Appointment changed. Your new reference is "+tokenLabel(next.token_number)+".");void refresh();}}/>}
     <dialog ref={dialog} className="sq-sheet wf-booking-sheet wf-premium-sheet" aria-label="Book your visit" onCancel={e=>{if(busy)e.preventDefault();}} onClose={()=>{rejectedSlots.current.clear();setSelectionLost(false);setBookingConflict(false);setSelected(null);setBusiness(null);setFinishFilter(null);setDetailSlots([]);setAttendee(null);setGroupMode(false);if(profileScope&&detailError)setProfileNotice("The profile availability is no longer available. Explore other appointments below.");setProfileScope(null);}}><div className="wf-booking-toolbar">
       <span>Book your visit</span><button type="button" className="sq-outline" aria-label="Close booking" disabled={busy} onClick={()=>dialog.current?.close()}>Close</button>

@@ -1,3 +1,4 @@
+import {useLayoutEffect,useRef} from "react";
 import {Check} from "lucide-react";
 import type {Slot} from "../../lib/schedule-api";
 import {readBookingHistory} from "./booking-history-response";
@@ -11,13 +12,20 @@ export function readSingleBookingReceipt(payload:unknown,slot:Slot,dependentId:s
   return booking;
 }
 
-export function SingleBookingConfirmation({receiptId}:{receiptId:string|null}){
+export function SingleBookingConfirmation({receiptId,focusOnArrival,onView}:{receiptId:string|null;focusOnArrival:boolean;onView:()=>void}){
+  const next=useRef<HTMLAnchorElement>(null);
+  const focusedReceipt=useRef<string|null>(null);
+  useLayoutEffect(()=>{
+    if(!receiptId||focusedReceipt.current===receiptId)return;
+    focusedReceipt.current=receiptId;
+    if(focusOnArrival)next.current?.focus();
+  },[receiptId,focusOnArrival]);
   return <div className={receiptId?`sq-notice ${styles.cue}`:"sr-only"}>
     <p role="status">
       {receiptId&&<span key={receiptId} className={styles.message}><Check aria-hidden="true" size={20}/>
         Booking confirmed. Your appointment is now in My bookings.
       </span>}
     </p>
-    {receiptId&&<a className={styles.next} href="#my-bookings">View My bookings</a>}
+    {receiptId&&<a ref={next} className={styles.next} href="#my-bookings" onClick={event=>{if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey)requestAnimationFrame(onView);}}>View My bookings</a>}
   </div>;
 }

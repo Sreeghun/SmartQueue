@@ -1,7 +1,7 @@
 import {expect,test} from '@playwright/test';
 
-for(const scenario of [{width:320,motion:'no-preference'},{width:390,motion:'reduce'}]){
-  test(`confirmed receipt cue respects validation and motion at ${scenario.width}px`,async({page},info)=>{
+for(const scenario of [{width:320,motion:'no-preference'},{width:390,motion:'reduce'},{width:390,motion:'reduce',background:true}]){
+  test(`confirmed receipt cue respects validation and motion at ${scenario.width}px${scenario.background?" after leaving the tab":""}`,async({page},info)=>{
     await page.setViewportSize({width:scenario.width,height:850});
     await page.emulateMedia({reducedMotion:scenario.motion});
     const day=new Date(Date.now()+86400000).toISOString().slice(0,10);
@@ -15,6 +15,8 @@ for(const scenario of [{width:320,motion:'no-preference'},{width:390,motion:'red
     const booking={id:'booking-verified',status:'confirmed',token_number:31,version:1,source:'self',risk:'none',deadline:null,slot};
     const writes=[];
     let saved=false;
+    let release;
+    const hold=new Promise(resolve=>{release=resolve;});
     await page.route('**/api/v1/**',route=>{
       const req=route.request(),path=new URL(req.url()).pathname.replace('/api/v1','');
       if(path==='/auth/web/session')return route.fulfill({json:session});
@@ -24,15 +26,15 @@ for(const scenario of [{width:320,motion:'no-preference'},{width:390,motion:'red
         if(req.method()==='GET')return route.fulfill({json:saved?[booking]:[]});
         writes.push({key:req.headers()['idempotency-key'],body:req.postDataJSON()});
         if(writes.length===1)return route.fulfill({status:201,json:{...booking,slot:{...slot,tenant_id:'different-studio'}}});
-        saved=true;
-        return route.fulfill({status:201,json:booking});
+        const finish=()=>{saved=true;return route.fulfill({status:201,json:booking});};
+        return scenario.background?hold.then(finish):finish();
       }
       if(path.includes('/waitlist'))return route.fulfill({json:{items:[]}});
       return route.fulfill({json:[]});
     });
     await page.goto('/book');
     await expect(page.getByRole('button',{name:'Sign out'})).toBeVisible();
-    await page.addStyleTag({content:'html {font-size:125% !important;}'});
+    await page.addStyleTag({content:'html {font-size:150% !important;}'});
     await page.getByRole('button',{name:'Explore availability'}).click();
     const dialog=page.getByRole('dialog',{name:'Book your visit'});
     await dialog.getByRole('button',{name:/Sample stylist.*Haircut/}).click();
@@ -43,6 +45,12 @@ for(const scenario of [{width:320,motion:'no-preference'},{width:390,motion:'red
     await expect(message).toHaveCount(0);
     await expect(page.locator('#my-bookings').getByText('WF-0031')).toHaveCount(0);
     await action.click();
+    if(scenario.background){
+      await expect.poll(()=>writes.length).toBe(2);
+      // Simulate leaving the document while the verified receipt is still in flight.
+      await page.evaluate(()=>{document.hasFocus=()=>false;});
+      release();
+    }
     await expect(dialog).not.toBeVisible();
     await expect(message).toBeVisible();
     const cue=message.locator('..');
@@ -52,13 +60,15 @@ for(const scenario of [{width:320,motion:'no-preference'},{width:390,motion:'red
     await expect(icon).toHaveAttribute('aria-hidden','true');
     await expect.poll(()=>cue.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     const history=cue.getByRole('link',{name:'View My bookings'});
-    await history.focus();
+    if(scenario.background){await expect(history).not.toBeFocused();await history.focus();}
+    else await expect(history).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/#my-bookings$/);
+    await expect(page.getByRole('heading',{name:'My bookings',exact:true})).toBeFocused();
     await expect(page.locator('#my-bookings').getByText('WF-0031')).toBeVisible();
     expect(writes).toHaveLength(2);
     expect(writes[0].key).toMatch(/^[a-f0-9-]{36}$/);
     expect(writes[1]).toEqual(writes[0]);
-    if(scenario.width===390)await cue.screenshot({path:info.outputPath('verified-booking-confirmation.png'),animations:'disabled'});
+    if(scenario.width===390&&!scenario.background)await cue.screenshot({path:info.outputPath('verified-booking-confirmation.png'),animations:'disabled'});
   });
 }

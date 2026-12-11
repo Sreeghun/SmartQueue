@@ -10,6 +10,7 @@ from app import schedule_api
 
 from test_schedule_api import login, setup
 from test_schedule_api import schedule_client as booking_fixture
+from test_service_modes import _member
 
 schedule_client = booking_fixture
 
@@ -315,3 +316,78 @@ def test_late_counter_start_respects_buffer_for_unbooked_published_appointment(
         assert datetime.fromisoformat(active["expected_end"]) == protected_at - timedelta(minutes=5)
     assert c.get(booking_path, headers=future_customer).json() == [future_receipt]
     assert create(booking_path, {"slot_id": unbooked["id"]}, customer)["status"] == "confirmed"
+
+
+def test_paused_service_retains_existing_call_and_does_not_stop_adjacent_staff_counter(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    zone = "UTC" if now.hour < 20 else "Pacific/Honolulu"
+    owner, ids = setup(c, timezone=zone)
+    operator = _member(c, owner, "counter_staff")
+    queue = "/api/v1/queue"
+
+    def create(path: str, payload: dict) -> dict:
+        response = c.post(path, headers=owner | {"Idempotency-Key": uuid4().hex}, json=payload)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    west_service = create("/api/v1/services", {"name": "West service", "duration_min": 30, "capacity": 1})
+    west_provider = create("/api/v1/schedule/professionals", {"name": "West provider", "specialty": "Synthetic"})
+    west = {"service_id": west_service["id"], "professional_id": west_provider["id"]}
+    operator_id = next(row["user_id"] for row in c.get(queue + "/counter-staff", headers=owner).json()
+                       if row["role"] == "counter_staff")
+    lanes, counters = [], []
+    for name, fields in (("East", ids), ("West", west)):
+        counter = create(queue + "/counters", {"name": name, "service_id": fields["service_id"]})
+        assert c.put(f"{queue}/counters/{counter['id']}/assignments/{operator_id}", headers=owner,
+                     json={"assigned": True}).status_code == 200
+        counters.append(counter["id"])
+        session = create(queue + "/sessions", {"service_id": fields["service_id"]})
+        lanes.append(f"{queue}/sessions/{session['id']}")
+
+    def reserve(fields: dict, offset: int) -> str:
+        reply = create("/api/v1/schedule/slots", fields | {
+            "allocation": "walk_in", "published": False, "buffer_min": 0,
+            "starts_at": (now + timedelta(minutes=offset)).isoformat(),
+        })
+        return reply["id"]
+
+    east_reserves = [reserve(ids, offset) for offset in (20, 60)]
+    west_reserve = reserve(west, 20)
+    east_tokens = [create(lanes[0] + "/tokens", {}) for _ in range(2)]
+    west_token = create(lanes[1] + "/tokens", {})
+
+    def command(lane: int, token: dict, slot: str, key: str):
+        return c.post(lanes[lane] + "/call-next", headers=operator | {"Idempotency-Key": key},
+                      json={"counter_id": counters[lane], "slot_id": slot,
+                            "expected_token_id": token["id"], "expected_version": token["version"]})
+
+    east_key, next_key, west_key = (uuid4().hex for _ in range(3))
+    original = command(0, east_tokens[0], east_reserves[0], east_key)
+    assert original.status_code == 201, original.text
+    paused = c.patch(lanes[0], headers=owner, json={"action": "pause", "expected_version": 1})
+    assert paused.status_code == 200, paused.text
+    east_options = c.get(lanes[0] + "/dispatch-options", headers=operator)
+    assert east_options.status_code == 200
+    assert east_options.json()["counters"] == east_options.json()["slots"] == []
+    replay = command(0, east_tokens[0], east_reserves[0], east_key)
+    assert replay.status_code == 201 and replay.json() == original.json()
+    rejected = command(0, east_tokens[1], east_reserves[1], next_key)
+    assert (rejected.status_code, rejected.json()["code"]) == (409, "QUEUE_NOT_DISPATCHABLE")
+    western = command(1, west_token, west_reserve, west_key)
+    assert western.status_code == 201, western.text
+    assert western.json()["token_number"] == west_token["token_number"]
+    assert c.get(lanes[0] + "/tokens", headers=owner).json() == [east_tokens[1]]
+
+    end = c.patch(f"/api/v1/schedule/reception-bookings/{original.json()['id']}", headers=operator,
+                  json={"action": "cancel", "expected_version": original.json()["version"]})
+    assert end.status_code == 200 and end.json()["status"] == "cancelled"
+    still_paused = command(0, east_tokens[1], east_reserves[1], next_key)
+    assert (still_paused.status_code, still_paused.json()["code"]) == (409, "QUEUE_NOT_DISPATCHABLE")
+    resumed = c.patch(lanes[0], headers=owner, json={"action": "resume", "expected_version": paused.json()["version"]})
+    assert resumed.status_code == 200, resumed.text
+    next_call = command(0, east_tokens[1], east_reserves[1], next_key)
+    assert next_call.status_code == 201 and next_call.json()["token_number"] == east_tokens[1]["token_number"]
+    assert command(1, west_token, west_reserve, west_key).json() == western.json()

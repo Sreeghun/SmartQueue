@@ -1078,3 +1078,17 @@ that could not verify it. Manual refresh is read-only and stale controls
 stay hidden. The test-only admin subscription panel clears its last
 snapshot on browser restoration; an explicit read establishes current
 values. Browser lifecycle events were simulated.
+
+### Booking time, staff waitlist and Explore accessibility
+- Booking keyboard recovery: when the selected-date availability poll removes
+  the focused time, focus reaches the time heading; focus already moved by the
+  user is not stolen. No slot is auto-selected and no write occurs. Chromium
+  fixture coverage at 320/390/1280 px with enlarged text and reduced motion.
+- Staff waitlist: a stalled count ends after 10 seconds and a manual retry
+  retains service, day, and the focused View waitlist control. A delayed empty
+  response cannot replace the recovered result. Chromium fixtures at 320/390
+  px with 150% text and reduced motion.
+- Mobile Explore: radio choices use a single tab stop, arrow/navigation keys,
+  and at least 44 px touch targets. Expo web Chromium at 320/390 px with 125%
+  zoom and reduced motion checks keyboard and touch interaction and no
+  overflow or writes. Native and physical-device behavior remain unverified.

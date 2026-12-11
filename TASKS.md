@@ -1149,3 +1149,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Clear the test subscription snapshot after a browser page restoration.
 - [x] Verify a replayed cancellation cannot free another customer's replacement booking.
 - [x] Verify one synthetic tenant database can go offline and reconnect without interrupting the other tenant or restarting either HTTP process.
+
+## Phase 1: Booking, waitlist and accessible discovery recovery
+- [x] Recover keyboard focus when live booking availability removes the focused time, without selecting one automatically.
+- [x] End a stalled staff waitlist count read and preserve filters and keyboard context for explicit retry.
+- [x] Make the mobile Explore rating filter keyboard-operable in Expo web with accessible touch targets.
+- [x] Verify that disabling queue rejoin and returning a missed ticket cannot produce a conflicting outcome.
+- [x] Verify the exact expiry boundary and fresh proof requirement for local privileged grants.

@@ -1228,3 +1228,17 @@ Counter roster recovery and browser-restored test subscription figures
 require a fresh read rather than displaying stale information. Disposable
 PostgreSQL confirms repeating an already completed cancellation cannot
 affect a replacement booking or adjacent visit.
+
+### Booking focus, staff waitlist timeout and queue/MFA verification
+Live booking availability sends keyboard focus back to the time heading only
+when refresh removes the focused time. No replacement is selected. The staff
+waitlist count recovers from a stalled read with an explicit retry, retaining
+service, date and focus; delayed responses cannot overwrite the fresh count.
+Mobile Explore has keyboard-operable minimum rating choices with 44 px touch
+targets; the existing rating filter endpoint remains read-only.
+
+Disposable PostgreSQL verifies a queue policy change and a simultaneous missed
+ticket rejoin are serialized, retaining the ticket number and FIFO tail when
+rejoin succeeds. A privileged test grant works immediately before expiry, has
+no effect at or after expiry, and requires fresh proof for a new one-use grant.
+These checks enable no production MFA, payment, database or provider behavior.

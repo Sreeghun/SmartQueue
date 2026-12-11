@@ -277,3 +277,54 @@ def test_weekend_midnight_group_move_revalidates_only_travelling_attendee(
     assert updated["items"][2]["dependent"]["id"] == family["id"]
     assert c.post(path + "/reschedule", headers=attempt_key, json=payload).json() == updated
     assert counts(c, owner) == (6, 1, 6)
+
+
+def test_two_attendees_crossing_branches_need_both_routes_and_keep_confirmed_receipt(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    customer = login(c)
+    guest = dependent(c, customer)
+    separate_provider = ids | professional(c, owner, "Parallel family provider")
+    east, west = [_branch(c, owner, name)["id"] for name in ("East", "West")]
+    start = datetime.now(UTC) + timedelta(days=3)
+    later = start + timedelta(hours=1)
+    first_east = str(_slot(c, owner, ids | {"branch_id": east}, start, buffer=10))
+    first_west = str(_slot(c, owner, separate_provider | {"branch_id": west}, start, buffer=10))
+    second_west = slot(c, owner, ids | {"branch_id": west}, later)
+    second_east = slot(c, owner, separate_provider | {"branch_id": east}, later)
+    payload = {"items": [
+        {"slot_id": first_east},
+        {"slot_id": first_west, "dependent_id": guest["id"]},
+        {"slot_id": second_west},
+        {"slot_id": second_east, "dependent_id": guest["id"]},
+    ]}
+    outward, returning = (f"{TRAVEL}/{east}/{west}", f"{TRAVEL}/{west}/{east}")
+    assert c.put(outward, headers=owner, json=settings(minutes=20)).status_code == 200
+    assert c.put(returning, headers=owner, json=settings(minutes=21)).status_code == 200
+
+    preview = c.post(GROUPS + "/preview", headers=customer, json=payload)
+    assert (preview.status_code, preview.json()["code"]) == (409, "GROUP_TRAVEL_TIME_CONFLICT"), preview.text
+    receipt_key = key(customer)
+    refused = c.post(GROUPS, headers=receipt_key, json=payload)
+    assert (refused.status_code, refused.json()["code"]) == (409, "GROUP_TRAVEL_TIME_CONFLICT"), refused.text
+    assert counts(c, owner) == (0, 0, 0)
+
+    assert c.put(returning, headers=owner, json=settings(version=1, minutes=20)).status_code == 200
+    assert c.post(GROUPS + "/preview", headers=customer, json=payload).status_code == 200
+    assert counts(c, owner) == (0, 0, 0)
+    confirmation = c.post(GROUPS, headers=receipt_key, json=payload)
+    assert confirmation.status_code == 201, confirmation.text
+    receipt = confirmation.json()
+    assert {(row["slot"]["id"], (row.get("dependent") or {}).get("id")) for row in receipt["items"]} == {
+        (first_east, None), (second_west, None), (first_west, guest["id"]), (second_east, guest["id"]),
+    }
+    assert {row["status"] for row in receipt["items"]} == {"confirmed"}
+    assert counts(c, owner) == (4, 1, 4)
+
+    assert c.put(returning, headers=owner, json=settings(version=2, minutes=20, enabled=False)).status_code == 200
+    assert c.get(f"{GROUPS}/{receipt['id']}", headers=customer).json() == receipt
+    retry = c.post(GROUPS, headers=receipt_key, json=payload)
+    assert retry.status_code == 201 and retry.json() == receipt, retry.text
+    assert counts(c, owner) == (4, 1, 4)

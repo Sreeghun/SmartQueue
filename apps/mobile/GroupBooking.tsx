@@ -8,6 +8,7 @@ import { canAddGroupAppointment, groupBookingInput, maxGroupAppointments } from 
 import type { GroupDraftItem } from "./lib/group-booking";
 
 import { GroupCancellation } from "./GroupCancellation";
+import type {GroupCancellationPhase,GroupCancellationLocks} from "./lib/group-cancellation-lock";
 import { GroupReschedule } from "./GroupReschedule";
 import {latestDeadlineAnchor,localDeadline} from "./lib/local-deadline";
 import { groupCanMove } from "./lib/group-reschedule";
@@ -260,13 +261,16 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
   </View>;
 }
 
-export function GroupReceipts({ base, token, focused, revision, onExpired, onChanged }: {
+export function GroupReceipts({ base, token, focused, revision, onExpired, onChanged, cancelLocks, onCancelPhase, onReceipts }: {
   base: string;
   token: string;
   focused: boolean;
   revision: unknown;
   onExpired: () => void;
   onChanged: () => void;
+  cancelLocks: GroupCancellationLocks;
+  onCancelPhase:(receipt:GroupBookingReceipt,phase:GroupCancellationPhase|undefined)=>void;
+  onReceipts:(receipts:GroupBookingReceipt[])=>void;
 }) {
   const { colors } = useTheme();
   const [groups, setGroups] = useState<GroupBookingReceipt[] | null>(null);
@@ -282,7 +286,7 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
       .then(rows => {
         if (controller.signal.aborted) return;
         if(!isGroupReceiptList(rows))throw new Error("Invalid group receipt response.");
-        setGroups(rows);
+        setGroups(rows);onReceipts(rows);
         setError("");
       })
       .catch(cause => {
@@ -294,7 +298,7 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
         else setError("Could not refresh private group receipts.");
       });
     return () => controller.abort();
-  }, [base, focused, onExpired, reload, revision, token]);
+  }, [base, focused, onExpired, onReceipts, reload, revision, token]);
 
   if (groups?.length === 0 && !error) return null;
   const text = { color: colors.text };
@@ -308,19 +312,23 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
     {groups?.map(receipt => {
       const first = receipt.items[0];
       const expanded = open === receipt.id;
+      const cancelPhase=cancelLocks[receipt.id]?.phase;
       const versions=receipt.items.map(item=>item.id+":"+item.version).join("|");
       const summary = first ? first.slot.business + " · " + tokenLabel(first.token_number) : "Group booking";
       return <View key={receipt.id} style={[styles.item, { borderColor: colors.border }]}>
         <GroupButton label={`${expanded ? "Hide" : "View"} receipt for ${summary}`} selected={expanded}
           onPress={() => setOpen(expanded ? null : receipt.id)}/>
+        {expanded&&<GroupReceiptDetails receipt={receipt}/>}
+        <GroupCancellation key={versions} group={receipt} base={base} token={token} onExpired={onExpired}
+          visible={expanded} phase={cancelPhase} onPhase={phase=>onCancelPhase(receipt,phase)}
+          onCancelled={()=>{setReload(n=>n+1);onChanged();}}/>
         {expanded&&<>
-          <GroupReceiptDetails receipt={receipt}/>
-          <GroupCancellation key={versions} group={receipt} base={base} token={token} onExpired={onExpired}
-            onCancelled={()=>{setReload(n=>n+1);onChanged();}}/>
-          {groupCanMove(receipt)&&<GroupButton label="Reschedule entire group" onPress={()=>{
+          {cancelPhase&&<Text accessibilityLiveRegion="polite" style={text}>Booking changes are paused for this group while the cancellation is being verified.</Text>}
+          {cancelPhase==="uncertain"&&<GroupButton label="Check group receipt" onPress={()=>{setReload(n=>n+1);onChanged();}}/>}
+          {!cancelPhase&&groupCanMove(receipt)&&<GroupButton label="Reschedule entire group" onPress={()=>{
             setNotice("");setMove({id:receipt.id,versions});
           }}/>}
-          {focused&&move?.id===receipt.id&&move.versions===versions&&<GroupReschedule key={versions}
+          {!cancelPhase&&focused&&move?.id===receipt.id&&move.versions===versions&&<GroupReschedule key={versions}
             group={receipt} base={base} token={token} onExpired={onExpired}
             onClose={()=>{setMove(null);setReload(value=>value+1);}}
             onChanged={updated=>{

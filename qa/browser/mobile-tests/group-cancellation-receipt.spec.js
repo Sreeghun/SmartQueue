@@ -11,6 +11,7 @@ const members=[0,1].map(index=>({
     service:"Synthetic visit",business:"Synthetic Family Clinic",professional:"Sample practitioner",timezone:"Asia/Kolkata",
   },
 }));
+const other={...members[0],id:"other-visit",token_number:85,slot:{...members[0].slot,id:"other-slot",service:"Independent visit"}};
 const confirmed={id:groupId,items:members,estimated_finish:members[1].slot.estimated_finish,
   upper_finish:members[1].slot.upper_finish,deadline:null,risk:"none"};
 const receipt={id:groupId,items:members.map(member=>({id:member.id,version:4,status:"cancelled"}))};
@@ -37,7 +38,7 @@ for(const width of [320,390]){
         if(writes.length===2)await refresh;
         return route.fulfill({json:[writes.length===2?{...confirmed,items:members.map(x=>({...x,version:4,status:"cancelled"}))}:confirmed]});
       }
-      if(path.endsWith("/schedule/bookings"))return route.fulfill({json:members});
+      if(path.endsWith("/schedule/bookings"))return route.fulfill({json:[...members,other]});
       if(path.startsWith("/api/v1/appointment-waitlist"))return route.fulfill({json:{items:[]}});
       return route.fulfill({json:[]});
     });
@@ -53,10 +54,21 @@ for(const width of [320,390]){
     await page.addStyleTag({content:"html{zoom:1.25}"});
     await page.getByRole("button",{name:"Cancel entire group",exact:true}).click();
     expect(writes).toEqual([]);
+    const reschedule=page.getByRole("button",{name:"Reschedule entire group",exact:true});
+    const individualChanges=page.getByRole("button",{name:"Change appointment time",exact:true});
+    await expect(reschedule).toBeVisible();
+    await expect(individualChanges).toHaveCount(3);
     await page.getByRole("button",{name:"Confirm group cancellation",exact:true}).click();
     const failure=page.getByText(/We couldn’t verify that every appointment was cancelled/);
     const success=page.getByText("All appointments in this group were cancelled.",{exact:true});
     await expect(failure).toBeVisible();
+    await expect(reschedule).toHaveCount(0);
+    await expect(individualChanges).toHaveCount(1);
+    await expect(page.getByRole("button",{name:"Cancel booking",exact:true})).toHaveCount(1);
+    await expect(page.getByText("Changes paused until the group cancellation is verified.",{exact:true})).toHaveCount(2);
+    await page.getByRole("button",{name:"Check group receipt",exact:true}).click();
+    await expect(reschedule).toHaveCount(0);
+    await expect(individualChanges).toHaveCount(1);
     await expect(success).toHaveCount(0);
     await expect(page.getByRole("button",{name:"Keep appointments",exact:true})).toHaveCount(0);
     await expect(page.getByRole("button",{name:"Close cancellation review",exact:true})).toBeVisible();
@@ -65,8 +77,12 @@ for(const width of [320,390]){
     await retry.evaluate(node=>node.scrollIntoView({block:"center"}));
     expect((await retry.boundingBox()).height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
-    if(width===390)await page.screenshot({path:info.outputPath("winterfell-mobile-group-cancel-unconfirmed.png"),animations:"disabled"});
+    if(width===390)await page.screenshot({path:info.outputPath("winterfell-mobile-group-changes-paused.png"),animations:"disabled"});
     await page.getByRole("button",{name:"Close cancellation review",exact:true}).click();
+    await page.getByRole("button",{name:/Hide receipt for Synthetic Family Clinic/}).click();
+    await expect(individualChanges).toHaveCount(1);
+    await page.getByRole("button",{name:/View receipt for Synthetic Family Clinic/}).click();
+    await expect(reschedule).toHaveCount(0);
     await expect(retry).toHaveCount(0);
     await page.getByRole("button",{name:"Review unconfirmed cancellation",exact:true}).click();
     await expect(failure).toBeVisible();

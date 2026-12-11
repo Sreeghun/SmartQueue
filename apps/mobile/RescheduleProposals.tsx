@@ -6,7 +6,7 @@ import type {Booking} from "../../packages/schedule-client/index";
 import {deadlineRisk,proposalDecision,proposalPath,proposalPending,proposalReviewKey,readCustomerProposals,sameProposalIdentity} from "./lib/reschedule-proposals";
 import type {Proposal,ProposalSlot} from "./lib/reschedule-proposals";
 
-type Props={base:string;token:string;bookings:Booking[];onExpired:()=>void;onChanged:(id:string,booking:Booking)=>void};
+type Props={base:string;token:string;bookings:Booking[];blockedBookings:ReadonlySet<string>;onExpired:()=>void;onChanged:(id:string,booking:Booking)=>void};
 type Attempt={proposal:Proposal;key:string;risk:boolean};
 const labels={pending:"Awaiting your decision",accepted:"Accepted",declined:"Declined",expired:"Expired",superseded:"Booking changed"};
 const slotTime=(slot:ProposalSlot)=>formatTime(slot.starts_at,slot.timezone)+" · "+slot.professional+(slot.branch_name?" · "+slot.branch_name:"");
@@ -27,7 +27,7 @@ function Action({label,onPress,disabled,primary=false,checked,buttonRef}:{label:
   </Pressable>;
 }
 
-export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Props){
+export function RescheduleProposals({base,token,bookings,blockedBookings,onExpired,onChanged}:Props){
   const {colors}=useTheme();
   const focused=useIsFocused();
   const [items,setItems]=useState<Proposal[]>([]);
@@ -116,7 +116,7 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
   }
 
   async function decide(proposal:Proposal,action:"accept"|"decline",replay?:Attempt){
-    if(active.current)return;
+    if(active.current||(action==="accept"&&blockedBookings.has(proposal.booking_id)))return;
     const requireRisk=riskRequired===proposal.id||deadlineRisk(proposal,bookings);
     if(!replay&&(checking||loadError||uncertain||uncertainDecline||!proposalPending(proposal,Date.now())||(action==="accept"&&(review!==proposalReviewKey(proposal)||(requireRisk&&!risk)))))return;
     if(replay&&replay.proposal.id!==proposal.id)return;
@@ -171,10 +171,11 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
     {error!==""&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
     {notice!==""&&<Text accessibilityLiveRegion="polite" style={text}>{notice}</Text>}
     {uncertainDecline&&<Action label="Check proposal status" disabled={busy} onPress={()=>void checkDecline()}/>}
-    {uncertain&&<Action label="Check acceptance" disabled={busy} onPress={()=>void decide(uncertain.proposal,"accept",uncertain)}/>}
+    {uncertain&&<Action label="Check acceptance" disabled={busy||blockedBookings.has(uncertain.proposal.booking_id)} onPress={()=>void decide(uncertain.proposal,"accept",uncertain)}/>}
     {items.map(proposal=>{
       const pending=proposalPending(proposal,now);
       const status=proposal.status==="pending"&&!pending?"expired":proposal.status;
+      const acceptanceBlocked=decisionsBlocked||blockedBookings.has(proposal.booking_id);
       const requireRisk=riskRequired===proposal.id||deadlineRisk(proposal,bookings);
       const declineUnconfirmed=uncertainDecline?.id===proposal.id;
       return <View key={proposal.id} style={[styles.card,{backgroundColor:colors.card,borderColor:colors.border}]}>
@@ -187,9 +188,9 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
           {review===proposalReviewKey(proposal)?<>
             <Text style={text}>Accepting replaces your current time only if the new appointment can be confirmed.</Text>
             <Action label="Back without changing appointment" disabled={busy} onPress={()=>moveReview(proposal,false)} buttonRef={node=>focusReview(proposal.id,"back",node)}/>
-            {requireRisk&&<Action label="I accept that this appointment may finish after my deadline" checked={risk} disabled={decisionsBlocked} onPress={()=>setRisk(!risk)}/>}
-            <Action label="Accept new time" primary disabled={decisionsBlocked||(requireRisk&&!risk)} onPress={()=>void decide(proposal,"accept")}/>
-          </>:<Action label="Review proposed time" disabled={decisionsBlocked} onPress={()=>moveReview(proposal,true)} buttonRef={node=>focusReview(proposal.id,"review",node)}/>}
+            {requireRisk&&<Action label="I accept that this appointment may finish after my deadline" checked={risk} disabled={acceptanceBlocked} onPress={()=>setRisk(!risk)}/>}
+            <Action label="Accept new time" primary disabled={acceptanceBlocked||(requireRisk&&!risk)} onPress={()=>void decide(proposal,"accept")}/>
+          </>:<Action label="Review proposed time" disabled={acceptanceBlocked} onPress={()=>moveReview(proposal,true)} buttonRef={node=>focusReview(proposal.id,"review",node)}/>}
           <Action label="Decline and keep current appointment" disabled={decisionsBlocked} onPress={()=>void decide(proposal,"decline")}/>
         </>}
       </View>;

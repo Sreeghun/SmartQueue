@@ -33,6 +33,9 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
   const retry=useRef<HTMLButtonElement>(null);
   const summary=useRef<HTMLElement>(null);
   const keep=useRef<HTMLButtonElement>(null);
+  const confirm=useRef<HTMLButtonElement>(null);
+  const status=useRef<HTMLParagraphElement>(null);
+  const focusStatus=useRef(false);
   const archiveButtons=useRef(new Map<string,HTMLButtonElement>());
   const reviewFocus=useRef<{id:string;next:"keep"|"archive"}|null>(null);
   const operation=useRef<AbortController|null>(null);
@@ -45,6 +48,12 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
     if(move.next==="keep"&&review===move.id)keep.current?.focus();
     if(move.next==="archive"&&review===null)archiveButtons.current.get(move.id)?.focus();
   },[review]);
+
+  useLayoutEffect(()=>{
+    if(!focusStatus.current)return;
+    focusStatus.current=false;
+    if(document.activeElement===document.body)status.current?.focus();
+  },[notice]);
 
   useLayoutEffect(()=>{
     if(retryVisible&&moveToRetry.current){
@@ -143,6 +152,7 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
       }));
       if(receipt!==undefined)throw new Error(writeUncertain);
       if(signal.aborted)return;
+      focusStatus.current=confirm.current!==null&&document.activeElement===confirm.current;
       setProfiles(old=>old?.filter(item=>item.id!==profile.id)??null);
       setReview(null);setNotice("Profile archived. Existing appointments were not changed.");
     },true);
@@ -155,6 +165,7 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
       operation.current?.abort();
       operation.current=null;
       reviewFocus.current=null;
+      focusStatus.current=false;
       reviewList.current=false;
       moveToRetry.current=false;
       setProfiles(null);setName("");setAuthority(false);setReview(null);
@@ -165,7 +176,7 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
     <p>Add someone you are authorized to book for. Profiles are private to your account.</p>
     <p>Use a name only. Do not enter contact details, dates of birth or medical information.</p>
     {error&&<p role="alert" className="sq-error">{error}</p>}
-    {notice&&<p role="status" className="sq-positive">{notice}</p>}
+    {notice&&<p ref={status} tabIndex={-1} role="status" className="sq-positive">{notice}</p>}
     {profiles===null?<>
       {busy&&<p role="status">Loading dependent profiles.</p>}
       {retryVisible&&<button ref={retry} type="button" className="sq-outline" aria-disabled={busy}
@@ -179,7 +190,7 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
             if(document.activeElement===event.currentTarget)reviewFocus.current={id:profile.id,next:"archive"};
             setReview(null);
           }}>Keep profile</button>
-          <button type="button" className="sq-primary" disabled={busy} onClick={()=>archive(profile)}>Confirm archive</button>
+          <button ref={confirm} type="button" className="sq-primary" aria-disabled={busy} onClick={()=>archive(profile)}>Confirm archive</button>
         </>:<button type="button" className="sq-outline" disabled={busy} aria-label={"Archive "+profile.name}
           ref={node=>{if(node)archiveButtons.current.set(profile.id,node);else archiveButtons.current.delete(profile.id);}}
           onClick={event=>{

@@ -141,6 +141,46 @@ A separate local PostgreSQL database can resume a preparation checklist
 for one pre-bound account and application. It stores only the completion
 flags for business basics, hours, services, and staff setup plus a
 revision. Simultaneous saves from the same revision cannot overwrite each
-other. Revoking the binding blocks further reads and writes. This is
-not yet connected to the Account UI or production, stores no business
-details or payment information, and cannot submit or approve an application.
+other. Revoking the binding blocks further reads and writes. In an explicitly
+opted-in test build, Account can view and save an existing draft. It
+does not expose a production checklist, collect business or payment
+details, or submit or approve an application.
+
+
+### Expiry and existing appointments: release gate
+
+The ₹999 subscription is for the business workspace, not the customer's
+appointment or payment to that business. The proposed launch policy below
+is not enabled. Leave enforcement off until the full boundary scenario
+and the customer/staff experience have been reviewed.
+
+- Before the exact UTC grace cutoff, an otherwise authorized staff session
+  retains its normal scope. At the cutoff, fail closed on full workspace
+  operations; distinguish billing lock, platform suspension and billing
+  data unavailability. Do not cancel, reassign, or delete bookings to
+  implement a lock. Verification alone is not proof of payment.
+- Recommendation for review: stop taking new bookings for a locked
+  business and show a clear unavailable state rather than offering slots
+  that cannot be served. Keep existing customer receipts, changes the
+  customer is already allowed to make (for example, cancellation), and a
+  fallback contact path available. Define what happens to incoming
+  requests racing the cutoff before enabling new-booking enforcement.
+- Evaluate narrowly scoped reception continuity or a staffed support
+  handoff for already confirmed appointments. Only permit explicitly
+  eligible actions against a confirmed booking created before the
+  cutoff, read from that same business's database. Never use an
+  unrestricted reservation list, broad staff entitlement, or a public
+  QR as proof of staff authorization. Keep normal identity, permissions,
+  tenant binding, duplicate/replay protections and per-action audit.
+  A platform suspension does not activate this exception. Customer
+  lookup and limited actions must not expose unrelated customer details.
+- Renewal may restore full workspace only after the same business,
+  amount, currency, order and verified settled term reconcile under
+  the existing idempotency rules. Never create a replacement business,
+  reset reservations, or treat customer receipts as subscription payments.
+- Release evidence must include an already-confirmed A appointment across
+  the boundary; independent B continuity; unchanged receipt and history;
+  verified renewal and same-event retry; permission failures for unrelated
+  businesses and staff; and an end-to-end test of the chosen continuity
+  path. A policy or ledger test by itself does not prove reception can
+  operate during a lock.

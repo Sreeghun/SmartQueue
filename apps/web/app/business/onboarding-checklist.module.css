@@ -83,3 +83,29 @@
   .layout { grid-template-columns: minmax(11.5rem,.8fr) minmax(0,1.8fr); }
   .steps { grid-template-columns: minmax(0,1fr); }
 }
+
+.prepare {
+  min-inline-size: 0;
+  border-block: 1px solid var(--check-line);
+  padding-block: .25rem;
+}
+.prepare summary {
+  display: list-item;
+  min-block-size: 44px;
+  padding: .55rem min(.45rem,2vw);
+  font-weight: 680;
+  cursor: pointer;
+}
+.prepare > p { padding: .4rem min(.45rem,2vw) .55rem; }
+.prepare summary:focus-visible,.prepare a:focus-visible {
+  outline: 2px solid var(--check-accent);
+  outline-offset: 3px;
+}
+.prepare .account {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  margin-inline: min(.45rem,2vw);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {useEffect,useId,useRef,useState} from "react";
 import styles from "./onboarding-checklist.module.css";
 
@@ -8,33 +9,39 @@ const steps=[
     title:"Business details",
     summary:"Decide how customers should identify and contact your business.",
     items:["Business display name","Business category","Customer-facing contact channel"],
+    prepare:"For the business application, prepare a display name, a short business identifier, your business category and the business timezone. Decide separately which contact details you eventually want customers to see.",
   },
   {
     title:"Branch and hours",
     summary:"Plan the first location and its regular opening hours in the branch’s local time.",
     items:["Branch name and customer-facing location","Local timezone and opening hours","Breaks, closed days and holiday exceptions"],
+    prepare:"Start with one location. Plan the timezone, a normal week of hours, and any dates when you cannot accept appointments. Opening hours describe the branch; bookable times are set separately.",
   },
   {
     title:"Services and prices",
     summary:"Decide what customers can book and how much time to reserve for each service.",
     items:["Service names and descriptions","Price or availability on request","Duration and any cleanup or setup time"],
+    prepare:"Pick a service customers can recognise. Plan a normal visit length plus any setup or cleanup buffer, and whether to show a price. A listed price is not a customer payment or receipt.",
   },
   {
     title:"Staff and capacity",
     summary:"Plan who can deliver each service and how many visits the business can handle.",
     items:["Professionals and services they offer","Staff schedules and usable resources","Appointment and walk-in capacity"],
+    prepare:"List which professionals can offer each service and what rooms or equipment they need. Decide which staff need reception or counter access, and which capacity to reserve for walk-ins.",
   },
   {
     title:"Payment setup",
     summary:"Plan how to receive customer payments. This is separate from paying for the ₹999 WINTERFELL subscription.",
     items:["Your business’s payment QR or UPI ID","Bank details for receiving payments, private by default","A verified payment record before marking a booking paid"],
     note:"Showing a QR or UPI ID does not verify a payment or mark a booking paid. Do not enter financial details here.",
+    prepare:"Keep the ₹999 monthly WINTERFELL platform subscription separate from any customer payment you may accept later. This preview does not connect a payment provider, collect bank details, or confirm either kind of payment.",
   },
   {
     title:"Review and publish",
     summary:"Check what customers could see and what needs verification before deciding to publish.",
     items:["Review public business, branch and service details","Review verification requirements","Publish only after an explicit review and confirmation"],
     note:"This is the last step of the preview. The business is not verified or published.",
+    prepare:"When you’re ready to apply, sign in and open the business application in Account. Submitting the application does not grant workspace access, verify the business or publish a listing.",
   },
 ] as const;
 
@@ -75,13 +82,18 @@ export function BusinessOnboardingChecklist(){
         </ol>
       </nav>
       <div id={id+"-preview"} className={styles.preview}>
-        <p className={styles.eyebrow}>Step {active+1} of {steps.length}</p>
-        <h3 tabIndex={-1} ref={heading}>{step.title}</h3>
+        <p className={styles.eyebrow} id={id+"-position"}>Step {active+1} of {steps.length} · Preview only</p>
+        <h3 tabIndex={-1} aria-describedby={id+"-position"} ref={heading}>{step.title}</h3>
         <p>{step.summary}</p>
         <ul className={styles.details}>
           {step.items.map(item=><li key={item}>{item}</li>)}
         </ul>
         {"note" in step&&<p className={styles.note}>{step.note}</p>}
+        <details key={step.title} className={styles.prepare}>
+          <summary>What to prepare</summary>
+          <p>{step.prepare}</p>
+          {active===steps.length-1&&<Link className={styles.account} href="/account">Open account to apply</Link>}
+        </details>
         <div className={styles.actions}>
           {active>0&&<button type="button" onClick={()=>select(active-1)}>Previous step</button>}
           <button type="button" className={styles.next} onClick={()=>select(active===steps.length-1?0:active+1)}>

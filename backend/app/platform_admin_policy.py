@@ -17,6 +17,7 @@ class PlatformAction(StrEnum):
     READ_ONBOARDING = "read_onboarding"
     DECIDE_VERIFICATION = "decide_verification"
     MANAGE_BUSINESS_ACCESS = "manage_business_access"
+    READ_SUBSCRIPTION_STATUS = "read_subscription_status"
     READ_PLATFORM_AUDIT = "read_platform_audit"
 
 

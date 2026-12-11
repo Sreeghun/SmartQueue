@@ -65,6 +65,7 @@ def test_verification_and_business_access_require_separate_authority():
 
 @pytest.mark.parametrize("read", [
     PlatformAction.COUNT_REGISTERED_BUSINESSES, PlatformAction.READ_ONBOARDING, PlatformAction.READ_PLATFORM_AUDIT,
+    PlatformAction.READ_SUBSCRIPTION_STATUS,
 ])
 def test_read_grants_are_independent_and_cannot_authorize_mutation(read):
     minimal = replace(GRANT, actions=frozenset({read}))

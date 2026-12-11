@@ -94,6 +94,10 @@ test('local Platform Admin filters and pages actual registrations only for confi
     expect(Date.parse(workload.asOf)-Date.parse(workload.periodStart)).toBe(90 * 86_400_000);
     await expect(successful.page.getByRole('heading', {name:'Business insights'})).toBeVisible();
     await expect(successful.page.getByText('Subscription status unavailable.')).toBeVisible();
+    const trendPanel = successful.page.getByRole('region', {name:'Registration trend'});
+    await expect(trendPanel.getByText('2 registrations across 90 reported days.')).toBeVisible();
+    await trendPanel.getByRole('button', {name:'Last 7 days',exact:true}).click();
+    await expect(trendPanel.getByText('2 registrations across 7 reported days.')).toBeVisible();
     const workloadPanel = successful.page.getByRole('region', {name:'Verification workload'});
     await expect(workloadPanel.getByText('No completed reviews')).toBeVisible();
     await expect(workloadPanel.locator('dl div').filter({hasText:'Pending at period end'}).locator('dd')).toHaveText('1');

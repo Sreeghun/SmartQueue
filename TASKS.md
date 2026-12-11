@@ -598,3 +598,18 @@ Customer proposed-time review supports keyboard Back without accepting or declin
 Independent runs verified native-app proposal review on Expo web, narrow Counter Operator layout and ordinary booking at the unaffected demo during another API's outage. Still open: physical accessibility, production routing, and full backup recovery.
 
 Mobile Explore availability choices reflow without transferring old branch/service/time selections to a different date. Staff closure refresh is retryable by keyboard and does not permit writes from a stale list. PostgreSQL now tests the combined discovery filters and global cap in one journey.
+
+## Business onboarding and platform reporting
+
+Added preparation guidance and an explicit Account application handoff
+to all six Business preview steps. Added protected 7/30/90-day UTC
+registration chart filters. The separate opt-in PostgreSQL settlement
+ledger passed duplicate/concurrent capture and rollback checks. Live
+billing and entitlement enforcement are still open.
+
+Verification: 66 targeted PostgreSQL and subscription-policy tests,
+54 web and 96 mobile units, 21 web Chromium checks (including an actual
+loopback API/PostgreSQL relay), five Expo Chromium checks, and web/Expo
+build, lint and types passed. Mobile Explore empty/failed search recovery
+now retains search context. Production, provider and physical-device
+acceptance are unchanged.

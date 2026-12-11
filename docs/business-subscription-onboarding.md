@@ -42,3 +42,21 @@ ineligible, or the reminder was superseded. The reminder includes the exact
 72-hour grace cutoff. This is not yet a persistent outbox or provider delivery:
 database uniqueness and claiming, provider idempotency, opt-in routing and
 operational acceptance remain open. No messages were sent.
+
+### Guided preparation and separate settlement rehearsal
+
+The six public preview steps each explain what an owner should prepare.
+The final step links to the existing Account application, accurately
+distinguishing application submission from workspace access, verification
+and publication. No checkout or financial-data entry was enabled.
+
+The opt-in settlement repository rehearses one already verified capture
+per invoice on a separate loopback-only PostgreSQL test database. It holds
+invoice and entitlement locks, records a unique capture, applies only the
+invoice's expected and next paid-through terms, and saves the audit entry
+in the same transaction. Duplicate and concurrent deliveries cannot
+extend the term twice. When audit recording fails, capture and entitlement
+changes roll back. Tests use synthetic values and a separate test schema;
+the application does not initialize it. Provider authentication/checkout,
+invoice issuance and billing-calendar policy, refunds, production grants,
+revenue reporting and notification delivery remain unconnected.

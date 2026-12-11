@@ -567,3 +567,15 @@ median time-to-decision, pending volume and oldest pending age in disposable
 PostgreSQL. Renewal reminder deduplication and freshness rules are tested
 without a persistent worker or delivery. Mobile Account Security retires
 expired session lists and open reviews without a revocation or automatic read.
+
+Guided Business setup now explains preparation and provides an Account
+application handoff without granting access. The protected admin chart
+filters registration totals and daily counts by 7/30/90 UTC calendar
+days without changing verification totals. The separate subscription
+ledger was exercised with disposable PostgreSQL; duplicate captures,
+exact replay, stale terms, and atomic audit rollback passed. It is not
+connected to billing providers, entitlement enforcement, or revenue
+reporting.
+Mobile Explore retains search context during an empty or failed search
+recheck. Clearing only advanced filters preserves name search and sorting.
+Verified in Expo Chromium, not on a native device.

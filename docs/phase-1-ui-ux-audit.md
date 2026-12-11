@@ -138,3 +138,25 @@ manually recheck, and keyboard focus returns to the recheck only if a removed
 control held it. Nine focused Node checks, five Expo Chromium fixtures
 (including 320/390 px at enlarged text with expiry during review), Expo export,
 lint and types passed. Native and physical checks remain unverified.
+
+### Guided Business preparation and admin chart period controls
+
+Business preview: each step exposes a keyboard-accessible preparation
+disclosure. Payment preparation clearly separates the WINTERFELL monthly
+fee from payments customers make to the business. Final-step navigation
+opens Account without applying automatically. At 320/390 px with 150% text
+and at desktop width, controls stayed within the layout.
+
+Platform Admin: 7/30/90 UTC-day buttons filter only registration chart
+and daily counts without more reads; keyboard focus and selected state
+are visible, and no overflow was observed at 320/390 px with 150% text
+and 1280 px. The scoped disposable API/PostgreSQL journey passed. No
+production billing, account changes, or device checks were performed.
+
+Mobile Explore: a matched-but-empty result has a direct recheck and an
+advanced-filter reset. With focus on Retry, a pending repeat remains
+reachable but does not issue a second read; recovery retains search text
+and ordering. Clearing a filter returns focus to its field and clearing
+the date clears its dependent finish time. Expo web lint, types, export,
+96 mobile units and five Chromium cases passed; the new scenarios
+exercised 320/390 px with 26 px labels. No physical/native test ran.

@@ -122,3 +122,17 @@ production Chromium fixtures, and 5 integrated Chromium cases including the
 real isolated API/PG relay. The real test displays one pending request and
 no median because there are no completed reviews yet. The fixtures cover
 measured zero, the 320/390 enlarged layout and unavailable data.
+
+### Registration trend periods
+
+The protected registration chart offers 7, 30, and 90 UTC calendar days,
+ending on the latest reported date. Only the trend, its subtotal, and its
+daily table are filtered; verification and subscription summaries remain
+independent. Buttons make no additional API calls and retain the chosen
+period during an explicit overview refresh in the same session. The
+reported-day label does not imply a missing date had zero registrations.
+
+Verified with production Chromium fixtures at 320/390 px with 150% text
+and at 1280 px, including keyboard focus and narrow touch targets. The
+disposable PostgreSQL/browser relay also displayed the seven-day filter
+from an authorized database result and denied the tenant owner.

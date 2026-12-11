@@ -85,3 +85,52 @@
   .days button { min-block-size: max(44px, 3.5rem); padding: .25rem .15rem; }
   .days small { max-inline-size: 100%; }
 }
+
+.empty :is(p,button),
+.pager :is(small,button) {
+  min-inline-size:0;
+  max-inline-size:100%;
+  overflow-wrap:anywhere;
+}
+.empty button,.pager button {
+  min-block-size:44px;
+  white-space:normal;
+}
+.empty button {margin-block-start:.5rem}
+.pager button[aria-disabled="true"] {
+  opacity:.62;
+  cursor:not-allowed;
+}
+.pager button:focus-visible,.empty button:focus-visible {
+  outline:2px solid var(--sq-accent);
+  outline-offset:3px;
+}
+@media(max-width:520px) {
+  .pager {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+  }
+  .calendar:global(.sq-section) {padding-inline:clamp(10px,3vw,16px)}
+}
+
+.calendar {
+  grid-template-columns:minmax(0,1fr);
+  overflow-wrap:anywhere;
+}
+.header > *, .navigation > *, .filter select {
+  min-inline-size:0;
+  max-inline-size:100%;
+}
+.navigation button,.interval button,.loadState button {
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+@media(max-width:520px) {
+  .calendar .header h2 {
+    font-size:clamp(1.15rem,6vw,2rem);
+    line-height:1.2;
+  }
+  .days :is(span,small) {
+    font-size:min(.7rem,4.4vw);
+  }
+}

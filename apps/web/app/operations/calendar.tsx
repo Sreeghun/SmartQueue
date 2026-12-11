@@ -36,7 +36,14 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
   const [capacity, setCapacity] = useState("all");
   const [view,setView]=useState<"week"|"day">("week");
   const dates = Array.from({ length: 7 }, (_, index) => shiftCalendarDay(firstDate, index));
-  const daySlots = loaded?calendarIntervals(slots,selectedDate,timezone,capacity):[];
+  const loadedDaySlots = loaded?calendarIntervals(slots,selectedDate,timezone,"all"):[];
+  const daySlots = capacity==="all"?loadedDaySlots:loadedDaySlots.filter(slot=>slot.allocation===capacity);
+  const pageNumber=Math.floor(offset/100)+1;
+  const canPrevious=offset>0&&loadStatus!=="loading";
+  const canNext=loaded&&slots.length>=100&&offset<5000;
+  const emptyMessage=loadedDaySlots.length
+    ?"No matches for this capacity filter on this page."
+    :offset>0?"No intervals on this page. Check an earlier page.":"No loaded intervals for this date.";
   const [source,setSource]=useState<MoveSource|null>(null);
   const [proposal,setProposal]=useState<RecoveryProposalSelection|null>(null);
   const [notice,setNotice]=useState("");
@@ -113,7 +120,7 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
       >
         <span>{label(date, { weekday: "short" })}</span>
         <strong>{label(date, { day: "numeric" })}</strong>
-        <small>{date!==selectedDate?"Not loaded":loaded?`${daySlots.length} loaded`:loadStatus==="unavailable"?"Unavailable":"Loading"}</small>
+        <small>{date!==selectedDate?"Not loaded":loaded?`${loadedDaySlots.length} loaded`:loadStatus==="unavailable"?"Unavailable":"Loading"}</small>
       </button>)}
     </div>:<div className={styles.navigation} role="group" aria-label="Choose adjacent business date">
       <button type="button" className="sq-outline" onClick={()=>{const day=shiftCalendarDay(selectedDate,-1);setFirstDate(day);selectDay(day);}}>Previous day</button>
@@ -163,7 +170,13 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
           setRetrying(true);onRetry();
         }}>Retry selected date</button>}
     </div> : !daySlots.length
-      ? <p className={styles.empty} role="status">No loaded intervals for this date and capacity filter.</p>
+      ? <div className={styles.empty}>
+        <p role="status">{emptyMessage}</p>
+        {loadedDaySlots.length>0&&<button type="button" className="sq-outline" onClick={()=>{
+          setCapacity("all");
+          selectedContext.current?.focus({preventScroll:true});
+        }}>Show all intervals</button>}
+      </div>
       : <div className={styles.grid} role="list" aria-label="Loaded intervals">{daySlots.map(slot => {
         const hint=calendarMoveHint(source,scope,bookings,slot,selectedDate,asOf);
         return <article key={slot.id} role="listitem" className={styles.interval}
@@ -205,6 +218,14 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
         setProposal(null);setSource(null);setNotice("Proposal sent. The original booking stays confirmed until the customer accepts.");
         requestAnimationFrame(()=>result.current?.focus());
       }}/>}
-    <div className={styles.pager}><button className="sq-outline" type="button" disabled={!loaded||offset===0} onClick={()=>onPageChange(Math.max(0,offset-100))}>Previous intervals</button><small>Page {Math.floor(offset/100)+1} · capacity filter applies to this page</small><button className="sq-outline" type="button" disabled={!loaded||slots.length<100||offset>=5000} onClick={()=>onPageChange(offset+100)}>Next intervals</button></div>
+    <div className={styles.pager} role="group" aria-label="Interval pages">
+      <button className="sq-outline" type="button" aria-disabled={!canPrevious} onClick={()=>{
+        if(canPrevious){setRetrying(false);onPageChange(Math.max(0,offset-100));}
+      }}>Previous intervals</button>
+      <small role="status">Page {pageNumber} · Capacity filter applies to this page</small>
+      <button className="sq-outline" type="button" aria-disabled={!canNext} onClick={()=>{
+        if(canNext){setRetrying(false);onPageChange(offset+100);}
+      }}>Next intervals</button>
+    </div>
   </section>;
 }

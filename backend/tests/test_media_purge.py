@@ -13,7 +13,7 @@ from app import media_purge_api
 from app.models import BusinessMedia, BusinessMediaProcessing, BusinessTestMediaPurge, WorkspaceAudit
 
 from test_media_cover import _approved
-from test_media_gallery import _upload
+from test_media_gallery import _OWNER, _gallery, _payload, _upload
 from test_media_review import _path, _worker
 from test_media_review import review_stores as private_review_stores
 from test_media_review import stores as review_dirs_fixture
@@ -166,3 +166,50 @@ def test_purge_waits_for_claimed_work_and_handles_no_derivative(
     assert worker._finish(claim, "source_integrity") == "failed"
     assert c.post(endpoint, headers=owner, json={"confirmed": True}).status_code == 200
     assert not list(purge_stores[0].iterdir()) and not list(purge_stores[1].iterdir())
+
+
+def test_withdraw_and_purge_leave_other_published_gallery_photo_intact(
+    schedule_client: TestClient, purge_stores: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_TEST_MEDIA_GALLERY", "true")
+    owner, _ = setup(c)
+    withdrawn, retained = (_upload(c, owner) for _ in range(2))
+    assert _worker(c, owner, purge_stores).drain(max_jobs=2)["ready"] == 2
+    for mid in (withdrawn, retained):
+        _approved(c, owner, mid)
+    assert c.put(_OWNER, headers=owner, json=_payload(withdrawn, retained)).status_code == 200
+    listing = f"/api/v1/businesses/{owner['X-Tenant-ID']}/test-gallery"
+    gallery = _gallery(c, owner)
+    assert c.get(listing).json() == [{"media_id": str(mid)} for mid in (withdrawn, retained)]
+    responses = {mid: c.get(f"{gallery}/{mid}") for mid in (withdrawn, retained)}
+    assert all(response.status_code == 200 for response in responses.values())
+
+    with Session(c.app.state.engine) as db:
+        paths = {}
+        for mid in (withdrawn, retained):
+            source, processing = db.get(BusinessMedia, mid), db.get(BusinessMediaProcessing, mid)
+            assert source is not None and processing is not None
+            paths[mid] = purge_stores[0] / source.object_id, purge_stores[1] / processing.artifact_object_id
+    originals = {mid: tuple(path.read_bytes() for path in pair) for mid, pair in paths.items()}
+
+    def assert_public_state() -> None:
+        assert c.get(listing).json() == [{"media_id": str(retained)}]
+        for route in (listing, gallery):
+            assert c.get(f"{route}/{withdrawn}").status_code == 404
+            photo = c.get(f"{route}/{retained}")
+            assert photo.status_code == 200 and photo.content == responses[retained].content
+            assert photo.headers["Cache-Control"] == "no-store"
+
+    _withdraw(c, owner, withdrawn)
+    assert_public_state()
+    assert tuple(path.read_bytes() for path in paths[withdrawn]) == originals[withdrawn]
+
+    purged = c.post(_path(withdrawn) + "/test-purge", headers=owner, json={"confirmed": True})
+    assert purged.status_code == 200, purged.text
+    assert purged.json()["media_id"] == str(withdrawn)
+    assert_public_state()
+    assert not any(path.exists() for path in paths[withdrawn])
+    assert tuple(path.read_bytes() for path in paths[retained]) == originals[retained]
+    assert c.put(_OWNER, headers=owner, json=_payload(withdrawn, retained, version=1)).status_code == 409
+    assert_public_state()

@@ -352,3 +352,93 @@ def test_duplicate_staff_rejoin_uses_one_order_and_preserves_adjacent_lane(
         assert org is not None and row is not None
         assert org.last_booking_token == row.queue_order == original_allocation + 1
         assert row.rejoined_at == just_eligible
+
+
+def test_local_midnight_requires_resolving_old_queue_before_new_lane(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="Asia/Kolkata")
+    base = "/api/v1/queue"
+    root = f"{base}/sessions"
+    business_day = datetime.now(UTC).date() + timedelta(days=2)
+    midnight = datetime.combine(business_day, time(18, 30), UTC)
+
+    class Clock(datetime):
+        stamp = midnight - timedelta(minutes=30)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    monkeypatch.setattr(live_queue_api, "datetime", Clock)
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+
+    def post(path: str, data: dict):
+        return c.post(path, headers=owner | {"Idempotency-Key": uuid4().hex}, json=data)
+
+    def create(path: str, data: dict) -> dict:
+        reply = post(path, data)
+        assert reply.status_code == 201, reply.text
+        return reply.json()
+
+    lane_payload = {"service_id": ids["service_id"]}
+    old = create(root, lane_payload)
+    assert old["business_date"] == business_day.isoformat()
+    path = f"{root}/{old['id']}"
+    counter = create(f"{base}/counters", {"name": "Evening desk", **lane_payload})
+    owner_id = next(row["user_id"] for row in c.get(f"{base}/counter-staff", headers=owner).json()
+                    if row["role"] == "owner")
+    assert c.put(f"{base}/counters/{counter['id']}/assignments/{owner_id}", headers=owner,
+                 json={"assigned": True}).status_code == 200
+    reserve = create("/api/v1/schedule/slots", ids | {
+        "starts_at": (midnight - timedelta(minutes=20)).isoformat(), "allocation": "walk_in",
+        "published": False, "buffer_min": 0,
+    })
+    missed_token, waiting_token = (create(f"{path}/tokens", {}) for _ in range(2))
+    call = create(f"{path}/call-next", {
+        "counter_id": counter["id"], "slot_id": reserve["id"], "expected_token_id": missed_token["id"],
+        "expected_version": missed_token["version"],
+    })
+    assert c.put(f"{base}/walk-in-rejoin-policy", headers=owner,
+                 json={"window_minutes": 5, "expected_version": 1}).status_code == 200
+
+    Clock.stamp = midnight - timedelta(seconds=1)
+    skipped = c.patch(f"/api/v1/schedule/reception-bookings/{call['id']}", headers=owner,
+                      json={"action": "skip", "expected_version": call["version"], "skip_reason": "not_present"})
+    assert skipped.status_code == 200, skipped.text
+    [before] = c.get(f"{path}/skipped-tokens", headers=owner).json()
+    assert before["id"] == missed_token["id"] and before["rejoin_block"] is None
+
+    Clock.stamp = midnight
+    blocked = c.patch(f"{path}/tokens/{missed_token['id']}/rejoin", headers=owner,
+                      json={"expected_version": before["version"]})
+    assert (blocked.status_code, blocked.json()["code"]) == (409, "QUEUE_NOT_REJOINABLE")
+    [after] = c.get(f"{path}/skipped-tokens", headers=owner).json()
+    assert after == before | {"rejoin_block": "inactive_queue"}
+    (waiting,) = c.get(f"{path}/tokens", headers=owner).json()
+    assert waiting == waiting_token | {"priority_wait_guard": "long_wait"}
+    old_issue = post(f"{path}/tokens", {})
+    assert (old_issue.status_code, old_issue.json()["code"]) == (409, "QUEUE_DAY_CHANGED")
+    second = post(root, lane_payload)
+    assert (second.status_code, second.json()["code"]) == (409, "QUEUE_SESSION_EXISTS")
+
+    close_payload = {"action": "close", "expected_version": old["version"]}
+    bad_close = c.patch(path, headers=owner, json=close_payload)
+    assert (bad_close.status_code, bad_close.json()["code"]) == (409, "QUEUE_HAS_WAITING_TOKENS")
+    resolved = c.patch(f"{path}/tokens/{waiting_token['id']}/cancel", headers=owner,
+                       json={"expected_version": waiting_token["version"]})
+    assert resolved.status_code == 200 and resolved.json()["status"] == "cancelled", resolved.text
+    closed = c.patch(path, headers=owner, json=close_payload)
+    assert closed.status_code == 200 and closed.json()["status"] == "closed", closed.text
+
+    today = create(root, lane_payload)
+    assert today["id"] != old["id"] and today["business_date"] == (business_day + timedelta(days=1)).isoformat()
+    today_path = f"{root}/{today['id']}"
+    assert c.get(f"{today_path}/tokens", headers=owner).json() == []
+    first_today = create(f"{today_path}/tokens", {})
+    assert first_today["token_number"] == waiting_token["token_number"] + 1
+    [today_row] = c.get(f"{today_path}/tokens", headers=owner).json()
+    assert {key: today_row[key] for key in first_today} == first_today
+    assert c.get(f"{path}/tokens", headers=owner).json() == []
+    assert c.get(f"{path}/skipped-tokens", headers=owner).json() == [after]

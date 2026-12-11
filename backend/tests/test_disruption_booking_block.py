@@ -219,3 +219,62 @@ def test_branch_closure_serializes_with_booking_without_stalling_other_counter(
     assert c.get(lane_path + "/tokens", headers=owner).json() == []
     repeated_call = c.post(lane_path + "/call-next", headers=call_key, json=call)
     assert repeated_call.status_code == 201 and repeated_call.json()["id"] == called.json()["id"]
+
+
+def test_staff_return_reopens_only_branches_without_an_independent_closure(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="Asia/Kolkata")
+    retained, waiting = login(c), login(c)
+    east = _branch(c, owner, "East consultation")
+    west = _branch(c, owner, "West consultation")
+    start = datetime.combine(datetime.now(UTC).date() + timedelta(days=3), time(7), UTC)
+    day = start.date()
+    east_ids = ids | {"branch_id": east["id"]}
+    west_ids = ids | {"branch_id": west["id"]}
+    booked_slot = _slot(c, owner, east_ids, start)
+    east_slot = _slot(c, owner, east_ids, start + timedelta(hours=1))
+    west_slot = _slot(c, owner, west_ids, start + timedelta(hours=2))
+    booked_id = _booking(c, retained, booked_slot)
+    bookings = SCHEDULE + "/bookings"
+    existing = c.get(bookings, headers=retained).json()
+    assert [row["id"] for row in existing] == [str(booked_id)]
+    assert existing[0]["status"] == "confirmed"
+
+    def catalog() -> set[str]:
+        response = c.get(SCHEDULE + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": day})
+        assert response.status_code == 200, response.text
+        return {row["id"] for row in response.json()}
+
+    def block(subject: dict[str, str]) -> str:
+        url = f"{PATH}/{uuid4()}"
+        response = c.put(url, headers=owner, json=subject | window(start, start + timedelta(hours=3)) | {
+            "blocks_appointments": True,
+        })
+        assert response.status_code == 200, response.text
+        return url
+
+    assert {east_slot, west_slot} <= catalog()
+    absence = block({"cause": "staff_absence", "professional_id": ids["professional_id"]})
+    assert not {east_slot, west_slot} & catalog()
+    closure = block({"cause": "branch_closure", "branch_id": east["id"]})
+    assert c.put(absence + "/resolve", headers=owner).status_code == 200
+    assert west_slot in catalog() and east_slot not in catalog()
+
+    key = waiting | {"Idempotency-Key": uuid4().hex}
+    payload = {"slot_id": east_slot}
+    denied = c.post(bookings, headers=key, json=payload)
+    assert (denied.status_code, denied.json()["code"]) == (409, "SLOT_UNAVAILABLE")
+    assert c.get(bookings, headers=waiting).json() == []
+    assert c.get(bookings, headers=retained).json() == existing
+    assert c.put(closure + "/resolve", headers=owner).status_code == 200
+    assert {east_slot, west_slot} <= catalog()
+    assert c.get(bookings, headers=waiting).json() == []
+
+    accepted = c.post(bookings, headers=key, json=payload)
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["slot"]["id"] == east_slot
+    replay = c.post(bookings, headers=key, json=payload)
+    assert replay.status_code == 201 and replay.json()["id"] == accepted.json()["id"]
+    assert c.get(bookings, headers=retained).json() == existing

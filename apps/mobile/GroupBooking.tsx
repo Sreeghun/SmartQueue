@@ -15,18 +15,19 @@ import { groupCanMove } from "./lib/group-reschedule";
 
 type CheckoutAttempt = { body: GroupBookingRequest; key: string };
 
-function GroupButton({ label, onPress, disabled = false, primary = false, selected, buttonRef }: {
+function GroupButton({ label, onPress, disabled = false, primary = false, selected, expanded, buttonRef }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
   primary?: boolean;
   selected?: boolean;
+  expanded?: boolean;
   buttonRef?: React.Ref<View>;
 }) {
   const { colors } = useTheme();
-  return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityState={{ disabled, selected }} disabled={disabled}
+  return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityState={{ disabled, selected, expanded }} aria-expanded={expanded} disabled={disabled}
     onPress={onPress} style={({ pressed }) => [styles.button, {
-      borderColor: selected ? colors.primary : colors.border,
+      borderColor: selected || expanded ? colors.primary : colors.border,
       backgroundColor: primary ? "#6846c4" : colors.background,
       opacity: disabled ? 0.48 : pressed ? 0.75 : 1,
     }]}>
@@ -316,8 +317,9 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
       const versions=receipt.items.map(item=>item.id+":"+item.version).join("|");
       const summary = first ? first.slot.business + " · " + tokenLabel(first.token_number) : "Group booking";
       return <View key={receipt.id} style={[styles.item, { borderColor: colors.border }]}>
-        <GroupButton label={`${expanded ? "Hide" : "View"} receipt for ${summary}`} selected={expanded}
+        <GroupButton label={`${expanded ? "Hide" : "View"} receipt for ${summary}`} expanded={expanded}
           onPress={() => setOpen(expanded ? null : receipt.id)}/>
+        <Text style={text}>{receipt.items.length} appointments in this receipt</Text>
         {expanded&&<GroupReceiptDetails receipt={receipt}/>}
         <GroupCancellation key={versions} group={receipt} base={base} token={token} onExpired={onExpired}
           visible={expanded} phase={cancelPhase} onPhase={phase=>onCancelPhase(receipt,phase)}

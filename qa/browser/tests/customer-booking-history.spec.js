@@ -61,3 +61,65 @@ test('customer sees active visits first and can open past appointments without c
   await expect(groups.getByText('No group appointments booked yet.')).toBeVisible();
   expect(writes).toEqual([]);
 });
+
+for(const width of [320,390])test(`past appointment batches stay keyboard-accessible at ${width}px`,async({page},testInfo)=>{
+  await page.setViewportSize({width,height:844});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const instant=days=>new Date(Date.now()+days*86400000).toISOString();
+  const count=8;
+  const rows=Array.from({length:count},(_,i)=>({
+    id:`past-${i+1}`,status:'cancelled',source:'self',token_number:i+1,version:1,
+    deadline:null,risk:'none',ahead:null,actual_finish:null,
+    slot:{id:`past-slot-${i+1}`,tenant_id:'history-business',service_id:'history-service',
+      business:'Synthetic history studio',service:`Synthetic visit ${i+1}`,professional:'Sample provider',
+      category:'salon',timezone:'Asia/Kolkata',allocation:'appointment',
+      starts_at:instant(-count+i),estimated_finish:instant(-count+i+.02),upper_finish:instant(-count+i+.04)}
+  }));
+  const writes=[];
+  let historyReads=0;
+  await page.route('**/api/v1/**',route=>{
+    const req=route.request();
+    const path=new URL(req.url()).pathname.replace('/api/v1','');
+    if(req.method()!=='GET')writes.push(path);
+    if(path==='/auth/web/session')return route.fulfill({json:{session_id:'history-session',user_id:'history-user',
+      expires_at:instant(1),can_use_operations:false,can_use_queue:false}});
+    if(path==='/schedule/bookings'){historyReads++;return route.fulfill({json:rows});}
+    if(path==='/schedule/catalog')return route.fulfill({json:[]});
+    return route.fulfill({json:{items:[]}});
+  });
+  await page.goto('/book#my-bookings');
+  await page.addStyleTag({content:'html { font-size: 150% !important; }'});
+  const past=page.locator('#my-bookings details').filter({hasText:'Past appointments (8)'});
+  const summary=past.locator('summary');
+  const more=past.getByRole('button',{name:'Show older appointments'});
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  await expect(past.getByRole('status')).toHaveText('Showing 5 of 8 past appointments, newest first.');
+  const visible=past.getByRole('heading',{level:3});
+  await expect(visible).toHaveText([8,7,6,5,4].map(i=>`Synthetic visit ${i}`));
+  const baselineReads=historyReads;
+  await page.keyboard.press('Tab');
+  await expect(more).toBeFocused();
+  if(width===390)await past.locator('.sq-form').screenshot({path:testInfo.outputPath('winterfell-web-past-appointments.png'),animations:'disabled'});
+  await page.keyboard.press('Enter');
+  await expect(summary).toBeFocused();
+  await expect(past.getByRole('status')).toContainText('Showing 8 of 8');
+  await expect(visible).toHaveText([8,7,6,5,4,3,2,1].map(i=>`Synthetic visit ${i}`));
+  await page.keyboard.press('Tab');
+  const fewer=past.getByRole('button',{name:'Show newest five only'});
+  await expect(fewer).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(summary).toBeFocused();
+  await expect(visible).toHaveCount(5);
+  await page.keyboard.press('Tab');
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(visible).toHaveCount(8);
+  await page.keyboard.press('Enter');
+  await expect(past).not.toHaveAttribute('open','');
+  await page.keyboard.press('Enter');
+  await expect(visible).toHaveCount(5);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  expect(historyReads).toBe(baselineReads);
+  expect(writes).toEqual([]);
+});

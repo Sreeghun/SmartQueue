@@ -1,6 +1,11 @@
+"use client";
+
+import {useRef,useState} from "react";
 import type { ReactNode } from "react";
 import type { Booking } from "../../lib/schedule-api";
 import { appointmentSections } from "../../../../packages/schedule-client/appointment-history";
+
+const pastBatch=5;
 
 export function BookingHistory({bookings,asOf,failure,refreshing,renderBooking}:{
   bookings:Booking[];
@@ -9,6 +14,8 @@ export function BookingHistory({bookings,asOf,failure,refreshing,renderBooking}:
   refreshing:boolean;
   renderBooking:(booking:Booking,readOnly:boolean)=>ReactNode;
 }){
+  const [limit,setLimit]=useState(pastBatch);
+  const pastSummary=useRef<HTMLElement>(null);
   const [attention,upcoming,past]=appointmentSections(bookings,asOf);
   if(!asOf&&!failure)return <p role="status">Loading your appointments…</p>;
   return <div className="sq-form">
@@ -24,9 +31,22 @@ export function BookingHistory({bookings,asOf,failure,refreshing,renderBooking}:
       <h3 id={`booking-history-${section.key}`}>{section.title} ({section.items.length})</h3>
       <div className="sq-results">{section.items.map(booking=>renderBooking(booking,failure!==null))}</div>
     </section>)}
-    {past.items.length>0&&<details className="sq-panel">
-      <summary>Past appointments ({past.items.length})</summary>
-      <div className="sq-results">{past.items.map(booking=>renderBooking(booking,failure!==null))}</div>
+    {past.items.length>0&&<details className="sq-panel" onToggle={event=>{if(!event.currentTarget.open)setLimit(pastBatch);}}>
+      <summary ref={pastSummary}>Past appointments ({past.items.length})</summary>
+      {past.items.length>pastBatch&&<div className="sq-form">
+        <p role="status">Showing {Math.min(limit,past.items.length)} of {past.items.length} past appointments, newest first.</p>
+        <div className="sq-actions">
+          {limit<past.items.length&&<button type="button" className="sq-outline" onClick={()=>{
+            if(limit+pastBatch>=past.items.length)pastSummary.current?.focus();
+            setLimit(limit+pastBatch);
+          }}>Show older appointments</button>}
+          {limit>pastBatch&&<button type="button" className="sq-outline" onClick={()=>{
+            pastSummary.current?.focus();
+            setLimit(pastBatch);
+          }}>Show newest five only</button>}
+        </div>
+      </div>}
+      <div className="sq-results">{past.items.slice(0,limit).map(booking=>renderBooking(booking,failure!==null))}</div>
     </details>}
   </div>;
 }

@@ -1,6 +1,7 @@
 """Verify default-off professional intake against disposable PostgreSQL."""
 
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from uuid import UUID
 
 import pytest
@@ -311,3 +312,72 @@ def test_rejected_professional_receipt_is_final_without_disturbing_other_pending
             WorkspaceAudit.action == "test_professional_verification_decided",
         )).all()
         assert len(audit_rows) == 1
+
+
+def test_independent_concurrent_reviewers_publish_only_one_private_decision(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    neighbor, neighbor_ids = setup(c)
+    reviewers = (login(c), login(c))
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_TEST_PROFESSIONAL_VERIFICATION", "true")
+    reviewer_ids = []
+    with Session(c.app.state.engine) as db, db.begin():
+        for reviewer in reviewers:
+            principal = access_session(db, c.app.state.secret, reviewer["Authorization"].removeprefix("Bearer "))
+            assert principal is not None
+            reviewer_ids.append(principal.user_id)
+            db.execute(insert(verification_reviewers).values(user_id=principal.user_id))
+
+    def prepare(actor: dict[str, str], professional: str, reference: str) -> str:
+        base = f"/api/v1/professionals/{professional}/test-verification-"
+        assert c.post(base + "request", headers=actor, json={"attested": True}).status_code == 200
+        assert c.post(base + "evidence", headers=actor, json={"registry_reference": reference}).status_code == 200
+        return base + "result"
+
+    prof = ids["professional_id"]
+    tenant = owner["X-Tenant-ID"]
+    result_url = prepare(owner, prof, "TEST-RACE0001")
+    neighbor_url = prepare(neighbor, neighbor_ids["professional_id"], "TEST-RACE0002")
+    pending = "/api/v1/platform/professional-verification/test-pending"
+    original_queue = c.get(pending, headers=reviewers[0]).json()
+    assert {prof, neighbor_ids["professional_id"]} <= {row["professional_id"] for row in original_queue}
+
+    route = f"/api/v1/platform/professional-verification/{tenant}/{prof}/test-decision"
+    decisions = (("approved", "details_confirmed"), ("rejected", "details_mismatch"))
+    ready = Barrier(2)
+
+    def apply(index: int):
+        decision, reason = decisions[index]
+        ready.wait(timeout=10)
+        return c.post(route, headers=reviewers[index], json={
+            "decision": decision, "reason": reason, "registry_reference": "TEST-RACE0001",
+        })
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(apply, range(2)))
+    assert sorted(response.status_code for response in results) == [200, 409]
+    winner = 0 if results[0].status_code == 200 else 1
+    assert results[1 - winner].json()["code"] == "ALREADY_DECIDED"
+    receipt = results[winner].json()
+    assert set(receipt) == {"decision", "reason", "decided_at"}
+    assert (receipt["decision"], receipt["reason"]) == decisions[winner]
+    read = c.get(result_url, headers=owner)
+    assert read.status_code == 200 and read.json() == receipt
+    assert "no-store" in read.headers["Cache-Control"]
+    assert c.get(neighbor_url, headers=neighbor).json() is None
+    assert c.get(pending, headers=reviewers[1 - winner]).json() == [
+        row for row in original_queue if row["professional_id"] != prof
+    ]
+    with Session(c.app.state.engine) as db:
+        profile = db.get(Professional, UUID(prof))
+        assert profile is not None and profile.active
+        saved = db.get(ProfessionalVerificationDecision, (UUID(tenant), UUID(prof)))
+        assert saved is not None and saved.reviewed_by == reviewer_ids[winner]
+        audits = db.scalars(select(WorkspaceAudit).where(
+            WorkspaceAudit.subject_id == UUID(prof),
+            WorkspaceAudit.action == "test_professional_verification_decided",
+        )).all()
+        assert len(audits) == 1 and audits[0].actor_id == reviewer_ids[winner]
+        assert audits[0].detail == {"decision": receipt["decision"], "reason": receipt["reason"]}

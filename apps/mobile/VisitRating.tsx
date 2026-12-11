@@ -16,17 +16,20 @@ export function VisitRating(props:Props){
 }
 function ScopedRating(props:Props){
   const [expanded,setExpanded]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const savingRef=useRef(false);
+  function updateSaving(next:boolean){savingRef.current=next;setSaving(next);}
   const {colors}=useTheme();
   return <View style={styles.stack}>
-    <Pressable accessibilityRole="button" aria-expanded={expanded} accessibilityState={{expanded}}
-      onPress={()=>setExpanded(value=>!value)} style={[styles.control,{borderColor:colors.border,backgroundColor:colors.card}]}>
+    <Pressable accessibilityRole="button" aria-expanded={expanded} disabled={saving} accessibilityState={{expanded,disabled:saving}}
+      onPress={()=>{if(!savingRef.current)setExpanded(value=>!value);}} style={[styles.control,{borderColor:colors.border,backgroundColor:colors.card}]}>
       <Text style={[styles.label,{color:colors.text}]}>{expanded?"Hide visit rating":"Rate completed visit"}</Text>
     </Pressable>
-    {expanded&&<RatingEditor {...props}/>}
+    {expanded&&<RatingEditor {...props} onSaving={updateSaving}/>}
   </View>;
 }
 
-function RatingEditor({base,token,bookingId}:Props){
+function RatingEditor({base,token,bookingId,onSaving}:Props&{onSaving:(value:boolean)=>void}){
   const {colors}=useTheme();
   const url="/account/ratings/"+encodeURIComponent(bookingId);
   const [result,setResult]=useState<Result>({kind:"loading"});
@@ -79,12 +82,14 @@ function RatingEditor({base,token,bookingId}:Props){
     const controller=new AbortController();
     active.current=controller;
     submittedWithFocus.current=Platform.OS==="web"&&document.activeElement===save.current as unknown;
+    onSaving(true);
     setResult({kind:"saving"});
     const uncertain="Rating change not confirmed. Check before saving again.";
     const deadline=setTimeout(()=>{
       if(active.current!==controller||controller.signal.aborted)return;
       controller.abort();
       active.current=null;
+      onSaving(false);
       setResult({kind:"failed",message:uncertain});
     },10_000);
     saveDeadline.current=deadline;
@@ -97,7 +102,7 @@ function RatingEditor({base,token,bookingId}:Props){
     }finally{
       clearTimeout(deadline);
       if(saveDeadline.current===deadline)saveDeadline.current=null;
-      if(active.current===controller)active.current=null;
+      if(active.current===controller){active.current=null;onSaving(false);}
     }
   }
 

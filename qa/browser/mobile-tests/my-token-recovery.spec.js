@@ -177,3 +177,25 @@ for(const width of [320,390])test("My Token pauses stale actions during verifica
   await expect(cancel).toBeEnabled();
   expect(fixture.writes).toEqual([path+"/"+booking.id]);
 });
+
+test("verified empty appointments give customers a direct way to browse",async({page},info)=>{
+  await page.setViewportSize({width:320,height:790});
+  const fixture=await setup(page,n=>n===1?{status:503,json:{message:"Synthetic read failure"}}:{json:[]});
+  const browse=page.getByRole("button",{name:"Find an appointment",exact:true});
+  await page.getByRole("tab",{name:"My Token"}).click();
+  await expect(browse).toHaveCount(0);
+  await signIn(page);
+  await expect(page.getByRole("alert").filter({hasText:"Could not refresh appointments."})).toBeVisible();
+  await expect(browse).toHaveCount(0);
+  await page.getByRole("button",{name:"Refresh appointments",exact:true}).click();
+  await expect(browse).toBeVisible();
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  expect((await browse.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.screenshot({path:info.outputPath("winterfell-empty-appointments.png"),animations:"disabled"});
+  await browse.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("tab",{name:"Explore"})).toHaveAttribute("aria-selected","true");
+  await expect(page.getByRole("button",{name:"Explore availability",exact:true}).locator("..").getByText(publicSlot.business,{exact:true})).toBeVisible();
+  expect(fixture.writes).toEqual([]);
+});

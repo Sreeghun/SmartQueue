@@ -5,8 +5,8 @@ import {Pressable, StyleSheet, Text, View} from "react-native";
 import type {Booking} from "../../packages/schedule-client/index";
 import {appointmentSections} from "../../packages/schedule-client/appointment-history";
 
-export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,renderBooking,refreshRef}:{
-  bookings:Booking[];now:number;loading:boolean;ready:boolean;failed:boolean;onRefresh:()=>void;renderBooking:(booking:Booking)=>ReactNode;refreshRef?:React.Ref<View>;
+export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,renderBooking,refreshRef,emptyAction}:{
+  bookings:Booking[];now:number;loading:boolean;ready:boolean;failed:boolean;onRefresh:()=>void;renderBooking:(booking:Booking)=>ReactNode;refreshRef?:React.Ref<View>;emptyAction:ReactNode;
 }){
   const {colors}=useTheme();
   const [showPast,setShowPast]=useState(false);
@@ -19,7 +19,10 @@ export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,
     {loading?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking your appointments.</Text>
       :failed?<Text accessibilityRole="alert" style={{color:colors.text}}>Could not refresh appointments. {bookings.length?"Last loaded visits are read-only.":"Try refreshing again."}</Text>
       :!ready?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Loading your appointments…</Text>
-      :!bookings.length?<Text style={{color:colors.text}}>No appointments booked yet.</Text>:null}
+      :!bookings.length?<View style={styles.stack}>
+        <Text accessibilityLiveRegion="polite" style={{color:colors.text}}>No appointments booked yet.</Text>
+        {emptyAction}
+      </View>:null}
     {sections.filter(section=>section.key!=="past"&&section.items.length>0).map(section=><View key={section.key} style={styles.stack}>
       <Text accessibilityRole="header" style={[styles.heading,{color:colors.text}]}>{section.title} ({section.items.length})</Text>
       {section.items.map(renderBooking)}

@@ -1131,3 +1131,19 @@ including focus, no horizontal overflow and no booking writes.
   next verified proposal needs new consent. Expo Chromium covers narrow
   enlarged text/reduced motion and no write before consent. Physical
   device acceptance is still open.
+
+### Staff invitation, account security and registration evidence
+- After an uncertain staff invitation, the pending list must be verified
+  through a deliberate read-only check before another invitation. Draft
+  identity is cleared, recipient identity remains private in the list,
+  and no write is replayed. Chromium fixtures exercise 320/390 px, large
+  text and keyboard recovery.
+- Mobile account security waits for a consistent device-session list
+  before confirming a revocation. If the same target still appears or the
+  current session identity changes in the response, the app withholds stale
+  rows and gives a read-only retry. Expo Chromium verifies 320/390 px larger
+  text and no duplicate write; native devices remain unverified.
+- Admin registration periods only show verified totals for complete data.
+  A missing comparison does not suppress a genuinely verified complete
+  count. The 90-day coverage limit is explicit; the newest potentially
+  partial UTC day never enters a comparison.

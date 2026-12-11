@@ -1298,3 +1298,20 @@ The unaffected request and public profile remain unchanged; live
 verification is not enabled. A full service-mode round trip back to
 hybrid repopulates unsold slots only and preserves an existing confirmed
 appointment exactly.
+
+### Rolling capacity, reception start and access verification
+A local paused-rule test verifies that editing a rule publishes nothing.
+On explicit resume, a newly occupied shared resource and a closed local
+date are skipped. The eligible slot is generated without disturbing
+existing capacity or either confirmed receipt. An independent PostgreSQL
+check verifies that two authorized receptionists starting the same
+checked-in visit generate exactly one serving transition after the allowed
+time. The original check-in credential does not start a second service.
+
+Staff invitation recovery keeps unverified roster changes uncertain until
+a read-only check. Mobile distinguishes a revocation acknowledgement from
+verification: a fresh list must still identify the current session and
+exclude the revoked session. Test-only admin trends show a complete period
+independently from an unavailable comparison, never guessing missing data
+or treating it as zero. No live identity provider or subscription feature
+is enabled by this increment.

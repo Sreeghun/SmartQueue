@@ -1185,3 +1185,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Confirm competing local professional reviewers produce one private final receipt and one audit, without changing a separate request.
 - [x] Verify the transition back to hybrid restores unsold appointments only and preserves the original booked receipt.
 - [x] Verify budget-filtered listings before showing them, preserve draft search during retry, and distinguish a listed ₹0 from an unlisted price.
+
+## Phase 1: Verified rolling capacity, reception starts and staff access
+- [x] Verify rolling generation skips a newly occupied shared resource and a closed local date during explicit resume.
+- [x] Verify simultaneous receptionist actions generate only one serving transition for a checked-in visit.
+- [x] Require a verified invitation receipt or explicit roster recheck before more staff invitation writes.
+- [x] Require a fresh trusted mobile session list before confirming an uncertain revocation.
+- [x] Reflect actual administrative registration coverage, without treating missing days as zero or showing unsupported comparisons.

@@ -709,3 +709,25 @@ decline response was dropped after commit and resolved by read-only
 status without replaying the decision. Both 320/390 fixtures also
 passed with the final unconfirmed label. No native, laptop, GitHub,
 deployment, or paid work.
+
+### 2026-12-11 IST: Five-worker on-demand verification
+
+Restored exact 96415af from its verified private cumulative bundle with
+fast-forward only. Five independent worktrees completed. Group and
+dependent PostgreSQL regressions: 10 passed incl simultaneous archive
+and checkout. Media regressions: 11 passed, one decoder case skipped
+because Pillow is unavailable in the cached environment. Withdrawn
+bytes remain unavailable on both public aliases, and the surviving media
+matches its sanitized derivative. This did not verify production media.
+Disposable MFA/verification regression: 22 passed, scoped Ruff and
+mypy (91 modules) also passed.
+
+Combined web production Webpack and TypeScript passed, plus two real
+Chromium/API/disposable PostgreSQL flows: web proposal decline with
+dropped response and GET-only confirmation; and staff waitlist counts.
+Scoped browser fixtures passed (customer seven plus final copy cases,
+staff six), along with 54 units and lint. Mobile lint had one pre-existing
+warning and no errors, types and 101 unit tests passed, Expo web export,
+six fixtures and one real Chromium/API/disposable PostgreSQL family
+profile flow passed. No live security checks, paid services, physical
+device, GitHub push or laptop changes.

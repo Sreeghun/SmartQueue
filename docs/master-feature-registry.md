@@ -717,3 +717,19 @@ mismatched response leads to a deliberate read-only status check, not
 a second decline or stale action. An actual disposable database test
 committed the decline while dropping the response and verified one
 decline, unchanged appointment and no additional write on recovery.
+
+The five-way acceptance pass adds a disposable PostgreSQL regression for
+dependent archival racing group checkout: archive-first leaves no
+partial group or consumed slot, and checkout-first preserves the whole
+group and its exact retry receipt. Secure gallery verification checks
+both public aliases after withdrawal and verifies that a different
+retained sanitized derivative is unchanged. The new gallery assertion
+uses a synthetic scanner adapter, not production scanner verification.
+
+Customer web upgrades the staff proposal decline flow: an unverified
+result is not success and a deliberate read can verify it without a
+second decision. Staff Waitlist rejects malformed, duplicate or
+wrong-filter rows before showing a count, and can recheck the same
+filters using the keyboard. Mobile dependent archive review names the
+profile, focuses Keep profile first and clears pending review when
+leaving Profile. None of these change booking or authorization rules.

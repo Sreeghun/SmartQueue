@@ -347,3 +347,15 @@ one. The deliberate Check proposal status action reads the server without
 sending another decision. The recovered result and the existing booking
 were verified after deliberately dropping one successful response in an
 isolated browser/API/PostgreSQL test. Native runtime remains unverified.
+
+### Read-only proposal recovery, staff count retry, and family review
+
+Customer web now verifies an uncertain decline by reading status. Exact
+proposal identity matters, untouched proposals keep their original
+labels, and the review provides a keyboard-accessible recovery action.
+Mobile shows a named Archive review for an exact dependent, defaults
+focus to Keep profile, restores focus on dismissal, and clears the
+pending review on leaving Profile. Tested with enlarged phone text and
+reduced motion. Staff waitlist retries preserve focus/filters and avoid
+displaying a misleading zero from invalid rows. No extra decision,
+archive or booking occurs as part of these recovery controls.

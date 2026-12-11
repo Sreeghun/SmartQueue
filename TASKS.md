@@ -760,3 +760,18 @@ businesses using the same numeric reference returned only their own
 booking and sent no writes. Mobile My Token marks a decline unconfirmed
 until verified from its exact response or an explicit read without
 repeating it. Physical device and live continuity remain open.
+
+## Five parallel Phase 1 checks
+
+- Real PostgreSQL group checkout vs dependent archival preserves
+  all-or-none capacity and receipts.
+- Synthetic gallery withdrawal blocks conditional reads on both public
+  aliases while preserving the retained photo. Production scanning
+  and storage remain open.
+- Web customer declines use an exact read-only recovery; staff waitlist
+  counts validate the response and keep the same keyboard retry.
+- Mobile archive review identifies the dependent, chooses the safe
+  default, and closes when leaving the tab. It does not auto-archive.
+- The local verification and privileged MFA regression covered 22
+  cases. Real identity delivery and mandatory production recovery
+  remain separate acceptance gates.

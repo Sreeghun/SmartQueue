@@ -1135,3 +1135,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Retry an unavailable saved setup in place without enabling a new action or access.
 - [x] Keep keyboard users on safe Keep in dependent archive review and return to the same profile.
 - [x] Verify Kolkata midnight queue rollover and successful step-up with a replacement synthetic authenticator.
+
+## Phase 1: Verified branch hours and independent recovery
+- [x] Verify branch hours receipts before reporting that staff saved the requested hours.
+- [x] Show an explicit refresh rather than presenting a contradictory saved-business list.
+- [x] Keep mobile Updates keyboard focus on the current status if a proposal expires.
+- [x] Verify opposite-direction group travel and stable receipts after changing route settings.
+- [x] Verify an interrupted private purge stays closed during suspension and requires explicit recovery.

@@ -1200,3 +1200,17 @@ credential or native-device acceptance is implied.
   a new same-service lane. A fresh synthetic owner session can step up
   with the replacement authenticator. These tests do not enable live
   verification, MFA enforcement, or production access.
+
+### Verified hours and opposite-direction travel
+- Staff verify the branch-hours receipt before showing success. Saved
+  businesses recheck a contradictory list without replaying removal.
+  Mobile Updates preserves keyboard focus on verified expiry or withdrawal
+  without adding a read or write.
+- A disposable PostgreSQL group case proves that one attendee's infeasible
+  reverse-direction trip blocks the complete checkout. Corrected travel
+  only books after explicit retry, and later route changes do not alter
+  confirmed receipts.
+- A disposable private-media purge case proves that temporary suspension
+  keeps the existing cleanup and private bytes, does not republish a
+  withdrawn preview, and requires an explicit resumed purge. This is
+  test-only lifecycle coverage, not production storage or scanner sign-off.

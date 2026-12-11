@@ -1051,3 +1051,17 @@ The dependent archive review focuses Keep profile first. Canceling review
 returns focus to the same profile's Archive control without a request.
 Small-phone, enlarged-text Chromium checks verified the controls fit and
 can be operated by keyboard.
+
+### Branch hours, saved-business state, and proposal expiry
+Branch Hours validates the expected branch, version and normalized
+intervals before confirming a save. A contradictory response leaves
+changes locked until a deliberate protected inventory read.
+
+A saved-business removal that is contradicted by the returned list
+shows an explicit refresh without misreporting the list or replaying
+the removal. Keyboard context remains on recovery.
+
+On mobile web, when a proposal disappears from Updates, keyboard
+focus moves to the current status only if the removed button had
+focus. If the customer moved focus elsewhere, it stays there.
+No native-device or push delivery acceptance is implied.

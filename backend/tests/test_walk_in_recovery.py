@@ -5,11 +5,11 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app import live_queue_api, queue_fairness, schedule_api
-from app.models import LiveQueueToken, Tenant
+from app.models import LiveQueueToken, Tenant, WorkspaceAudit
 
 from test_schedule_api import login, schedule_client as booking_fixture, setup
 from test_service_modes import _member
@@ -442,3 +442,70 @@ def test_local_midnight_requires_resolving_old_queue_before_new_lane(
     assert {key: today_row[key] for key in first_today} == first_today
     assert c.get(f"{path}/tokens", headers=owner).json() == []
     assert c.get(f"{path}/skipped-tokens", headers=owner).json() == [after]
+
+
+def test_rejoin_and_disabling_policy_are_serialized(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    desk = _member(c, owner, "receptionist")
+    manager = _member(c, owner, "manager")
+    base = "/api/v1/queue"
+    policy = base + "/walk-in-rejoin-policy"
+    lane = c.post(base + "/sessions", headers=owner, json={"service_id": ids["service_id"]})
+    assert lane.status_code == 201, lane.text
+    path = f"{base}/sessions/{lane.json()['id']}"
+    waiting = path + "/tokens"
+    issued = [c.post(waiting, headers=owner | {"Idempotency-Key": uuid4().hex}) for _ in range(2)]
+    assert all(result.status_code == 201 for result in issued)
+    target, first = [result.json() for result in issued]
+    # Set up a missed token; dispatch and the skip transition are covered in the full shift test above.
+    token_id, tenant_id = UUID(target["id"]), UUID(owner["X-Tenant-ID"])
+    with Session(c.app.state.engine) as db:
+        tenant, row = db.get(Tenant, tenant_id), db.get(LiveQueueToken, token_id)
+        assert tenant is not None and row is not None
+        original_allocation = tenant.last_booking_token
+        row.status, row.skipped_at = "skipped", datetime.now(UTC)
+        row.version += 1
+        db.commit()
+    missed, = c.get(path + "/skipped-tokens", headers=desk).json()
+    assert missed["id"] == target["id"] and missed["rejoin_block"] is None
+
+    before = c.get(policy, headers=manager).json()
+    disable = {"window_minutes": 0, "expected_version": before["version"]}
+    assert c.put(policy, headers=desk, json=disable).status_code == 403
+    address = f"{waiting}/{target['id']}/rejoin"
+    command = {"expected_version": missed["version"]}
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        saving = workers.submit(c.put, policy, headers=manager, json=disable)
+        rejoining = workers.submit(c.patch, address, headers=desk, json=command)
+        saved, joined = saving.result(), rejoining.result()
+    assert saved.status_code == 200, saved.text
+    after = {"window_minutes": 0, "version": before["version"] + 1}
+    assert saved.json() == c.get(policy, headers=owner).json() == after
+    rows = c.get(waiting, headers=desk).json()
+    accepted = joined.status_code == 200
+    if accepted:
+        assert rows == [first, joined.json()]
+        assert joined.json()["token_number"] == target["token_number"]
+        assert joined.json()["version"] == missed["version"] + 1
+        assert c.get(path + "/skipped-tokens", headers=desk).json() == []
+    else:
+        assert (joined.status_code, joined.json()["code"]) == (409, "REJOIN_DISABLED")
+        assert rows == [first]
+        assert c.get(path + "/skipped-tokens", headers=desk).json() == [missed | {"rejoin_block": "disabled"}]
+        denied = c.patch(address, headers=desk, json=command)
+        assert (denied.status_code, denied.json()["code"]) == (409, "REJOIN_DISABLED")
+
+    with Session(c.app.state.engine) as db:
+        tenant, row = db.get(Tenant, tenant_id), db.get(LiveQueueToken, token_id)
+        assert tenant is not None and row is not None
+        assert tenant.last_booking_token == original_allocation + int(accepted)
+        assert (row.rejoined_at is not None) == accepted
+        actions = db.scalars(select(WorkspaceAudit).where(
+            WorkspaceAudit.tenant_id == tenant_id,
+            WorkspaceAudit.action.in_(("walk_in_rejoin_policy_updated", "waiting_token_rejoined")),
+        )).all()
+        updates = [event for event in actions if event.action == "walk_in_rejoin_policy_updated"]
+        assert len(updates) == 1 and updates[0].detail == {"before": before, "after": after}
+        returns = [event.subject_id for event in actions if event.action == "waiting_token_rejoined"]
+        assert returns == ([token_id] if accepted else [])

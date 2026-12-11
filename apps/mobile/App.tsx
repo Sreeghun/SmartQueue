@@ -1073,6 +1073,7 @@ function MyTokenContent({onBrowse,deadlineBooking,onDeadlineOpened}:{
   const groupRevision=JSON.stringify(a.bookings.map(row=>[row.id,row.version,row.status] as const)
     .sort(([left],[right])=>left<right?-1:left>right?1:0));
   return <Screen privateHistory scrollRef={appointmentScroll} heading="Your appointments" kicker="My bookings" detail="Find your visit details, check in, or manage a booking.">
+  <Copy muted>Have a walk-in ticket? Open the status link on your ticket. This tab shows booked appointments.</Copy>
   {deadlineMissing&&<Text ref={handoffMessage} accessibilityLiveRegion="polite" style={{color:appointmentColors.text}} {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}>That appointment is no longer in your active list. Check your appointments below.</Text>}
   {notice&&notice.token===a.session?.access_token&&<Text accessibilityLiveRegion="polite"><Copy>{notice.text}</Copy></Text>}
   {base&&token&&<GroupReceipts key={"group-receipts:"+token} base={base} token={token} focused={focused}
@@ -1083,6 +1084,9 @@ function MyTokenContent({onBrowse,deadlineBooking,onDeadlineOpened}:{
     onChanged={next=>{a.moved(activeChange.booking.id,next,activeChange.token);setNotice({token:activeChange.token,text:"Appointment changed. Your new reference is "+tokenLabel(next.token_number)+"."});setChange(null);}}/>}{!a.session?<SignIn/>:<>{cancelIssue&&<Panel><Text accessibilityRole="alert"><Copy>{cancelIssue.text}</Copy></Text></Panel>}<AppointmentHistory bookings={a.bookings} now={asOf} ready={a.historyReady} failed={a.historyFailed} loading={a.historyRefreshing} refreshRef={appointmentRefresh} emptyAction={<Button onPress={onBrowse}>Find an appointment</Button>} onRefresh={()=>void a.refreshHistory()} renderBooking={b=>{const qrMode=appointmentQrMode(b,asOf);const unlocked=!lockedMembers.has(b.id);return <Panel key={b.id}><View style={styles.tokenHeader}><Copy muted size={12}>{appointmentStatus(b.status).toUpperCase()}</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(b.token_number)}</Text></View></View><Text ref={deadlineBooking===b.id&&["confirmed","checked_in","serving"].includes(b.status)?deadlineTarget:undefined}
     accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
     style={{fontSize:23,lineHeight:31,fontWeight:"700",color:appointmentColors.text}}>{b.slot.service}</Text>{b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}<Copy>{b.slot.business} · {b.slot.professional}</Copy>
+  {actionsReady&&focused&&unlocked&&b.status==="confirmed"&&(!base||!qrMode)&&<Copy weight="600">
+    No check-in QR is available here for this appointment. Show your appointment reference to reception for help.
+  </Copy>}
   {actionsReady&&focused&&(b.status==="checked_in"||b.status==="serving")&&<Text accessibilityLiveRegion="polite">
     <Copy weight="600">{b.status==="checked_in"
       ?"Reception has checked you in. Wait for staff to call you."

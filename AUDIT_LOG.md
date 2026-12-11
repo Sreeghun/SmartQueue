@@ -1138,3 +1138,9 @@ laptop, account setting, provider or database schema changed.
 - Canonical PostgreSQL: 23 reminder, outbox and settlement checks; 9 queue/counter checks; 7 timezone/grant checks in each of Asia/Kolkata and America/New_York. Worker broader queue suite passed 18. Ruff, mypy (91 files) and migration drift passed.
 - Canonical Next webpack production build/TypeScript, 54 web and 105 mobile units, and 6 Chromium checks passed. The latter includes the real loopback API/PostgreSQL missed-call/rejoin shift. Separate customer/staff focused ESLint and browser checks, Expo web export/types/lint, and four mobile Chromium checks passed. No combined skips or failures.
 - Laptop, GitHub, live services, actual payment/reminder delivery and physical devices unchanged or untested.
+
+### 2026-12-11 09:36 UTC extra cloud integration
+- Verified base `692b0db`; integrated independent restore rehearsal `01e27fd`, QR read timeout `7d736b6`, profile expiry focus `9c88748`, archived-dependent group acceptance `310497a`, and deliberate mobile offer decline `48ef1a5`.
+- Canonical local database rehearsal 11 checkpoints; targeted test-enrollment/recovery 4 and focused group suite 7 passed on disposable PostgreSQL. Worker broader group/booking/travel suite 26 passed. Ruff/drift clean on touched test scope. The database restore check is a disposable same-cluster snapshot only.
+- Canonical production webpack/TypeScript, 54 web and 105 mobile units passed. Mobile Expo export/types/lint and 8 Chromium checks (one real disposable waitlist scenario) passed in the isolated worker. Focused web lint passed. No production, phone, paid provider or live payment/notification change.
+- Combined Chromium: 13 passed, including real loopback profile booking and customer-consent recovery, plus explicit QR timeout at 320/390 px.

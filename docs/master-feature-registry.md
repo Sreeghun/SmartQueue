@@ -1010,3 +1010,20 @@ Disposable PostgreSQL verified the Kolkata midnight case while the
 UTC date was unchanged: the old lane stayed paused and its waiting
 ticket remained, while staff could resolve and close it before
 opening today's empty lane. Same-day resume remains available.
+
+### Independent writes after local tenant recovery
+
+The original Coral demo and its restored snapshot independently booked
+the same copied spare slot and received different booking IDs. Authenticated
+customer and staff histories stayed separate, and neighboring Marigold's
+two bookings remained intact. This verifies a disposable same-cluster
+snapshot, not production routing, failover or portable backups.
+
+Archiving a dependent after a successful group-move preview makes
+later preview and same-key move attempts reject without changing
+the original group, using the destination slots or preventing
+explicit cancellation. Verified with synthetic group records.
+
+Mobile requires a deliberate confirmation before releasing a
+waitlist offer. Reception QR lookup can now recover from a timeout;
+neither UI automatically repeats a write.

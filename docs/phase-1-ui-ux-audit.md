@@ -760,3 +760,25 @@ The staff calendar carries the selected weekday into the next or previous
 week. Day view moves the week only when stepping past its visible edge.
 Keyboard tests at 320/390 px with 150% text verified the exact dates and
 no schedule writes; related calendar and reception fixtures passed.
+
+### Reception QR lookup timeout
+A stalled read-only QR lookup times out after ten seconds. The
+code stays entered, focus returns to the field, and recovery
+requires an explicit Review again. A late response cannot replace
+the new review. Production-build Chromium fixtures at 320/390 px
+and 175% text checked reduced motion, focus and zero write calls.
+Adjacent camera simulation still works; no new physical-device
+or production result is implied.
+
+### Profile preview expiry and mobile offer review
+When a public preview expires with focus on a contextual booking link,
+business, branch and professional profiles restore focus to the
+relevant preview or page. The expired business preview distinguishes
+refreshing available times from browsing other appointments. Production
+Chromium checked 320/390 px with 150% text and reduced motion.
+
+Declining a mobile offer now requires confirmation. Keep offer gets
+keyboard focus first; abandoning the review does not release it. The
+authorized real disposable API flow confirmed actual accept and decline,
+and seven other Expo Chromium fixtures covered narrow enlarged layouts,
+focus and uncertain replies. Native hardware remains unverified.

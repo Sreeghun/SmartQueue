@@ -1038,3 +1038,8 @@ repeating it. Physical device and live continuity remain open.
 - [x] Preserve the selected weekday across staff calendar navigation and expose mobile group receipt size and expanded state.
 - [x] Verify tenant-local reminder eligibility after failed and committed renewal against disposable PostgreSQL.
 - [x] Keep a prior-day paused lane from resuming; preserve old tickets and support staff cleanup and closure.
+
+## Phase 1: Reception, release confirmation and tenant recovery
+- [x] Recover a stalled QR preview without clearing the code or submitting a write.
+- [x] Keep public profile keyboard focus on expiry and confirm declined offers on mobile.
+- [x] Verify independent booking receipts after tenant restore and group move rollback after archival.

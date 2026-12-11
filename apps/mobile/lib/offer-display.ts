@@ -1,3 +1,5 @@
+import {readBookingHistory} from "./history-response.ts";
+
 export type Status = "offered" | "accepted" | "declined" | "expired" | "revoked";
 export type Offer = {
   id: string; slot_id: string; service_id: string; business: string; service: string;
@@ -44,4 +46,14 @@ export function readDeclinedOffer(value:unknown,reviewed:Offer):Offer {
     value.service_id!==reviewed.service_id||value.version!==reviewed.version+1||value.status!=="declined")
     throw new Error("Decline receipt is unavailable.");
   return value;
+}
+
+
+export function readOfferAcceptanceReceipt(value:unknown,offer:Offer) {
+  const booking=readBookingHistory([value])?.[0];
+  if(!booking||booking.status!=="confirmed"||booking.source!=="self"||booking.dependent!=null||
+    booking.slot.allocation!=="appointment"||booking.slot.id!==offer.slot_id||booking.slot.service_id!==offer.service_id||
+    !instant(booking.slot.starts_at)||Date.parse(booking.slot.starts_at)!==Date.parse(offer.starts_at))
+    throw new Error("Acceptance receipt is unavailable.");
+  return booking;
 }

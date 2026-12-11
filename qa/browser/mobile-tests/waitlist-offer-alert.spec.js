@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test';
 
-async function setup(page,{lost=false,invalidRead=null}={}){
+async function setup(page,{lost=false,invalidRead=null,firstReceipt}={}){
   const now=Date.now();
   await page.clock.install({time:new Date(now)});
   const session={access_token:'sample-mobile-offer-token',user_id:'customer',expires_at:new Date(now+3600000).toISOString()};
@@ -9,7 +9,7 @@ async function setup(page,{lost=false,invalidRead=null}={}){
     timezone:'Asia/Kolkata',status:'offered',version:1};
   let reads=0;
   const writes=[];
-  const saved={id:'test-booking',token_number:7,status:'confirmed',slot:{...offer,id:'slot',professional:'Sample stylist',
+  const saved={id:'test-booking',token_number:7,status:'confirmed',slot:{...offer,id:'slot',tenant_id:'fixture-tenant',professional:'Sample stylist',
     estimated_finish:new Date(now+5400000).toISOString(),allocation:'appointment',
     ends_at:new Date(now+5400000).toISOString()},source:'self',version:1};
   await page.route('**/api/v1/**',async route=>{
@@ -27,6 +27,7 @@ async function setup(page,{lost=false,invalidRead=null}={}){
       expect(req.headers().authorization).toBe('Bearer '+session.access_token);
       writes.push({body:req.postDataJSON(),key:req.headers()['idempotency-key']});
       if(lost&&writes.length===1)return route.abort('failed');
+      if(firstReceipt&&writes.length===1)return route.fulfill({status:201,json:await firstReceipt(saved)});
       return route.fulfill({status:201,json:saved});
     }
     if(path==='/api/v1/schedule/catalog'||path==='/api/v1/schedule/bookings'||path==='/api/v1/account/favorites'
@@ -111,4 +112,45 @@ test('mobile Updates omits malformed offer snapshots and recovers on the next re
   await page.clock.fastForward(21000);
   await expect(page.getByRole('button',{name:'See appointment offers'})).toBeVisible();
   expect(model.writes).toEqual([]);
+});
+
+for(const width of [320,390])test("Mobile does not show success until the offered booking receipt verifies at "+width,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  const model=await setup(page,{firstReceipt:async booking=>{
+    await held;
+    return width===320?{...booking,slot:{...booking.slot,id:"another-slot"}}:{...booking,token_number:null};
+  }});
+  await page.clock.fastForward(21000);
+  await page.getByRole("button",{name:"See appointment offers",exact:true}).click();
+  const review=page.getByRole("button",{name:"Review offer for Consultation",exact:true});
+  const confirm=page.getByRole("button",{name:"Confirm appointment for Consultation",exact:true});
+  const check=page.getByRole("button",{name:"Check acceptance",exact:true});
+  await review.click();
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  await confirm.focus();
+  const box=await confirm.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  try{
+    await page.keyboard.press("Enter");
+    await expect(confirm).toBeFocused();
+    await expect(confirm).toHaveAttribute("aria-busy","true");
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>model.writes.length).toBe(1);
+  }finally{release();}
+  const success=page.getByText("Appointment confirmed. Check My Token for your booking.",{exact:true});
+  await expect(success).toHaveCount(0);
+  await expect(page.getByText(/Could not confirm the result/)).toBeVisible();
+  await expect(check).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  await expect(review).toBeDisabled();
+  expect(model.writes).toHaveLength(1);
+  await page.keyboard.press("Enter");
+  await expect(success).toBeVisible();
+  expect(model.writes).toHaveLength(2);
+  expect(model.writes[0].key).toBeTruthy();
+  expect(model.writes[1]).toEqual(model.writes[0]);
 });

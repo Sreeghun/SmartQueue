@@ -3,7 +3,7 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {AppState, Platform, Pressable, StyleSheet, Text, View} from "react-native";
 import {ApiFailure, request} from "../../packages/schedule-client/index";
 import type {Booking} from "../../packages/schedule-client/index";
-import {readDeclinedOffer,readOfferList,type Offer,type Status} from "./lib/offer-display";
+import {readDeclinedOffer,readOfferAcceptanceReceipt,readOfferList,type Offer,type Status} from "./lib/offer-display";
 
 type Props = {base: string; token: string; expanded: boolean; onOpen: () => void; onBooked?: (booking: Booking) => void};
 type Review = {id: string; version: number};
@@ -31,11 +31,15 @@ function OfferButton({label, accessibleLabel, buttonRef, onPress, disabled = fal
   label: string; accessibleLabel?:string; buttonRef?:React.Ref<View>; onPress: () => void; disabled?: boolean; primary?: boolean;busy?:boolean;
 }) {
   const {colors} = useTheme();
-  return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityLabel={accessibleLabel} accessibilityState={{disabled:disabled||busy}} aria-busy={busy||undefined} disabled={disabled} onPress={()=>{if(!busy)onPress();}}
+  // React Native Web maps Pressable's disabled prop to native disabled. Put the
+  // in-flight semantic on its single-control parent so focus is not removed.
+  return <View aria-disabled={Platform.OS==="web"&&busy?true:undefined}>
+    <Pressable ref={buttonRef} accessibilityRole="button" accessibilityLabel={accessibleLabel} accessibilityState={{disabled:disabled||busy}} aria-busy={busy||undefined} disabled={disabled} onPress={()=>{if(!busy)onPress();}}
     style={({pressed}) => [styles.button, {borderColor: colors.border, backgroundColor: primary ? "#6846c4" : colors.background,
       opacity: disabled||busy ? 0.5 : pressed ? 0.74 : 1}]}>
     <Text style={{color: primary ? "white" : colors.text, fontWeight: "600",textAlign:"center"}}>{label}</Text>
-  </Pressable>;
+    </Pressable>
+  </View>;
 }
 
 export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Props) {
@@ -49,6 +53,9 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
   const [declineNeedsCheck,setDeclineNeedsCheck]=useState(false);
   const refreshButton=useRef<View>(null);
   const declineFocus=useRef<Element|null>(null);
+  const acceptanceFocus=useRef<Element|null>(null);
+  const checkAcceptance=useRef<View>(null);
+  const [accepting,setAccepting]=useState("");
   const [review, setReview] = useState<Review | null>(null);
   const [uncertain, setUncertain] = useState<Offer | null>(null);
   const [now, setNow] = useState(0);
@@ -75,6 +82,13 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
     declineFocus.current=null;
     if(document.activeElement===document.body||document.activeElement===from)refreshButton.current?.focus();
   },[declineNeedsCheck,expanded,focused]);
+
+  useEffect(()=>{
+    const from=acceptanceFocus.current;
+    if(Platform.OS!=="web"||!focused||!uncertain||!from)return;
+    acceptanceFocus.current=null;
+    if(document.activeElement===document.body||document.activeElement===from)checkAcceptance.current?.focus();
+  },[focused,uncertain]);
 
   const replay = useRef<{id: string; version: number; key: string} | null>(null);
 
@@ -196,7 +210,9 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
   function accept(offer: Offer) {
     const reviewing = review?.id === offer.id && review.version === offer.version;
     const retrying = uncertain?.id === offer.id && uncertain.version === offer.version;
-    if (!focused || (retrying ? !replay.current : (!reviewing || uncertain || !available(offer, Date.now())))) return;
+    if (!focused || pending.current || (retrying ? !replay.current : (!reviewing || uncertain || !available(offer, Date.now())))) return;
+    const origin=Platform.OS==="web"?document.activeElement:null;
+    setAccepting(offer.id);
     void run(async signal => {
       let attempt = replay.current;
       if (!attempt || attempt.id !== offer.id || attempt.version !== offer.version) {
@@ -205,9 +221,11 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
       }
       let booking: Booking;
       try {
-        booking = await request<Booking>(base, offerPath(offer.id, "accept"), {
-          method: "POST", body: {expected_version: attempt.version}, key: attempt.key, token, signal,
+        const receipt=await request<unknown>(base,offerPath(offer.id,"accept"),{
+          method:"POST",body:{expected_version:attempt.version},key:attempt.key,token,signal,
         });
+        if(signal.aborted)return;
+        booking=readOfferAcceptanceReceipt(receipt,offer);
       } catch (cause) {
         if (signal.aborted) return;
         if (cause instanceof ApiFailure && cause.status >= 400 && cause.status < 500 && cause.status !== 408) {
@@ -225,10 +243,14 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
               "The offer could not be accepted. Review the latest status before trying again.");
           try { await load(signal); } catch { /* the definitive acceptance error remains visible */ }
         } else {
+          if(Platform.OS==="web"&&origin&&document.activeElement===origin)acceptanceFocus.current=origin;
+          setReview(null);
           setUncertain(offer);
           setError("Could not confirm the result. Check this same acceptance before taking another offer.");
         }
         return;
+      } finally {
+        if(!signal.aborted)setAccepting("");
       }
       if (signal.aborted) return;
       replay.current = null;
@@ -279,7 +301,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
     </View>}
     {uncertain&&<View style={[styles.card,{borderColor:colors.border}]}>
       <Text style={copy}>The acceptance for {uncertain.service} still needs verification.</Text>
-      <OfferButton label="Check acceptance" primary disabled={busy} onPress={()=>{onOpen();accept(uncertain);}}/>
+      <OfferButton label="Check acceptance" primary buttonRef={checkAcceptance} busy={busy} onPress={()=>{onOpen();accept(uncertain);}}/>
     </View>}
     {expanded&&<>
     <Text accessibilityRole="header" style={[copy, styles.heading]}>Appointment slot offers</Text>
@@ -304,7 +326,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
             <Text style={copy}>Confirming reserves this exact appointment and ends your waitlist entry.</Text>
             <OfferButton key="back" disabled={busy} label="Back without booking" onPress={()=>moveReview(offer,false)}
               buttonRef={node=>focusReview(offer.id,"back",node)}/>
-            <OfferButton key="confirm" primary disabled={busy || !!uncertain} label="Confirm appointment"
+            <OfferButton key="confirm" primary disabled={(busy&&accepting!==offer.id)||!!uncertain} busy={accepting===offer.id} label="Confirm appointment"
               accessibleLabel={"Confirm appointment for "+offer.service} onPress={() => accept(offer)}/>
           </> : <>
             <OfferButton key="review" primary disabled={busy || !!uncertain} label="Review offer"

@@ -27,7 +27,7 @@ for(const [width,zoom] of [[320,175],[390,175],[1280,150]])test(`stale service f
   await page.addStyleTag({content:`html{font-size:${zoom}% !important}`});
   await page.getByRole('button',{name:'Explore availability'}).click();
   const dialog=page.getByRole('dialog',{name:'Book your visit'});
-  const clear=dialog.getByRole('button',{name:'Clear availability filters'});
+  const clear=dialog.getByRole('button',{name:'Clear filters'});
   const service=dialog.getByRole('button',{name:'Haircut 30 min',exact:true});
   const maple=dialog.getByRole('button',{name:/^10:00.*Maple stylist.*Haircut/});
   const aster=dialog.getByRole('button',{name:/^11:00.*Aster stylist.*Consultation/});
@@ -46,7 +46,13 @@ for(const [width,zoom] of [[320,175],[390,175],[1280,150]])test(`stale service f
   await clear.scrollIntoViewIfNeeded();
   const hit=await clear.evaluate(el=>{
     const r=el.getBoundingClientRect(),target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-    return r.height>=44&&r.left>=0&&r.right<=innerWidth+1&&el.contains(target);
+    const sheet=el.closest("dialog"),body=el.closest(".wf-booking-body");
+    if(!sheet||!body)return false;
+    const shell=sheet.getBoundingClientRect(),scroller=body.getBoundingClientRect();
+    const right=Math.min(shell.right,scroller.left+body.clientWidth);
+    const left=Math.max(shell.left,scroller.left);
+    const message=el.parentElement.querySelector('[role="status"]');
+    return message.getBoundingClientRect().right<=right&&r.height>=44&&r.left>=left+4&&r.right<=right-4&&el.contains(target);
   });
   expect(hit).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

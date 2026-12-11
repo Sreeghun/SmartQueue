@@ -27,10 +27,12 @@ export function Availability({slots,selected,onSelect,disabled,profileContext=fa
   }
   const visible=finishCutoff===undefined?times:times.filter(s=>finishCutoff!==null&&fitsEstimatedFinish(s,finishCutoff));
   return <div className="wf-availability">
-    {selectionNoLongerListed&&<div className="sq-form">
-      <p role="status">Your previous selection is no longer listed. Clear the filters to see current times for this date.</p>
-      <button type="button" className="sq-outline" style={{minHeight:44}} disabled={disabled}
-        onClick={clearPreferences}>Clear availability filters</button>
+    {selectionNoLongerListed&&<div className="sq-form" style={{
+      maxInlineSize:"min(100%, calc(100vw - 110px))",minInlineSize:0,overflowWrap:"anywhere",
+    }}>
+      <p role="status">Your previous selection is no longer listed. Clear filters to see times for this date.</p>
+      <button type="button" className="sq-outline" style={{minHeight:44,justifySelf:"start",maxInlineSize:"min(calc(100% - 16px), 210px)",minInlineSize:0,marginInline:8}} disabled={disabled}
+        onClick={clearPreferences}>Clear filters</button>
     </div>}
     {(locations.length>1||location)&&<div className="wf-options" role="group" aria-label="Appointment location">
       <button type="button" className="wf-option" aria-pressed={!location} disabled={disabled} onClick={()=>{setLocation("");setService("");setProfessional("");onSelect(null);}}>All locations</button>

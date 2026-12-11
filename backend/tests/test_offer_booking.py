@@ -136,3 +136,54 @@ def test_exact_offer_expiry_releases_normal_booking_without_accept(schedule_clie
     assert ordinary.json()["status"] == "confirmed" and ordinary.json()["slot"]["id"] == slot_id
     assert len(c.get(BOOKINGS, headers=ordinary_customer).json()) == 1
     assert _catalog_ids(c, owner) == []
+
+
+def test_queue_only_cutover_revokes_pending_offer_without_undoing_confirmed_booking(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    booked_customer, waiting_customer, next_customer = login(c), login(c), login(c)
+    start = datetime.now(UTC) + timedelta(hours=2)
+    booked_slot = _published_slot(c, owner, ids, start)
+    offered_slot = _published_slot(c, owner, ids, start + timedelta(hours=1))
+    booking_key = uuid4().hex
+    booking = _post(c, BOOKINGS, booked_customer, {"slot_id": booked_slot}, booking_key)
+    assert booking.status_code == 201, booking.text
+    offer = _hold(c, owner, waiting_customer, ids["service_id"], start + timedelta(hours=1), offered_slot)
+    assert _catalog_ids(c, owner) == []
+
+    reserve = c.post(SCHEDULE + "/slots", headers=owner, json=ids | {
+        "starts_at": (start + timedelta(hours=2)).isoformat(), "allocation": "walk_in",
+        "published": False, "buffer_min": 0,
+    })
+    assert reserve.status_code == 201, reserve.text
+    counter = _post(c, "/api/v1/queue/counters", owner, {"name": "Reception", "service_id": ids["service_id"]})
+    assert counter.status_code == 201, counter.text
+    owner_id = next(m["user_id"] for m in c.get("/api/v1/queue/counter-staff", headers=owner).json()
+                    if m["role"] == "owner")
+    assignment = c.put(f"/api/v1/queue/counters/{counter.json()['id']}/assignments/{owner_id}",
+                       headers=owner, json={"assigned": True})
+    assert assignment.status_code == 200, assignment.text
+
+    mode_path = f"/api/v1/services/{ids['service_id']}/mode"
+    switched = c.patch(mode_path, headers=owner, json={"expected_version": 1, "mode": "queue_only"})
+    assert switched.status_code == 200, switched.text
+    assert _catalog_ids(c, owner) == []
+    revoked = offer | {"status": "revoked", "version": offer["version"] + 1}
+    assert c.get(OFFERS, headers=waiting_customer).json() == {"items": [revoked]}
+    assert c.get(BOOKINGS, headers=waiting_customer).json() == []
+    assert c.get(BOOKINGS, headers=booked_customer).json() == [booking.json()]
+
+    reopened = c.patch(mode_path, headers=owner, json={"expected_version": 2, "mode": "hybrid"})
+    assert reopened.status_code == 200, reopened.text
+    assert _catalog_ids(c, owner) == [offered_slot]
+    rejected = _post(c, f"{OFFERS}/{offer['id']}/accept", waiting_customer, {
+        "expected_version": revoked["version"],
+    })
+    assert (rejected.status_code, rejected.json().get("code")) == (409, "OFFER_NOT_ACTIVE"), rejected.text
+    assert c.get(BOOKINGS, headers=waiting_customer).json() == []
+    ordinary = _post(c, BOOKINGS, next_customer, {"slot_id": offered_slot})
+    assert ordinary.status_code == 201 and ordinary.json()["slot"]["id"] == offered_slot, ordinary.text
+    replay = _post(c, BOOKINGS, booked_customer, {"slot_id": booked_slot}, booking_key)
+    assert replay.status_code == 201 and replay.json() == booking.json(), replay.text

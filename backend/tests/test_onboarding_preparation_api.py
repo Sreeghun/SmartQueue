@@ -187,9 +187,23 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
             assert stale.status_code == 409 and stale.json()["code"] == "DRAFT_REVISION_CONFLICT"
             reread = client.get(path, headers=browser)
             assert reread.json() == winner.json()
-            recovered = client.put(path, headers=browser, json={
-                "expected_revision": reread.json()["revision"], "completed_steps": retained_steps,
-            })
+            retry_body = {"expected_revision": reread.json()["revision"], "completed_steps": retained_steps}
+            # Hold only the target draft binding in the disposable database.
+            # A temporary lock timeout is not a revision conflict or a saved draft.
+            with draft_engine.begin() as blocker:
+                assert blocker.scalar(select(bindings.c.request_id).where(
+                    bindings.c.request_id == application_id,
+                ).with_for_update()) == application_id
+                unavailable = client.put(path, headers=browser, json=retry_body)
+                assert unavailable.status_code == 503
+                assert unavailable.headers["Cache-Control"] == "private, no-store"
+                assert unavailable.json()["code"] == "DATABASE_UNAVAILABLE"
+                assert blocker.scalar(select(drafts.c.revision).where(
+                    drafts.c.request_id == application_id,
+                )) == reread.json()["revision"]
+                assert client.get(second_path, headers=browser).json() == second_progress.json()
+            assert client.get(path, headers=browser).json() == winner.json()
+            recovered = client.put(path, headers=browser, json=retry_body)
             assert recovered.status_code == 200, recovered.text
             assert recovered.json() == {"application_id": str(application_id), "revision": 5,
                                         "completed_steps": retained_steps}

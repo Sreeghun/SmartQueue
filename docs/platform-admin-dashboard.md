@@ -143,3 +143,28 @@ UTC registration date already present in the authorized result. Opening
 or closing a row makes no additional request. Session/visibility recovery
 still clears the rows. No contact details, verification evidence, IDs, or
 actions were added. Verified at 320/390 px with 150% text and at 1280 px.
+
+### Subscription status from a separate test ledger
+
+An explicitly authorized local session can use Show subscription status
+to load active, in-grace, expired and no-paid-period counts as of a UTC
+instant. This does not grant or change workspace access. The endpoint
+has its own test account allowlist; verification overview or directory
+access does not imply billing access. The aggregate contains no tenant
+IDs, amounts, invoice details or customer information. The read-only
+connection uses the separate loopback platform ledger, not the tenant
+database. Counts are unavailable on connection failure, not zero.
+Exact paid-through and 72-hour grace cutoff tests use elapsed instants
+even when the database's timezone observes daylight saving.
+
+The opt-in browser journey activates only on a disposable test setup:
+`SMARTQUEUE_ACTUAL_PLATFORM_SUBSCRIPTION_STATUS=1`, with
+`SMARTQUEUE_ENABLE_PLATFORM_SUBSCRIPTION_STATUS_TEST=true`, a configured
+billing-only account and `SMARTQUEUE_PLATFORM_SUBSCRIPTION_STATUS_TEST_LEDGER_URL`
+pointing at the separately seeded platform ledger. Use a fresh database
+per real browser spec when both specs use the fixed overview actor;
+running both logins in one database previously triggered the expected
+OTP throttle. Limits were not changed. The integrated test served the
+real API/PG through a test browser relay and used a separate read-only
+ledger role. No production reverse proxy, customer data, charges or
+revenue calculation were involved.

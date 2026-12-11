@@ -587,3 +587,12 @@ business application receipt without sending another request to create
 the business. Platform directory details use the existing authorized
 read only, and My Token suspends stale actions during history refresh.
 Production billing and native-device acceptance remain open.
+
+A separately authorized, local-only Platform Admin status view reads a
+dedicated test billing database. Active, grace, expired, and no paid
+period are distinct; a failed read does not show zero. Production
+subscription gating, checkout and provider/revenue integrations remain open.
+
+Mobile group move requires a verified, matching preview before showing
+consent. Retry does not send a booking write, and the actual disposable
+group workflow verified the single intentional atomic move.

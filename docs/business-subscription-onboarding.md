@@ -80,3 +80,9 @@ page or mismatched identifier does not resolve it. Recovery sends no
 additional application. A disposable browser/API/PostgreSQL test lost
 the original response after the committed insert and verified one pending
 application with neither workspace nor queue access.
+
+Platform Admin subscription totals now read the disposable ledger
+through a separate billing visibility grant. They classify one
+paid-through snapshot; they do not join the booking database, enforce
+staff entitlement, notify anyone, or represent revenue. Provider
+verification, live grants or suspension, and billing operations are still open.

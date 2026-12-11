@@ -93,7 +93,7 @@ test('local Platform Admin filters and pages actual registrations only for confi
     expect(workload.oldestPendingSeconds).toBeGreaterThanOrEqual(0);
     expect(Date.parse(workload.asOf)-Date.parse(workload.periodStart)).toBe(90 * 86_400_000);
     await expect(successful.page.getByRole('heading', {name:'Business insights'})).toBeVisible();
-    await expect(successful.page.getByText('Subscription status unavailable.')).toBeVisible();
+    await expect(successful.page.getByRole('button', {name:'Show subscription status'})).toBeVisible();
     const trendPanel = successful.page.getByRole('region', {name:'Registration trend'});
     await expect(trendPanel.getByText('2 registrations across 90 reported days.')).toBeVisible();
     await trendPanel.getByRole('button', {name:'Last 7 days',exact:true}).click();

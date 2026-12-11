@@ -176,3 +176,19 @@ If a cancellation result is unconfirmed, keyboard focus returns to
 Refresh rather than a stale write. Ten Expo Chromium fixtures and one
 real disposable API/PostgreSQL cancellation passed, including 320/390 px
 with enlarged labels. Native/device behavior was not tested.
+
+### Subscription dashboard and mobile group move
+
+The separate subscription card fits 320/390 px at 150% text and desktop.
+The button loads read-only counts on request with keyboard focus intact.
+Failed checks and navigation away from the foreground hide figures;
+an actual authorized Chromium read used a separate disposable ledger.
+Real subscription access remains unchanged.
+
+Mobile group rescheduling validates that the returned preview matches
+the exact selected replacements and rejects invalid times, estimates
+and risk states before offering consent. Retry keeps focus; verified
+review receives it and does not submit. Two 320/390 px enlarged Expo
+Chromium fixtures and a real disposable PostgreSQL group reschedule
+passed. The actual check confirmed a single atomic change only after
+separate deadline-risk and whole-group confirmation. No physical device.

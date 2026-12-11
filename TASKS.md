@@ -622,3 +622,12 @@ business application. Directory details expand without a read or write,
 and My Token prevents stale actions during history refresh. Verified
 with disposable PostgreSQL and web/Expo Chromium; provider billing and
 physical devices remain outside this run.
+
+## Subscription status and verified group moves
+
+Independent local billing totals and mobile group preview validation
+are implemented. Thirty-two targeted PostgreSQL/policy, 54 web and
+97 mobile unit checks passed. Fifteen distinct web Chromium cases passed
+across separate invocations, including both actual admin journeys.
+Two mobile Chromium fixtures and one real disposable PostgreSQL group
+move passed. Native-device and production rollout gates remain open.

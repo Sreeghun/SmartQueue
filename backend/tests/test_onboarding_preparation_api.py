@@ -162,6 +162,24 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
             loser = next(response for response in results.values() if response.status_code == 409)
             assert loser.json()["code"] == "DRAFT_REVISION_CONFLICT"
             assert client.get(path, headers=owner).json() == winner.json()
+
+            second = client.post("/api/v1/business-applications", headers=owner, json={
+                "slug": f"test-{uuid4()}", "name": "Synthetic second preparation studio",
+                "category": "spa", "timezone": "Asia/Kolkata",
+            })
+            assert second.status_code == 201, second.text
+            second_id = UUID(second.json()["id"])
+            second_path = f"/api/v1/business-applications/{second_id}/preparation-draft"
+            second_scope = DraftScope(owner_id, second_id)
+            with draft_engine.begin() as conn:
+                conn.execute(bindings.insert().values(account_id=owner_id, request_id=second_id))
+            assert repo.open(second_scope) is not None
+            second_progress = client.put(second_path, headers=browser, json={
+                "expected_revision": 1, "completed_steps": ["operating_hours"],
+            })
+            assert second_progress.status_code == 200, second_progress.text
+            assert second_progress.json() == {"application_id": str(second_id), "revision": 2,
+                                               "completed_steps": ["operating_hours"]}
             # Completing every checklist item is still preparation, not
             # verification, activation, or permission to operate the business.
             complete = client.put(path, headers=browser, json={
@@ -173,6 +191,7 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
                 "completed_steps": [step.value for step in PreparationStep],
             }
             assert client.get(path, headers=owner).json() == complete.json()
+            assert client.get(second_path, headers=browser).json() == second_progress.json()
             restored = client.get("/api/v1/auth/web/session", headers=browser)
             assert restored.status_code == 200, restored.text
             assert restored.json()["can_use_operations"] is False
@@ -207,6 +226,21 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
                 conn.execute(update(Tenant).where(Tenant.id == application_id).values(status="active"))
             assert client.get(path, headers=owner).status_code == 404
             assert client.put(path, headers=owner, json=body).status_code == 404
+
+            # Fixture-only activation represents a distinct platform decision,
+            # not an action the preparation route can perform.
+            second_update = client.put(second_path, headers=owner, json={
+                "expected_revision": 2, "completed_steps": ["business_basics", "operating_hours"],
+            })
+            assert second_update.status_code == 200, second_update.text
+            assert second_update.json() == {
+                "application_id": str(second_id), "revision": 3,
+                "completed_steps": ["business_basics", "operating_hours"],
+            }
+            assert client.get(second_path, headers=browser).json() == second_update.json()
+            assert client.get("/api/v1/services", headers=scoped_owner).status_code == 200
+            pending_scope = owner | {"X-Tenant-ID": str(second_id)}
+            assert client.get("/api/v1/services", headers=pending_scope).status_code == 404
             with main_engine.begin() as conn:
                 conn.execute(update(Tenant).where(Tenant.id == application_id).values(status="pending"))
             with draft_engine.begin() as conn:

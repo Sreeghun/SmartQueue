@@ -22,6 +22,8 @@ function Action({label,onPress,disabled=false,selected,primary=false,busy=false,
   </Pressable>;
 }
 
+const replacementReadTimeoutMs=10_000;
+
 function GroupMemberChoice({member,base,index,disabled,selected,taken,choose}:{
   member:Booking;base:string;index:number;disabled:boolean;selected:Slot|undefined;
   taken:ReadonlySet<string>;choose:(slot:Slot|undefined)=>void;
@@ -34,6 +36,7 @@ function GroupMemberChoice({member,base,index,disabled,selected,taken,choose}:{
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const [dateError,setDateError]=useState("");
+  const [retryVisible,setRetryVisible]=useState(false);
   const [reload,setReload]=useState(0);
   const today=localDate(new Date().toISOString(),original.timezone);
   const days=calendarDays(today,366);
@@ -41,11 +44,18 @@ function GroupMemberChoice({member,base,index,disabled,selected,taken,choose}:{
   const cursor=days.indexOf(day);
   useEffect(()=>{
     const abort=new AbortController();
+    const timer=setTimeout(()=>{
+      if(abort.signal.aborted)return;
+      abort.abort();
+      setOptions([]);
+      setError("Replacement times took too long to load. Your date is still selected.");
+      setLoading(false);
+    },replacementReadTimeoutMs);
     void request<Slot[]>(base,groupReplacementPath(original,day),{signal:abort.signal})
       .then(rows=>{if(!abort.signal.aborted)setOptions(replacementSlots(rows,original,day));})
       .catch(()=>{if(!abort.signal.aborted)setError("Could not load available times. Try again.");})
-      .finally(()=>{if(!abort.signal.aborted)setLoading(false);});
-    return ()=>abort.abort();
+      .finally(()=>{clearTimeout(timer);if(!abort.signal.aborted)setLoading(false);});
+    return ()=>{clearTimeout(timer);abort.abort();};
   },[base,day,original,reload]);
   function show(value:string){
     if(disabled)return;
@@ -53,7 +63,7 @@ function GroupMemberChoice({member,base,index,disabled,selected,taken,choose}:{
     setDateError("");
     setInput(value);
     if(value===day)return;
-    setOptions([]);setLoading(true);setError("");setDay(value);choose(undefined);
+    setOptions([]);setLoading(true);setError("");setRetryVisible(false);setDay(value);choose(undefined);
   }
   const name=member.dependent?.name??"Myself";
   const ink={color:colors.text};
@@ -72,11 +82,10 @@ function GroupMemberChoice({member,base,index,disabled,selected,taken,choose}:{
     </View>
     {dateError!==""&&<Text accessibilityRole="alert" style={ink}>{dateError}</Text>}
     <Text style={ink}>{day}</Text>
-    {loading?<Text accessibilityLiveRegion="polite" style={ink}>Loading replacement times.</Text>:error?<>
-      <Text accessibilityRole="alert" style={ink}>{error}</Text>
-      <Action label={`Retry availability for appointment ${index+1}`} disabled={disabled}
-        onPress={()=>{setError("");setLoading(true);setReload(n=>n+1);}}/>
-    </>:options.length?options.map(slot=><Action key={slot.id}
+    {error!==""&&<Text accessibilityRole="alert" style={ink}>{error}</Text>}
+    {(retryVisible||error!=="")&&<Action label={`Retry availability for appointment ${index+1}`} disabled={disabled} busy={loading}
+      onPress={()=>{setRetryVisible(true);setOptions([]);choose(undefined);setError("");setLoading(true);setReload(n=>n+1);}}/>}
+    {loading?<Text accessibilityLiveRegion="polite" style={ink}>Loading replacement times.</Text>:error?null:options.length?options.map(slot=><Action key={slot.id}
       label={`Appointment ${index+1}: ${formatTime(slot.starts_at,slot.timezone)} · ${slot.professional}${slot.branch_name?" · "+slot.branch_name:""}`}
       disabled={disabled||taken.has(slot.id)} selected={selected?.id===slot.id} onPress={()=>choose(slot)}/>)
       :<Text style={ink}>No matching replacement times on this date.</Text>}

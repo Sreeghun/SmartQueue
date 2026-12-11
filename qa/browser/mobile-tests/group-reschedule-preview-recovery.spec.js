@@ -103,3 +103,79 @@ for(const width of [320,390])test("Group reschedule refuses a changed preview an
   await expect(page.getByText(/Original appointment /).first()).toBeVisible();
   expect(writes).toEqual([]);
 });
+
+for(const width of [320,390])test("Group member availability times out independently at "+width,async({page},info)=>{
+  await page.clock.install();
+  await page.setViewportSize({width,height:810});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const day=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
+  const slot=(index,replacement)=>{
+    const start=day+"T"+(replacement?String(10+index):"0"+(8+index))+":00:00Z",end=start.replace(":00:00Z",":30:00Z");
+    return {id:(replacement?"choice-":"original-")+index,tenant_id:"group-fixture-tenant",service_id:"service-"+index,
+      professional_id:"professional-"+index,business:"Group Fixture Studio",category:"salon",timezone:"UTC",
+      service:index===0?"Haircut":"Consultation",professional:replacement?"Replacement professional "+(index+1):"Original professional",
+      specialty:"Fixture",starts_at:start,ends_at:end,estimated_start:start,estimated_finish:end,upper_finish:end,duration_min:30,
+      buffer_min:0,allocation:"appointment",available:true,published:true};
+  };
+  const originals=[slot(0,false),slot(1,false)],replacements=[slot(0,true),slot(1,true)];
+  const bookings=originals.map((value,index)=>({
+    id:"appointment-"+index,slot:value,version:3,status:"confirmed",source:"self",deadline:null,risk:"none",token_number:21+index,
+  }));
+  const receipt={id:"fixture-group",items:bookings,estimated_finish:originals[1].estimated_finish,upper_finish:originals[1].upper_finish,deadline:null,risk:"none"};
+  const session={access_token:"fixture-group-token",user_id:"fixture-customer",expires_at:new Date(Date.now()+3600000).toISOString()};
+  let reads=0,firstReads=0,release;
+  const writes=[];
+  const pending=new Promise(resolve=>{release=resolve;});
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),url=new URL(req.url()),path=url.pathname;
+    if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture-login"}});
+    if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:session});
+    if(path==="/api/v1/schedule/bookings")return route.fulfill({json:bookings});
+    if(path==="/api/v1/schedule/booking-groups")return route.fulfill({json:[receipt]});
+    if(path==="/api/v1/schedule/catalog"){
+      if(url.searchParams.get("service")==="Consultation"){
+        reads++;
+        if(reads===1){await pending;return route.fulfill({json:[{...replacements[1],id:"late",professional:"Stale professional"}]}).catch(()=>{});}
+      }
+      if(url.searchParams.get("service")==="Haircut")firstReads++;
+      return route.fulfill({json:replacements});
+    }
+    if(req.method()!=="GET")writes.push(path);
+    return route.fulfill({json:[]});
+  });
+  try{
+    await page.goto("/");
+    await page.getByRole("tab",{name:"Profile",exact:true}).click();
+    await page.getByLabel("Email",{exact:true}).fill("synthetic@example.test");
+    await page.getByRole("button",{name:"Request code",exact:true}).click();
+    await page.getByLabel("Six-digit verification code",{exact:true}).fill("123456");
+    await page.getByRole("button",{name:"Verify",exact:true}).click();
+    await page.getByRole("tab",{name:"My Token",exact:true}).click();
+    await page.getByRole("button",{name:/View receipt for Group Fixture Studio/}).click();
+    await page.getByRole("button",{name:"Reschedule entire group",exact:true}).click();
+    await page.addStyleTag({content:'[role="button"] > [dir]{font-size:24px!important;line-height:1.35!important}'});
+    const first=page.getByRole("button",{name:/Appointment 1: .*Replacement professional 1/});
+    await first.click();
+    await expect.poll(()=>reads).toBe(1);
+    await page.clock.fastForward(10_100);
+    const failure=page.getByRole("alert").filter({hasText:"Replacement times took too long"});
+    await expect(failure).toBeVisible();
+    await expect(page.getByLabel("Replacement date for appointment 2")).toHaveValue(day);
+    await expect(page.getByRole("button",{name:"Review replacement appointments",exact:true})).toBeDisabled();
+    const retry=page.getByRole("button",{name:"Retry availability for appointment 2",exact:true});
+    await retry.focus();
+    const box=await retry.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+    await retry.locator("..").screenshot({path:info.outputPath("mobile-group-member-retry.png"),animations:"disabled"});
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button",{name:/Appointment 2: .*Replacement professional 2/})).toBeVisible();
+    await expect(retry).toBeFocused();
+    await page.getByRole("button",{name:/Appointment 2: .*Replacement professional 2/}).click();
+    await expect(page.getByRole("button",{name:"Review replacement appointments",exact:true})).toBeEnabled();
+    release();
+    await expect(page.getByRole("button",{name:/Stale professional/})).toHaveCount(0);
+    expect({reads,firstReads,writes}).toEqual({reads:2,firstReads:1,writes:[]});
+  }finally{release();}
+});

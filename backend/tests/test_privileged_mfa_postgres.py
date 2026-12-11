@@ -212,3 +212,38 @@ def test_factor_state_cannot_persist_raw_seed(setup: Setup) -> None:
             conn.execute(sa.update(factors).where(factors.c.user_id == s.user).values(
                 sealed_payload=_SYNTHETIC_SEED,
             ))
+
+
+def test_key_rotation_preserves_factor_and_existing_grant(setup: Setup) -> None:
+    s = setup
+    issued = s.service.issue(s.binding, s.code)
+    assert issued is not None
+    rotating = SealedSeeds("replacement", {"synthetic": b"s" * 32, "replacement": b"r" * 32})
+    new_vault = SealedSeeds("replacement", {"replacement": b"r" * 32})
+    rotated = StepUp(
+        PostgreSQLStepUpStore(s.engine), TotpVerifier(new_vault), b"k" * 32, lambda: s.now
+    )
+    scoped_factor = sa.select(factors).where(factors.c.user_id == s.user)
+    with s.engine.begin() as conn:
+        before = conn.execute(scoped_factor.with_for_update()).mappings().one()
+        assert before["last_counter"] is not None
+        envelope = rotating.rewrap(s.user, before["version"], before["sealed_payload"])
+        conn.execute(sa.update(factors).where(
+            factors.c.user_id == s.user, factors.c.version == s.version,
+        ).values(sealed_payload=envelope))
+
+    with s.engine.connect() as conn:
+        after = conn.execute(scoped_factor).mappings().one()
+    assert dict(after) == dict(before) | {"sealed_payload": envelope}
+    assert envelope != before["sealed_payload"]
+    assert rotated.consume(s.binding, issued.token, s.effect)
+    assert s.count("mfa_test_effect") == 1
+
+    s.now += timedelta(seconds=60)
+    fresh = pyotp.TOTP(base64.b32encode(_SYNTHETIC_SEED).decode()).at(s.now)
+    later_grant = rotated.issue(s.other, fresh)
+    assert later_grant is not None
+    with s.engine.connect() as conn:
+        final = conn.execute(scoped_factor).mappings().one()
+    assert final["last_counter"] > before["last_counter"]
+    assert final["version"] == s.version and final["sealed_payload"] == envelope

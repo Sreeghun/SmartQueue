@@ -8,8 +8,9 @@ import styles from "./closed-ticket-history.module.css";
 type Ticket = {token_number:number;status:"cancelled"|"completed";closed_at:string};
 type Outcome = "all"|Ticket["status"];
 type History = {items:Ticket[]; capped:boolean};
-type State = {status:"idle"|"loading"|"failed"|"denied"}|{status:"ready"; history:History};
+type State = {status:"idle"|"loading"|"failed"|"denied"|"timed_out"}|{status:"ready"; history:History};
 const limit=50;
+const readTimeoutMs=10000;
 const utc=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
 const hasHistoryRole=(role:Tenant["role"])=>["owner","manager","receptionist"].includes(role);
 const record=(data:unknown):data is Record<string,unknown>=>typeof data==="object"&&data!==null&&!Array.isArray(data);
@@ -46,6 +47,12 @@ function HistoryPanel({session,tenant,laneId,businessDate,onExpired}:Props){
     const controller=new AbortController();
     running.current=controller;
     setState({status:"loading"});
+    const timer=window.setTimeout(()=>{
+      if(running.current!==controller)return;
+      running.current=null;
+      controller.abort();
+      setState({status:"timed_out"});
+    },readTimeoutMs);
     try{
       const data=await request<unknown>(apiBase,`/queue/sessions/${encodeURIComponent(laneId)}/closed-tickets?include_completed=true`,{
         tenant:tenant.id,sessionRef:session.session_id,signal:controller.signal,
@@ -57,6 +64,7 @@ function HistoryPanel({session,tenant,laneId,businessDate,onExpired}:Props){
         setState({status:"denied"});onExpired();
       }else setState({status:cause instanceof ApiFailure&&[403,404].includes(cause.status)?"denied":"failed"});
     }finally{
+      window.clearTimeout(timer);
       if(running.current===controller)running.current=null;
     }
   }
@@ -85,6 +93,7 @@ function HistoryPanel({session,tenant,laneId,businessDate,onExpired}:Props){
       <button type="button" className="sq-outline" aria-disabled={state.status==="loading"}
         onClick={()=>void read()}>Refresh closed tickets</button>
       {state.status==="loading"&&<p role="status">Loading closed tickets.</p>}
+      {state.status==="timed_out"&&<p role="alert" className="sq-error">Closed tickets took too long to load. Refresh closed tickets to try again.</p>}
       {state.status==="failed"&&<p role="alert" className="sq-error">Could not load closed tickets. Use Refresh closed tickets to try again.</p>}
       {state.status==="denied"&&<p role="alert" className="sq-error">Closed tickets are not available for this queue or account.</p>}
       {history&&history.items.length>0&&<label className={styles.filter}>Ticket outcome

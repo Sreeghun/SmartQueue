@@ -51,6 +51,7 @@ export function BusinessOnboardingChecklist(){
   const [expanded,setExpanded]=useState<ReadonlySet<number>>(()=>new Set());
   const id=useId();
   const heading=useRef<HTMLHeadingElement>(null);
+  const stepButtons=useRef<(HTMLButtonElement|null)[]>([]);
   const focusAfterChange=useRef(false);
   const step=steps[active];
   const remaining=steps.slice(0,-1).map((item,index)=>({item,index})).filter(({index})=>!reviewed.has(index));
@@ -96,7 +97,8 @@ export function BusinessOnboardingChecklist(){
         <ol className={styles.steps}>
           {steps.map((item,index)=><li key={item.title}><button
             className={styles.stepButton} type="button" aria-current={active===index?"step":undefined}
-            aria-controls={id+"-preview"} onClick={()=>select(index)}>
+            aria-controls={id+"-preview"} ref={node=>{stepButtons.current[index]=node;}}
+            onClick={()=>select(index)}>
             <span className={styles.number} aria-hidden="true">{String(index+1).padStart(2,"0")}</span>
             <span>{item.title}</span>
           </button></li>)}
@@ -139,6 +141,11 @@ export function BusinessOnboardingChecklist(){
           <button type="button" className={styles.next} onClick={advance}>
             {active===steps.length-1?"Restart preview":"Next step"}
           </button>
+          <button type="button" onClick={()=>{
+            const current=stepButtons.current[active];
+            current?.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+            current?.focus({preventScroll:true});
+          }}>Back to step list</button>
         </div>
       </div>
     </div>

@@ -76,3 +76,14 @@ not an online or encrypted backup, WAL recovery, a portable logical restore,
 or a production failover procedure. The rehearsal deletes its temporary data
 at exit. The native portable backup gate still requires compatible
 `pg_dump`/`pg_restore` and separately verified production controls.
+
+### Portable recovery prerequisites
+
+Before a separate logical recovery drill, run
+`python scripts/check-logical-recovery-tools.py --expected-major 17 --pg-bin <trusted-client-directory>`.
+This checks only the advertised versions of `pg_dump`, `pg_restore`, and
+`psql`, without connecting to a database or forwarding connection settings.
+Use a trusted client distribution; a version response does not prove binary
+integrity. The local PostgreSQL 17.12 server package failed this check
+because all three clients were missing. Passing the check elsewhere still
+does not prove backup, restore, encryption, or tenant isolation.

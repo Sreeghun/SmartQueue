@@ -10,3 +10,14 @@
 - **Activation blockers:** fresh authorized enrollment, real OTP proof, recent re-verification, revocation/recovery/re-enrollment, gate mapping, callback integration, cross-worker HTTP flow tests, operational key provisioning/recovery, and expiry cleanup. Never retrofit a mandatory gate onto unenrolled users.
 
 The PostgreSQL tests are opt-in through MFA_TEST_DATABASE_URL and reject any destination except the dedicated loopback cluster on port 55463 named winterfell_privileged_mfa_test. Apply migrations to the freshly initialized disposable cluster before running those tests. Do not use development or production data.
+
+### Offline key-readiness check
+
+`app.privileged_mfa_preflight.validate_mfa_key_material` can check a
+proposed keyset in a separate offline rehearsal. It validates the active
+seed key selection and rejects missing, incorrectly sized or reused
+32-byte material across seed/rotation, grant and recovery purposes.
+Rehearse with synthetic values; never print or commit actual keys. This
+does not read configuration automatically, prove secure provisioning or
+activate any MFA route. The synthetic enrollment path remains disabled in
+production.

@@ -1188,3 +1188,19 @@ including focus, no horizontal overflow and no booking writes.
   coverage. Expo Chromium at 320/390 confirms browser-only information,
   no permission request, enrollment or notification. Native hardware
   and provider delivery remain open.
+
+### Application results, staff walk-in previews and mobile sign-in recovery
+
+- Account: incomplete/repeated membership pages leave the form hidden.
+  An explicit refresh returns keyboard focus to the verified pending
+  application at 320/390 px and 150% text; existing 1280 px and PostgreSQL
+  application handoff/receipt recovery also passed.
+- Operations: changed working-window inputs discard stale reserve
+  previews, timeout preserves inputs, and staff must explicitly preview
+  again. Chromium verified 320/390 px, enlarged text, reduced motion,
+  keyboard reachability and adjacency to the protected reserve workflow.
+- Mobile Profile: OTP request/verification timeouts and unknown results
+  provide a fresh-code path with no replay; late responses after leaving
+  the tab do not sign the user in. Expo Chromium verified 320/390 px
+  with 125% zoom, reduced motion and keyboard focus. No native device
+  or real OTP delivery was tested.

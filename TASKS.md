@@ -1213,3 +1213,17 @@ repeating it. Physical device and live continuity remain open.
 - [x] Bound mobile push preference changes and require a fresh read after uncertainty without reissuing the write.
 - [x] Verify revoked gallery approval cannot be restored by a concurrent selection.
 - [x] Repeat the fixed local 100-request workload on two fresh databases after other project test jobs finish; keep missed performance targets open.
+
+### Dec 11 Phase 1 extra batch: verified read and sign-in recovery
+
+- [x] Check bounded membership pagination before offering a new business
+  application; do not expose the form from a partial list.
+- [x] Prevent stale staff walk-in opening suggestions and preserve inputs
+  for explicit retry after a bounded timeout.
+- [x] Require fresh mobile OTP for unconfirmed verification; test with
+  Expo web and synthetic responses.
+- [x] Check independent privileged MFA key material offline and confirm
+  that the synthetic path remains disabled in production.
+- [x] Check logical recovery client versions without any database access.
+- [ ] Real PostgreSQL client tools and a portable logical restore rehearsal;
+  actual privileged MFA rollout and native OTP acceptance remain open.

@@ -1362,3 +1362,18 @@ A disposable PostgreSQL approval-revocation race verifies an old
 gallery selection or preview capability cannot republish the revoked
 derivative, while neighboring test content remains unaffected.
 No production media publication is enabled.
+
+### Recover verified application, walk-in preview and mobile sign-in state
+
+Account uses the existing membership cursor to find pending applications
+beyond the first page. It checks at most five pages in one bounded read and
+does not offer a new application based on a partial or repeated page.
+A staff opening preview is read-only, stalls for at most 10 seconds, and
+does not show a delayed opening as actionable after the working-window
+inputs change. This changes neither reserve capacity nor existing bookings.
+
+Mobile OTP sign-in requires a fresh code after an unconfirmed verification
+and ignores late responses after navigating away. Expo web evidence is not
+native runtime or live OTP delivery. Offline key and PostgreSQL client
+checks document operational prerequisites only; production MFA and portable
+logical recovery are still open.

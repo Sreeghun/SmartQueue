@@ -1293,3 +1293,23 @@ laptop, account setting, provider or database schema changed.
 - Combined 110 mobile units and TypeScript passed; identical tree scoped lint, offline Expo web and two narrow web-only push permission checks passed. No actual native hardware, permission or notification delivery.
 - 16 integrated disposable PostgreSQL media/gallery checks passed including real system Pillow lifecycle; scoped Ruff and Alembic drift passed. Revoked derivative does not become public in either safe ordering of concurrent selection. Production scanner and storage not verified. Contract 22 operations and five tests passed. No live provider, laptop or GitHub change.
 - Two fresh quiet local 100-request trials at `aa4d71e` used the unchanged harness. Each produced zero unexpected responses and 20 unique confirmed bookings, no duplicated tokens. Reads p95 1,097.6/1,196.7 ms; booking p95 1,545.6/1,661.8 ms. Both targets missed both times. No tuning, admission or guard changes.
+
+### 2026-12-11 15:49 UTC five-worker Phase 1 integration
+
+- Integrated from verified `646609d`: offline MFA key check `69cd2c5`,
+  recovery-client preflight `dce4648`, application pagination `57a653b`,
+  staff walk-in preview recovery `4a59664`, and mobile OTP recovery
+  `c8a8960`. No schema, production setting, provider, laptop or remote
+  repository change.
+- Combined production Next webpack/TypeScript, scoped ESLint, 54 web
+  units, and 14 Chromium checks passed. The latter include actual local
+  PostgreSQL/API onboarding handoff/lost receipt and automatic reserve
+  continuity as well as narrow fixture recovery. Seventeen adjacent
+  PostgreSQL tenant and capacity checks passed.
+- Identical integrated mobile tree passed 110 units, lint, typecheck,
+  Expo web export and 19 Chromium checks. Native behavior and real OTP
+  delivery were not tested.
+- 35 targeted MFA tests, three offline PostgreSQL-client preflight tests,
+  scoped Ruff and the 22-operation contract checker passed. The actual
+  cloud package lacks `pg_dump`, `pg_restore`, and `psql`, so logical
+  restore is still unverified. MFA preflight does not activate production.

@@ -444,3 +444,50 @@ def test_manager_withdrawal_and_customer_acceptance_have_only_one_winner(schedul
     }
     bookings = c.get("/api/v1/schedule/bookings", headers=customer).json()
     assert len(bookings) == int(booked.status_code == 201)
+
+
+def test_cancelling_conflicting_appointment_restores_waitlist_seniority_without_stealing_hold(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    other_owner, other_ids = setup(c, timezone="UTC")
+    first, second, third = (login(c) for _ in range(3))
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=11, minute=0, second=0, microsecond=0)
+    alternate = c.post("/api/v1/schedule/professionals", headers=owner,
+                       json={"name": "Parallel provider", "specialty": "Synthetic care"})
+    assert alternate.status_code == 201, alternate.text
+    original_slot = _slot(c, owner, ids, start)
+    parallel_slot = _slot(c, owner, ids | {"professional_id": alternate.json()["id"]}, start)
+    conflicting_slot = _slot(c, other_owner, other_ids, start)
+    bookings = "/api/v1/schedule/bookings"
+    booked = c.post(bookings, headers=first | {"Idempotency-Key": uuid4().hex}, json={"slot_id": conflicting_slot})
+    assert booked.status_code == 201, booked.text
+    existing = booked.json()
+    first_entry, _, _ = [_join(c, customer, ids, start) for customer in (first, second, third)]
+
+    issued = _issue(c, owner, original_slot)
+    assert issued.status_code == 201, issued.text
+    preserved = issued.json()
+    assert c.get(OFFERS, headers=second).json()["items"] == [preserved]
+    assert c.get(OFFERS, headers=first).json()["items"] == []
+    assert c.get(WAITLIST, headers=first).json()["items"] == [first_entry]
+    assert c.get(bookings, headers=first).json() == [existing]
+
+    cancelled = c.patch(f"{bookings}/{existing['id']}", headers=first,
+                        json={"action": "cancel", "expected_version": existing["version"]})
+    assert cancelled.status_code == 200, cancelled.text
+    assert _issue(c, owner, original_slot).json()["code"] == "SLOT_UNAVAILABLE"
+    issued_next = _issue(c, owner, parallel_slot)
+    assert issued_next.status_code == 201, issued_next.text
+    assert c.get(OFFERS, headers=first).json()["items"] == [issued_next.json()]
+    assert c.get(OFFERS, headers=second).json()["items"] == [preserved]
+    assert c.get(OFFERS, headers=third).json()["items"] == []
+    assert c.get(bookings, headers=second).json() == []
+
+    for customer, offer in ((first, issued_next.json()), (second, preserved)):
+        confirmed = c.post(f"{OFFERS}/{offer['id']}/accept",
+                           headers=customer | {"Idempotency-Key": uuid4().hex},
+                           json={"expected_version": offer["version"]})
+        assert confirmed.status_code == 201, confirmed.text
+        assert confirmed.json()["slot"]["id"] == offer["slot_id"]

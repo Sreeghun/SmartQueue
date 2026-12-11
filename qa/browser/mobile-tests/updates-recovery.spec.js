@@ -99,6 +99,36 @@ test("390px Updates clears old action on rate limit and honors Retry-After while
 });
 
 for(const width of [320,390]){
+  test(`${width}px Updates preserves keyboard context when a proposal can no longer be reviewed`,async({page},info)=>{
+    await page.setViewportSize({width,height:790});
+    const first=width===320?{...proposal,expires_at:"2026-12-10T10:00:16Z"}:proposal;
+    const {reads,writes}=await setup(page,n=>({json:n===1?[first]:[]}));
+    const action=page.getByRole("button",{name:"Review appointment change",exact:true});
+    const empty=page.getByText("No pending appointment changes.",{exact:true});
+    await expect(action).toBeVisible();
+    await page.addStyleTag({content:"html{zoom:1.25}"});
+    await action.focus();
+    await expect(action).toBeFocused();
+    if(width===320){
+      await page.clock.fastForward(16_000);
+      expect(reads).toHaveLength(1);
+      await expect(empty).toBeFocused();
+      await expect(empty).toBeInViewport();
+      await empty.screenshot({path:info.outputPath("expired-proposal-focused-status.png"),animations:"disabled"});
+    }else{
+      // A later verified empty read must not take focus away from a user who moved.
+      const other=page.getByRole("button",{name:"Check deadline warnings",exact:true});
+      await other.focus();
+      await page.clock.fastForward(21_000);
+      await expect.poll(()=>reads.length).toBe(2);
+      await expect(other).toBeFocused();
+    }
+    await expect(empty).toBeVisible();
+    await expect(action).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+    expect(writes).toEqual([]);
+  });
+
   test(`${width}px Updates announces the initial proposal read without replacing a verified result while polling`,async({page},info)=>{
     await page.setViewportSize({width,height:790});
     let finishInitial,finishPoll;

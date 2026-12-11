@@ -1,5 +1,5 @@
 import {useIsFocused,useTheme} from "@react-navigation/native";
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import type {ReactNode} from "react";
 import {AppState,Platform,Pressable,StyleSheet,Text,View} from "react-native";
 import {ApiFailure} from "../../packages/schedule-client/index";
@@ -33,9 +33,21 @@ export function ProposalUpdate({base,token,children}:{
   const [state,setState]=useState<ProposalState|null>(null);
   const [manual,setManual]=useState<Scope|null>(null);
   const retry=useRef<(()=>void)|null>(null);
+  const action=useRef<View>(null);
+  const status=useRef<Text>(null);
+  const returnFocus=useRef(false);
   const throttle=useRef<(Scope&{until:number})|null>(null);
   const snapshot=state?.base===base&&state.token===token?state:null;
   const usedRetry=manual?.base===base&&manual.token===token;
+  const expiry=snapshot?.phase==="ready"&&snapshot.expiry!==null&&snapshot.expiry>Date.now()?snapshot.expiry:null;
+
+  useLayoutEffect(()=>{
+    if(!focused||expiry!==null){returnFocus.current=false;return;}
+    if(returnFocus.current){
+      returnFocus.current=false;
+      if(document.activeElement===document.body)status.current?.focus();
+    }
+  },[expiry,focused,snapshot]);
 
   useEffect(()=>{
     if(!focused)return;
@@ -49,6 +61,12 @@ export function ProposalUpdate({base,token,children}:{
     let pollTimer:ReturnType<typeof setTimeout>|undefined;
     let expiryTimer:ReturnType<typeof setTimeout>|undefined;
     let current:AbortController|undefined;
+    function preserveActionFocus(){
+      // Only rescue focus from an action we are about to remove, never the tab bar
+      // or another control the user has chosen.
+      if(web&&(action.current as unknown as HTMLElement|null)?.contains(document.activeElement))
+        returnFocus.current=true;
+    }
     function schedule(){
       clearTimeout(pollTimer);
       if(!stopped&&visible()&&!current)
@@ -73,14 +91,17 @@ export function ProposalUpdate({base,token,children}:{
         clearTimeout(expiryTimer);
         const expiry=readProposalExpiry(data,Date.now());
         if(expiry===undefined)throw new Error("Invalid proposal preview.");
+        if(expiry===null)preserveActionFocus();
         setState({...scope,phase:"ready",expiry});
         if(expiry!==null)expiryTimer=setTimeout(()=>{
+          preserveActionFocus();
           setState(old=>old?.base===base&&old.token===token&&old.phase==="ready"&&old.expiry===expiry
             ?{...scope,phase:"ready",expiry:null}:old);
         },Math.min(maxTimer,Math.max(0,expiry-Date.now())));
       }catch(cause){
         if(stopped||current!==controller||!visible())return;
         clearTimeout(expiryTimer);
+        preserveActionFocus();
         if(cause instanceof ApiFailure&&cause.status===401){
           stopped=true;
           setState({...scope,phase:"signed-out"});
@@ -109,6 +130,7 @@ export function ProposalUpdate({base,token,children}:{
     schedule();
     return ()=>{
       stopped=true;retry.current=null;clearTimeout(pollTimer);clearTimeout(expiryTimer);
+      returnFocus.current=false;
       current?.abort();current=undefined;
       if(web)document.removeEventListener("visibilitychange",onVisibility);
       subscription?.remove();clearInteractiveState();
@@ -116,7 +138,6 @@ export function ProposalUpdate({base,token,children}:{
   },[base,focused,token]);
 
   if(!focused)return null;
-  const expiry=snapshot?.phase==="ready"&&snapshot.expiry!==null&&snapshot.expiry>Date.now()?snapshot.expiry:null;
   const message=snapshot?.phase==="failed"?"Could not check appointment changes.":
     snapshot?.phase==="limited"?"Appointment changes will be checked again shortly.":
     snapshot?.phase==="signed-out"?"Sign in again to check appointment changes.":
@@ -126,9 +147,10 @@ export function ProposalUpdate({base,token,children}:{
   const retryDisabled=checking||snapshot?.phase==="limited";
   const showRetry=snapshot?.phase==="failed"||(usedRetry&&snapshot?.phase!=="signed-out");
   return <>
-    {expiry!==null&&children(expiry)}
+    {expiry!==null&&<View ref={action}>{children(expiry)}</View>}
     {(message||showRetry)&&<View style={styles.recovery}>
-      {message&&<Text accessibilityRole={snapshot?.phase==="failed"?"alert":undefined} accessibilityLiveRegion="polite"
+      {message&&<Text ref={status} {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
+        accessibilityRole={snapshot?.phase==="failed"?"alert":undefined} accessibilityLiveRegion="polite"
         style={{color:colors.text}}>{message}</Text>}
       {showRetry&&<Pressable accessibilityRole="button" accessibilityState={{busy:checking,disabled:retryDisabled}}
         aria-busy={checking} onPress={()=>{if(!retryDisabled)retry.current?.();}}

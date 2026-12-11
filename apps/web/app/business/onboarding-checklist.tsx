@@ -92,8 +92,12 @@ export function BusinessOnboardingChecklist(){
         <details key={step.title} className={styles.prepare}>
           <summary>What to prepare</summary>
           <p>{step.prepare}</p>
-          {active===steps.length-1&&<Link className={styles.account} href="/account">Open account to apply</Link>}
+
         </details>
+        {(active===0||active===steps.length-1)&&<p className={styles.handoff}>
+          <Link className={styles.account} href="/account#business-application">Open business application in Account</Link>
+          <span>Check an existing application or apply for a workspace.</span>
+        </p>}
         <div className={styles.actions}>
           {active>0&&<button type="button" onClick={()=>select(active-1)}>Previous step</button>}
           <button type="button" className={styles.next} onClick={()=>select(active===steps.length-1?0:active+1)}>

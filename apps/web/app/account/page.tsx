@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { apiBase, ApiFailure, formatTime, request } from "../../lib/schedule-api";
 import type { Session } from "../../lib/schedule-api";
 import { SignIn } from "../book/auth";
@@ -28,9 +28,27 @@ export default function AccountPage() {
           <p>Manage your sign-in, saved businesses and booking profiles.</p>
         </div>
         {checking || unavailable || logoutPending ? <p className={styles.status} role="status">Secure session check in progress or unavailable. Review the session notice above.</p>
-          : session ? <AccountWorkspace key={session.session_id} session={session}/> : <div className="sq-auth"><SignIn onSession={setSession}/></div>}
+          : session ? <AccountWorkspace key={session.session_id} session={session}/> : <AccountSignIn onSession={setSession}/>}
       </section>
     </main>
+  </div>;
+}
+
+const businessApplicationHash=()=>window.location.hash==="#business-application";
+const noServerHash=()=>false;
+function subscribeToHash(update:()=>void){
+  window.addEventListener("hashchange",update);
+  return ()=>window.removeEventListener("hashchange",update);
+}
+
+function AccountSignIn({onSession}:{onSession:(session:Session)=>void}){
+  const handoff=useSyncExternalStore(subscribeToHash,businessApplicationHash,noServerHash);
+  useEffect(()=>{
+    if(handoff)document.getElementById("business-application-title")?.focus();
+  },[handoff]);
+  return <div className="sq-auth" id="business-application">
+    {handoff&&<h2 id="business-application-title" tabIndex={-1}>Sign in to manage your business application</h2>}
+    <SignIn onSession={onSession}/>
   </div>;
 }
 

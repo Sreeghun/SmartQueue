@@ -58,7 +58,8 @@ for(const width of [320,390])test(`uncertain application only rechecks the same 
   await check.press('Enter');
   await expect(panel.getByRole('status')).toHaveText('Application found. It is pending verification.');
   await expect(panel.getByText(application.name,{exact:true})).toBeVisible();
-  await expect(send).toBeFocused();
+  await expect(panel.getByRole('heading',{name:'Pending business applications'})).toBeFocused();
+  await expect(send).toHaveCount(0);
   expect(posts).toEqual([{
     name:application.name,slug:application.slug,category:application.category,timezone:application.timezone,
   }]);
@@ -115,4 +116,44 @@ test('actual pending application recovers after a lost receipt without granting 
     const freshSession=await (await api.get('auth/web/session',{headers})).json();
     expect(freshSession).toMatchObject({can_use_operations:false,can_use_queue:false});
   }finally{await api.dispose();}
+});
+
+for(const width of [320,390,1280])test(`onboarding handoff finds an existing pending application without creating another at ${width}px`,async({page},info)=>{
+  await page.setViewportSize({width,height:900});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  let reads=0;
+  const posts=[];
+  await page.route('**/api/v1/**',route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(url.pathname.endsWith('/auth/web/session'))return route.fulfill({json:session});
+    if(url.pathname.endsWith('/business-applications'))posts.push(req.method());
+    if(url.pathname.endsWith('/tenants')&&url.searchParams.get('limit')==='100'){
+      reads++;
+      expect(req.headers()['x-winterfell-session']).toBe(session.session_id);
+      return route.fulfill({json:pageOf([application])});
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto('/business');
+  if(width<500)await page.addStyleTag({content:'html{font-size:150%!important}'});
+  expect(reads).toBe(0);
+  const link=page.getByRole('link',{name:'Open business application in Account'});
+  expect((await link.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/account#business-application$/);
+  const heading=page.getByRole('heading',{name:'Apply for a business workspace'});
+  const panel=page.getByRole('region',{name:'Apply for a business workspace'});
+  await expect(heading).toBeFocused();
+  await expect(panel.getByText(application.name,{exact:true})).toBeVisible();
+  await expect(panel.getByRole('button',{name:'Submit business application'})).toHaveCount(0);
+  expect(await panel.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
+  if(width===390)await panel.screenshot({path:info.outputPath('business-onboarding-pending-synthetic.png'),animations:'disabled'});
+  await panel.getByRole('button',{name:'Refresh applications'}).click();
+  await expect.poll(()=>reads).toBe(2);
+  await panel.getByRole('button',{name:'Apply for a different business'}).click();
+  await expect(panel.getByLabel('Business name')).toBeFocused();
+  await expect(panel.getByLabel('Business name')).toHaveValue('');
+  await expect(panel.getByRole('button',{name:'Submit business application'})).toBeVisible();
+  expect(posts).toEqual([]);
 });

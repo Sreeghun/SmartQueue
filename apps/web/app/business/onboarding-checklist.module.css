@@ -101,7 +101,7 @@
   outline: 2px solid var(--check-accent);
   outline-offset: 3px;
 }
-.prepare .account {
+.handoff .account {
   display: inline-flex;
   align-items: center;
   min-block-size: 44px;
@@ -109,3 +109,6 @@
   text-decoration: underline;
   text-underline-offset: .2em;
 }
+
+.handoff { display: grid; gap: .3rem; }
+.handoff .account { display: inline-flex; align-items: center; justify-self: start; min-block-size: 44px; }

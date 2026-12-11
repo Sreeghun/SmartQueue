@@ -40,9 +40,14 @@ export function BusinessApplication({sessionRef,onExpired}:{sessionRef:string;on
   const [busy,setBusy]=useState<"listing"|"submitting"|null>(null);
   const [uncertain,setUncertain]=useState<Draft|null>(null);
   const [canReturn,setCanReturn]=useState(false);
+  const [newApplication,setNewApplication]=useState(false);
   const [notice,setNotice]=useState("");
   const [error,setError]=useState("");
   const active=useRef<AbortController|null>(null);
+  const heading=useRef<HTMLHeadingElement>(null);
+  const pendingHeading=useRef<HTMLHeadingElement>(null);
+  const focusPending=useRef(false);
+  const focusDraft=useRef(false);
   const form=useRef<HTMLFormElement>(null);
   const verification=useRef<HTMLButtonElement>(null);
   const submit=useRef<HTMLButtonElement>(null);
@@ -80,7 +85,11 @@ export function BusinessApplication({sessionRef,onExpired}:{sessionRef:string;on
       if(!draft)return;
       const item=result.items.find(row=>matches(row,draft));
       if(item){
-        if(document.activeElement===verification.current)submit.current?.focus();
+        if(document.activeElement===verification.current){
+          if(item.status==="pending")focusPending.current=true;
+          else submit.current?.focus();
+        }
+        if(item.status==="pending")setNewApplication(false);
         setUncertain(null);form.current?.reset();
         setNotice(item.status==="pending"?"Application found. It is pending verification.":"Business application found. Check its current status in your account.");
       }else if(!result.complete||result.items.some(row=>row.slug===draft.slug)){
@@ -102,9 +111,23 @@ export function BusinessApplication({sessionRef,onExpired}:{sessionRef:string;on
     if(takeFocus.current&&uncertain){takeFocus.current=false;verification.current?.focus();}
   },[uncertain]);
 
+  useEffect(()=>{
+    if(window.location.hash==="#business-application")heading.current?.focus();
+  },[]);
+  useEffect(()=>{
+    if(focusPending.current&&pendingHeading.current){
+      focusPending.current=false;pendingHeading.current.focus();
+    }
+    if(focusDraft.current&&newApplication&&form.current){
+      focusDraft.current=false;form.current.querySelector("input")?.focus();
+    }
+  },[items,newApplication]);
+
+  const hasPending=Boolean(items?.length);
+  const showForm=!!uncertain||(items!==null&&(!hasPending||newApplication));
   async function send(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
-    if(active.current||uncertain)return;
+    if(active.current||uncertain||!showForm)return;
     const fields=new FormData(event.currentTarget);
     const draft:Draft={name:String(fields.get("name")??"").trim(),slug:String(fields.get("slug")??""),
       category:String(fields.get("category")??""),timezone:String(fields.get("timezone")??"")};
@@ -117,6 +140,8 @@ export function BusinessApplication({sessionRef,onExpired}:{sessionRef:string;on
         return item;
       });
       if(!result)return;
+      if(document.activeElement===submit.current||form.current?.contains(document.activeElement))focusPending.current=true;
+      setNewApplication(false);
       form.current?.reset();
       setItems(previous=>[...(previous??[]).filter(item=>item.id!==result.id),result]);
       setNotice("Application submitted. Business access remains unavailable until approval.");
@@ -133,26 +158,35 @@ export function BusinessApplication({sessionRef,onExpired}:{sessionRef:string;on
   }
 
   return <section id="business-application" aria-labelledby="business-application-title" className="sq-panel">
-    <h2 id="business-application-title">Apply for a business workspace</h2>
+    <h2 ref={heading} id="business-application-title" tabIndex={-1}>Apply for a business workspace</h2>
     <p>Submitting a business application does not grant staff access. A separate approved verification process is required.</p>
-    {items?.map(item=><p key={item.id}><strong>{item.name}</strong> · Pending verification</p>)}
+    {hasPending&&<div className="sq-list">
+      <h3 ref={pendingHeading} tabIndex={-1}>Pending business applications</h3>
+      {items?.map(item=><article key={item.id}><div><strong>{item.name}</strong><p>Pending verification</p></div></article>)}
+      <p>No need to submit again for a business listed here.</p>
+      {!newApplication&&!uncertain&&<div>
+        <button type="button" className="sq-outline" aria-disabled={busy!==null} onClick={()=>void reload()}>Refresh applications</button>
+        {" "}<button type="button" className="sq-outline" onClick={()=>{focusDraft.current=true;setNewApplication(true);}}>Apply for a different business</button>
+      </div>}
+    </div>}
     {listError&&!uncertain&&<div>
       <p role="status">Application list unavailable.</p>
       <button type="button" className="sq-outline" aria-disabled={busy!==null} onClick={()=>void reload()}>Refresh applications</button>
     </div>}
-    <form className="sq-form" ref={form} onSubmit={send}>
+    {showForm&&<form className="sq-form" ref={form} onSubmit={send}>
       <label>Business name<input name="name" required maxLength={160} readOnly={busy==="submitting"||!!uncertain}/></label>
       <label>Business identifier<input name="slug" required maxLength={100} pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="my-business" readOnly={busy==="submitting"||!!uncertain}/></label>
       <label>Category<select name="category" disabled={busy==="submitting"||!!uncertain}><option value="healthcare">Healthcare</option><option value="salon">Salon</option><option value="spa">Spa</option><option value="diagnostics">Diagnostics</option><option value="bank">Bank</option><option value="other">Other</option></select></label>
       <label>Business timezone<input name="timezone" defaultValue="Asia/Kolkata" required maxLength={128} readOnly={busy==="submitting"||!!uncertain}/></label>
       <button ref={submit} className="sq-primary" aria-disabled={busy!==null||!!uncertain}>Submit business application</button>
-    </form>
+    </form>}
     {uncertain&&<div>
       <button ref={verification} type="button" className="sq-outline" aria-disabled={busy!==null} onClick={()=>void reload(uncertain)}>Check for application</button>
       {canReturn&&<button type="button" className="sq-outline" onClick={()=>{submit.current?.focus();setUncertain(null);setError("");setCanReturn(false);}}>Return to draft</button>}
     </div>}
     {busy==="submitting"&&<p role="status">Submitting the application…</p>}
     {busy==="listing"&&uncertain&&<p role="status">Checking for the application…</p>}
+    {items===null&&!listError&&!uncertain&&<p role="status">Checking for existing business applications…</p>}
     {error&&<p role="alert" className="sq-error">{error}</p>}
     {notice&&<p role="status" className="sq-notice">{notice}</p>}
     <small>Platform approval and credential review are pending implementation. Existing verified/demo business access is preserved.</small>

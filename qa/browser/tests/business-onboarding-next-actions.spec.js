@@ -44,12 +44,12 @@ for(const width of [320,390,1280])test(`guided onboarding discloses real next st
   await expect(prepare).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(guide.getByText(/Submitting the application does not grant workspace access/)).toBeVisible();
-  const account=guide.getByRole('link',{name:'Open account to apply'});
-  await expect(account).toHaveAttribute('href','/account');
+  const account=guide.getByRole('link',{name:'Open business application in Account'});
+  await expect(account).toHaveAttribute('href','/account#business-application');
   await page.keyboard.press('Tab');
   await expect(account).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/account$/);
-  await expect(page.getByRole('heading',{name:'Identity & access'})).toBeVisible();
+  await expect(page).toHaveURL(/\/account#business-application$/);
+  await expect(page.getByRole('heading',{name:'Sign in to manage your business application'})).toBeFocused();
   expect(writes).toEqual([]);
 });

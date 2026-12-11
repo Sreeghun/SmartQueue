@@ -68,18 +68,18 @@
 
 /* The assigned-counter view must keep its whole navigation visible on phones. */
 @media(max-width:480px) {
-  .operatorShell :global(.wf-command-main),
-  .operatorShell :global(.wf-command-sidebar) {
+  :is(.operatorShell,.staffShell) :global(.wf-command-main),
+  :is(.operatorShell,.staffShell) :global(.wf-command-sidebar) {
     padding-inline:clamp(12px,4vw,18px);
   }
 
-  .operatorShell :global(.wf-command-sidebar nav) {
+  :is(.operatorShell,.staffShell) :global(.wf-command-sidebar nav) {
     display:grid;
     grid-template-columns:minmax(0,1fr);
     overflow:visible;
   }
 
-  .operatorShell :global(.wf-command-sidebar nav a) {
+  :is(.operatorShell,.staffShell) :global(.wf-command-sidebar nav a) {
     gap:8px;
     min-inline-size:0;
     padding:8px;
@@ -87,12 +87,12 @@
     min-block-size:44px;
   }
 
-  .operatorShell :global(.wf-command-sidebar nav span) {
+  :is(.operatorShell,.staffShell) :global(.wf-command-sidebar nav span) {
     min-inline-size:0;
     overflow-wrap:anywhere;
   }
 
-  .operatorShell :global(.wf-command-sidebar nav svg) {
+  :is(.operatorShell,.staffShell) :global(.wf-command-sidebar nav svg) {
     flex:none;
   }
 
@@ -103,5 +103,13 @@
   .operatorShell:global(.wf-command.wf-editorial-workspace) :global(.wf-command-head h1) {
     font-size:clamp(1.5rem,6vw,2rem);
     overflow-wrap:normal;
+  }
+}
+
+@media(max-width:480px) {
+  .staffShell:global(.wf-command.wf-editorial-workspace) :global(.wf-command-stats .wf-metric) {
+    min-inline-size:0;
+    padding:clamp(10px,3vw,14px);
+    overflow-wrap:anywhere;
   }
 }

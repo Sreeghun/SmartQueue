@@ -44,9 +44,13 @@ function decode(body:unknown,query:Query):Page|null {
   return {items,nextCursor:body.nextCursor};
 }
 
+const searchable=(text:string)=>text.normalize("NFKC").toLocaleLowerCase("en-IN").trim().replace(/\s+/gu," ");
+
 export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onExpired:(reference:string)=>void}){
   const id=useId();
   const [query,setQuery]=useState<Query|null>(null);
+  const [find,setFind]=useState("");
+  const search=useRef<HTMLInputElement>(null);
   const [view,setView]=useState<View>({phase:"loading"});
   const active=useRef<AbortController|null>(null);
   const openedWith=useRef<HTMLButtonElement|null>(null);
@@ -76,9 +80,11 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
       const payload=await request<unknown>("",endpoint+"?"+params.toString(),{sessionRef,signal});
       if(active.current!==controller||signal.aborted)return;
       const data=decode(payload,next);
+      if(!data)setFind("");
       setView(data?{phase:"ready",data}:{phase:"unavailable"});
     }catch(error){
       if(active.current!==controller||(signal.aborted&&!timedOut))return;
+      setFind("");
       if(error instanceof ApiFailure){
         if(error.status===401){onExpired(sessionRef);return;}
         if(error.status===403){setView({phase:"denied"});return;}
@@ -96,7 +102,8 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
     if(!query)return;
     const refreshVisible=()=>{
       if(document.visibilityState==="visible"){void load(query);return;}
-      if(records.current?.contains(document.activeElement))heading.current?.focus();
+      setFind("");
+      if(document.activeElement===search.current||records.current?.contains(document.activeElement))heading.current?.focus();
       active.current?.abort();active.current=null;
       setView({phase:"loading"});
     };
@@ -107,17 +114,20 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
   function choose(filter:Filter,button:HTMLButtonElement){
     if(query?.filter===filter&&query.page===1)return;
     if(!query){openedWith.current=button;moveFocus.current=true;}
+    setFind("");
     void load({filter,cursor:null,page:1});
   }
   function close(){
     active.current?.abort();active.current=null;
-    setQuery(null);setView({phase:"loading"});
+    setQuery(null);setView({phase:"loading"});setFind("");
     openedWith.current?.focus();openedWith.current=null;
   }
 
   const busy=view.phase==="loading";
   const ready=view.phase==="ready"?view.data:null;
   const nextCursor=ready?.nextCursor;
+  const term=searchable(find);
+  const shown=ready?.items.filter(item=>!term||[item.name,item.category].some(value=>searchable(value).includes(term)))??[];
   return <section className={styles.directory} aria-labelledby={id+"-heading"}>
     <header className={styles.header}>
       <p className={styles.kicker}>Local test records</p>
@@ -139,9 +149,22 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
         {view.phase==="unsupported"&&<p role="alert">The verification directory isn’t available in this environment.</p>}
         {view.phase==="cursorExpired"&&<p role="alert">This list page expired or changed. Return to the first page.</p>}
         {view.phase==="unavailable"&&<p role="alert">The verification records couldn’t be verified. Refresh to try again.</p>}
-        {ready&&<p role="status">{ready.items.length===0?"No businesses match this filter.":`${ready.items.length} ${ready.items.length===1?"business":"businesses"} on page ${query.page}.`}</p>}
-        {Boolean(ready?.items.length)&&<ul ref={records} className={styles.list} aria-label="Verification records">
-          {ready?.items.map((item,index)=><li key={index}>
+        {ready&&ready.items.length>0&&<div className={styles.find}>
+          <label htmlFor={id+"-find"}>Find on this page</label>
+          <p id={id+"-find-note"}>Match a business name or category on this page only.</p>
+          <div className={styles.findControls}>
+            <input ref={search} id={id+"-find"} type="search" autoComplete="off" spellCheck={false} maxLength={100}
+              aria-describedby={id+"-find-note"} value={find} onChange={event=>setFind(event.currentTarget.value)}/>
+            <button type="button" aria-disabled={!find} onClick={()=>{if(find){setFind("");search.current?.focus();}}}>Clear search</button>
+          </div>
+        </div>}
+        {ready&&<p role="status">{!ready.items.length?"No businesses match this filter.":
+          term?(shown.length===0?
+            `No matches on page ${query.page}. ${nextCursor?"Try the next page or clear your search.":"Clear your search to see this page."}`:
+            `${shown.length} of ${ready.items.length} ${ready.items.length===1?"business":"businesses"} match on page ${query.page}.`):
+          `${ready.items.length} ${ready.items.length===1?"business":"businesses"} on page ${query.page}.`}</p>}
+        {shown.length>0&&<ul ref={records} className={styles.list} aria-label="Verification records">
+          {shown.map(item=><li key={ready?.items.indexOf(item)}>
             <details>
               <summary>
                 <strong>{item.name}</strong>

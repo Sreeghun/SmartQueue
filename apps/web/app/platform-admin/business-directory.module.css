@@ -37,3 +37,13 @@
 }
 .facts dd { margin: 0; }
 .facts dt { font-size: .82em; }
+
+.find { display: grid; grid-template-columns: minmax(0,1fr); gap: .3rem; min-inline-size: 0; }
+.find label { font-weight: 650; }
+.find p { color: var(--admin-muted); font-size: .85em; }
+.findControls { min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .65rem; }
+.findControls input {
+  box-sizing: border-box; flex: 1 1 min(100%,14rem); inline-size: 100%; min-inline-size: 0; max-inline-size: min(100%,22rem); min-block-size: 44px;
+  border: 1px solid var(--admin-border); border-radius: .6rem; color: inherit;
+  background: #191322; padding: .4rem min(.75rem,4vw); font: inherit;
+}

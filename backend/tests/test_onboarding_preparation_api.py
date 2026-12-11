@@ -1,7 +1,9 @@
 """Disposable real-auth, two-database checks for the preparation snapshot."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
@@ -68,7 +70,9 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
             assert created.status_code == 201
             application_id = UUID(created.json()["id"])
             path = f"/api/v1/business-applications/{application_id}/preparation-draft"
+            body = {"expected_revision": 1, "completed_steps": ["services"]}
             assert client.get(path, headers=owner).status_code == 404
+            assert client.put(path, headers=owner, json=body).status_code == 404
             monkeypatch.setenv(flag, "true")
             assert client.get(path).status_code == 401
             # The fresh isolated runner also exercises the unprovisioned database.
@@ -78,6 +82,10 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
                 assert not_ready.headers["Cache-Control"] == "private, no-store"
                 assert not_ready.json()["code"] == "DATABASE_UNAVAILABLE"
                 assert not_ready.json()["message"] == "Database operation unavailable."
+                failed_save = client.put(path, headers=owner, json=body)
+                assert failed_save.status_code == 503
+                assert failed_save.headers["Cache-Control"] == "private, no-store"
+                assert failed_save.json()["message"] == "Database operation unavailable."
             metadata.create_all(draft_engine)
             assert client.get(path, headers=owner).status_code == 404
             scope = DraftScope(owner_id, application_id)
@@ -85,6 +93,8 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
                 conn.execute(bindings.insert().values(account_id=owner_id, request_id=application_id))
             assert client.get(path, headers=owner).status_code == 404
             repo = DisposablePreparationDrafts(draft_engine)
+            assert repo.read(scope) is None
+            assert client.put(path, headers=owner, json=body).status_code == 404
             assert repo.read(scope) is None
             assert repo.open(scope) is not None
             assert repo.save(scope, expected_revision=1, completed_steps=(PreparationStep.SERVICES,)) is not None
@@ -113,6 +123,47 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
             assert client.get(path, headers=browser).json() == existing.json()
             assert client.get(path, headers={**browser, "Origin": "https://invalid.example"}).status_code == 403
 
+            body["expected_revision"] = 2
+            missing_reference = {k: v for k, v in browser.items() if k != "X-Winterfell-Session"}
+            assert client.put(path, headers=missing_reference, json=body).status_code == 401
+            bad_origin = {**browser, "Origin": "https://invalid.example"}
+            assert client.put(path, headers=bad_origin, json=body).status_code == 403
+            assert client.put(path, headers={k: v for k, v in browser.items() if k != "Origin"},
+                              json=body).status_code == 403
+
+            for revision in ("2", True, 2.0, 0, (2**53 - 1), 2**53):
+                assert client.put(path, headers=browser, json={**body, "expected_revision": revision}).status_code == 422
+            for steps in (["bank_details"], ["services", "services"], "services", [True], None):
+                assert client.put(path, headers=browser, json={**body, "completed_steps": steps}).status_code == 422
+            assert client.put(path, headers=browser, json={**body, "account_id": str(other_id)}).status_code == 422
+            assert client.get(path, headers=browser).json() == existing.json()
+
+            browser_save = client.put(path, headers=browser, json={
+                **body, "completed_steps": ["staff_setup", "business_basics"],
+            })
+            assert browser_save.status_code == 200
+            assert browser_save.headers["Cache-Control"] == "private, no-store"
+            assert browser_save.json() == {"application_id": str(application_id), "revision": 3,
+                                           "completed_steps": ["business_basics", "staff_setup"]}
+            assert client.get(path, headers=browser).json() == browser_save.json()
+
+            barrier = Barrier(2, timeout=10)
+
+            def save(step):
+                barrier.wait()
+                response = client.put(path, headers=owner, json={"expected_revision": 3, "completed_steps": [step]})
+                return step, response
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = dict(pool.map(save, ("services", "operating_hours")))
+            assert sorted(response.status_code for response in results.values()) == [200, 409]
+            step, winner = next((step, response) for step, response in results.items() if response.status_code == 200)
+            assert winner.json() == {"application_id": str(application_id), "revision": 4, "completed_steps": [step]}
+            loser = next(response for response in results.values() if response.status_code == 409)
+            assert loser.json()["code"] == "DRAFT_REVISION_CONFLICT"
+            assert client.get(path, headers=owner).json() == winner.json()
+            body["expected_revision"] = 4
+
             with main_engine.begin() as conn:
                 conn.execute(Membership.__table__.insert().values(
                     user_id=other_id, tenant_id=application_id, status="active", role="manager",
@@ -124,6 +175,7 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
                 assert denied.status_code == 404
                 assert denied.headers["Cache-Control"] == "private, no-store"
                 assert denied.json()["code"] == "RESOURCE_NOT_FOUND"
+            assert client.put(path, headers=other, json=body).status_code == 404
             with main_engine.begin() as conn:
                 conn.execute(update(Membership).where(Membership.user_id == owner_id).values(status="inactive"))
             assert client.get(path, headers=owner).status_code == 404
@@ -131,18 +183,22 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
                 conn.execute(update(Membership).where(Membership.user_id == owner_id).values(status="active"))
                 conn.execute(update(Tenant).where(Tenant.id == application_id).values(status="active"))
             assert client.get(path, headers=owner).status_code == 404
+            assert client.put(path, headers=owner, json=body).status_code == 404
             with main_engine.begin() as conn:
                 conn.execute(update(Tenant).where(Tenant.id == application_id).values(status="pending"))
             with draft_engine.begin() as conn:
                 conn.execute(update(bindings).where(bindings.c.request_id == application_id).values(active=False))
             assert client.get(path, headers=owner).status_code == 404
+            assert client.put(path, headers=owner, json=body).status_code == 404
             monkeypatch.setenv(dsn, main_url)
             assert client.get(path, headers=owner).status_code == 404
+            assert client.put(path, headers=owner, json=body).status_code == 404
             monkeypatch.setenv(dsn, draft_url)
             monkeypatch.setenv("SMARTQUEUE_ENV", "production")
             assert client.get(path).status_code == 404
+            assert client.put(path, headers=owner, json=body).status_code == 404
             with draft_engine.connect() as conn:
-                assert conn.scalar(select(drafts.c.revision).where(drafts.c.request_id == application_id)) == 2
+                assert conn.scalar(select(drafts.c.revision).where(drafts.c.request_id == application_id)) == 4
     finally:
         main_engine.dispose()
         draft_engine.dispose()

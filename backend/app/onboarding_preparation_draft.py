@@ -1,8 +1,8 @@
 """Durable non-financial draft rehearsal on a separate synthetic PostgreSQL DB.
 
 Only an explicit, pre-provisioned account/request binding can open or edit the
-draft. The test-only HTTP adapter reads existing drafts and cannot open or save
-them. Neither module can change onboarding or business state.
+draft. The test-only HTTP adapter reads and updates existing drafts without
+opening new ones. Neither module can change onboarding or business state.
 """
 
 import os
@@ -123,6 +123,8 @@ class DisposablePreparationDrafts:
             row = connection.execute(update(drafts).where(
                 drafts.c.request_id == scope.request_id, drafts.c.account_id == scope.account_id, drafts.c.revision == expected_revision,
             ).values(steps=flags, revision=drafts.c.revision + 1).returning(drafts.c.steps, drafts.c.revision)).one_or_none()
-            if row is None:
-                raise DraftConflict("Draft is absent or changed; reopen or reload before saving")
-            return self._snapshot(row)
+            if row is not None:
+                return self._snapshot(row)
+            if self._read(connection, scope) is None:
+                return None
+            raise DraftConflict("Draft changed; reload before saving")

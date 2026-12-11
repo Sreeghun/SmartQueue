@@ -1,13 +1,15 @@
-"""Read-only Business application checklist rehearsal; never grants access."""
+"""Test-only Business application checklist rehearsal; never grants access."""
 
 import os
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Request
+from pydantic import Field, field_validator
 from sqlalchemy import create_engine, select
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.exc import ArgumentError
+from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from app.environment import runtime_environment
@@ -15,7 +17,9 @@ from app.models import Membership, Tenant
 from app.onboarding_preparation_draft import (
     DATABASE,
     DisposablePreparationDrafts,
+    DraftConflict,
     DraftScope,
+    PreparationDraft,
     PreparationStep,
 )
 from app.schemas import ApiSchema
@@ -25,6 +29,19 @@ class DraftSnapshot(ApiSchema):
     application_id: UUID
     revision: int
     completed_steps: tuple[PreparationStep, ...]
+
+
+class DraftSave(ApiSchema):
+    # A successful increment must still fit losslessly in a JavaScript Number.
+    expected_revision: Annotated[int, Field(strict=True, ge=1, lt=2**53 - 1)]
+    completed_steps: Annotated[tuple[PreparationStep, ...], Field(max_length=len(PreparationStep))]
+
+    @field_validator("completed_steps")
+    @classmethod
+    def unique_steps(cls, steps: tuple[PreparationStep, ...]) -> tuple[PreparationStep, ...]:
+        if len(set(steps)) != len(steps):
+            raise ValueError("Checklist steps must be distinct")
+        return steps
 
 
 def _local_database(url: URL, name: str) -> bool:
@@ -52,10 +69,7 @@ def install_onboarding_preparation_routes(app: FastAPI) -> None:
             raise unavailable()
         return url
 
-    @app.get("/api/v1/business-applications/{application_id}/preparation-draft", include_in_schema=False)
-    def preparation_draft(
-        draft_database: Annotated[URL, Depends(test_database)], user: Principal, db: Database, application_id: UUID,
-    ) -> DraftSnapshot:
+    def require_pending_owner(db: Session, user: UUID, application_id: UUID) -> None:
         membership = select(Membership.user_id).join(Tenant, Tenant.id == Membership.tenant_id).where(
             Membership.tenant_id == application_id, Membership.user_id == user,
             Membership.role == "owner", Membership.status == "active", Tenant.status == "pending",
@@ -68,15 +82,46 @@ def install_onboarding_preparation_routes(app: FastAPI) -> None:
         if pending is None or db.scalar(membership.with_for_update(read=True, of=Membership)) is None:
             raise unavailable()
 
-        engine = create_engine(
+    def draft_engine(draft_database: URL) -> Engine:
+        return create_engine(
             draft_database, poolclass=NullPool, hide_parameters=True,
             connect_args={"connect_timeout": 2, "options": "-c statement_timeout=2000 -c lock_timeout=1000"},
         )
-        try:
-            saved = DisposablePreparationDrafts(engine).read(DraftScope(user, application_id))
-        finally:
-            engine.dispose()
+
+    def snapshot(application_id: UUID, saved: PreparationDraft | None) -> DraftSnapshot:
         if saved is None:
             raise unavailable()
         return DraftSnapshot(application_id=application_id, revision=saved.revision,
                              completed_steps=saved.completed_steps)
+
+    path = "/api/v1/business-applications/{application_id}/preparation-draft"
+
+    @app.get(path, include_in_schema=False)
+    def preparation_draft(
+        draft_database: Annotated[URL, Depends(test_database)], user: Principal, db: Database, application_id: UUID,
+    ) -> DraftSnapshot:
+        require_pending_owner(db, user, application_id)
+        engine = draft_engine(draft_database)
+        try:
+            return snapshot(application_id, DisposablePreparationDrafts(engine).read(DraftScope(user, application_id)))
+        finally:
+            engine.dispose()
+
+    @app.put(path, include_in_schema=False)
+    def save_preparation_draft(
+        draft_database: Annotated[URL, Depends(test_database)], user: Principal, db: Database, application_id: UUID,
+        update: DraftSave,
+    ) -> DraftSnapshot:
+        require_pending_owner(db, user, application_id)
+        engine = draft_engine(draft_database)
+        try:
+            try:
+                saved = DisposablePreparationDrafts(engine).save(
+                    DraftScope(user, application_id),
+                    expected_revision=update.expected_revision, completed_steps=update.completed_steps,
+                )
+            except DraftConflict:
+                raise ApiError(409, "DRAFT_REVISION_CONFLICT", "Draft changed. Reload before saving.") from None
+            return snapshot(application_id, saved)
+        finally:
+            engine.dispose()

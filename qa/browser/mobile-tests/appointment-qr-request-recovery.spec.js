@@ -23,6 +23,9 @@ async function setup(page,width,variant="timeout"){
     if(path==="/api/v1/schedule/bookings")return route.fulfill({json:[variant==="today"?{...booking,slot:{...booking.slot,timezone:"Asia/Kolkata"}}:booking]});
     if(path==="/api/v1/schedule/bookings/"+booking.id+"/check-in-code"){
       writes.push({method:req.method(),bearer:req.headers().authorization,query:url.search});
+      if(typeof variant==="number"&&writes.length===1)return route.fulfill({
+        status:variant,json:{code:variant===409?"CHECK_IN_UNAVAILABLE":"FIXTURE_PRIVATE_CODE",message:"Fixture diagnostic: internal appointment lookup"},
+      });
       if(variant==="today")return route.fulfill({json:{code:credential.code,expires_at:"2026-12-12T07:01:30Z"}});
       if(variant==="wrong-day"&&writes.length===1)return route.fulfill({json:{...credential,
         valid_from:"2026-12-11T00:00:00Z",expires_at:"2026-12-12T00:00:00Z"}});
@@ -134,3 +137,34 @@ test("390px My Token reports the supplied same-day expiry and hides the QR witho
   await expect(page.getByText(/This code expired/)).toBeVisible();
   expect(fixture.writes).toHaveLength(1);
 });
+
+for(const [width,status,copy] of [
+  [320,429,"Too many attempts. Wait a moment before trying again, or ask reception for help."],
+  [390,403,"A check-in code isn’t available. Ask reception for help."],
+  [390,404,"A check-in code isn’t available. Ask reception for help."],
+  [390,409,"A check-in code isn’t available. Ask reception for help."],
+  [320,503,notice],
+]){
+  test(`${width}px QR recovery keeps diagnostics private after HTTP ${status}`,async({page},info)=>{
+    const fixture=await setup(page,width,status);
+    const request=page.getByRole("button",{name:"Get QR for appointment day",exact:true});
+    const code=page.getByLabel("Appointment check-in QR code",{exact:true});
+    await request.focus();
+    await page.keyboard.press("Enter");
+    const recovery=page.getByText(copy,{exact:true});
+    await expect(recovery).toBeVisible();
+    await expect(request).toBeFocused();
+    await expect(code).toHaveCount(0);
+    await expect(page.getByText(/Fixture diagnostic|FIXTURE_PRIVATE_CODE/)).toHaveCount(0);
+    expect(fixture.writes).toHaveLength(1);
+    await recovery.evaluate(node=>{node.style.fontSize="26px";node.style.lineHeight="1.4";});
+    await reachable(request,width);
+    const bounds=await recovery.boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x+bounds.width).toBeLessThanOrEqual(width+1);
+    if(status===429)await page.screenshot({path:info.outputPath("mobile-qr-recovery.png"),animations:"disabled"});
+    await page.keyboard.press("Enter");
+    await expect(code).toBeVisible();
+    expect(fixture.writes).toHaveLength(2);
+  });
+}

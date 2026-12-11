@@ -7,6 +7,7 @@ import type {AppointmentQrCredential,AppointmentQrMode} from "../../packages/sch
 import {safeAppointmentTime} from "../../packages/schedule-client/appointment-history";
 
 const issueTimeoutMs=12_000;
+const unconfirmed="Could not confirm a check-in code. Try again or check in at reception.";
 type PendingIssue={controller:AbortController;timer:ReturnType<typeof setTimeout>};
 
 export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt,timezone}:{
@@ -73,7 +74,7 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
       pending.current=null;
       controller.abort();
       setBusy(false);
-      setNotice("Could not confirm a check-in code. Try again or check in at reception.");
+      setNotice(unconfirmed);
     },issueTimeoutMs);
     pending.current={controller,timer};
     setNotice("");
@@ -83,12 +84,21 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
         {method:"POST",token,signal:controller.signal});
       if(controller.signal.aborted)return;
       const result=readCheckInCredential(data,Date.now(),mode,startsAt,timezone);
-      if(!result)throw new Error("Could not verify this check-in code for your appointment. Try again or check in at reception.");
+      if(!result){
+        setNotice("Could not verify this check-in code for your appointment. Try again or check in at reception.");
+        return;
+      }
       setCredential(result);
     }catch(error){
       if(controller.signal.aborted)return;
-      if(error instanceof ApiFailure&&error.status===401)onExpired();
-      setNotice(error instanceof Error?error.message:"Could not generate a check-in code.");
+      if(error instanceof ApiFailure&&error.status===401){onExpired();return;}
+      // Never show upstream diagnostics on a customer-facing credential screen.
+      setNotice(error instanceof ApiFailure&&error.status===429
+        ?"Too many attempts. Wait a moment before trying again, or ask reception for help."
+        :error instanceof ApiFailure&&([403,404].includes(error.status) ||
+          (error.status===409&&error.code==="CHECK_IN_UNAVAILABLE"))
+          ?"A check-in code isn’t available. Ask reception for help."
+          :unconfirmed);
     }finally{
       clearTimeout(timer);
       if(pending.current?.controller===controller){

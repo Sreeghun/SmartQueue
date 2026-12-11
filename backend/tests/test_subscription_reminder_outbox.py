@@ -220,3 +220,34 @@ def test_rolled_back_renewal_keeps_reminder_and_committed_renewal_is_tenant_loca
         (neighbor_job, neighbor.tenant_id, END, "rehearsal_only"),
         (replacement_job, first.tenant_id, next_end, None),
     }
+
+
+def test_inactive_tenant_cannot_complete_an_acquired_reminder_lease(outbox):
+    engine, repository, outbox = outbox
+    paused_payment, neighbor_payment = seed(engine), seed(engine)
+    for payment in (paused_payment, neighbor_payment):
+        assert repository.settle(payment) is SettlementDecision.ACCEPT
+    active = VerifiedRenewal(paused_payment.tenant_id, True, True, END)
+    neighbor = VerifiedRenewal(neighbor_payment.tenant_id, True, True, END)
+    due = END - timedelta(days=3)
+    first = outbox.enqueue(active, due)
+    second = outbox.enqueue(neighbor, due)
+    assert first is not None and second is not None
+    first_claim = outbox.claim(first, active, due)
+    second_claim = outbox.claim(second, neighbor, due)
+    assert first_claim is not None and second_claim is not None
+
+    now = due + timedelta(seconds=1)
+    paused = replace(active, active=False)
+    assert not outbox.complete_rehearsal(first, first_claim.token, paused, now)
+    assert outbox.complete_rehearsal(second, second_claim.token, neighbor, now)
+
+    with engine.connect() as db:
+        first_row = db.execute(select(jobs).where(jobs.c.job_id == first)).mappings().one()
+        second_row = db.execute(select(jobs).where(jobs.c.job_id == second)).mappings().one()
+    assert first_row["claim_token"] == first_claim.token
+    assert first_row["claim_expires_at"] == first_claim.expires_at
+    assert first_row["rehearsal_completed_at"] is None
+    assert first_row["completion_kind"] is None
+    assert second_row["rehearsal_completed_at"] == now
+    assert second_row["completion_kind"] == "rehearsal_only"

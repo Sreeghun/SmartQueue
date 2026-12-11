@@ -9,7 +9,7 @@ import { useSession } from "../../session-provider";
 import { publicAddressMapsUrl } from "../../../../../packages/schedule-client/public-address-maps";
 import { BusinessFavorite } from "../../book/profile";
 import { BusinessArt } from "../../book/visuals";
-import { profileBookingHref, tenantDay } from "../../book/profile-booking-context";
+import { parseProfileBookingContext, profileBookingHref, tenantDay } from "../../book/profile-booking-context";
 import { branchVisitHref } from "./branch-visit-link";
 import { availabilityLifetime, branchPath, branchesPath, professionalComparison, professionalAppointments, professionalPath, profilePaths, publishedAppointments, visibleBranches } from "./profile-data";
 import { PublicTestGallery } from "./public-test-gallery";
@@ -418,6 +418,8 @@ function BranchAppointments({business,branch,branchReceivedAt,arriveAtPreview}:{
     :"/book#discover");
   const publishedDay=projectedLink?tenantDay(Date.parse(branch.next_appointment),business.timezone):null;
   const hasBranchContext=href!=="/book#discover";
+  const bookingContext=hasBranchContext?parseProfileBookingContext(href.slice("/book?".length,-"#discover".length)):null;
+  const bookingDay=bookingContext?.kind==="context"?bookingContext.context.day:null;
   return <div id="branch-appointment-preview" className={styles.branchPreview} data-preview-focus tabIndex={-1} ref={panel}>
     <h2 tabIndex={-1} ref={title}>Professionals and services at this branch</h2>
     <p className={styles.muted}>This limited preview shows times in the branch timezone. Use booking to check more availability.</p>
@@ -429,7 +431,12 @@ function BranchAppointments({business,branch,branchReceivedAt,arriveAtPreview}:{
     {publishedDay&&<BranchPublishedDay business={business} branch={branch} day={publishedDay}/>}
     <AppointmentTimes slots={slots.map(slot=>({...slot,timezone:branch.timezone}))}/>
     {result.phase!=="loading"&&(hasBranchContext
-      ?<Link className="sq-primary" href={href}>Go to appointment booking</Link>
+      ?<>
+        {bookingDay&&branch.timezone!==business.timezone&&<p className={styles.muted}>
+          Booking opens on {bookingDay} in the business time zone ({business.timezone}). The calendar date may differ from the branch preview. No time is selected.
+        </p>}
+        <Link className="sq-primary" href={href}>Go to appointment booking</Link>
+      </>
       :<Link className="sq-outline" href={href}>Browse other appointments</Link>)}
   </div>;
 }

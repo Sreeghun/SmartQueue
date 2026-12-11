@@ -49,7 +49,22 @@ for(const [width,zoom,withHours] of [[320,175,true],[390,175,true],[1280,150,fal
   await expect(page).toHaveURL(/#branch-appointment-preview$/);
   await expect(availability).toBeFocused();
   await expect(availability.getByText('America/Los_Angeles',{exact:true})).toBeVisible();
+  // The same instant is December 13 at this branch and December 14 in the booking calendar.
   await expect(availability.locator('time')).toHaveAttribute('datetime',starts_at);
+  const handoff=availability.getByText(/Booking opens on 2026-12-14 in the business time zone/);
+  await expect(handoff).toContainText('Asia/Kolkata');
+  await expect(handoff).toContainText('No time is selected.');
+  const booking=availability.getByRole('link',{name:'Go to appointment booking'});
+  const query=new URLSearchParams({business:id,day:'2026-12-14',branch:name});
+  await expect(booking).toHaveAttribute('href','/book?'+query+'#discover');
+  await page.keyboard.press('Tab');
+  await expect(booking).toBeFocused();
+  await booking.scrollIntoViewIfNeeded();
+  expect(await booking.evaluate(node=>{
+    const r=node.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+    return r.height>=44&&r.left>=0&&r.right<=innerWidth+1&&node.contains(hit);
+  })).toBe(true);
+  if(width===390)await availability.screenshot({path:info.outputPath('branch-timezone-handoff.png'),animations:'disabled'});
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(reads).toHaveLength(count);
   expect(writes).toEqual([]);

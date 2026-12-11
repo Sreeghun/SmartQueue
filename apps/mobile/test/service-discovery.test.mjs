@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {discoveryFinishClock, discoveryFinishParam, matchesDiscoveryFinish, localityFilterText, serviceFilterText, withDiscoveryFilters, withServiceFilter} from "../lib/service-discovery.ts";
+import {currentDiscoverySearch,discoveryFinishClock, discoveryFinishParam, matchesDiscoveryFinish, localityFilterText, serviceFilterText, withDiscoveryFilters, withServiceFilter} from "../lib/service-discovery.ts";
 
 test("service discovery trims and encodes text as one literal query parameter",()=>{
   const url=new URL(withServiceFilter("/schedule/catalog?limit=100&one_per_business=true","  trim & style _%  "),"https://winterfell.test");
@@ -64,4 +64,12 @@ test("finish-by result must be on the chosen local day and inside its conservati
   assert.equal(matchesDiscoveryFinish({...row,published:false},"2027-01-14","14:30"),false);
   assert.equal(matchesDiscoveryFinish({...row,timezone:"America/New_York",starts_at:"2027-11-07T04:00:00Z",
     estimated_finish:"2027-11-07T04:30:00Z",upper_finish:"2027-11-07T05:00:00Z"},"2027-11-07","01:30"),false);
+});
+
+test("a result or failure is current only for the exact filter URL and explicit retry revision",()=>{
+  const snapshot={query:"/catalog?service=haircut&locality=Sample",sequence:4,rows:[],error:""};
+  assert.equal(currentDiscoverySearch(snapshot,snapshot.query,4),snapshot);
+  assert.equal(currentDiscoverySearch(snapshot,snapshot.query,5),null);
+  assert.equal(currentDiscoverySearch(snapshot,"/catalog?service=haircut",4),null);
+  assert.equal(currentDiscoverySearch(null,snapshot.query,4),null);
 });

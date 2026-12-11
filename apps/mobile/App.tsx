@@ -40,7 +40,7 @@ import { RescheduleProposals } from "./RescheduleProposals";
 import { canReschedule } from "./lib/reschedule";
 import { businessProfilePath, firstAvailabilityPath } from "./lib/saved-paths";
 import { LOCALITY_SEARCH_MAX_LENGTH, SERVICE_SEARCH_MAX_LENGTH, localityFilterText, serviceFilterText,
-  discoveryFinishClock, discoveryFinishParam, matchesDiscoveryFinish, withDiscoveryFilters, withServiceFilter } from "./lib/service-discovery";
+  currentDiscoverySearch,discoveryFinishClock, discoveryFinishParam, matchesDiscoveryFinish, withDiscoveryFilters, withServiceFilter } from "./lib/service-discovery";
 import { budgetParam, listedPrice, parseRupees } from "../../packages/schedule-client/service-price";
 import { isVisitDay, visitDayParam } from "../../packages/schedule-client/visit-day-filter";
 import { minimumRatingParam, ratingChoices } from "../../packages/schedule-client/rating-filter";
@@ -267,7 +267,7 @@ function Store({children}:{children:ReactNode}){
 }
 function Copy({children,muted=false,size=15,weight="400"}:{children:ReactNode;muted?:boolean;size?:number;weight?:"400"|"600"|"700"}){const {colors}=useTheme();return <Text style={{color:muted?colors.border===paletteDark.border?paletteDark.muted:paletteLight.muted:colors.text,fontSize:size,fontWeight:weight,lineHeight:size*1.38}}>{children}</Text>}
 function Button({children,onPress,disabled=false,secondary=false}:{children:ReactNode;onPress:()=>void;disabled?:boolean;secondary?:boolean}){const {colors}=useTheme();const {reduced}=useApp();const tone=useEditorialPalette();return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={({pressed})=>[styles.button,{backgroundColor:secondary?(pressed?tone.tint:colors.card):(pressed?"#503293":"#5E3BAB"),borderColor:secondary?tone.edge:(pressed?"#503293":"#5E3BAB"),opacity:disabled?.45:1,transform:[{scale:pressed && !reduced ? .98 : 1}]}]}><Text style={{color:secondary?colors.text:"white",fontWeight:"600",textAlign:"center"}}>{children}</Text></Pressable>}
-function Field({label,value,onChange,placeholder,keyboardType="default",maxLength,onSubmit}:{label:string;value:string;onChange:(s:string)=>void;placeholder?:string;keyboardType?:"default"|"email-address"|"number-pad"|"decimal-pad";maxLength?:number;onSubmit?:()=>void}){const {colors}=useTheme();return <View style={styles.stack}><Copy muted size={13}>{label}</Copy><TextInput accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} keyboardType={keyboardType} maxLength={maxLength} onSubmitEditing={onSubmit} returnKeyType={onSubmit?"search":undefined} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor="#88839a" style={[styles.input,{color:colors.text,backgroundColor:colors.background,borderColor:colors.border}]}/></View>}
+function Field({label,value,onChange,placeholder,keyboardType="default",maxLength,onSubmit,inputRef}:{label:string;value:string;onChange:(s:string)=>void;placeholder?:string;keyboardType?:"default"|"email-address"|"number-pad"|"decimal-pad";maxLength?:number;onSubmit?:()=>void;inputRef?:React.Ref<TextInput>}){const {colors}=useTheme();return <View style={styles.stack}><Copy muted size={13}>{label}</Copy><TextInput ref={inputRef} accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} keyboardType={keyboardType} maxLength={maxLength} onSubmitEditing={onSubmit} returnKeyType={onSubmit?"search":undefined} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor="#88839a" style={[styles.input,{color:colors.text,backgroundColor:colors.background,borderColor:colors.border}]}/></View>}
 function Panel({children}:{children:ReactNode}){const {colors}=useTheme();return <View style={[styles.panel,{backgroundColor:colors.card,borderColor:colors.border}]}>{children}</View>}
 function Screen({heading,kicker,detail,children,refreshExtra,masthead,privateHistory=false}:{privateHistory?:boolean;heading?:string;kicker?:string;detail?:string;children:ReactNode;refreshExtra?:()=>void;masthead?:ReactNode}){const {colors}=useTheme();const a=useApp();return <SafeAreaView edges={["top"]} style={{flex:1,backgroundColor:colors.background}}><ScrollView refreshControl={<RefreshControl refreshing={privateHistory?a.historyRefreshing:a.loading} onRefresh={()=>{if(privateHistory)void a.refreshHistory();else void a.refresh();refreshExtra?.();}}/>} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.screen}>{masthead??(heading&&kicker?<PremiumHeading eyebrow={kicker} title={heading} detail={detail}/>:null)}{!privateHistory&&a.error!==""&&<Copy muted>Connection: {a.error}. Last fetched data may be stale.</Copy>}{children}</ScrollView></SafeAreaView>}
 function Home({navigation}:BottomTabScreenProps<AppTabs,"Home">){
@@ -278,6 +278,9 @@ function Home({navigation}:BottomTabScreenProps<AppTabs,"Home">){
 function SignIn(){const a=useApp();const [email,setEmail]=useState("");const [code,setCode]=useState("");const [challenge,setChallenge]=useState("");const [register,setRegister]=useState(false);const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");if(a.restoreState==="checking")return <Panel><Copy>Checking your saved session…</Copy></Panel>;if(a.session)return <Panel><Copy weight="700">Signed in</Copy><Button secondary onPress={a.signOut}>Sign out</Button>{a.sessionNotice&&<Copy muted>{a.sessionNotice}</Copy>}</Panel>;return <Panel><Copy weight="700" size={20}>{challenge?"Verify code":register?"Create an account":"Sign in"}</Copy>{challenge?<Field label="Six-digit verification code" value={code} onChange={setCode} keyboardType="number-pad"/>:<Field label="Email" value={email} onChange={setEmail} keyboardType="email-address"/>}<Button disabled={busy||(!challenge?!email:code.length!==6)} onPress={()=>{void(async()=>{setBusy(true);setMessage("");try{if(!base)throw new Error("Configure an approved API endpoint.");if(challenge){a.setSession(await request<Session>(base,"/auth/verify-otp",{method:"POST",body:{challenge_id:challenge,code}}));setChallenge("");setCode("");}else{const r=await request<{challenge_id:string}>(base,`/auth/${register?"register":"login"}`,{method:"POST",body:{channel:"email",identifier:email}});setChallenge(r.challenge_id);}}catch(e){setMessage(errorText(e));}finally{setBusy(false);}})();}}>{busy?"Working…":challenge?"Verify":"Request code"}</Button><Button secondary onPress={()=>{if(challenge){setChallenge("");setCode("");}else setRegister(v=>!v);}}>{challenge?"Use another email":register?"Use existing account":"Create account"}</Button>{a.restoreState==="retry"&&<><Copy muted>Connect to verify your saved sign-in, or sign in again.</Copy><Button secondary disabled={busy} onPress={a.restoreSession}>Retry saved sign-in</Button></>}{a.sessionNotice&&<Copy muted>{a.sessionNotice}</Copy>}{message&&<Copy muted>{message}</Copy>}<Copy muted size={12}>Configured synthetic OTP in local development only. Real delivery is pending.</Copy></Panel>}
 function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const a=useApp();const {colors}=useTheme();
+  const serviceField=useRef<TextInput>(null),areaField=useRef<TextInput>(null),budgetField=useRef<TextInput>(null);
+  const dateField=useRef<TextInput>(null),finishField=useRef<TextInput>(null);
+  const [retryFocused,setRetryFocused]=useState(false);
   const [waitlistOpen,setWaitlistOpen]=useState(false);
   const requestedOffers=route.params?.openOffers;
   const signedIn=!!a.session;
@@ -333,15 +336,20 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   },[filtered,refreshSequence,searchPath,visitDay,visitFinish]);
   const applyService=()=>{setServiceQuery(serviceFilterText(serviceDraft));setRefreshSequence(n=>n+1);};
   const applyLocality=()=>{setLocalityQuery(localityFilterText(localityDraft));setRefreshSequence(n=>n+1);};
-  const clearBudget=()=>{setBudgetDraft("");setBudget(null);setBudgetError("");setRefreshSequence(n=>n+1);};
+  const clearBudget=()=>{setBudgetDraft("");setBudget(null);setBudgetError("");setRefreshSequence(n=>n+1);budgetField.current?.focus();};
   const applyBudget=()=>{
     const parsed=parseRupees(budgetDraft);
     if(parsed===undefined){setBudgetError("Enter a budget up to ₹10,00,000 with at most two decimal places.");return;}
     setBudgetError("");setBudget(parsed);setRefreshSequence(n=>n+1);
   };
   const [query,setQuery]=useState(route.params?.businessQuery??"");const [category,setCategory]=useState("All");
+  const clearFilters=useCallback(()=>{
+    setServiceDraft("");setServiceQuery("");setLocalityDraft("");setLocalityQuery("");
+    setBudgetDraft("");setBudget(null);setBudgetError("");setMinimumRating(0);
+    setVisitDayDraft("");setVisitDay("");setVisitDayError("");clearVisitFinish();setRefreshSequence(n=>n+1);
+  },[clearVisitFinish]);
   const incomingQuery=route.params?.businessQuery;const incomingRequest=route.params?.discoveryRequest;
-  useEffect(()=>{if(incomingQuery===undefined)return;const timer=setTimeout(()=>{setQuery(incomingQuery);setCategory("All");setServiceDraft("");setServiceQuery("");setLocalityDraft("");setLocalityQuery("");setBudgetDraft("");setBudget(null);setBudgetError("");setMinimumRating(0);setVisitDayDraft("");setVisitDay("");setVisitDayError("");clearVisitFinish();setRefreshSequence(n=>n+1);},0);return()=>clearTimeout(timer);},[incomingQuery,incomingRequest,clearVisitFinish]);
+  useEffect(()=>{if(incomingQuery===undefined)return;const timer=setTimeout(()=>{setQuery(incomingQuery);setCategory("All");clearFilters();},0);return()=>clearTimeout(timer);},[incomingQuery,incomingRequest,clearFilters]);
   const sheetScroll=useRef<ScrollView>(null);
   const timesHeading=useRef<Text>(null);
   const timesOffset=useRef<number|null>(null);
@@ -381,10 +389,21 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const savedLookup=useRef<AbortController|null>(null);
   useEffect(()=>()=>{savedLookup.current?.abort();},[account]);
   const categories=["All",...Array.from(new Set(a.slots.map(s=>s.category)))];
-  const matchingSearch=searchResult?.query===searchPath&&searchResult.sequence===refreshSequence?searchResult:null;
+  const matchingSearch=currentDiscoverySearch(searchResult,searchPath,refreshSequence);
   const visibleCatalog=filtered?(matchingSearch?.rows??[]):a.slots;
   const groups=orderDiscovery(groupBusinesses(visibleCatalog.filter(s=>s.available&&
     (category==="All"||s.category===category)&&`${s.business} ${s.category}`.toLowerCase().includes(query.toLowerCase()))),discoveryOrder);
+  const searchLoading=filtered?Boolean(base&&!matchingSearch):a.loading&&!a.catalogReady;
+  const searchFailure=filtered?matchingSearch?.error:a.catalogFailure;
+  const noMatch=Boolean((filtered?matchingSearch:a.catalogReady)&&!searchFailure&&!groups.length);
+  const rechecking=filtered?searchLoading:a.loading;
+  const showSearchStatus=(filtered&&!base)||searchLoading||Boolean(searchFailure)||(!filtered&&!a.catalogReady)||noMatch||retryFocused;
+  const retryName=filtered?"Retry search":"Retry appointments";
+  function retryCatalog(){
+    if(rechecking)return;
+    if(filtered)setRefreshSequence(n=>n+1);
+    else void a.refresh();
+  }
   const detailPath=business&&browseDay?withServiceFilter(catalogDayPath(business,browseDay),detailQuery)+budgetParam(detailBudget):null;
   const [detailFreshness,setDetailFreshness]=useState<{path:string;rows:Slot[];receivedAt:number}|null>(null);
   const [detailAttempt,setDetailAttempt]=useState(0);
@@ -479,13 +498,13 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     </Pressable>;
   async function confirm(){if(!selected||!token||!valid||busy||detailError||!dependentValid||bookingWrite.current||(needsRiskReview&&!riskAccepted))return;bookingWrite.current=true;setBusy(true);try{const payload=JSON.stringify([token,appointmentInput(selected.id,deadline,riskAccepted,dependentId)]);if(key.current?.payload!==payload)key.current={payload,key:uniqueKey()};await a.book(selected,deadline,riskAccepted,key.current.key,dependentId);setRefreshSequence(n=>n+1);setMessage("Appointment confirmed. See My Token for details.");setBusiness(null);clearChoice();}catch(e){setMessage(errorText(e));if(e instanceof ApiFailure&&e.status===404&&dependentId){setAcceptedReview(null);void dependents.load();}if(e instanceof ApiFailure&&e.code==="SLOT_UNAVAILABLE")setDetail(old=>old.filter(s=>s.id!==selected.id));}finally{bookingWrite.current=false;setBusy(false);}}
   return <Screen masthead={<DiscoveryMasthead reduced={a.reduced}/>} refreshExtra={()=>setRefreshSequence(n=>n+1)}><Field label="Search" value={query} onChange={setQuery} placeholder="Businesses and categories"/><Panel>{token&&base&&<AppointmentOffers key={token} base={base} token={token} expanded={waitlistOpen}
-      onOpen={()=>setWaitlistOpen(true)} onBooked={()=>{setOfferBookingRevision(n=>n+1);void a.refresh();}}/>}<Button secondary onPress={()=>setWaitlistOpen(open=>!open)}>{waitlistOpen?"Hide appointment waitlist":"Open appointment waitlist"}</Button>{waitlistOpen&&(a.session&&base?<AppointmentWaitlist key={account+":"+offerBookingRevision} base={base} token={a.session.access_token}/>:<><Copy muted>Sign in to join or manage the appointment waitlist.</Copy><SignIn/></>)}</Panel><Panel><Copy size={20} weight="700">Search filters</Copy><Field label="Search by service" value={serviceDraft} onChange={setServiceDraft} placeholder="e.g. haircut" maxLength={SERVICE_SEARCH_MAX_LENGTH} onSubmit={applyService}/><Button onPress={applyService}>Find service</Button>{serviceQuery!==""&&<Button secondary onPress={()=>{setServiceDraft("");setServiceQuery("");setRefreshSequence(n=>n+1);}}>Clear service filter</Button>}
-    <Field label="Search by area or city" value={localityDraft} onChange={setLocalityDraft}
+      onOpen={()=>setWaitlistOpen(true)} onBooked={()=>{setOfferBookingRevision(n=>n+1);void a.refresh();}}/>}<Button secondary onPress={()=>setWaitlistOpen(open=>!open)}>{waitlistOpen?"Hide appointment waitlist":"Open appointment waitlist"}</Button>{waitlistOpen&&(a.session&&base?<AppointmentWaitlist key={account+":"+offerBookingRevision} base={base} token={a.session.access_token}/>:<><Copy muted>Sign in to join or manage the appointment waitlist.</Copy><SignIn/></>)}</Panel><Panel><Copy size={20} weight="700">Search filters</Copy><Field inputRef={serviceField} label="Search by service" value={serviceDraft} onChange={setServiceDraft} placeholder="e.g. haircut" maxLength={SERVICE_SEARCH_MAX_LENGTH} onSubmit={applyService}/><Button onPress={applyService}>Find service</Button>{serviceQuery!==""&&<Button secondary onPress={()=>{setServiceDraft("");setServiceQuery("");setRefreshSequence(n=>n+1);serviceField.current?.focus();}}>Clear service filter</Button>}
+    <Field inputRef={areaField} label="Search by area or city" value={localityDraft} onChange={setLocalityDraft}
       placeholder="e.g. Hanamkonda" maxLength={LOCALITY_SEARCH_MAX_LENGTH} onSubmit={applyLocality}/>
     <Button onPress={applyLocality}>Find area</Button>{localityQuery!==""&&<Button secondary onPress={()=>{
-      setLocalityDraft("");setLocalityQuery("");setRefreshSequence(n=>n+1);
+      setLocalityDraft("");setLocalityQuery("");setRefreshSequence(n=>n+1);areaField.current?.focus();
     }}>Clear area filter</Button>}
-    <Field label="Maximum service price (₹)" value={budgetDraft} keyboardType="decimal-pad"
+    <Field inputRef={budgetField} label="Maximum service price (₹)" value={budgetDraft} keyboardType="decimal-pad"
       onChange={value=>{setBudgetDraft(value);setBudgetError("");}} placeholder="e.g. 400.25"
       maxLength={10} onSubmit={applyBudget}/>
     <Button onPress={applyBudget}>Apply budget</Button>
@@ -502,7 +521,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       </Pressable>)}
     </View>
     <Copy muted>Uses the average of visible ratings from completed visits.</Copy>
-    <Field label="Visit date (YYYY-MM-DD)" value={visitDayDraft} maxLength={10} placeholder="YYYY-MM-DD"
+    <Field inputRef={dateField} label="Visit date (YYYY-MM-DD)" value={visitDayDraft} maxLength={10} placeholder="YYYY-MM-DD"
       onChange={v=>{setVisitDayDraft(v);setVisitDayError("");}}/>
     <Button onPress={()=>{
       const value=visitDayDraft.trim();
@@ -510,17 +529,17 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       if(value!==visitDay)clearVisitFinish();
       setVisitDayError("");setVisitDay(value);setRefreshSequence(n=>n+1);
     }}>Apply visit date</Button>
-    {visitDay&&<Button secondary onPress={()=>{setVisitDay("");setVisitDayDraft("");setVisitDayError("");clearVisitFinish();setRefreshSequence(n=>n+1);}}>Clear visit date</Button>}
+    {visitDay&&<Button secondary onPress={()=>{setVisitDay("");setVisitDayDraft("");setVisitDayError("");clearVisitFinish();setRefreshSequence(n=>n+1);dateField.current?.focus();}}>Clear visit date</Button>}
     {visitDayError&&<Text accessibilityRole="alert" style={{color:colors.text}}>{visitDayError}</Text>}
     <Copy muted>Search the date in each business’s timezone.</Copy>
     {visitDay&&<>
-      <Field label="Estimated finish by across businesses (HH:MM)" value={visitFinishDraft} maxLength={5}
+      <Field inputRef={finishField} label="Estimated finish by across businesses (HH:MM)" value={visitFinishDraft} maxLength={5}
         placeholder="e.g. 14:30" onChange={value=>{setVisitFinishDraft(value);setVisitFinishError("");}} onSubmit={applyVisitFinish}/>
       <Copy muted>Matches the later end of the estimate on {visitDay}, in each business’s timezone. Not a guarantee or a booking deadline.</Copy>
       <Button secondary onPress={applyVisitFinish}>Apply discovery finish-by filter</Button>
       {visitFinish&&<>
         <Copy muted>Looking for appointments estimated to finish by {visitFinish}.</Copy>
-        <Button secondary onPress={()=>{clearVisitFinish();setRefreshSequence(n=>n+1);}}>Clear discovery finish-by filter</Button>
+        <Button secondary onPress={()=>{clearVisitFinish();setRefreshSequence(n=>n+1);finishField.current?.focus();}}>Clear discovery finish-by filter</Button>
       </>}
       {visitFinishError&&<Text accessibilityRole="alert" style={{color:colors.text}}>{visitFinishError}</Text>}
     </>}
@@ -555,7 +574,18 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       onFocus={()=>setSavedRetryFocused(token)} onBlur={()=>setSavedRetryFocused(undefined)} onPress={()=>{if(!saved.busy)void saved.load();}}
       style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>
       <Copy weight="700">Reload saved businesses</Copy>
-    </Pressable>}{savedError&&savedError.account===account&&!saved.error&&<Copy muted>{savedError.message}</Copy>}{saved.rows===null&&!saved.error&&<Copy muted>Loading saved businesses.</Copy>}{saved.rows?.length===0&&<Copy muted>Save a business from its availability screen.</Copy>}{saved.rows?.map(item=><View key={item.id} style={styles.stack}><Copy weight="600">{item.name}</Copy>{item.category!=="unavailable"&&<Button secondary disabled={savedLoading} onPress={()=>void openSaved(item)}>View availability for {item.name}</Button>}<Button secondary disabled={saved.busy} onPress={()=>void saved.toggle(item)}>Remove {item.name} from saved</Button></View>)}</Panel>}{filtered&&!base?<Copy muted>Set an approved API endpoint to search appointments.</Copy>:filtered&&!matchingSearch?<Copy muted>Finding matching appointments.</Copy>:matchingSearch?.error&&filtered?<Panel><Text accessibilityRole="alert" style={{color:colors.text}}>{matchingSearch.error}</Text><Button secondary onPress={()=>setRefreshSequence(n=>n+1)}>Retry search</Button></Panel>:!filtered&&a.catalogFailure?<Panel><Text accessibilityRole="alert" style={{color:colors.text}}>{a.catalogFailure}</Text><Button secondary disabled={a.loading} onPress={()=>void a.refresh()}>Retry appointments</Button></Panel>:!filtered&&!a.catalogReady?<Copy muted>Loading appointments.</Copy>:!groups.length&&<Panel><Copy>No available appointments found.</Copy><Copy muted>Refresh or try another search.</Copy></Panel>}{groups.map(group=>{const s=group[0];return <Panel key={s.tenant_id}><CategoryArtwork category={s.category}/><Copy size={22} weight="700">{s.business}</Copy><Copy muted>{serviceQuery?"Next available service: "+s.service:"Explore services, specialists and dates"}</Copy>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<Copy>{s.service} · Listed price {listedPrice(s.price_minor)}</Copy>}<Copy>{visitFinish?"Matching start: ":"Next: "}{formatTime(s.starts_at,s.timezone)}</Copy>{visitFinish&&<Copy muted>With buffer: {formatTime(s.upper_finish,s.timezone)}</Copy>}<Button disabled={savedLoading} onPress={()=>openBusiness({id:s.tenant_id,name:s.business,category:s.category,timezone:s.timezone},s,serviceQuery,budget,visitFinish)}>Explore availability</Button></Panel>;})}
+    </Pressable>}{savedError&&savedError.account===account&&!saved.error&&<Copy muted>{savedError.message}</Copy>}{saved.rows===null&&!saved.error&&<Copy muted>Loading saved businesses.</Copy>}{saved.rows?.length===0&&<Copy muted>Save a business from its availability screen.</Copy>}{saved.rows?.map(item=><View key={item.id} style={styles.stack}><Copy weight="600">{item.name}</Copy>{item.category!=="unavailable"&&<Button secondary disabled={savedLoading} onPress={()=>void openSaved(item)}>View availability for {item.name}</Button>}<Button secondary disabled={saved.busy} onPress={()=>void saved.toggle(item)}>Remove {item.name} from saved</Button></View>)}</Panel>}{showSearchStatus&&<Panel>
+      {filtered&&!base?<Copy muted>Set an approved API endpoint to search appointments.</Copy>
+        :rechecking?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{filtered?"Finding matching appointments.":"Loading appointments."}</Text>
+        :searchFailure?<Text accessibilityRole="alert" style={{color:colors.text}}>{searchFailure}</Text>
+        :noMatch?<><Copy>No available appointments found.</Copy><Copy muted>Check again or adjust your search filters.</Copy></>:null}
+      {base&&(searchFailure||noMatch||retryFocused)&&<Pressable accessibilityRole="button" aria-busy={rechecking}
+        accessibilityState={{disabled:rechecking}} onFocus={()=>setRetryFocused(true)} onBlur={()=>setRetryFocused(false)}
+        onPress={retryCatalog} style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>
+        <Copy weight="700">{retryName}</Copy>
+      </Pressable>}
+      {noMatch&&filtered&&<Button secondary onPress={()=>{clearFilters();serviceField.current?.focus();}}>Clear advanced filters</Button>}
+    </Panel>}{groups.map(group=>{const s=group[0];return <Panel key={s.tenant_id}><CategoryArtwork category={s.category}/><Copy size={22} weight="700">{s.business}</Copy><Copy muted>{serviceQuery?"Next available service: "+s.service:"Explore services, specialists and dates"}</Copy>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<Copy>{s.service} · Listed price {listedPrice(s.price_minor)}</Copy>}<Copy>{visitFinish?"Matching start: ":"Next: "}{formatTime(s.starts_at,s.timezone)}</Copy>{visitFinish&&<Copy muted>With buffer: {formatTime(s.upper_finish,s.timezone)}</Copy>}<Button disabled={savedLoading} onPress={()=>openBusiness({id:s.tenant_id,name:s.business,category:s.category,timezone:s.timezone},s,serviceQuery,budget,visitFinish)}>Explore availability</Button></Panel>;})}
   <Modal visible={business!==null} transparent animationType={a.reduced?"none":"slide"} onRequestClose={()=>{if(!busy)closeBusiness();}}><View style={styles.backdrop}><SafeAreaView edges={["bottom"]} style={[styles.sheet,{backgroundColor:colors.card}]}><ScrollView ref={sheetScroll} contentContainerStyle={{gap:14,padding:20}} keyboardShouldPersistTaps="handled"><View style={styles.handle}/><Button secondary disabled={busy} onPress={closeBusiness}>Close</Button><PremiumHeading compact eyebrow="Your visit / availability" title={businessInfo?.name??"Choose a time"}/>{businessInfo&&<CategoryArtwork category={businessInfo.category}/>}{business&&<TestBusinessGallery key={business} base={base} businessId={business}/>}{business&&<BusinessOpeningHours key={business} base={base} businessId={business}/>}
   {a.session&&businessInfo&&<>{saved.rows&&<Button secondary disabled={busy} onPress={()=>void saved.toggle(businessInfo)}>{saved.rows.some(row=>row.id===businessInfo.id)?"Remove from saved businesses":"Save business"}</Button>}{saved.error&&<Copy muted>{saved.error} Close this view to reload from Explore.</Copy>}</>}<Copy muted>Up to 100 intervals per selected date · {businessInfo?.timezone??"Business timezone"}</Copy>{detailQuery!==""&&<><Copy muted>Showing services matching {detailQuery}</Copy><Button secondary disabled={busy} onPress={()=>{setDetailQuery("");setDetail([]);setDetailError(availabilityLoading);setLocation("");setService("");setProfessional("");clearChoice();}}>Show all services here</Button></>}{detailBudget!==null&&<><Copy muted>Maximum listed price: {listedPrice(detailBudget)}</Copy>
     <Button secondary disabled={busy} onPress={()=>{setDetailBudget(null);setDetail([]);setDetailError(availabilityLoading);setLocation("");setService("");setProfessional("");clearChoice();}}>Clear budget here</Button>

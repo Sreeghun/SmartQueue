@@ -47,3 +47,9 @@ export function matchesDiscoveryFinish(slot: Slot, day: string, clock: string): 
     return false;
   }
 }
+
+
+/** A retry for the same URL must not make the previous read eligible again. */
+export function currentDiscoverySearch<T extends {query:string;sequence:number}>(snapshot:T|null,query:string,sequence:number):T|null {
+  return snapshot?.query===query&&snapshot.sequence===sequence?snapshot:null;
+}

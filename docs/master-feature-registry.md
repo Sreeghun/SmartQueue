@@ -1282,3 +1282,19 @@ appointment. The local private media worker stops claiming further files
 if the scanner fails during a batch; earlier derivatives and the currently
 failed claim remain private. This does not certify production scanner or
 storage behavior.
+
+### Kiosk receipts, budget results and independent verification
+A kiosk confirms issuance only after a complete canonical receipt; an
+uncertain reply requires an explicit retry with the same request key.
+Customer web discovery distinguishes unlisted from truly zero-priced
+services. A contradictory or failed budget-filtered snapshot is not
+shown; a manual retry preserves the active search. The mobile My Token
+proposal list times out and stops its stale read; only a fresh explicit
+review may collect consent.
+
+Disposable PostgreSQL verifies that competing professional verification
+decisions yield exactly one authoritative private receipt and audit.
+The unaffected request and public profile remain unchanged; live
+verification is not enabled. A full service-mode round trip back to
+hybrid repopulates unsold slots only and preserves an existing confirmed
+appointment exactly.

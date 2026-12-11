@@ -1178,3 +1178,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Preserve service and professional filters across a mobile branch change; clear the old time and never silently broaden the search.
 - [x] Verify two independent same-business counter lanes dispatch concurrently and preserve a confirmed appointment.
 - [x] Pause a private media batch after a scanner outage, leaving later queued uploads for explicit recovery.
+
+## Phase 1: Verified ticket and price displays, proposal recovery, and capacity
+- [x] Show kiosk success only for a complete canonical receipt; ambiguous replies require explicit same-request retry.
+- [x] End stalled mobile proposal reads and require fresh review and consent after explicit refresh.
+- [x] Confirm competing local professional reviewers produce one private final receipt and one audit, without changing a separate request.
+- [x] Verify the transition back to hybrid restores unsold appointments only and preserves the original booked receipt.
+- [x] Verify budget-filtered listings before showing them, preserve draft search during retry, and distinguish a listed ₹0 from an unlisted price.

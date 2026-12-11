@@ -1117,3 +1117,17 @@ including focus, no horizontal overflow and no booking writes.
   the old time. Unavailable services remain selected until the user chooses
   Any service. At 320/390 px, Expo Chromium used 125% zoom and reduced motion
   and verified no overflow or booking writes. Physical/native behavior is open.
+
+### Kiosk receipts, verified budgets and mobile proposal reads
+- A kiosk shows no issued number or ticket link from an incomplete,
+  contradictory or incorrectly shaped success reply. A deliberate retry
+  uses the same request key; a verified receipt puts focus on Done. Phone
+  Chromium fixtures used 320 px at 200% and 390 px at 150%.
+- Booking discovery keeps business search and budget when an inconsistent
+  response is hidden. Apply budget again retries the exact query. The
+  listing copy distinguishes a ₹0.00 price from an unlisted price.
+- My Token keeps explicit proposal refresh reachable when a read stalls.
+  At timeout the old snapshot cannot revive the old review, and the
+  next verified proposal needs new consent. Expo Chromium covers narrow
+  enlarged text/reduced motion and no write before consent. Physical
+  device acceptance is still open.

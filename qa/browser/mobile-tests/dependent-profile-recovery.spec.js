@@ -19,7 +19,7 @@ async function setup(page,respond,mutate){
     }
     if(path.startsWith(endpoint)){
       writes.push({method:req.method(),body:req.postDataJSON()});
-      return route.fulfill(await mutate());
+      return route.fulfill(await mutate(req));
     }
     return route.fulfill({json:[]});
   });
@@ -35,7 +35,7 @@ async function signIn(page){
   await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
 }
 
-test.use({reducedMotion:"reduce"});
+test.use({reducedMotion:"reduce",hasTouch:true});
 
 test("320px dependent profiles distinguish malformed from empty and retry with stable focus",async({page},info)=>{
   await page.setViewportSize({width:320,height:790});
@@ -125,5 +125,60 @@ for(const width of [320,390]){
     await expect(archive).toBeVisible();
     await expect(confirm).toHaveCount(0);
     expect(fixture.writes).toEqual([]);
+  });
+}
+
+for(const width of [320,390]){
+  test(`${width}px dependent archive reports the verified outcome without losing the user's place`,async({page},info)=>{
+    await page.setViewportSize({width,height:790});
+    const other={id:"sample-other",name:"Another sample profile"};
+    const confirmed=width===320;
+    const target=endpoint+"/"+dependent.id;
+    let release;
+    const held=new Promise(resolve=>{release=resolve;});
+    const fixture=await setup(page,n=>({json:{items:n===1||!confirmed?[other,dependent]:[other]}}),async request=>{
+      expect(new URL(request.url()).pathname).toBe(target);
+      expect(request.method()).toBe("DELETE");
+      expect(request.headers().authorization).toBe("Bearer "+account.access_token);
+      await held;
+      return confirmed?{status:204}:{status:503,json:{message:"Archive response unknown"}};
+    });
+    await signIn(page);
+    await page.addStyleTag({content:"html{zoom:1.25}"});
+    const archive=page.getByRole("button",{name:"Archive "+dependent.name,exact:true});
+    await archive.click();
+    const confirm=page.getByRole("button",{name:"Confirm archive",exact:true});
+    expect((await confirm.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+    expect(fixture.writes).toEqual([]);
+    try{
+      if(confirmed){await confirm.focus();await page.keyboard.press("Enter");}
+      else await confirm.tap();
+      const busy=page.getByRole("button",{name:"Archiving profile…",exact:true});
+      await expect(busy).toHaveAttribute("aria-busy","true");
+      if(confirmed){
+        await expect(busy).toBeFocused();
+        await page.keyboard.press("Enter");
+      }
+      await expect.poll(()=>fixture.writes.length).toBe(1);
+    }finally{release();}
+    const outcome=page.getByRole("heading",{name:confirmed?"Archive confirmed":"Archive not confirmed",exact:true});
+    await expect(outcome).toBeVisible();
+    if(confirmed){
+      await expect(outcome).toBeFocused();
+      await expect(page.getByText("Profile archived. Existing appointments stay booked.",{exact:true})).toBeVisible();
+      await expect(archive).toHaveCount(0);
+    }else{
+      await expect(page.getByText(/The change was not confirmed/)).toBeVisible();
+      await expect(page.getByRole("heading",{name:"Archive confirmed",exact:true})).toHaveCount(0);
+      await expect(archive).toBeVisible();
+    }
+    await expect(page.getByRole("button",{name:"Archive "+other.name,exact:true})).toBeVisible();
+    await expect.poll(()=>fixture.reads.length).toBe(2);
+    expect(fixture.writes).toHaveLength(1);
+    if(!confirmed){
+      await outcome.evaluate(node=>node.scrollIntoView({block:"center"}));
+      await page.screenshot({path:info.outputPath("winterfell-profile-archive-outcome.png"),animations:"disabled"});
+    }
   });
 }

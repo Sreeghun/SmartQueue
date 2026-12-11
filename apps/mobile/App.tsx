@@ -1013,11 +1013,16 @@ function ProfileDependents({token}:{token:string}){
   const [retryFocused,setRetryFocused]=useState(false);
   const write=useRef<AbortController|null>(null);
   const keepButton=useRef<View>(null);
+  const archiveSubmit=useRef<View>(null);
+  const archiveResult=useRef<Text>(null);
+  const archiveOrigin=useRef<Element|null>(null);
+  const [archiveOutcome,setArchiveOutcome]=useState<"confirmed"|"unverified"|null>(null);
   const archiveButtons=useRef(new Map<string,View>());
   const returnFocus=useRef("");
   useEffect(()=>{
     if(!focused){
       returnFocus.current="";
+      archiveOrigin.current=null;
       setArchiving("");
       return;
     }
@@ -1028,6 +1033,13 @@ function ProfileDependents({token}:{token:string}){
       returnFocus.current="";
     }
   },[archiving,focused]);
+  useEffect(()=>{
+    if(!archiveOutcome||!message||!focused||Platform.OS!=="web")return;
+    const from=archiveOrigin.current;
+    archiveOrigin.current=null;
+    if(from&&(document.activeElement===from||document.activeElement===document.body))
+      archiveResult.current?.focus();
+  },[archiveOutcome,message,focused]);
   const toggleAuthority=()=>{if(!busy)setAuthority(value=>!value);};
   // React Native Web Pressable does not activate checkbox roles from the keyboard.
   const authorityKeys=Platform.OS==="web"?{
@@ -1041,13 +1053,17 @@ function ProfileDependents({token}:{token:string}){
   async function update(id?:string){
     if(!focused||write.current||!profiles||(id?(archiving!==id||!profiles.some(profile=>profile.id===id)):!authority||!name.trim()))return;
     const controller=new AbortController();
-    write.current=controller;setBusy(true);setMessage("");
+    write.current=controller;
+    archiveOrigin.current=id&&Platform.OS==="web"&&document.activeElement===(archiveSubmit.current as unknown as Element)
+      ?document.activeElement:null;
+    setBusy(true);setMessage("");setArchiveOutcome(null);
     try{
       if(id)await archiveDependent(base,token,id,controller.signal);
       else await createDependent(base,token,name,controller.signal);
       if(controller.signal.aborted)return;
       setName("");setAuthority(false);setArchiving("");
       setMessage(id?"Profile archived. Existing appointments stay booked.":"Dependent profile added.");
+      if(id)setArchiveOutcome("confirmed");
       await load();
     }catch(e){
       if(controller.signal.aborted)return;
@@ -1055,6 +1071,7 @@ function ProfileDependents({token}:{token:string}){
       if(!(e instanceof ApiFailure)||e.status>=500||e.status===408){
         setArchiving("");setName("");setAuthority(false);
         setMessage("The change was not confirmed. Check the profile list before making it again.");
+        if(id)setArchiveOutcome("unverified");
         await load();
       }else setMessage(errorText(e));
     }finally{
@@ -1065,7 +1082,11 @@ function ProfileDependents({token}:{token:string}){
   return <Panel>
     <Copy size={22} weight="700">Dependent profiles</Copy>
     <Copy muted>Add someone you have permission to book for. Use a name only, without contact or medical information.</Copy>
-    {!!message&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{message}</Text>}
+    {!!message&&(archiveOutcome?<View style={[styles.stack,{borderWidth:1,borderColor:colors.border,borderRadius:14,padding:12}]}>
+      <Text ref={archiveResult} accessibilityRole="header" accessibilityLiveRegion="polite" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
+        style={{color:colors.text,fontSize:16,fontWeight:"700"}}>{archiveOutcome==="confirmed"?"Archive confirmed":"Archive not confirmed"}</Text>
+      <Copy>{message}</Copy>
+    </View>:<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{message}</Text>)}
     {!!error&&<Text accessibilityRole="alert" style={{color:colors.text}}>Dependent profiles are unavailable.</Text>}
     {!error&&!profiles&&<Copy muted>Loading dependent profiles.</Copy>}
     {(!!error||retryFocused)&&<Pressable accessibilityRole="button" aria-busy={!error&&!profiles}
@@ -1080,7 +1101,7 @@ function ProfileDependents({token}:{token:string}){
         <Copy weight="700">{profile.name}</Copy>
         {focused&&archiving===profile.id?<><Copy>Archive {profile.name}? Existing appointments stay booked.</Copy>
           <Button buttonRef={keepButton} secondary disabled={busy} onPress={()=>{returnFocus.current=profile.id;setArchiving("");}}>Keep profile</Button>
-          <Button disabled={busy} onPress={()=>void update(profile.id)}>Confirm archive</Button></>:
+          <Button buttonRef={archiveSubmit} busy={busy} onPress={()=>void update(profile.id)}>{busy?"Archiving profile…":"Confirm archive"}</Button></>:
           <Button buttonRef={element=>{if(element)archiveButtons.current.set(profile.id,element);else archiveButtons.current.delete(profile.id);}} secondary disabled={busy} onPress={()=>setArchiving(profile.id)}>Archive {profile.name}</Button>}
       </View>)}
       <Field label="Dependent name" value={name} onChange={value=>{if(!busy)setName(value);}} maxLength={80}/>

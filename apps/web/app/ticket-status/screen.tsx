@@ -38,8 +38,17 @@ export function TicketStatusScreen() {
     let phase: View["phase"] = "loading";
 
     function show(next: View) {
-      if (next.phase !== "offline" && next.phase !== "unverified" && retryButton.current && document.activeElement === retryButton.current)
-        heading.current?.focus({ preventScroll: true });
+      if (next.phase !== "offline" && next.phase !== "unverified" && retryButton.current && document.activeElement === retryButton.current) {
+        // The removed retry control may be well below the heading at large text sizes.
+        const title = heading.current;
+        if (title) {
+          title.focus({ preventScroll: true });
+          const { top, bottom } = title.getBoundingClientRect();
+          if (top < 8 || bottom > window.innerHeight - 8) {
+            title.scrollIntoView({ block: "start", inline: "nearest", behavior: "instant" });
+          }
+        }
+      }
       phase = next.phase;
       setView(next);
     }

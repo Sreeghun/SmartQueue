@@ -1,0 +1,85 @@
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import create_engine, func, select
+
+from app.subscription_reconciliation import SettlementDecision
+from app.subscription_reminder_dispatch import VerifiedRenewal
+from app.subscription_reminder_outbox import DisposableReminderOutbox, jobs, metadata
+from test_subscription_settlement_ledger import END, ledger as ledger_fixture, seed
+
+ledger = ledger_fixture
+
+
+@pytest.fixture
+def outbox(ledger, monkeypatch):
+    engine, repository = ledger
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_REMINDER_OUTBOX_TEST", "true")
+    metadata.create_all(engine)
+    return engine, repository, DisposableReminderOutbox(engine)
+
+
+def test_enqueue_and_claim_use_a_single_durable_key_and_recover_expired_lease(outbox):
+    engine, repository, outbox = outbox
+    payment = seed(engine)
+    assert repository.settle(payment) is SettlementDecision.ACCEPT
+    renewal = VerifiedRenewal(payment.tenant_id, True, True, END)
+    due = END - timedelta(days=7)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        enqueued = list(pool.map(lambda _: outbox.enqueue(renewal, due), range(4)))
+    job, = [job_id for job_id in enqueued if job_id is not None]
+    reopened = DisposableReminderOutbox(engine)
+    assert reopened.enqueue(renewal, due) is None
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        claimed = list(pool.map(lambda _: outbox.claim(job, renewal, due), range(4)))
+    first, = [claim for claim in claimed if claim is not None]
+    assert first.notice.reminder.period_milestone == "2031-05-01T00:00:00.000000+00:00/7d"
+    assert outbox.claim(job, renewal, first.expires_at - timedelta(microseconds=1)) is None
+    reclaimed = reopened.claim(job, renewal, first.expires_at)
+    assert reclaimed is not None and reclaimed.token != first.token
+    with engine.connect() as db:
+        assert db.scalar(select(func.count()).select_from(jobs).where(jobs.c.tenant_id == payment.tenant_id)) == 1
+
+
+def test_stale_and_superseded_term_hints_fail_closed(outbox):
+    engine, repository, outbox = outbox
+    payment = seed(engine)
+    assert repository.settle(payment) is SettlementDecision.ACCEPT
+    current = VerifiedRenewal(payment.tenant_id, True, True, END)
+    assert outbox.enqueue(replace(current, payment_verified=False), END - timedelta(days=7)) is None
+    first = outbox.enqueue(current, END - timedelta(days=7))
+    assert first is not None
+    next_threshold = END - timedelta(days=3)
+    old_lease = outbox.claim(first, current, next_threshold - timedelta(microseconds=1))
+    assert old_lease is not None and old_lease.expires_at == next_threshold
+    assert outbox.claim(first, current, next_threshold) is None
+    second = outbox.enqueue(current, END - timedelta(days=3))
+    assert second is not None
+    assert outbox.claim(second, replace(current, active=False), END - timedelta(days=3)) is None
+    next_end = END + timedelta(days=30)
+    next_payment = seed(engine, payment.tenant_id, expected=END, next_term=next_end)
+    assert repository.settle(next_payment) is SettlementDecision.ACCEPT
+    assert outbox.claim(second, current, END - timedelta(days=3)) is None
+    assert outbox.claim(second, replace(current, paid_through=next_end), next_end - timedelta(days=3)) is None
+    new_job = outbox.enqueue(replace(current, paid_through=next_end), next_end - timedelta(days=3))
+    assert new_job is not None
+
+
+def test_outbox_rejects_unsettled_term_and_disallows_nonlocal_or_non_test(outbox, monkeypatch):
+    engine, _, outbox = outbox
+    unverified = seed(engine, expected=END, next_term=END + timedelta(days=30))
+    renewal = VerifiedRenewal(unverified.tenant_id, True, True, END)
+    assert outbox.enqueue(renewal, END - timedelta(days=3)) is None
+    now = datetime(2031, 4, 27, tzinfo=UTC)
+    assert outbox.enqueue(renewal, now.replace(tzinfo=None)) is None
+    other = create_engine(engine.url.set(database="smartqueue_test"))
+    try:
+        with pytest.raises(ValueError, match="separate loopback"):
+            DisposableReminderOutbox(other)
+    finally:
+        other.dispose()
+    monkeypatch.setenv("SMARTQUEUE_ENV", "production")
+    with pytest.raises(ValueError, match="separate loopback"):
+        DisposableReminderOutbox(engine)

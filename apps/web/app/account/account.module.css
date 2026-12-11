@@ -95,3 +95,15 @@
 .preparation label { display: flex; align-items: center; gap: .625rem; min-block-size: 44px; overflow-wrap: anywhere; }
 .preparation input { inline-size: 1.125rem; block-size: 1.125rem; flex: none; accent-color: var(--sq-plum, #8259bf); }
 .preparation button[aria-disabled="true"] { opacity: .65; cursor: default; }
+
+.activeSessions { display: grid; gap: .65rem; min-inline-size: 0; }
+.activeSessions > button { justify-self: start; }
+.activeSessions :global(.sq-list article) { flex-wrap: wrap; }
+.activeSessions button { min-block-size: 44px; min-inline-size: 44px; max-inline-size: 100%; white-space: normal; }
+.sessionReview { flex: 1 1 100%; min-inline-size: 0; display: grid; gap: .55rem; }
+@media (max-width: 450px) {
+  .activeSessions :global(.sq-list article) { align-items: stretch; flex-flow: column nowrap; }
+  .activeSessions :global(.sq-list article) button { padding-inline: min(.85rem, 4vw); }
+  .sessionReview { flex: none; }
+  .sessionReview :global(.sq-actions) { display: grid; grid-template-columns: minmax(0, 1fr); }
+}

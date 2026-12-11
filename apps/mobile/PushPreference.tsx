@@ -2,7 +2,7 @@ import {useIsFocused,useTheme} from "@react-navigation/native";
 import {useEffect,useRef,useState} from "react";
 import {Platform,Pressable,StyleSheet,Text,View} from "react-native";
 import {request} from "../../packages/schedule-client/index";
-import {pushPreferenceMode,readPushState} from "./lib/push-preference";
+import {checkPushStatus,pushPreferenceMode,readPushState} from "./lib/push-preference";
 import type {PushState} from "./lib/push-preference";
 
 const route="/account/mobile-push";
@@ -25,16 +25,10 @@ export function PushPreference({base,token}:{base:string;token:string}){
   },[]);
   useEffect(()=>{
     if(mode!=="native"||!focused)return;
-    const controller=new AbortController();
     setStatus(null);setChecking(true);setLoadFailed(false);
-    void request<unknown>(base,route,{token,signal:controller.signal}).then(value=>{
-      if(!controller.signal.aborted)setStatus(readPushState(value));
-    }).catch(()=>{
-      if(!controller.signal.aborted)setLoadFailed(true);
-    }).finally(()=>{
-      if(!controller.signal.aborted)setChecking(false);
+    return checkPushStatus(signal=>request<unknown>(base,route,{token,signal}),state=>{
+      setStatus(state);setLoadFailed(state===null);setChecking(false);
     });
-    return ()=>controller.abort();
   },[base,token,focused,mode,refresh]);
 
   if(!focused)return null;
@@ -96,7 +90,7 @@ export function PushPreference({base,token}:{base:string;token:string}){
     <Text style={{color:colors.text}}>This applies to this sign-in on this device.</Text>
     {status&&!status.available&&<Text style={{color:colors.text}}>Push notifications aren’t available on this server yet.</Text>}
     {checking&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking push settings.</Text>}
-    {loadFailed&&<><Text accessibilityRole="alert" style={{color:colors.text}}>Could not confirm push settings.</Text>
+    {loadFailed&&<><Text accessibilityRole="alert" style={{color:colors.text}}>Could not confirm push settings. Check again before changing them.</Text>
       <Pressable accessibilityRole="button" disabled={busy||checking} style={[styles.button,{borderColor:colors.border}]}
         onPress={()=>{if(!busy&&!checking){setMessage("");setRefresh(n=>n+1);}}}>
         <Text style={{color:colors.text,fontWeight:"600"}}>Check push settings again</Text>

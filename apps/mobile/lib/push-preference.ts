@@ -12,3 +12,32 @@ export function readPushState(value:unknown,expectedEnabled?:boolean):PushState 
     throw new Error("Invalid push settings.");
   return {available,enabled};
 }
+
+export const pushStatusTimeoutMs=10_000;
+
+export function checkPushStatus(
+  load:(signal:AbortSignal)=>Promise<unknown>,
+  finish:(state:PushState|null)=>void,
+):()=>void{
+  const controller=new AbortController();
+  let pending=true;
+  const timer=setTimeout(()=>{
+    pending=false;
+    controller.abort();
+    finish(null);
+  },pushStatusTimeoutMs);
+  function settle(state:PushState|null){
+    if(!pending)return;
+    pending=false;
+    clearTimeout(timer);
+    finish(state);
+  }
+  void load(controller.signal).then(value=>{
+    if(pending)settle(readPushState(value));
+  }).catch(()=>settle(null));
+  return ()=>{
+    pending=false;
+    clearTimeout(timer);
+    controller.abort();
+  };
+}

@@ -47,6 +47,7 @@ const steps=[
 
 export function BusinessOnboardingChecklist(){
   const [active,setActive]=useState(0);
+  const [expanded,setExpanded]=useState<ReadonlySet<number>>(()=>new Set());
   const id=useId();
   const heading=useRef<HTMLHeadingElement>(null);
   const focusAfterChange=useRef(false);
@@ -64,11 +65,27 @@ export function BusinessOnboardingChecklist(){
     setActive(index);
   }
 
+  function rememberDisclosure(index:number,open:boolean){
+    setExpanded(previous=>{
+      if(previous.has(index)===open)return previous;
+      const next=new Set(previous);
+      if(open)next.add(index);else next.delete(index);
+      return next;
+    });
+  }
+
+  function advance(){
+    if(active===steps.length-1){
+      setExpanded(new Set());
+      select(0);
+    }else select(active+1);
+  }
+
   return <section className={styles.checklist} aria-labelledby={id+"-title"}>
     <header className={styles.header}>
       <p className={styles.eyebrow}>Owner setup preview</p>
       <h2 id={id+"-title"}>Business onboarding checklist</h2>
-      <p>Walk through what you’ll need. This preview does not collect, save or publish anything, and no payment is taken.</p>
+      <p>Walk through what you’ll need. Revisit steps freely. Open guidance stays open while you use this preview. No details are saved or published, and no payment is taken.</p>
     </header>
     <div className={styles.layout}>
       <nav aria-label="Business onboarding steps">
@@ -89,7 +106,8 @@ export function BusinessOnboardingChecklist(){
           {step.items.map(item=><li key={item}>{item}</li>)}
         </ul>
         {"note" in step&&<p className={styles.note}>{step.note}</p>}
-        <details key={step.title} className={styles.prepare}>
+        <details key={step.title} className={styles.prepare} open={expanded.has(active)}
+          onToggle={event=>rememberDisclosure(active,event.currentTarget.open)}>
           <summary>What to prepare</summary>
           <p>{step.prepare}</p>
 
@@ -100,7 +118,7 @@ export function BusinessOnboardingChecklist(){
         </p>}
         <div className={styles.actions}>
           {active>0&&<button type="button" onClick={()=>select(active-1)}>Previous step</button>}
-          <button type="button" className={styles.next} onClick={()=>select(active===steps.length-1?0:active+1)}>
+          <button type="button" className={styles.next} onClick={advance}>
             {active===steps.length-1?"Restart preview":"Next step"}
           </button>
         </div>

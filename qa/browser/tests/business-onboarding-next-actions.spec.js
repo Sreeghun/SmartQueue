@@ -34,10 +34,23 @@ for(const width of [320,390,1280])test(`guided onboarding discloses real next st
   await expect(guide.getByText(/₹999 monthly WINTERFELL platform subscription/)).toBeVisible();
   await expect(guide.getByRole('textbox')).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  if(width===390)await page.screenshot({path:info.outputPath('guided-business-payment-preparation.png'),animations:'disabled'});
+
   const next=guide.getByRole('button',{name:'Next step'});
   await next.focus();
   await page.keyboard.press('Enter');
+  await expect(guide.getByRole('heading',{name:'Review and publish',exact:true})).toBeFocused();
+  await guide.getByRole('button',{name:'Previous step'}).press('Enter');
+  await expect(guide.getByRole('heading',{name:'Payment setup',exact:true})).toBeFocused();
+  await expect(guide.getByText(/does not connect a payment provider/)).toBeVisible();
+  if(width===390)await guide.locator('summary',{hasText:'What to prepare'}).locator('..').screenshot({
+    path:info.outputPath('business-guidance-keeps-place.png'),animations:'disabled',
+  });
+  await guide.getByRole('button',{name:'Next step'}).press('Enter');
+  await expect(guide.getByRole('heading',{name:'Review and publish',exact:true})).toBeFocused();
+  await guide.getByRole('button',{name:'Restart preview'}).press('Enter');
+  await expect(guide.getByRole('heading',{name:'Business details',exact:true})).toBeFocused();
+  await expect(guide.getByText(/short business identifier/)).toBeHidden();
+  await steps.getByRole('button',{name:'Review and publish'}).press('Enter');
   await expect(guide.getByRole('heading',{name:'Review and publish',exact:true})).toBeFocused();
   await expect(guide.getByText(/does not grant workspace access/)).not.toBeVisible();
   await page.keyboard.press('Tab');

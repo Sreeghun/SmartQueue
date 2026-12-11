@@ -118,7 +118,6 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
   async function decide(proposal:Proposal,action:"accept"|"decline",replay?:Attempt){
     if(active.current)return;
     const requireRisk=riskRequired===proposal.id||deadlineRisk(proposal,bookings);
-      const declineUnconfirmed=uncertainDecline?.id===proposal.id;
     if(!replay&&(checking||loadError||uncertain||uncertainDecline||!proposalPending(proposal,Date.now())||(action==="accept"&&(review!==proposalReviewKey(proposal)||(requireRisk&&!risk)))))return;
     if(replay&&replay.proposal.id!==proposal.id)return;
     const attempt=action==="accept"?(replay??{proposal,key:"staff-move-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2),risk}):null;

@@ -70,7 +70,7 @@ for(const width of [320,390])test(`resource saves require verified receipts and 
   expect(reads).toEqual([branch,branch,branch]);
   expect(writes).toHaveLength(1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  const card=panel.getByRole('article').filter({has:panel.getByRole('heading',{name:'Consultation room'})});
+  const card=panel.getByRole('article').filter({has:page.getByRole('heading',{name:'Consultation room',exact:true})});
   await card.getByText('Edit resource',{exact:true}).click();
   const name=card.getByLabel('Resource name');
   await expect(name).toBeVisible();

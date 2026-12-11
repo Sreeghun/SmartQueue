@@ -227,3 +227,94 @@ def test_held_call_moves_only_to_an_available_assigned_counter(
     finished = c.patch(sibling_path, headers=owner, json={"action": "complete", "expected_version": 2})
     assert finished.status_code == 200, finished.text
     public_state("completed", None)
+
+
+def test_paused_lane_preserves_held_call_until_explicit_transfer_after_resume(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    customer = login(c)
+
+    def create(path: str, payload: dict, headers: dict[str, str] = owner) -> dict:
+        response = c.post("/api/v1" + path, headers=headers | {"Idempotency-Key": uuid4().hex}, json=payload)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    queue = "/api/v1/queue"
+    staff = c.get(queue + "/counter-staff", headers=owner)
+    assert staff.status_code == 200, staff.text
+    operator = next(row["user_id"] for row in staff.json() if row["role"] == "owner")
+    source, target = [
+        create("/queue/counters", {"name": name, "service_id": ids["service_id"]})["id"]
+        for name in ("Desk A", "Desk B")
+    ]
+    for counter in (source, target):
+        assigned = c.put(f"{queue}/counters/{counter}/assignments/{operator}", headers=owner,
+                         json={"assigned": True})
+        assert assigned.status_code == 200, assigned.text
+
+    session = create("/queue/sessions", {"service_id": ids["service_id"]})
+    lane = f"/queue/sessions/{session['id']}"
+    first = create(lane + "/tokens", {})
+    second = create(lane + "/tokens", {})
+    walk = create("/schedule/slots", ids | {"starts_at": (now + timedelta(minutes=15)).isoformat(),
+                  "buffer_min": 0, "allocation": "walk_in"})
+    appointment = create("/schedule/slots", ids | {"starts_at": (now + timedelta(minutes=75)).isoformat(),
+                         "buffer_min": 0, "allocation": "appointment", "published": True})
+    booked = create("/schedule/bookings", {"slot_id": appointment["id"]}, customer)
+    called = create(lane + "/call-next", {
+        "counter_id": source, "slot_id": walk["id"], "expected_token_id": first["id"], "expected_version": 1,
+    })
+    booking = "/api/v1/schedule/reception-bookings/" + called["id"]
+
+    def change(action: str, version: int, **extra: str):
+        return c.patch(booking, headers=owner, json={"action": action, "expected_version": version, **extra})
+
+    def projection(counter: str, *, public_counter: str, state: str, version: int) -> None:
+        stations_response = c.get(queue + "/my-counters", headers=owner)
+        assert stations_response.status_code == 200, stations_response.text
+        stations = {station["id"]: station for station in stations_response.json()}
+        other = target if counter == source else source
+        assert stations[other]["active"] is None
+        active = stations[counter]["active"]
+        assert (active["id"], active["number"], active["version"], active["status"], active["call_held"]) == (
+            called["id"], first["token_number"], version, "checked_in", state == "On hold",
+        )
+        assert all(stations[station]["next_token"]["id"] == second["id"] for station in stations)
+        display_response = c.get("/api/v1/waiting-room", headers=display)
+        assert display_response.status_code == 200, display_response.text
+        assert display_response.json() == {"tokens": [
+            {"token_number": first["token_number"], "counter": public_counter, "state": state},
+        ]}
+        visits = c.get("/api/v1/schedule/bookings", headers=customer)
+        assert visits.status_code == 200, visits.text
+        assert visits.json() == [booked]
+
+    grant = c.post("/api/v1" + lane + "/display", headers=owner)
+    assert grant.status_code == 200, grant.text
+    display = {"Authorization": "Display " + grant.json()["display_key"]}
+    held = change("hold_call", 1)
+    assert held.status_code == 200, held.text
+    assert held.json() == called | {"call_held": True, "version": 2}
+    paused = c.patch("/api/v1" + lane, headers=owner, json={"action": "pause", "expected_version": 1})
+    assert paused.status_code == 200, paused.text
+
+    unavailable = change("transfer_call", 2, target_counter_id=target)
+    assert (unavailable.status_code, unavailable.json()["code"]) == (409, "TRANSFER_UNAVAILABLE")
+    projection(source, public_counter="Counter 1", state="On hold", version=2)
+
+    opened = c.patch("/api/v1" + lane, headers=owner,
+                     json={"action": "resume", "expected_version": paused.json()["version"]})
+    assert opened.status_code == 200, opened.text
+    projection(source, public_counter="Counter 1", state="On hold", version=2)
+
+    moved = change("transfer_call", 2, target_counter_id=target)
+    assert moved.status_code == 200, moved.text
+    assert moved.json() == called | {"counter_id": target, "call_held": True, "version": 3}
+    projection(target, public_counter="Counter 2", state="On hold", version=3)
+    resumed = change("resume_call", 3)
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json() == called | {"counter_id": target, "version": 4}
+    projection(target, public_counter="Counter 2", state="Called", version=4)

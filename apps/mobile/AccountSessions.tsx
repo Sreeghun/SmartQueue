@@ -27,15 +27,40 @@ function ScopedSessions({base,token,onExpired}:Props){
   const reviewButtons=useRef(new Map<string,View>());
   const returnFocus=useRef<string|null>(null);
   const restoreRefresh=useRef(false);
+  const pageActive=useRef(true);
 
   useEffect(()=>{
     function suspend(){
+      if(Platform.OS==="web"&&document.activeElement!==refreshButton.current&&
+        (panel.current as unknown as HTMLElement|null)?.contains(document.activeElement)) {
+        restoreRefresh.current=true;
+      }
       pending.current?.abort();pending.current=null;
       setSnapshot(null);setReview(null);setBusy(false);setError("");
-      restoreRefresh.current=false;returnFocus.current=null;
+      returnFocus.current=null;
     }
     const subscription=AppState.addEventListener("change",state=>{if(state!=="active")suspend();});
-    return ()=>{subscription.remove();pending.current?.abort();pending.current=null;};
+    function resume(){
+      if(document.visibilityState!=="visible"||!pageActive.current||!restoreRefresh.current)return;
+      restoreRefresh.current=false;
+      if(document.activeElement===document.body)refreshButton.current?.focus();
+    }
+    function pagehide(){pageActive.current=false;suspend();}
+    function pageshow(){pageActive.current=true;resume();}
+    function visibility(){if(document.visibilityState==="visible")resume();else suspend();}
+    if(Platform.OS==="web"){
+      window.addEventListener("pagehide",pagehide);
+      window.addEventListener("pageshow",pageshow);
+      document.addEventListener("visibilitychange",visibility);
+    }
+    return ()=>{
+      subscription.remove();pending.current?.abort();pending.current=null;
+      if(Platform.OS==="web"){
+        window.removeEventListener("pagehide",pagehide);
+        window.removeEventListener("pageshow",pageshow);
+        document.removeEventListener("visibilitychange",visibility);
+      }
+    };
   },[]);
 
   useEffect(()=>{
@@ -77,7 +102,7 @@ function ScopedSessions({base,token,onExpired}:Props){
     setReview(null);
   }
   async function run(target?:AccountSession){
-    if(pending.current)return;
+    if(pending.current||(Platform.OS==="web"&&(!pageActive.current||document.visibilityState!=="visible")))return;
     if(target){
       const verified=review?.snapshot===snapshot&&review.id===target.session_id&&snapshot?.rows.find(row=>row.session_id===target.session_id);
       if(!verified||verified.current||snapshot.expiresAt<=Date.now()){
@@ -95,8 +120,9 @@ function ScopedSessions({base,token,onExpired}:Props){
         await revokeAccountSession(base,token,target,controller.signal);
         confirmed=true;
       }
+      if(pending.current!==controller||controller.signal.aborted)return;
       const updated=await listAccountSessions(base,token,controller.signal);
-      if(controller.signal.aborted)return;
+      if(pending.current!==controller||controller.signal.aborted)return;
       const expiresAt=Math.min(...updated.map(row=>Date.parse(row.expires_at)));
       if(expiresAt<=Date.now()){
         setError(target?"Session revoked. Check again to refresh the list.":expiredList);

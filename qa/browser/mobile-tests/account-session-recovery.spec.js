@@ -157,3 +157,36 @@ for(const width of [320,390])test("An expired verified session clears a pending 
   expect(f.reads).toHaveLength(3);
   expect(f.writes).toEqual([]);
 });
+
+for(const width of [320,390])test("Account hides private sessions across browser page history at "+width,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  let release;
+  let acknowledged;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const received=new Promise(resolve=>{acknowledged=resolve;});
+  const f=await setup(page,n=>n===2?pending.then(result=>{acknowledged();return result;}):{json:[current,other]});
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  const initial=page.getByRole("button",{name:"Review active sessions",exact:true});
+  await initial.press("Enter");
+  await page.getByRole("button",{name:"Review revocation",exact:true}).press("Enter");
+  await expect(page.getByRole("button",{name:"Keep session",exact:true})).toBeFocused();
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true})));
+  await expect(page.getByText("Other session",{exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Confirm revocation",exact:true})).toHaveCount(0);
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
+  await expect(initial).toBeFocused();
+  expect((await initial.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  expect(f.reads).toHaveLength(1);
+
+  await initial.press("Enter");
+  await expect.poll(()=>f.reads.length).toBe(2);
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true})));
+  release({json:[current,other]});
+  await received;
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
+  await expect(initial).toHaveText("Review active sessions");
+  await expect(page.getByText("Other session",{exact:true})).toHaveCount(0);
+  expect(f.reads).toHaveLength(2);
+  expect(f.writes).toEqual([]);
+});

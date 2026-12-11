@@ -2,7 +2,7 @@ import {useIsFocused,useTheme} from "@react-navigation/native";
 import {useEffect,useRef,useState} from "react";
 import {Platform,Pressable,StyleSheet,Text,View} from "react-native";
 import {request} from "../../packages/schedule-client/index";
-import {checkPushStatus,pushPreferenceMode,readPushState} from "./lib/push-preference";
+import {beginPushChange,checkPushStatus,pushPreferenceMode,readPushState} from "./lib/push-preference";
 import type {PushState} from "./lib/push-preference";
 
 const route="/account/mobile-push";
@@ -19,13 +19,14 @@ export function PushPreference({base,token}:{base:string;token:string}){
   const [refresh,setRefresh]=useState(0);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
-  const action=useRef<AbortController|null>(null);
+  const action=useRef<ReturnType<typeof beginPushChange>|null>(null);
   useEffect(()=>()=>{
-    action.current?.abort();
-  },[]);
+    action.current?.cancel();
+    action.current=null;
+  },[base,token,focused,mode]);
   useEffect(()=>{
     if(mode!=="native"||!focused)return;
-    setStatus(null);setChecking(true);setLoadFailed(false);
+    setStatus(null);setChecking(true);setLoadFailed(false);setBusy(false);setMessage("");
     return checkPushStatus(signal=>request<unknown>(base,route,{token,signal}),state=>{
       setStatus(state);setLoadFailed(state===null);setChecking(false);
     });
@@ -41,7 +42,12 @@ export function PushPreference({base,token}:{base:string;token:string}){
 
   async function change(){
     if(!focused||!status||checking||action.current)return;
-    const controller=new AbortController();
+    const controller=beginPushChange(()=>{
+      if(action.current!==controller)return;
+      action.current=null;
+      setBusy(false);setStatus(null);setLoadFailed(true);
+      setMessage("That change wasn’t confirmed. Check push settings before changing them again.");
+    });
     action.current=controller;
     setBusy(true);setMessage("");
     try{
@@ -79,8 +85,11 @@ export function PushPreference({base,token}:{base:string;token:string}){
         setMessage("That change wasn’t confirmed. Check push settings before changing them again.");
       }
     }finally{
-      if(action.current===controller)action.current=null;
-      if(!controller.signal.aborted)setBusy(false);
+      controller.finish();
+      if(action.current===controller){
+        action.current=null;
+        if(!controller.signal.aborted)setBusy(false);
+      }
     }
   }
 

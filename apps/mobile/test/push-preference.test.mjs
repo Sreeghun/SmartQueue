@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {checkPushStatus,pushPreferenceMode,readPushState} from "../lib/push-preference.ts";
+import {beginPushChange,checkPushStatus,pushPreferenceMode,readPushState} from "../lib/push-preference.ts";
 
 test("browser stays informational even with a configured build",()=>{
   assert.equal(pushPreferenceMode("web","fixture-project"),"browser");
@@ -56,4 +56,31 @@ test("cancelling on blur ignores that result while a new explicit check can sett
   t.mock.timers.tick(10_000);
   assert.equal(values.length,1);
   cancelRetry();
+});
+
+test("a stalled change aborts before requesting reconciliation, without resubmitting",t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  let reconciliations=0;
+  const change=beginPushChange(()=>{
+    assert.equal(change.signal.aborted,true);
+    reconciliations++;
+  });
+  t.mock.timers.tick(14_999);
+  assert.equal(change.signal.aborted,false);
+  t.mock.timers.tick(1);
+  assert.equal(reconciliations,1);
+  t.mock.timers.tick(30_000);
+  assert.equal(reconciliations,1);
+});
+
+test("finishing or leaving the screen disarms the change deadline",t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const unexpected=()=>assert.fail("No recovery from an expired scope");
+  const completed=beginPushChange(unexpected);
+  completed.finish();
+  const blurred=beginPushChange(unexpected);
+  blurred.cancel();
+  t.mock.timers.tick(15_000);
+  assert.equal(completed.signal.aborted,false);
+  assert.equal(blurred.signal.aborted,true);
 });

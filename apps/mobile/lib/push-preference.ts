@@ -41,3 +41,20 @@ export function checkPushStatus(
     controller.abort();
   };
 }
+
+export const pushChangeTimeoutMs=15_000;
+
+// A timed-out request may already have committed. Only a new status read can
+// reconcile the preference; never retry a PUT or DELETE automatically.
+export function beginPushChange(onTimeout:()=>void){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>{
+    controller.abort();
+    onTimeout();
+  },pushChangeTimeoutMs);
+  return {
+    signal:controller.signal,
+    finish:()=>clearTimeout(timer),
+    cancel:()=>{clearTimeout(timer);controller.abort();},
+  };
+}

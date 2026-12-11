@@ -13,7 +13,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from "react";
 import { AccessibilityInfo, AppState, findNodeHandle, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import {readMobileCatalog,readSavedBusiness,unreadableAvailability} from "./lib/availability-response";
+import {InvalidBudgetAvailability,readMobileCatalog,readSavedBusiness,unreadableAvailability} from "./lib/availability-response";
 import {orderDiscovery,type DiscoveryOrder} from "./lib/discovery-order";
 import { ApiFailure, formatTime, request, riskFor, groupBusinesses, availableLocations, slotsAtLocation, choices, professionalKey, serviceKey, localDate, tokenLabel, calendarDays, catalogDayPath } from "../../packages/schedule-client/index";
 import type { GroupBookingReceipt, Booking, Session, Slot } from "../../packages/schedule-client/index";
@@ -62,7 +62,7 @@ const base=process.env.EXPO_PUBLIC_SMARTQUEUE_API_URL ?? (Platform.OS==="web" ? 
 const nativeVault=sessionVault(nativeSessionStorage,base);
 const paletteDark=dark; const paletteLight=light;
 const availabilityLoading="Loading availability…";
-const discoveryFailure=(e:unknown)=>unreadableAvailability(e)?"Appointments could not be read. Retry to load current availability.":errorText(e);
+const discoveryFailure=(e:unknown)=>e instanceof InvalidBudgetAvailability?e.message:unreadableAvailability(e)?"Appointments could not be read. Retry to load current availability.":errorText(e);
 const errorText=(e:unknown)=>e instanceof Error?e.message:"Service is unavailable.";
 const uniqueKey=()=>`${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 type State={session:Session|null;setSession:(s:Session)=>void;signOut:()=>void;restoreState:"checking"|"retry"|"idle";restoreSession:()=>void;sessionNotice:string;slots:Slot[];catalogReady:boolean;catalogFailure:string;bookings:Booking[];historyReady:boolean;historyFailed:boolean;historyRefreshing:boolean;refreshHistory:()=>Promise<void>;refresh:()=>Promise<void>;loading:boolean;error:string;setError:(s:string)=>void;reduced:boolean;book:(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId: string|undefined, expectedToken:string)=>Promise<Booking>;cancel:(b:Booking,token:string,signal:AbortSignal)=>Promise<void>;moved:(id:string,next:Booking,token:string)=>void;expire:(token:string)=>void};
@@ -373,7 +373,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       const controller=new AbortController();
       active=controller;
       void request<unknown>(base,searchPath,{signal:controller.signal}).then(payload=>{
-        const rows=readMobileCatalog(payload);
+        const rows=readMobileCatalog(payload,{budget});
         if(!controller.signal.aborted)setSearchResult({query:searchPath,sequence:refreshSequence,rows:visitFinish?rows.filter(slot=>matchesDiscoveryFinish(slot,visitDay,visitFinish)):rows,error:""});
       }).catch(e=>{
         if(!controller.signal.aborted)setSearchResult({query:searchPath,sequence:refreshSequence,rows:[],error:e instanceof ApiFailure&&e.code==="CATALOG_FINISH_LIMIT"?"Too many appointments to estimate safely. Try a more specific area or service.":discoveryFailure(e)});
@@ -381,7 +381,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     };
     update();const timer=setInterval(update,visitFinish?60000:20000);
     return()=>{active?.abort();clearInterval(timer);};
-  },[filtered,refreshSequence,searchPath,visitDay,visitFinish]);
+  },[budget,filtered,refreshSequence,searchPath,visitDay,visitFinish]);
   const applyService=()=>{setServiceQuery(serviceFilterText(serviceDraft));setRefreshSequence(n=>n+1);};
   const applyLocality=()=>{setLocalityQuery(localityFilterText(localityDraft));setRefreshSequence(n=>n+1);};
   const clearBudget=()=>{setBudgetDraft("");setBudget(null);setBudgetError("");setRefreshSequence(n=>n+1);budgetField.current?.focus();};
@@ -490,7 +490,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       active=c;
       timeout=setTimeout(()=>c.abort(),12000);
       request<unknown>(base,detailPath,{signal:c.signal}).then(payload=>{
-        const rows=readMobileCatalog(payload,{business,day:browseDay});
+        const rows=readMobileCatalog(payload,{business,day:browseDay,budget:detailBudget});
         if(active===c&&!c.signal.aborted){
           setDetail(rows);setDetailError("");
           setDetailFreshness({path:detailPath,rows,receivedAt:Date.now()});
@@ -498,7 +498,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       }).catch(e=>{
         if(active===c){
           setDetail([]);setSelectedId(null);setDeadlineChoice(null);setAcceptedReview(null);setDetailFreshness(null);
-          setDetailError(unreadableAvailability(e)?"Availability could not be read. Try checking this date again.":
+          setDetailError(e instanceof InvalidBudgetAvailability?e.message:unreadableAvailability(e)?"Availability could not be read. Try checking this date again.":
             c.signal.aborted?"Availability took too long. Try checking this date again.":errorText(e));
         }
       }).finally(()=>{if(active===c)clearTimeout(timeout);});
@@ -506,7 +506,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     load();
     const timer=setInterval(load,15000);
     return()=>{const previous=active;active=undefined;previous?.abort();clearTimeout(timeout);clearInterval(timer);};
-  },[detailPath,business,browseDay,detailAttempt]);
+  },[detailPath,business,browseDay,detailAttempt,detailBudget]);
   const [finishDraft,setFinishDraft]=useState("");
   const [finishFilter,setFinishFilter]=useState<{business:string;day:string;clock:string}|null>(null);
   const [finishError,setFinishError]=useState("");
@@ -641,7 +641,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     <Button onPress={applyBudget}>Apply budget</Button>
     {budget!==null&&<Button secondary onPress={clearBudget}>Clear budget filter</Button>}
     {budgetError&&<Text accessibilityRole="alert" style={{color:colors.text}}>{budgetError}</Text>}
-    <Copy muted>Only services with listed prices match a budget. No online payment.</Copy>
+    <Copy muted>Budget filters include only published rupee prices. An unlisted price doesn’t mean free.</Copy>
     <Copy weight="700">Minimum business rating</Copy>
     <View accessibilityRole="radiogroup" accessibilityLabel="Minimum business rating" style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
       {ratingChoices.map(option=><Pressable key={option.value} style={[styles.pill,{backgroundColor:minimumRating===option.value?"#6846c4":colors.card,
@@ -716,7 +716,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
         <Copy weight="700">{retryName}</Copy>
       </Pressable>}
       {noMatch&&filtered&&<Button secondary onPress={()=>{clearFilters();serviceField.current?.focus();}}>Clear advanced filters</Button>}
-    </Panel>}{groups.map(group=>{const s=group[0];return <Panel key={s.tenant_id}><CategoryArtwork category={s.category}/><Copy size={22} weight="700">{s.business}</Copy><Copy muted>{serviceQuery?"Next available service: "+s.service:"Explore services, specialists and dates"}</Copy>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<Copy>{s.service} · Listed price {listedPrice(s.price_minor)}</Copy>}<Copy>{visitFinish?"Matching start: ":"Next: "}{formatTime(s.starts_at,s.timezone)}</Copy>{visitFinish&&<Copy muted>With buffer: {formatTime(s.upper_finish,s.timezone)}</Copy>}<Button disabled={savedLoading} onPress={()=>openBusiness({id:s.tenant_id,name:s.business,category:s.category,timezone:s.timezone},s,serviceQuery,budget,visitFinish)}>Explore availability</Button></Panel>;})}
+    </Panel>}{groups.map(group=>{const s=group[0];const price=s.price_currency==="INR"?listedPrice(s.price_minor):null;return <Panel key={s.tenant_id}><CategoryArtwork category={s.category}/><Copy size={22} weight="700">{s.business}</Copy><Copy muted>{serviceQuery?"Next available service: "+s.service:"Explore services, specialists and dates"}</Copy><Copy>{s.service} · {price?"Listed price "+price:"Price not listed"}</Copy><Copy>{visitFinish?"Matching start: ":"Next: "}{formatTime(s.starts_at,s.timezone)}</Copy>{visitFinish&&<Copy muted>With buffer: {formatTime(s.upper_finish,s.timezone)}</Copy>}<Button disabled={savedLoading} onPress={()=>openBusiness({id:s.tenant_id,name:s.business,category:s.category,timezone:s.timezone},s,serviceQuery,budget,visitFinish)}>Explore availability</Button></Panel>;})}
   <Modal visible={business!==null} transparent animationType={a.reduced?"none":"slide"} onRequestClose={()=>{if(!busy)closeBusiness();}}><View style={styles.backdrop}><SafeAreaView edges={["bottom"]} style={[styles.sheet,{backgroundColor:colors.card}]}><ScrollView ref={sheetScroll} contentContainerStyle={{gap:14,padding:20}} keyboardShouldPersistTaps="handled"><View style={styles.handle}/><Button secondary disabled={busy} onPress={closeBusiness}>Close</Button><PremiumHeading compact eyebrow="Your visit / availability" title={businessInfo?.name??"Choose a time"}/>{businessInfo&&<CategoryArtwork category={businessInfo.category}/>}{business&&<TestBusinessGallery key={business} base={base} businessId={business}/>}{business&&<BusinessOpeningHours key={business} base={base} businessId={business}/>}
   {a.session&&businessInfo&&<>{saved.rows&&<Button secondary disabled={busy} onPress={()=>void saved.toggle(businessInfo)}>{saved.rows.some(row=>row.id===businessInfo.id)?"Remove from saved businesses":"Save business"}</Button>}{saved.error&&<Copy muted>{saved.error} Close this view to reload from Explore.</Copy>}</>}<Copy muted>Up to 100 intervals per selected date · {businessInfo?.timezone??"Business timezone"}</Copy>{detailQuery!==""&&<><Copy muted>Showing services matching {detailQuery}</Copy><Button secondary disabled={busy} onPress={()=>{setDetailQuery("");setDetail([]);setDetailError(availabilityLoading);setLocation("");setService("");setProfessional("");clearChoice();}}>Show all services here</Button></>}{detailBudget!==null&&<><Copy muted>Maximum listed price: {listedPrice(detailBudget)}</Copy>
     <Button secondary disabled={busy} onPress={()=>{setDetailBudget(null);setDetail([]);setDetailError(availabilityLoading);setLocation("");setService("");setProfessional("");clearChoice();}}>Clear budget here</Button>
@@ -747,7 +747,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     onSeeTimes={!busy&&!detailError&&visible.length>0?showAvailableTimes:undefined}/>}
   <Copy weight="700">01 / Choose a service</Copy><View style={styles.visitChoices}>{services.map(([id,s])=>{
     const price=s.price_currency==="INR"?listedPrice(s.price_minor):null;
-    return pill(`${s.service} · ${s.duration_min} min`+(price?" · Listed price "+price:""),service===id,()=>{setService(id);setProfessional("");clearChoice();},id,true);
+    return pill(`${s.service} · ${s.duration_min} min`+(price?" · Listed price "+price:" · Price not listed"),service===id,()=>{setService(id);setProfessional("");clearChoice();},id,true);
   })}</View>
   {business&&businessInfo&&<ProfessionalDiscovery key={JSON.stringify([business,browseDay,detailPath,location,service,finishClock])}
     rows={professionalSlots}

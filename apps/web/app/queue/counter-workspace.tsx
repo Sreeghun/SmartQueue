@@ -37,6 +37,7 @@ export function CounterWorkspace({session,tenant,onExpired}:{
   const pageHeading=useRef<HTMLHeadingElement>(null);
   const [asOf,setAsOf]=useState<number|null>(null);
   const guidancePrefix=useId();
+  const reviewFocus=useRef<{trigger:HTMLButtonElement;station:string}|null>(null);
   const updating=useRef(false);
   const reading=useRef(false);
   const generation=useRef(0);
@@ -79,6 +80,15 @@ export function CounterWorkspace({session,tenant,onExpired}:{
     if(unconfirmed)recoveryHeading.current?.focus();
   },[unconfirmed]);
 
+  useEffect(()=>{
+    const pending=reviewFocus.current;
+    if(busy||!pending)return;
+    reviewFocus.current=null;
+    if(choices?.data&&choices.station===pending.station&&document.activeElement===pending.trigger){
+      document.getElementById(guidancePrefix+"-review-"+pending.station)?.focus();
+    }
+  },[busy,choices,guidancePrefix]);
+
   async function perform(work:()=>Promise<string|void>, after:boolean){
     if(updating.current||unsettled.current)return;
     updating.current=true;generation.current++;reading.current=false;setRefreshing(false);setBusy(true);setError("");setNotice("");
@@ -102,8 +112,9 @@ export function CounterWorkspace({session,tenant,onExpired}:{
   }
   const scope={tenant:tenant.id,sessionRef:session.session_id};
   const route=(id:string)=>"/queue/sessions/"+encodeURIComponent(id);
-  function find(row:Station){
+  function find(row:Station,event:MouseEvent<HTMLButtonElement>){
     if(reading.current||updating.current||!row.session_id||row.session_status!=="open"||row.active||!row.next_token)return;
+    if(event.detail===0)reviewFocus.current={trigger:event.currentTarget,station:row.id};
     const lane=row.session_id;
     const {id:token,version}=row.next_token;
     void perform(async()=>{
@@ -252,10 +263,11 @@ export function CounterWorkspace({session,tenant,onExpired}:{
             <button className="sq-outline" disabled={busy||refreshing}>Move call</button>
           </form>}</>:row.session_status==="open"&&row.next_token&&<>
             <p>Next: <strong>{tokenLabel(row.next_token.number)}</strong></p>
-            <button className="sq-outline" disabled={busy||refreshing} onClick={()=>find(row)}>Find walk-in reserves</button>
+            <button className="sq-outline" aria-disabled={busy||refreshing} onClick={event=>find(row,event)}>Find walk-in reserves</button>
             {configured&&(!configured.counters.some(c=>c.id===row.id)||(!configured.slots.length&&!configured.auto_reserve_version)
-              ?<p>No eligible walk-in reserve for this counter right now.</p>
+              ?<p tabIndex={-1} id={guidancePrefix+"-review-"+row.id}>No eligible walk-in reserve for this counter right now.</p>
               :<form className="sq-form" onSubmit={event=>call(event,row)}>
+                <h3 tabIndex={-1} id={guidancePrefix+"-review-"+row.id}>Review reserve for {tokenLabel(row.next_token.number)}</h3>
                 {configured.slots.length?<label>Walk-in reserve <select name="reserve" required disabled={busy||refreshing}>
                   <option value="">Choose a reserve</option>
                   {configured.slots.map(slot=><option key={slot.id} value={slot.id}>

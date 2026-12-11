@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test';
 
-async function setup(page,{lost=false,invalidRead=null,firstReceipt}={}){
+async function setup(page,{lost=false,invalidRead=null,firstReceipt,limitRead}={}){
   const now=Date.now();
   await page.clock.install({time:new Date(now)});
   const session={access_token:'sample-mobile-offer-token',user_id:'customer',expires_at:new Date(now+3600000).toISOString()};
@@ -8,7 +8,7 @@ async function setup(page,{lost=false,invalidRead=null,firstReceipt}={}){
     starts_at:new Date(now+3600000).toISOString(),expires_at:new Date(now+40000).toISOString(),
     timezone:'Asia/Kolkata',status:'offered',version:1};
   let reads=0;
-  const writes=[];
+  const writes=[],readTimes=[];
   const saved={id:'test-booking',token_number:7,status:'confirmed',slot:{...offer,id:'slot',tenant_id:'fixture-tenant',professional:'Sample stylist',
     estimated_finish:new Date(now+5400000).toISOString(),allocation:'appointment',
     ends_at:new Date(now+5400000).toISOString()},source:'self',version:1};
@@ -20,6 +20,9 @@ async function setup(page,{lost=false,invalidRead=null,firstReceipt}={}){
     if(path==='/api/v1/appointment-waitlist/offers'){
       expect(req.headers().authorization).toBe('Bearer '+session.access_token);
       reads++;
+      if(limitRead)readTimes.push(await page.evaluate(()=>Date.now()));
+      if(reads===limitRead)return route.fulfill({status:429,
+        headers:{"Retry-After":"60","Access-Control-Expose-Headers":"Retry-After"},json:{code:"RATE_LIMIT"}});
       const item=reads===invalidRead?{...offer,timezone:'Invalid/Zone'}:offer;
       return route.fulfill({json:{items:reads>=2&&!writes.length?[item]:[]}});
     }
@@ -43,7 +46,7 @@ async function setup(page,{lost=false,invalidRead=null,firstReceipt}={}){
   await expect(page.getByRole('button',{name:'Sign out',exact:true})).toBeVisible();
   await page.getByRole('tab',{name:'Explore'}).click();
   await expect.poll(()=>reads).toBe(1);
-  return {reads:()=>reads,writes};
+  return {reads:()=>reads,writes,readTimes};
 }
 
 test('mobile Explore surfaces a new offer and does not book when opening it',async({page},info)=>{
@@ -153,4 +156,33 @@ for(const width of [320,390])test("Mobile does not show success until the offere
   expect(model.writes).toHaveLength(2);
   expect(model.writes[0].key).toBeTruthy();
   expect(model.writes[1]).toEqual(model.writes[0]);
+});
+
+
+for(const width of [320,390])test("Offer refresh waits for Retry-After at "+width,async({page},info)=>{
+  await page.setViewportSize({width,height:800});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const model=await setup(page,{limitRead:2});
+  await page.addStyleTag({content:"[role=button] *{font-size:26px!important}"});
+  await page.getByRole("button",{name:"Open appointment waitlist"}).click();
+  const refresh=page.getByRole("button",{name:"Refresh appointment offers"});
+  await refresh.focus();
+  await refresh.press("Enter");
+  await expect(page.getByText("Appointment offers will be checked again shortly.",{exact:true})).toBeVisible();
+  await expect(refresh).toBeFocused();
+  await expect(refresh).toBeDisabled();
+  expect((await refresh.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  if(width===320)await refresh.locator("../..").screenshot({path:info.outputPath("offer-refresh-cooldown.png"),animations:"disabled"});
+  await refresh.press("Enter");
+  await page.getByRole("tab",{name:"Home"}).click();
+  await page.getByRole("tab",{name:"Explore"}).click();
+  await page.clock.runFor(55_000);
+  expect(model.reads()).toBe(2);
+  await page.clock.runFor(6000);
+  await expect.poll(model.reads).toBe(3);
+  await expect.poll(()=>model.readTimes.length).toBe(3);
+  expect(model.readTimes[2]-model.readTimes[1]).toBeGreaterThanOrEqual(60_000);
+  await expect(refresh).toBeEnabled();
+  expect(model.writes).toEqual([]);
 });

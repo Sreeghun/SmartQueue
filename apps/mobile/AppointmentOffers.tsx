@@ -9,6 +9,20 @@ type Props = {base: string; token: string; expanded: boolean; onOpen: () => void
 type Review = {id: string; version: number};
 const endpoint = "/appointment-waitlist/offers";
 const POLL_MS = 20_000;
+const MAX_TIMER = 2_147_483_647;
+const limitedMessage = "Appointment offers will be checked again shortly.";
+async function readOffers(base:string,token:string,signal:AbortSignal) {
+  const reply=await fetch(base.replace(/\/$/,"")+"/api/v1"+endpoint,{
+    headers:{Accept:"application/json",Authorization:"Bearer "+token},
+    signal,credentials:"omit",cache:"no-store",redirect:"error",
+  });
+  if(!reply.ok){
+    const header=reply.headers.get("Retry-After");
+    const seconds=header===null?NaN:/^\d+$/.test(header)?Number(header):Math.ceil((Date.parse(header)-Date.now())/1000);
+    throw new ApiFailure(reply.status,"OFFER_LIST_UNAVAILABLE",refreshFailure,Number.isSafeInteger(seconds)&&seconds>=0?seconds:undefined);
+  }
+  return await reply.json() as unknown;
+}
 const refreshFailure = "Could not refresh your appointment offers. Try refreshing.";
 const signedOut = "Your sign-in ended. Sign in again to view your offers.";
 const available = (offer: Offer, now: number) => offer.status === "offered" && Date.parse(offer.expires_at) > now;
@@ -47,6 +61,14 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [retryAt,setRetryAt]=useState(0);
+  const retryAtRef=useRef(0);
+  const deferReads=useCallback((seconds?:number)=>{
+    const until=Date.now()+Math.max(POLL_MS,Math.min(Number.MAX_SAFE_INTEGER-Date.now(),(seconds??20)*1000));
+    retryAtRef.current=until;
+    setRetryAt(until);
+    setReadError(limitedMessage);
+  },[]);
   const [readError, setReadError] = useState("");
   const [note, setNote] = useState("");
   const [declining,setDeclining]=useState("");
@@ -93,17 +115,23 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
   const replay = useRef<{id: string; version: number; key: string} | null>(null);
 
   const load = useCallback(async (signal: AbortSignal) => {
-    const data = readOfferList(await request<unknown>(base, endpoint, {token, signal}));
+    let data:Offer[];
+    try {data=readOfferList(await readOffers(base,token,signal));}
+    catch(cause) {
+      if(!signal.aborted&&cause instanceof ApiFailure&&cause.status===429)deferReads(cause.retryAfter);
+      throw cause;
+    }
     if (signal.aborted) return;
     const received = Date.now();
     setNow(received);
     setOffers(data);
+    retryAtRef.current=0;setRetryAt(0);
     setReadError("");
     setDeclineNeedsCheck(false);
     // An offer snapshot is not proof that a previous booking write did or did not commit.
     setReview(previous => previous && data.some(item => item.id === previous.id &&
       item.version === previous.version && available(item, received)) ? previous : null);
-  }, [base, token]);
+  }, [base, token,deferReads]);
 
   const run = useCallback(async (job: (signal: AbortSignal) => Promise<void>) => {
     if (pending.current) return;
@@ -124,7 +152,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
       } else {
         setOffers(null);
         setReview(null);
-        setReadError(refreshFailure);
+        if(!(cause instanceof ApiFailure&&cause.status===429))setReadError(refreshFailure);
       }
     } finally {
       if (pending.current === controller) pending.current = null;
@@ -148,14 +176,13 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
     const visible = () => isWeb ? !document.hidden : AppState.currentState === "active";
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
-    let notBefore = 0;
     function schedule(delay: number) {
       clearTimeout(timer);
-      if (!stopped && visible()) timer = setTimeout(() => void poll(), delay);
+      if (!stopped && visible()) timer = setTimeout(() => void poll(), Math.min(MAX_TIMER,delay));
     }
     async function poll() {
       if (stopped || !visible()) return;
-      if (Date.now()<notBefore) {schedule(notBefore-Date.now());return;}
+      if (Date.now()<retryAtRef.current) {schedule(retryAtRef.current-Date.now());return;}
       if (pending.current || background.current) {schedule(POLL_MS);return;}
       const controller = new AbortController();
       background.current = controller;
@@ -171,9 +198,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
             stopped=true;
             setReadError(signedOut);
           } else if (cause instanceof ApiFailure && cause.status===429) {
-            delay=Math.max(POLL_MS,(cause.retryAfter??20)*1000);
-            notBefore=Date.now()+delay;
-            setReadError("Appointment offers are temporarily unavailable. Try again shortly.");
+            delay=Math.max(1,retryAtRef.current-Date.now());
           } else {
             setReadError(refreshFailure);
           }
@@ -189,12 +214,12 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
         background.current?.abort();
         background.current=null;
         setReview(null);
-      } else {setNow(Date.now());schedule(Math.max(0,notBefore-Date.now()));}
+      } else {setNow(Date.now());schedule(Math.max(0,retryAtRef.current-Date.now()));}
     }
     if (isWeb) document.addEventListener("visibilitychange",syncVisibility);
     const listener = isWeb ? undefined : AppState.addEventListener("change",syncVisibility);
     // Defer the initial read just like resuming the existing visible screen.
-    schedule(0);
+    schedule(Math.max(0,retryAtRef.current-Date.now()));
     return () => {
       stopped=true;
       clearTimeout(timer);
@@ -241,7 +266,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
           setError(cause.code === "OFFER_EXPIRED" ? "This offer expired." :
             cause.code === "CUSTOMER_OVERLAP" ? "You already have an overlapping appointment." :
               "The offer could not be accepted. Review the latest status before trying again.");
-          try { await load(signal); } catch { /* the definitive acceptance error remains visible */ }
+          try { if(Date.now()>=retryAtRef.current)await load(signal); } catch { /* the definitive acceptance error remains visible */ }
         } else {
           if(Platform.OS==="web"&&origin&&document.activeElement===origin)acceptanceFocus.current=origin;
           setReview(null);
@@ -311,7 +336,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
     {declineNeedsCheck&&<Text accessibilityRole="alert" style={copy}>Could not confirm the decline. Refresh to check the latest status before deciding again.</Text>}
     {note ? <Text accessibilityLiveRegion="polite" style={copy}>{note}</Text> : null}
     {busy && <Text accessibilityLiveRegion="polite" style={copy}>Checking appointment offers…</Text>}
-    <OfferButton label="Refresh appointment offers" buttonRef={refreshButton} busy={busy} onPress={() => void run(load)}/>
+    <OfferButton label="Refresh appointment offers" buttonRef={refreshButton} busy={busy||retryAt>Date.now()} onPress={() => {if(Date.now()>=retryAtRef.current)void run(load);}}/>
     {offers?.length === 0 && <Text style={copy}>You have no appointment offers yet.</Text>}
     {offers?.map(offer => {
       const isActive = available(offer,now);

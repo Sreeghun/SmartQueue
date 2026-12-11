@@ -954,3 +954,22 @@ Public branch hours and bookable times are separate; the profile
 jumps to its existing preview without a booking mutation. Staff roster
 recovery after uncertain removal requires a scoped fresh read and never
 repeats the operation automatically.
+
+### Lane isolation and local decoder acceptance
+
+A pending kiosk ticket must be resolved before its lane can close.
+Closing that lane does not disable a second kiosk; its request still
+replays its own original ticket. Local verification with an available
+Pillow installation passed the five real decoder cases previously
+skipped. The actual ClamAV path and production media processing are
+still separate acceptance gates.
+
+The mobile appointment QR tells customers that reception scans and can
+help without a code. Staff branch travel version conflicts now guide
+users back to a read-only refresh, without repeating the save or moving
+an existing booking.
+
+The booking sheet guides customers to the calendar for a verified
+empty date without selecting another day or booking. A temporarily
+empty read preserves browsing preferences but not an unavailable
+appointment selection or its risk consent.

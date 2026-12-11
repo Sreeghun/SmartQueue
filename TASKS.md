@@ -1005,3 +1005,23 @@ repeating it. Physical device and live continuity remain open.
 - Unconfirmed staff removal requires a manual read-only roster refresh
   before another deliberate action. An absent row in a bounded result
   is not proof of removal. No authorization/step-up changes.
+
+## Kiosk lane closure and media readiness
+
+- Disposable PostgreSQL confirms a waiting kiosk token blocks its own
+  lane closure. After reception resolves the ticket, closure invalidates
+  its kiosk and ticket-status reads; the neighboring lane still returns
+  its own existing ticket without issuing a duplicate.
+- Recovered all five previously skipped real Pillow decoder checks
+  using the cached runtime in an isolated test. Real local ClamAV
+  remains unavailable; no production scanner claim.
+- Mobile makes the reception QR handoff explicit before any code is
+  requested. It explains who scans, what to do without a code, and the
+  verified validity window separately from check-in guidance.
+- Branch travel settings keep keyboard users in the review workflow.
+  After a stale write, focus returns to the manual refresh. A fresh
+  version still requires review and explicit confirmation.
+- A verified empty date offers a return to the calendar without
+  selecting another day or hiding the existing waitlist route.
+  Browsing filters are kept; a disappeared appointment and its risk
+  consent are not restored by a later poll.

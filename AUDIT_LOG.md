@@ -1084,3 +1084,43 @@ passed. The browser run included actual disposable PostgreSQL branch
 hours/resource lifecycle plus narrow staff timeout, manual refresh
 and authenticator-path fixtures. No access grants, settings, published
 content, schema or live media providers changed.
+
+### 2026-12-11 IST: Lane closure and recovered Pillow acceptance
+
+Cloud reopened at clean b5baf51. Verified checksum and exact Git ref of
+the private 21d4ddc backup, fast-forwarded, and assigned five isolated
+workstreams. Six focused queue cases passed at worker. Integrated
+PostgreSQL kiosk, lane closure and recovery: ten passed with scoped Ruff
+and no Alembic drift. No runtime queue changes.
+
+Exact unchanged media worker/adapters at 21d4ddc: 21 passed, one skipped.
+An existing Pillow 13.0.0 runtime was selected only in the disposable
+test process, with no installs or dependency changes. All five formerly
+skipped Pillow cases passed. Actual ClamAV stayed skipped because a
+local service was not available; local adapter/simulated checks are not
+antivirus verification and do not establish orphan recovery.
+
+Mobile: 105 units, Expo web, lint, types and eight Chromium fixtures
+passed. The initial browser launcher was absent; existing cached
+headless Chromium was used for the passing verification. The shareable
+preview is pre-QR only; it contains no barcode or session token.
+
+Staff travel: isolated production build, TypeScript, lint and three
+keyboard/reduced-motion Chromium checks passed. Eleven disposable
+PostgreSQL travel regressions and migration/drift check passed. The
+initial browser launch occurred during build and was rerun after
+completion. Transport conflict UI used a fixture; no actual-provider
+or native-device claim.
+
+Customer booking: isolated production Webpack/TypeScript, lint and
+54 units passed. Initial 320 px test caught horizontal sheet overflow;
+changed responsive grid/toolbar/input sizing instead of hiding overflow.
+Final 13 Chromium fixture checks passed including 320/390 at 175% and
+desktop at 125%. Adjacent actual Chromium/FastAPI/disposable
+PostgreSQL competition flow passed with explicit re-selection.
+
+Integrated production Webpack/TypeScript, 54 web units and seven
+Chromium cases passed, including actual disposable PostgreSQL
+business-local finish-by and consent. Six fixtures checked the
+narrow booking and travel-recovery workflows. No production,
+laptop, account setting, provider or database schema changed.

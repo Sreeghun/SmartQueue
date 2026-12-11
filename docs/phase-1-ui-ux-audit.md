@@ -677,3 +677,31 @@ actions. 320 px/200%, 390 px/150% and desktop browser fixtures checked
 keyboard focus and one original POST; existing step-up fixtures still
 pass. Staff access and owner-protection headings now wrap on phones.
 No device or actual authorization-provider verification in this slice.
+
+### Mobile My Token → explain who scans the appointment QR
+
+Before issuance, customers see that reception scans the code and help
+is available if they cannot show it. The issued-code panel distinguishes
+the next action from its validity window. Eight Expo Chromium fixture
+cases passed; 320/390 px enlarged text, touch, keyboard and reduced
+motion enabled. No camera, native issuance or production claim.
+
+### Staff Locations → directed branch travel conflict
+
+Keyboard focus enters the confirmation group, returns after cancellation
+and moves to Refresh after a stale response without retrying the write.
+Refreshing the current direction requires a new review and confirmation.
+Three fixture cases checked 320/390 px at 150%, desktop, and reduced
+motion. Eleven adjacent disposable PostgreSQL travel/group checks passed;
+browser transport recovery was fixture-tested, not a production test.
+
+### Customer booking sheet → verified empty date
+
+An empty date offers a keyboard route back to the calendar without
+selecting another date or booking. A successful empty refresh keeps
+browsing filters while clearing the old appointment and its risk
+consent; a later poll does not reselect it. The existing waitlist route
+remains. 320/390 px at 175% and desktop were checked with reduced
+motion and focus. The narrow calendar grid, toolbar and input now
+fit the scroll region without masking horizontal overflow. Actual
+disposable PostgreSQL verified the adjacent competing-slot recovery.

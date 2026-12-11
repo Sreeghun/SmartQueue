@@ -1,8 +1,9 @@
 """Group checkout, lifecycle and race coverage on disposable PostgreSQL."""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from threading import Barrier
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
@@ -305,3 +306,56 @@ def test_competing_groups_commit_once_and_retry_once(schedule_client: TestClient
         if response.status_code == 409:
             assert response.json()["code"] == "SLOT_UNAVAILABLE"
     assert counts(c, owner) == (2, 1, 2)
+
+
+def test_group_checkout_rechecks_new_closure_at_buffered_local_midnight(schedule_client: TestClient) -> None:
+    c = schedule_client
+    zone = ZoneInfo("Asia/Kolkata")
+    owner, ids = setup(c, timezone=zone.key)
+    customer, retained_customer = login(c), login(c)
+    attendee = dependent(c, customer)
+    closed_day = datetime.now(zone).date() + timedelta(days=4)
+    midnight = datetime.combine(closed_day, time.min, zone)
+    assert midnight.astimezone(UTC).date() < closed_day
+    second = ids | professional(c, owner, "Second synthetic professional")
+
+    def buffered_slot(provider: dict[str, str], before: int, buffer: int) -> str:
+        response = c.post(SCHEDULE + "/slots", headers=owner, json=provider | {
+            "starts_at": (midnight - timedelta(minutes=before)).isoformat(),
+            "published": True, "buffer_min": buffer,
+        })
+        assert response.status_code == 201, response.text
+        assert datetime.fromisoformat(response.json()["ends_at"]) == midnight + timedelta(minutes=30 + buffer - before)
+        return str(response.json()["id"])
+
+    exact, crossing = buffered_slot(ids, 60, 30), buffered_slot(second, 30, 10)
+    retained_slot = slot(c, owner, ids, midnight + timedelta(hours=1))
+    retained = c.post(BOOKINGS, headers=key(retained_customer), json={"slot_id": retained_slot})
+    assert retained.status_code == 201, retained.text
+    body = {"items": [{"slot_id": exact}, {"slot_id": crossing, "dependent_id": attendee["id"]}]}
+    request_headers = key(customer)
+    assert c.post(GROUPS + "/preview", headers=customer, json=body).status_code == 200
+    assert counts(c, owner) == (1, 0, 1)
+
+    closures = SCHEDULE + "/appointment-closures"
+    assert c.put(closures, headers=owner, json={"day": closed_day.isoformat()}).status_code == 200
+    checked = c.post(GROUPS, headers=request_headers, json=body)
+    assert checked.status_code == 409 and checked.json()["code"] == "SLOT_UNAVAILABLE", checked.text
+    assert counts(c, owner) == (1, 0, 1)
+    assert c.get(GROUPS, headers=customer).json() == []
+
+    assert c.delete(f"{closures}/{closed_day}", headers=owner).status_code == 200
+    assert counts(c, owner) == (1, 0, 1)
+    accepted = c.post(GROUPS, headers=request_headers, json=body)
+    assert accepted.status_code == 201, accepted.text
+    receipt = accepted.json()
+    assert [(item["slot"]["id"], item["token_number"]) for item in receipt["items"]] == [(exact, 2), (crossing, 3)]
+    replay = c.post(GROUPS, headers=request_headers, json=body)
+    assert replay.status_code == 201 and replay.json() == receipt
+    assert counts(c, owner) == (3, 1, 3)
+
+    [current] = c.get(BOOKINGS, headers=retained_customer).json()
+    before = retained.json()
+    assert (current["id"], current["version"], current["status"], current["slot"]["id"]) == (
+        before["id"], before["version"], "confirmed", retained_slot,
+    )

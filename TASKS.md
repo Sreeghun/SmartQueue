@@ -1108,3 +1108,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Verify waitlist exit releases the held offer and rejoin falls behind an existing waiter.
 - [x] Keep the keyboard focus destination in sight after a public ticket recheck.
 - [x] Rehearse all local schema migrations in both directions and verify non-UTC session timestamp parity.
+
+## Phase 1: Midnight closures, recurring intake, and recovery
+- [x] Verify a previous-day appointment that needs time after business-local midnight cannot use a closed date.
+- [x] Verify a repeat photo intake after gallery withdrawal requires separate review and publication.
+- [x] Bound a pending mobile push settings read and make its retry explicit.
+- [x] Make admin chart gaps reflect dates with no report rather than zero registrations.
+- [x] Land shared public branch links on the appointment preview after the branch is verified, without stealing focus.

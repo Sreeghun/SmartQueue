@@ -1148,3 +1148,18 @@ deletion or malware scanning.
   and drift checks. Fourteen focused UTC-wire contract checks passed across
   New York and Kolkata database sessions. This is not an exhaustive timestamp,
   actual deployment, native, or performance acceptance result.
+
+### Closure, media re-intake and read recovery
+- A disposable PostgreSQL scenario verifies that closing a Kolkata date
+  removes a previous-day option whose buffer crosses midnight, but not one
+  that ends exactly at midnight. It preserves the existing confirmation;
+  reopening requires the customer to retry explicitly.
+- A real Pillow decoder and two benign scanner fixtures verify independent
+  review and publication after a repeat photo intake. A withdrawn original
+  remains private. This is not production antivirus or storage verification.
+- Mobile push settings time out on a stalled status check and expose a
+  manual read-only retry. Native logic was unit tested; Expo Chromium
+  verified that browsers do not prompt or enroll. No delivery was tested.
+- Shared branch appointment links land after verified data without stealing
+  existing focus. Platform Admin leaves chart gaps for missing reported
+  dates without changing any metric values or access.

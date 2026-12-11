@@ -994,3 +994,16 @@ At 320/390 px with 250% text and a short viewport, Chromium checks a
 visible title start, a visible focus ring, scroll access to remaining
 text, and no horizontal overflow. Background recovery does not move
 focus away from the language control. Ticket reads remain anonymous.
+
+### Unreported registration days and shared appointment-preview links
+The admin chart does not draw a line across unreported UTC dates. A text
+annotation distinguishes missing observations from reported zero, and the
+table shows only reported days. The presentation changes no reported
+total, approval or subscription state.
+
+An incoming public branch link can land on the appointment-preview
+heading once its independently verified branch data appears. It honors
+the user if they already moved focus while the data loaded, leaves
+clearance below the sticky navigation, and performs no extra lookup or
+booking action. Narrow and desktop browsers are covered separately from
+physical devices.

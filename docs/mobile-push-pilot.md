@@ -17,3 +17,12 @@
 5. Leave production disabled until physical delivery and provider receipt monitoring have been approved and verified. The service treats pushes as hints: bounded expiry, at most one app-to-provider attempt, no retry after an ambiguous send. A provider ticket is not confirmation of phone delivery; asynchronous receipt monitoring is not implemented in this pilot. The in-app Updates screen remains the authoritative experience.
 
 Official setup: [Expo push notifications setup](https://docs.expo.dev/push-notifications/push-notifications-setup/) and [Sending notifications](https://docs.expo.dev/push-notifications/sending-notifications/).
+
+## Status recovery verification
+
+A native push-status read times out after ten seconds. The user can
+explicitly check again before changing settings. A late response or an
+inactive view cannot update the displayed state; there is no enrollment or
+write on retry. Fake-clock tests cover the timeout and cancellation.
+Physical permission, provider receipts, and device delivery remain outside
+this verification.

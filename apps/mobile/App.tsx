@@ -326,7 +326,95 @@ function Home({navigation}:BottomTabScreenProps<AppTabs,"Home">){
     </Panel>}
     {groups.length>0&&<><View style={styles.tokenHeader}><Copy size={22} weight="700">Discover your next visit</Copy><Copy muted size={12}>Swipe</Copy></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:12,paddingBottom:6}}>{groups.map(g=>{const s=g[0];return <Pressable key={s.tenant_id} accessibilityRole="button" accessibilityLabel={`Explore appointments for ${s.business}`} onPress={()=>navigation.navigate("Explore",{businessQuery:s.business,discoveryRequest:Date.now()})} style={({pressed})=>[styles.discoverCard,{backgroundColor:colors.card,borderColor:colors.border,opacity:pressed?.82:1}]}><CategoryArtwork category={s.category}/><Copy weight="700" size={17}>{s.business}</Copy><Copy muted size={12}>Next {formatTime(s.starts_at,s.timezone)}</Copy></Pressable>;})}</ScrollView></>}<Copy muted>Appointments are updated from the scheduling API. Estimated times are not guarantees.</Copy></Screen>;
 }
-function SignIn(){const a=useApp();const [email,setEmail]=useState("");const [code,setCode]=useState("");const [challenge,setChallenge]=useState("");const [register,setRegister]=useState(false);const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");if(a.restoreState==="checking")return <Panel><Copy>Checking your saved session…</Copy></Panel>;if(a.session)return <Panel><Copy weight="700">Signed in</Copy><Button secondary onPress={a.signOut}>Sign out</Button>{a.sessionNotice&&<Copy muted>{a.sessionNotice}</Copy>}</Panel>;return <Panel><Copy weight="700" size={20}>{challenge?"Verify code":register?"Create an account":"Sign in"}</Copy>{challenge?<Field label="Six-digit verification code" value={code} onChange={setCode} keyboardType="number-pad"/>:<Field label="Email" value={email} onChange={setEmail} keyboardType="email-address"/>}<Button disabled={busy||(!challenge?!email:code.length!==6)} onPress={()=>{void(async()=>{setBusy(true);setMessage("");try{if(!base)throw new Error("Configure an approved API endpoint.");if(challenge){a.setSession(await request<Session>(base,"/auth/verify-otp",{method:"POST",body:{challenge_id:challenge,code}}));setChallenge("");setCode("");}else{const r=await request<{challenge_id:string}>(base,`/auth/${register?"register":"login"}`,{method:"POST",body:{channel:"email",identifier:email}});setChallenge(r.challenge_id);}}catch(e){setMessage(errorText(e));}finally{setBusy(false);}})();}}>{busy?"Working…":challenge?"Verify":"Request code"}</Button><Button secondary onPress={()=>{if(challenge){setChallenge("");setCode("");}else setRegister(v=>!v);}}>{challenge?"Use another email":register?"Use existing account":"Create account"}</Button>{a.restoreState==="retry"&&<><Copy muted>Connect to verify your saved sign-in, or sign in again.</Copy><Button secondary disabled={busy} onPress={a.restoreSession}>Retry saved sign-in</Button></>}{a.sessionNotice&&<Copy muted>{a.sessionNotice}</Copy>}{message&&<Copy muted>{message}</Copy>}<Copy muted size={12}>Configured synthetic OTP in local development only. Real delivery is pending.</Copy></Panel>}
+function SignIn(){
+  const a=useApp();
+  const {colors}=useTheme();
+  const focused=useIsFocused();
+  const [email,setEmail]=useState("");
+  const [code,setCode]=useState("");
+  const [challenge,setChallenge]=useState("");
+  const [register,setRegister]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const operation=useRef<AbortController|null>(null);
+  const emailField=useRef<TextInput>(null);
+  const codeField=useRef<TextInput>(null);
+  const submitButton=useRef<View>(null);
+  const focusNextField=useRef(false);
+  useEffect(()=>{
+    if(!focused){
+      operation.current?.abort();operation.current=null;
+      focusNextField.current=false;
+      setBusy(false);setCode("");setChallenge("");setMessage("");
+    }
+    return ()=>{operation.current?.abort();operation.current=null;};
+  },[focused]);
+  useEffect(()=>{
+    if(!focusNextField.current||!focused||a.session)return;
+    focusNextField.current=false;
+    (challenge?codeField:emailField).current?.focus();
+  },[challenge,focused,a.session]);
+  if(a.restoreState==="checking")return <Panel><Copy>Checking your saved session…</Copy></Panel>;
+  if(a.session)return <Panel><Copy weight="700">Signed in</Copy><Button secondary onPress={a.signOut}>Sign out</Button>{a.sessionNotice&&<Copy muted>{a.sessionNotice}</Copy>}</Panel>;
+
+  async function submit(){
+    if(!focused||operation.current||(!challenge?!email.trim():code.length!==6))return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    operation.current=controller;
+    setBusy(true);setMessage("");
+    const timer=setTimeout(()=>controller.abort(),10000);
+    try{
+      if(!base)throw new Error("Configure an approved API endpoint.");
+      if(challenge){
+        const session=await request<Session|null>(base,"/auth/verify-otp",{method:"POST",body:{challenge_id:challenge,code},signal});
+        if(operation.current!==controller||signal.aborted)return;
+        if(!session||typeof session.access_token!=="string"||!/^\S+$/.test(session.access_token)||
+          typeof session.user_id!=="string"||!/^\S+$/.test(session.user_id)||
+          typeof session.expires_at!=="string"||!(Date.parse(session.expires_at)>Date.now())){
+          throw new Error("Unverified session response.");
+        }
+        a.setSession(session);setChallenge("");setCode("");
+      }else{
+        const result=await request<{challenge_id:string}>(base,`/auth/${register?"register":"login"}`,{method:"POST",body:{channel:"email",identifier:email.trim()},signal});
+        if(operation.current!==controller||signal.aborted)return;
+        if(typeof result?.challenge_id!=="string"||!result.challenge_id.trim())throw new Error("A code request could not be confirmed. Request a new code.");
+        focusNextField.current=Platform.OS==="web"&&(document.activeElement===(submitButton.current as unknown as HTMLElement)||document.activeElement===(emailField.current as unknown as HTMLElement));
+        setChallenge(result.challenge_id);
+      }
+    }catch(e){
+      if(operation.current!==controller)return;
+      if(challenge&&!(e instanceof ApiFailure&&((e.status===401&&e.code==="INVALID_OTP")||
+        (e.status===429&&e.code==="OTP_RATE_LIMIT")))){
+        focusNextField.current=Platform.OS==="web"&&(document.activeElement===(submitButton.current as unknown as HTMLElement)||document.activeElement===(codeField.current as unknown as HTMLElement));
+        setChallenge("");setCode("");
+        setMessage("Sign-in was not confirmed. Request a new code before trying again.");
+      }else if(signal.aborted){
+        setMessage("The code request timed out. Request a new code when you’re ready.");
+      }else setMessage(errorText(e));
+    }finally{
+      clearTimeout(timer);
+      if(operation.current===controller){operation.current=null;setBusy(false);}
+    }
+  }
+  return <Panel>
+    <Copy weight="700" size={20}>{challenge?"Verify code":register?"Create an account":"Sign in"}</Copy>
+    {challenge?<Field key="code" inputRef={codeField} label="Six-digit verification code" value={code} onChange={setCode} maxLength={6} keyboardType="number-pad"/>
+      :<Field key="email" inputRef={emailField} label="Email" value={email} onChange={setEmail} keyboardType="email-address"/>}
+    <Button buttonRef={submitButton} busy={busy} disabled={!challenge?!email.trim():code.length!==6} onPress={()=>void submit()}>
+      {busy?(challenge?"Verifying code…":"Requesting code…"):challenge?"Verify":"Request code"}
+    </Button>
+    <Button secondary disabled={busy} onPress={()=>{
+      if(challenge){focusNextField.current=true;setChallenge("");setCode("");}
+      else setRegister(value=>!value);
+      setMessage("");
+    }}>{challenge?"Use another email":register?"Use existing account":"Create account"}</Button>
+    {a.restoreState==="retry"&&<><Copy muted>Connect to verify your saved sign-in, or sign in again.</Copy><Button secondary disabled={busy} onPress={a.restoreSession}>Retry saved sign-in</Button></>}
+    {a.sessionNotice&&<Copy muted>{a.sessionNotice}</Copy>}
+    {message&&<Text accessibilityRole="alert" style={{color:colors.text}}>{message}</Text>}
+    <Copy muted size={12}>Configured synthetic OTP in local development only. Real delivery is pending.</Copy>
+  </Panel>;
+}
 function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const a=useApp();const {colors}=useTheme();
   const serviceField=useRef<TextInput>(null),areaField=useRef<TextInput>(null),budgetField=useRef<TextInput>(null);

@@ -7,6 +7,33 @@ kiosk-camera or Start-to-serving evidence. The more recent cloud
 Chromium/Expo runs use fixtures or disposable APIs and do not replace
 those device checks.
 
+## Native export preflight (not a device pass)
+
+The 2026-12-11 cloud preflight used source
+`f7090d882737ba7709f4c65c8fc717b40d037604`, Node 24.24.0, and the
+already-installed Expo SDK 54.0.38. From `apps/mobile`, with its pinned
+dependencies present:
+
+```sh
+EXPO_NO_TELEMETRY=1 EXPO_OFFLINE=1 CI=1 ./node_modules/.bin/expo export \
+  --max-workers 2 --platform android --platform ios \
+  --output-dir /tmp/winterfell-native-export
+```
+
+Metro completed both platform graphs. The export manifest referenced one
+non-empty Hermes bytecode bundle per platform and 26 existing asset entries
+per platform. These hashes identify the artifacts from that run; they are
+evidence, not required hashes for future builds.
+
+| Platform | Bundle bytes | SHA-256 |
+| --- | ---: | --- |
+| Android | 4,046,434 | `cd228fab9b46156d738b65a6c33dd37bd075c5b238b8aa8add48f27c3fc7e10b` |
+| iOS | 4,036,622 | `23bbd7f2da5fbe260755427e651790c06005858c7429a05df2aad672c2c1aca1` |
+
+No APK, IPA, native compilation/signing, install or launch was performed.
+Device permissions, layouts, QR, secure storage, push delivery, and all
+physical-device checks below remain unverified by this export.
+
 ## Prepare once, then run the checks together
 
 1. Confirm the approved laptop checkout contains the candidate revision

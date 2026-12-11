@@ -227,3 +227,33 @@ for(const width of [320,390])test("Hide session details clears the review withou
   expect(f.reads).toHaveLength(2);
   expect(f.writes).toEqual([]);
 });
+
+for(const width of [320,390])test("Revocation requires a matching fresh session list at "+width,async({page})=>{
+  await page.setViewportSize({width,height:800});
+  const f=await setup(page,n=>({json:n<=2?[current,other]:n===3?[{...other,current:true}]:[current]}),
+    ()=>({json:{status:"revoked"}}));
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:24px!important;line-height:1.3!important}'});
+  await page.getByRole("button",{name:"Review active sessions",exact:true}).press("Enter");
+  await page.getByRole("button",{name:"Review revocation",exact:true}).press("Enter");
+  await page.getByRole("button",{name:"Confirm revocation",exact:true}).press("Enter");
+  const check=page.getByRole("button",{name:"Check sessions again",exact:true});
+  const success=page.getByText("Session revoked. Active sessions refreshed.",{exact:true});
+  const unsure=page.getByText("Revocation could not be verified. Check sessions again.",{exact:true});
+  const otherRow=page.getByText("Other session",{exact:true});
+  await expect(unsure).toBeVisible();
+  await expect(check).toBeFocused();
+  await expect(success).toHaveCount(0);
+  await expect(otherRow).toHaveCount(0);
+  expect(f.reads).toHaveLength(2);
+  await check.press("Enter");
+  await expect.poll(()=>f.reads.length).toBe(3);
+  await expect(unsure).toBeVisible();
+  await expect(success).toHaveCount(0);
+  await check.press("Enter");
+  await expect(success).toBeVisible();
+  await expect(page.getByRole("button",{name:"Refresh sessions",exact:true})).toBeFocused();
+  await expect(page.getByText("This is your only active session.",{exact:true})).toBeVisible();
+  expect(f.reads).toHaveLength(4);
+  expect(f.writes).toEqual([auth+"/"+other.session_id+"/revoke"]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+});

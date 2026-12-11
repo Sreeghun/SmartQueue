@@ -22,6 +22,7 @@ function ScopedSessions({base,token,onExpired}:Props){
   const [error,setError]=useState("");
   const [hidden,setHidden]=useState(false);
   const pending=useRef<AbortController|null>(null);
+  const acceptedRevocation=useRef<{target:string;current:string}|null>(null);
   const panel=useRef<View>(null);
   const refreshButton=useRef<View>(null);
   const keepButton=useRef<View>(null);
@@ -119,6 +120,7 @@ function ScopedSessions({base,token,onExpired}:Props){
   async function run(target?:AccountSession){
     if(pending.current||(Platform.OS==="web"&&(!pageActive.current||document.visibilityState!=="visible")))return;
     if(target){
+      if(acceptedRevocation.current)return;
       const verified=review?.snapshot===snapshot&&review.id===target.session_id&&snapshot?.rows.find(row=>row.session_id===target.session_id);
       if(!verified||verified.current||snapshot.expiresAt<=Date.now()){
         setSnapshot(null);setReview(null);setError("This session list has changed. Check again before revoking.");
@@ -126,28 +128,37 @@ function ScopedSessions({base,token,onExpired}:Props){
       }
       restoreRefresh.current=Platform.OS==="web"&&document.activeElement!==document.body;
     }
+    const activeID=target?snapshot?.rows.find(row=>row.current)?.session_id.toLowerCase():undefined;
+    if(target&&!activeID)return;
     const controller=new AbortController();pending.current=controller;
     setBusy(true);setSnapshot(null);setReview(null);setError("");setHidden(false);
     const timer=setTimeout(()=>controller.abort(),10000);
-    let confirmed=false;
     try{
-      if(target){
+      if(target&&activeID){
         await revokeAccountSession(base,token,target,controller.signal);
-        confirmed=true;
+        if(pending.current!==controller||controller.signal.aborted)return;
+        acceptedRevocation.current={target:target.session_id.toLowerCase(),current:activeID};
       }
       if(pending.current!==controller||controller.signal.aborted)return;
       const updated=await listAccountSessions(base,token,controller.signal);
       if(pending.current!==controller||controller.signal.aborted)return;
-      const expiresAt=Math.min(...updated.map(row=>Date.parse(row.expires_at)));
-      if(expiresAt<=Date.now()){
-        setError(target?"Session revoked. Check again to refresh the list.":expiredList);
+      const accepted=acceptedRevocation.current;
+      if(accepted&&(updated.some(row=>row.session_id.toLowerCase()===accepted.target)||
+        updated.find(row=>row.current)?.session_id.toLowerCase()!==accepted.current)){
+        setError("Revocation could not be verified. Check sessions again.");
         return;
       }
-      setSnapshot({rows:updated,expiresAt,notice:target?"Session revoked. Active sessions refreshed.":undefined});
+      const expiresAt=Math.min(...updated.map(row=>Date.parse(row.expires_at)));
+      if(expiresAt<=Date.now()){
+        setError(accepted?"Revocation could not be verified. Check sessions again.":expiredList);
+        return;
+      }
+      acceptedRevocation.current=null;
+      setSnapshot({rows:updated,expiresAt,notice:accepted?"Session revoked. Active sessions refreshed.":undefined});
     }catch(cause){
       if(pending.current!==controller)return;
       if(cause instanceof ApiFailure&&cause.status===401){onExpired();return;}
-      setError(confirmed?"Session revoked. Check again to refresh the list.":target
+      setError(acceptedRevocation.current?"Revocation could not be verified. Check sessions again.":target
         ?"Revocation not confirmed. Check sessions before trying again.":"Session list unavailable. Check again.");
     }finally{
       clearTimeout(timer);

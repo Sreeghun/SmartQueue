@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import {Platform,Pressable,Text,View} from "react-native";
 import {ApiFailure,request} from "../../packages/schedule-client/index";
 import type {GroupBookingReceipt} from "../../packages/schedule-client/index";
+import {matchesGroupCancellationReceipt} from "./lib/group-cancellation-receipt";
 import {groupCancellationInput,groupCancellationPath} from "../../packages/schedule-client/group-cancellation";
 
 export function GroupCancellation({group,base,token,onCancelled,onExpired}:{
@@ -14,6 +15,7 @@ export function GroupCancellation({group,base,token,onCancelled,onExpired}:{
   const [busy,setBusy]=useState(false);
   const [done,setDone]=useState(false);
   const [error,setError]=useState("");
+  const [uncertain,setUncertain]=useState(false);
   const running=useRef<AbortController|null>(null);
   const nextFocus=useRef<{target:"keep"|"cancel";from:Element}|null>(null);
   useEffect(()=>()=>running.current?.abort(),[]);
@@ -21,7 +23,7 @@ export function GroupCancellation({group,base,token,onCancelled,onExpired}:{
     const from=Platform.OS==="web"?document.activeElement:null;
     nextFocus.current=from?.getAttribute("role")==="button"||from?.tagName==="BUTTON"
       ?{target:open?"keep":"cancel",from}:null;
-    if(open)setError("");
+    if(open&&!uncertain)setError("");
     setConfirming(open);
   }
   function followFocus(target:"keep"|"cancel",node:View|null){
@@ -40,12 +42,19 @@ export function GroupCancellation({group,base,token,onCancelled,onExpired}:{
     running.current=controller;
     setBusy(true);setError("");
     try{
-      await request(base,groupCancellationPath(group.id),{method:"POST",body,token,signal:controller.signal});
-      if(!controller.signal.aborted){setConfirming(false);setDone(true);onCancelled();}
+      const receipt=await request<unknown>(base,groupCancellationPath(group.id),{method:"POST",body,token,signal:controller.signal});
+      if(controller.signal.aborted)return;
+      if(!matchesGroupCancellationReceipt(receipt,group.id,body))throw new Error("Receipt not confirmed.");
+      setConfirming(false);setDone(true);onCancelled();
     }catch(cause){
       if(controller.signal.aborted)return;
       if(cause instanceof ApiFailure&&cause.status===401)onExpired();
-      else setError(cause instanceof Error?cause.message:"Could not confirm the cancellation. Retry or refresh.");
+      else if(cause instanceof ApiFailure&&cause.status<500&&![408,429].includes(cause.status)){
+        setError(cause.message);
+      }else{
+        setUncertain(true);
+        setError("We couldn’t verify that every appointment was cancelled. Retry the same cancellation or close this review and check your receipt.");
+      }
     }finally{
       running.current=null;
       if(!controller.signal.aborted)setBusy(false);
@@ -62,9 +71,9 @@ export function GroupCancellation({group,base,token,onCancelled,onExpired}:{
   return <View style={{gap:8}}>
     {done?<Text accessibilityLiveRegion="polite" style={ink}>All appointments in this group were cancelled.</Text>
       :confirming?<><Text style={ink}>Cancel all {group.items.length} appointments? This releases every time in the group.</Text>
-        {button("Keep appointments",()=>moveReview(false),"keep")}
-        {button(busy?"Cancelling…":"Confirm group cancellation",()=>void submit())}
-      </>:button("Cancel entire group",()=>moveReview(true),"cancel")}
+        {button(uncertain?"Close cancellation review":"Keep appointments",()=>moveReview(false),"keep")}
+        {button(busy?"Cancelling…":uncertain?"Retry same cancellation":"Confirm group cancellation",()=>void submit())}
+      </>:button(uncertain?"Review unconfirmed cancellation":"Cancel entire group",()=>moveReview(true),"cancel")}
     {error!==""&&<Text accessibilityRole="alert" style={ink}>{error}</Text>}
   </View>;
 }

@@ -23,6 +23,7 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
   const [loaded,setLoaded]=useState(false);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
+  const [awaitingRoster,setAwaitingRoster]=useState(false);
   const [error,setError]=useState("");
   const [approval,setApproval]=useState<Review|null>(null);
   const approvalInput=useRef<HTMLInputElement>(null);
@@ -77,11 +78,14 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
       if(signal?.aborted||current!==revision.current)return;
       setCounters(nextCounters);setStaff(nextStaff);setLoaded(true);
       setError("");
+      setAwaitingRoster(false);
+      return true;
     }catch(e){
       if(signal?.aborted||current!==revision.current)return;
       setCounters([]);setStaff([]);setLoaded(false);
       setError(e instanceof Error?e.message:"Counters could not be loaded.");
       if(e instanceof ApiFailure&&e.status===401)onExpired();
+      return false;
     }
   },[session.session_id,tenant.id,onExpired]);
   useEffect(()=>{
@@ -98,9 +102,10 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
     try{
       await request(apiBase,path,{method,body,sessionRef:session.session_id,tenant:tenant.id,signal:controller.signal});
       if(controller.signal.aborted)return false;
-      await refresh(controller.signal);
+      const refreshed=await refresh(controller.signal);
       if(controller.signal.aborted)return false;
-      setNotice(success);
+      setAwaitingRoster(!refreshed);
+      if(refreshed)setNotice(success);
       return true;
     }catch(e){
       if(controller.signal.aborted)return false;
@@ -138,8 +143,12 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
       assigning=true;approvalSending.current=true;setSendingAssignment(true);
       await request(apiBase,path,{...scope,method:"PUT",body:{assigned:true},staffApproval:proof.grant});
       if(controller.signal.aborted)return;
-      setApproval(null);await refresh(controller.signal);
-      if(!controller.signal.aborted)setNotice("Staff assigned.");
+      setApproval(null);
+      const refreshed=await refresh(controller.signal);
+      if(!controller.signal.aborted){
+        setAwaitingRoster(!refreshed);
+        if(refreshed)setNotice("Staff assigned.");
+      }
     }catch(e){
       if(controller.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401){setApproval(null);onExpired();return;}
@@ -178,7 +187,7 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
       <button className="sq-primary" disabled={busy}>{busy?"Verifying…":"Verify and assign staff"}</button>
       <button type="button" className="sq-outline" disabled={sendingAssignment} onClick={()=>{cancelReview();}}>Cancel assignment</button>
     </form>}
-    {!loaded?<p role="status">{error?"Counter data unavailable.":"Loading counters."}</p>:<>
+    {!loaded?<p role="status">{awaitingRoster?"The change was accepted, but the current counter list could not be loaded. Refresh counters to confirm it.":error?"Counter data unavailable.":"Loading counters."}</p>:<>
       <div className="sq-panel"><form className="sq-form" onSubmit={create}>
         <h3>Create a counter</h3>
         <label>Counter name<input name="name" required maxLength={60} disabled={busy||Boolean(approval)}/></label>

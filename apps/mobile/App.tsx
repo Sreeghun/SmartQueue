@@ -1181,7 +1181,9 @@ function ProfileDependents({token}:{token:string}){
   const focused=useIsFocused();
   const {profiles,error,load}=useDependents(base,token);
   const [name,setName]=useState("");
-  const [authority,setAuthority]=useState(false);
+  const [authorizedName,setAuthorizedName]=useState<string|null>(null);
+  const cleanName=name.trim();
+  const authority=!!cleanName&&authorizedName===cleanName;
   const [archiving,setArchiving]=useState("");
   const [message,setMessage]=useState("");
   const [busy,setBusy]=useState(false);
@@ -1215,7 +1217,14 @@ function ProfileDependents({token}:{token:string}){
     if(from&&(document.activeElement===from||document.activeElement===document.body))
       archiveResult.current?.focus();
   },[archiveOutcome,message,focused]);
-  const toggleAuthority=()=>{if(!busy)setAuthority(value=>!value);};
+  const changeName=(value:string)=>{
+    if(busy)return;
+    if(value.trim()!==cleanName)setAuthorizedName(null);
+    setName(value);
+  };
+  const toggleAuthority=()=>{
+    if(!busy&&cleanName)setAuthorizedName(value=>value===cleanName?null:cleanName);
+  };
   // React Native Web Pressable does not activate checkbox roles from the keyboard.
   const authorityKeys=Platform.OS==="web"?{
     onKeyDown:(event:{key:string;repeat?:boolean;preventDefault:()=>void})=>{
@@ -1236,7 +1245,7 @@ function ProfileDependents({token}:{token:string}){
       if(id)await archiveDependent(base,token,id,controller.signal);
       else await createDependent(base,token,name,controller.signal);
       if(controller.signal.aborted)return;
-      setName("");setAuthority(false);setArchiving("");
+      setName("");setAuthorizedName(null);setArchiving("");
       setMessage(id?"Profile archived. Existing appointments stay booked.":"Dependent profile added.");
       if(id)setArchiveOutcome("confirmed");
       await load();
@@ -1244,7 +1253,7 @@ function ProfileDependents({token}:{token:string}){
       if(controller.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401){a.expire(token);return;}
       if(!(e instanceof ApiFailure)||e.status>=500||e.status===408){
-        setArchiving("");setName("");setAuthority(false);
+        setArchiving("");setName("");setAuthorizedName(null);
         setMessage("The change was not confirmed. Check the profile list before making it again.");
         if(id)setArchiveOutcome("unverified");
         await load();
@@ -1279,8 +1288,9 @@ function ProfileDependents({token}:{token:string}){
           <Button buttonRef={archiveSubmit} busy={busy} onPress={()=>void update(profile.id)}>{busy?"Archiving profile…":"Confirm archive"}</Button></>:
           <Button buttonRef={element=>{if(element)archiveButtons.current.set(profile.id,element);else archiveButtons.current.delete(profile.id);}} secondary disabled={busy} onPress={()=>setArchiving(profile.id)}>Archive {profile.name}</Button>}
       </View>)}
-      <Field label="Dependent name" value={name} onChange={value=>{if(!busy)setName(value);}} maxLength={80}/>
-      <Pressable {...authorityKeys} accessibilityRole="checkbox" aria-checked={authority} accessibilityLabel="I confirm I have permission to book appointments for this person." accessibilityState={{checked:authority,disabled:busy}} disabled={busy}
+      <Field label="Dependent name" value={name} onChange={changeName} maxLength={80}/>
+      <Copy muted>Confirm permission for the name above. Changing the name clears this confirmation.</Copy>
+      <Pressable {...authorityKeys} accessibilityRole="checkbox" aria-checked={authority} accessibilityLabel="I confirm I have permission to book appointments for this person." accessibilityState={{checked:authority,disabled:busy||!cleanName}} disabled={busy||!cleanName}
         onPress={toggleAuthority} style={[styles.button,{borderColor:authority?colors.primary:colors.border}]}>
         <Copy>{authority?"✓ ":""}I confirm I have permission to book appointments for this person.</Copy>
       </Pressable>

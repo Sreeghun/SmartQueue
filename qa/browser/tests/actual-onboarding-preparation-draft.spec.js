@@ -19,7 +19,7 @@ assert repo.save(scope,expected_revision=1,completed_steps=(PreparationStep.SERV
 engine.dispose()
 `;
 
-test('pending business owner reads saved setup from the disposable database without a browser write', async ({page,playwright})=>{
+test('pending business owner reads and explicitly saves setup without activating workspace access', async ({page,playwright})=>{
   test.skip(process.env.SMARTQUEUE_SYNTHETIC_PREPARATION_BROWSER!=='1','Requires isolated onboarding API and databases.');
   const port=Number(process.env.SMARTQUEUE_GROUP_API_PORT);
   expect(port).toBe(8275);
@@ -46,7 +46,11 @@ test('pending business owner reads saved setup from the disposable database with
     await page.route('**/api/v1/**',async route=>{
       const request=route.request(),url=new URL(request.url()),path=url.pathname.slice('/api/v1/'.length);
       if(request.method()!=='GET'){
-        writes.push(path);return route.fulfill({status:405,json:{}});
+        const body=request.postDataJSON();
+        writes.push({path,method:request.method(),body});
+        if(request.method()!=='PUT'||path!==draftPath)return route.fulfill({status:405,json:{}});
+        const response=await api.put(path,{headers,data:body,maxRedirects:0});
+        return route.fulfill({status:response.status(),headers:{'content-type':'application/json','cache-control':response.headers()['cache-control']??'no-store'},body:await response.body()});
       }
       if(!['auth/web/session','auth/web/sessions','tenants',draftPath].includes(path))return route.fulfill({status:404,json:{}});
       const response=await api.get(path+url.search,{headers,maxRedirects:0});
@@ -64,6 +68,21 @@ test('pending business owner reads saved setup from the disposable database with
     await expect(panel.getByText('Services',{exact:true})).toBeVisible();
     await expect(panel.getByText('1 of 4 steps ready.',{exact:false})).toBeVisible();
     expect(writes).toEqual([]);
+    await panel.getByRole('checkbox',{name:'Business basics'}).check();
+    expect(writes).toEqual([]);
+    await panel.getByRole('button',{name:'Save setup checklist'}).click();
+    await expect(panel.getByText('Setup checklist saved.',{exact:true})).toBeVisible();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({path:draftPath,method:'PUT',body:{expected_revision:2}});
+    expect(writes[0].body.completed_steps.toSorted()).toEqual(['business_basics','services']);
+    await panel.getByRole('button',{name:'Close saved setup'}).click();
+    await panel.getByRole('button',{name:'View saved setup'}).click();
+    await expect(panel.getByRole('checkbox',{name:'Business basics'})).toBeChecked();
+    await expect.poll(()=>privateReads.length).toBe(2);
+    expect(privateReads[1]).toEqual({status:200,cache:'private, no-store',body:{
+      application_id:application.id,revision:3,completed_steps:['business_basics','services'],
+    }});
+    expect(writes).toHaveLength(1);
     expect(await (await api.get('auth/web/session',{headers})).json()).toMatchObject({
       can_use_operations:false,can_use_queue:false,
     });

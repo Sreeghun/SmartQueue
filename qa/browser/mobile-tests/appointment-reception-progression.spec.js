@@ -44,20 +44,36 @@ test("mobile appointment QR decodes and customer sees staff check-in and start s
   const qr=page.getByRole("img",{name:"Appointment check-in QR code",exact:true});
   await expect(show).toBeVisible();
   expect(writes).toEqual([]);
-  await show.tap();
+  await show.focus();
+  await page.keyboard.press("Enter");
   await expect(page.getByText(/Staff will confirm your arrival/)).toBeVisible();
-  const png=await qr.screenshot({animations:"disabled"});
-  const {data,width,height}=await page.evaluate(async base64=>{
-    const png=new Image();
-    png.src="data:image/png;base64,"+base64;
-    await png.decode();
-    const canvas=document.createElement("canvas");
-    canvas.width=png.naturalWidth;canvas.height=png.naturalHeight;
-    const ctx=canvas.getContext("2d");
-    ctx.drawImage(png,0,0);
-    return {data:Array.from(ctx.getImageData(0,0,canvas.width,canvas.height).data),width:canvas.width,height:canvas.height};
-  },png.toString("base64"));
-  expect(decodeQr(Uint8ClampedArray.from(data),width,height,{inversionAttempts:"dontInvert"})?.data).toBe(payload);
+  async function assertFittingCode(){
+    await expect.poll(()=>qr.evaluate(node=>{
+      const outer=node.parentElement.getBoundingClientRect(),code=node.getBoundingClientRect();
+      return code.width>0 && code.width===code.height && code.left>=Math.max(0,outer.left)-1
+        && code.right<=Math.min(window.innerWidth,outer.right)+1;
+    })).toBe(true);
+    const png=await qr.screenshot({animations:"disabled"});
+    const {data,width,height}=await page.evaluate(async base64=>{
+      const png=new Image();
+      png.src="data:image/png;base64,"+base64;
+      await png.decode();
+      const canvas=document.createElement("canvas");
+      canvas.width=png.naturalWidth;canvas.height=png.naturalHeight;
+      const ctx=canvas.getContext("2d");
+      ctx.drawImage(png,0,0);
+      return {data:Array.from(ctx.getImageData(0,0,canvas.width,canvas.height).data),width:canvas.width,height:canvas.height};
+    },png.toString("base64"));
+    expect(decodeQr(Uint8ClampedArray.from(data),width,height,{inversionAttempts:"dontInvert"})?.data).toBe(payload);
+  }
+  await assertFittingCode();
+  const enlarged=await page.addStyleTag({content:"html{zoom:2}"});
+  await assertFittingCode();
+  await page.setViewportSize({width:390,height:844});
+  await assertFittingCode();
+  await qr.locator("..").screenshot({path:info.outputPath("winterfell-mobile-qr-layout.png"),animations:"disabled",mask:[qr],maskColor:"#8B75BF"});
+  await enlarged.evaluate(node=>node.remove());
+  await page.setViewportSize({width:320,height:790});
   await expect(page.getByText("CONFIRMED",{exact:true})).toBeVisible();
   await expect(page.getByText(checkedIn,{exact:true})).toHaveCount(0);
 

@@ -1,6 +1,6 @@
 import {useTheme} from "@react-navigation/native";
 import {useEffect,useMemo,useRef,useState} from "react";
-import {AppState,Platform,Pressable,StyleSheet,Text,useWindowDimensions,View} from "react-native";
+import {AppState,Platform,Pressable,StyleSheet,Text,View} from "react-native";
 import {ApiFailure,request} from "../../packages/schedule-client/index";
 import {qrRuns,readCheckInCredential} from "./lib/appointment-check-in";
 import type {AppointmentQrCredential,AppointmentQrMode} from "../../packages/schedule-client/appointment-qr";
@@ -13,7 +13,7 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
   bookingId:string;base:string;token:string;onExpired:()=>void;mode:AppointmentQrMode;startsAt:string;timezone:string;
 }){
   const {colors}=useTheme();
-  const {width}=useWindowDimensions();
+  const [contentWidth,setContentWidth]=useState(0);
   const [credential,setCredential]=useState<AppointmentQrCredential|null>(null);
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
@@ -21,7 +21,9 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
   const pending=useRef<PendingIssue|null>(null);
   const fresh=credential&&Date.parse(credential.expires_at)>Date.now()?credential:null;
   const qr=useMemo(()=>fresh?qrRuns(fresh.code):null,[fresh]);
-  const cell=qr?Math.max(1,Math.floor(Math.min(246,width-76)/qr.size)):0;
+  // Keep whole modules (including the quiet zone) within the measured card, not the device viewport.
+  const cell=qr?Math.floor(Math.min(246,contentWidth)/qr.size):0;
+  const displayable=qr!==null&&cell>=1;
   useEffect(()=>{
     function stopPending(){
       const issue=pending.current;
@@ -95,16 +97,17 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
       }
     }
   }
-  return <View style={styles.container}>
+  return <View style={styles.container} onLayout={event=>setContentWidth(event.nativeEvent.layout.width)}>
     {!qr&&<Text style={[styles.guidance,{color:colors.text}]}>
       Reception scans your appointment QR. You don’t need to scan anything yourself. If you can’t show the code, ask reception for help.
     </Text>}
-    {qr&&<View accessibilityRole="image" accessibilityLabel="Appointment check-in QR code"
+    {qr&&displayable&&<View accessibilityRole="image" accessibilityLabel="Appointment check-in QR code"
       style={[styles.code,{width:qr.size*cell,height:qr.size*cell}]}>
       {qr.runs.map(run=><View key={run.row*qr.size+run.column} accessible={false} pointerEvents="none"
         style={[styles.ink,{left:run.column*cell,top:run.row*cell,width:run.length*cell,height:cell}]}/>)}
     </View>}
-    {fresh&&qr&&<View accessibilityLiveRegion="polite" style={styles.container}>
+    {fresh&&qr&&!displayable&&contentWidth>0&&<Text accessibilityLiveRegion="polite" style={[styles.guidance,{color:colors.text}]}>There isn’t enough space to display the code. Enlarge this view or ask reception for help.</Text>}
+    {fresh&&qr&&displayable&&<View accessibilityLiveRegion="polite" style={styles.container}>
       <Text style={[styles.guidance,{color:colors.text}]}>{mode==="appointment-day"
         ?"Show this one-time code at reception on your appointment day."
         :"Show this one-time code to reception."} Staff will confirm your arrival.</Text>

@@ -141,3 +141,48 @@ def test_renewal_receipt_only_switches_from_pending_after_commit(ledger, monkeyp
     assert read(reader, owner, original) == issued_receipt
     assert repository.settle(renewal) is SettlementDecision.ALREADY_RECORDED
     assert read(reader, owner, renewal) == new_receipt
+
+
+def test_renewal_audit_rollback_keeps_original_receipt_and_pending_renewal(ledger, monkeypatch):
+    engine, repository = ledger
+    monkeypatch.setenv(FLAG, "true")
+    original = seed(engine, expected=None)
+    neighbor = seed(engine, expected=None)
+    assert repository.settle(original) is SettlementDecision.ACCEPT
+    assert repository.settle(neighbor) is SettlementDecision.ACCEPT
+    owner, neighbor_owner = member(original.tenant_id), member(neighbor.tenant_id)
+    reader = DisposableSubscriptionReceiptReader(engine)
+    original_receipt = read(reader, owner, original)
+    neighbor_receipt = read(reader, neighbor_owner, neighbor)
+    assert original_receipt is not None and original_receipt.settled
+    assert neighbor_receipt is not None and neighbor_receipt.settled
+    # Choose a date that also crosses a civil-midnight boundary in India.
+    next_term = END + timedelta(days=30, hours=20)
+    renewal = seed(engine, owner.tenant_id, expected=END, next_term=next_term)
+    pending = read(reader, owner, renewal)
+    assert pending is not None and not pending.settled
+    assert pending.paid_through is None and pending.settled_at is None
+
+    def interrupt_audit(_connection, _cursor, statement, *_):
+        if statement.startswith("INSERT INTO platform_settlement_audit "):
+            raise RuntimeError("Synthetic renewal audit unavailable")
+
+    event.listen(engine, "before_cursor_execute", interrupt_audit)
+    try:
+        with pytest.raises(RuntimeError, match="Synthetic renewal audit unavailable"):
+            repository.settle(renewal)
+    finally:
+        event.remove(engine, "before_cursor_execute", interrupt_audit)
+
+    assert read(reader, owner, renewal) == pending
+    assert read(reader, owner, original) == original_receipt
+    assert read(reader, neighbor_owner, neighbor) == neighbor_receipt
+    assert repository.settle(renewal) is SettlementDecision.ACCEPT
+    renewed = read(reader, owner, renewal)
+    assert renewed is not None and renewed.settled
+    assert renewed.paid_through == next_term and renewed.paid_through.tzinfo is UTC
+    assert (renewed.amount_minor, renewed.currency) == (99_900, "INR")
+    assert repository.settle(renewal) is SettlementDecision.ALREADY_RECORDED
+    assert read(reader, owner, renewal) == renewed
+    assert read(reader, owner, original) == original_receipt
+    assert read(reader, neighbor_owner, neighbor) == neighbor_receipt

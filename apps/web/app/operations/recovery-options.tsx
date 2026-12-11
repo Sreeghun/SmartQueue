@@ -94,6 +94,14 @@ function RecoveryDialog({booking,tenant,timezone,session,onExpired,onClose,onRev
     setLoading(true);
     setOptions(null);setReceivedAt(0);
     setError("");
+    const timeout=setTimeout(()=>{
+      if(pending.current!==controller)return;
+      pending.current=null;
+      controller.abort();
+      setLoading(false);
+      setError("Checking alternatives took too long. Check again for the same reason.");
+    },10_000);
+    controller.signal.addEventListener("abort",()=>clearTimeout(timeout),{once:true});
     try{
       const query=new URLSearchParams({cause,limit:"5",...(incident?{incident_id:incident.id}:{})});
       const path="/schedule/reception-bookings/"+encodeURIComponent(booking.id)+"/recovery-options?"+query;
@@ -121,6 +129,7 @@ function RecoveryDialog({booking,tenant,timezone,session,onExpired,onClose,onRev
         else setError("Could not load recovery options. Try again.");
       }else setError("Could not load recovery options. Try again.");
     }finally{
+      clearTimeout(timeout);
       if(pending.current===controller){
         pending.current=null;
         if(!controller.signal.aborted)setLoading(false);
@@ -137,7 +146,7 @@ function RecoveryDialog({booking,tenant,timezone,session,onExpired,onClose,onRev
         {incident?<p>Recorded reason: {causes[cause]}</p>:<label>Reason for recovery<select value={cause} onChange={event=>changeCause(event.target.value as Cause)}>
           {Object.entries(causes).map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select></label>}
-        <button type="submit" className="sq-primary" disabled={loading}>{loading?"Looking for options…":"Check alternatives"}</button>
+        <button type="submit" className="sq-primary" aria-disabled={loading} aria-busy={loading}>{loading?"Looking for options…":"Check alternatives"}</button>
         <button type="button" className="sq-outline" onClick={onClose}>Close recovery options</button>
       </form>
       <p>{explanation[cause]}</p>

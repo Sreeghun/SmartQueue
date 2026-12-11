@@ -295,3 +295,67 @@ for(const width of [320,390]){
     expect(writes[1]).toEqual(writes[0]);
   });
 }
+
+for(const width of [320,390])test("Timed-out proposal refresh requires a deliberate fresh review at "+width,async({page})=>{
+  await page.setViewportSize({width,height:770});
+  await page.clock.install({time:new Date("2026-12-10T10:00:00Z")});
+  const fresh={...proposal,replacement:{...replacement,id:"new-slot",professional:"Fresh sample professional"}};
+  const late={...proposal,replacement:{...replacement,id:"late-slot",professional:"Outdated sample professional"}};
+  let reads=0,release;
+  const delayed=new Promise(resolve=>{release=resolve;});
+  const writes=[];
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture-challenge"}});
+    if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:session});
+    if(path==="/api/v1/schedule/bookings")return route.fulfill({json:[booking]});
+    if(path===endpoint){
+      reads++;
+      if(reads===1)return route.fulfill({json:[proposal]});
+      if(reads===2){await delayed;await route.fulfill({json:[late]}).catch(()=>{});return;}
+      return route.fulfill({json:[fresh]});
+    }
+    if(path.startsWith(endpoint+"/"))writes.push(req.method());
+    if(path.startsWith("/api/v1/appointment-waitlist"))return route.fulfill({json:{items:[]}});
+    return route.fulfill({json:[]});
+  });
+  try{
+    await page.goto("/");
+    await page.getByRole("tab",{name:"Profile"}).click();
+    await page.getByRole("textbox",{name:"Email",exact:true}).fill("synthetic-user@example.test");
+    await page.getByRole("button",{name:"Request code",exact:true}).click();
+    await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+    await page.getByRole("button",{name:"Verify",exact:true}).click();
+    await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+    await page.getByRole("tab",{name:"My Token"}).click();
+    const review=page.getByRole("button",{name:"Review proposed time",exact:true});
+    const refresh=page.getByRole("button",{name:"Refresh proposed changes",exact:true});
+    const accept=page.getByRole("button",{name:"Accept new time",exact:true});
+    const risk=page.getByRole("checkbox",{name:"I accept that this appointment may finish after my deadline",exact:true});
+    await review.click();
+    await risk.tap();
+    await expect(accept).toBeEnabled();
+    await page.addStyleTag({content:'[aria-label="Refresh proposed changes"] > [dir]{font-size:26px !important;line-height:1.4 !important}'});
+    await assertReachable(refresh);
+    await refresh.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>reads).toBe(2);
+    await expect(accept).toBeDisabled();
+    await page.clock.fastForward(11000);
+    await expect(page.getByRole("alert").filter({hasText:"Checking proposed changes took too long."})).toBeVisible();
+    await expect(refresh).toBeFocused();
+    await expect(review).toBeDisabled();
+    await expect(accept).toHaveCount(0);
+    await page.clock.fastForward(21000);
+    expect(reads).toBe(2);
+    await page.keyboard.press("Enter");
+    await expect(page.getByText(/Proposed: .*Fresh sample professional/)).toBeVisible();
+    release();
+    await expect(review).toBeEnabled();
+    await expect(page.getByText(/Proposed: .*Outdated sample professional/)).toHaveCount(0);
+    await review.click();
+    await expect(risk).not.toBeChecked();
+    await expect(accept).toBeDisabled();
+    expect(writes).toEqual([]);
+  }finally{release();}
+});

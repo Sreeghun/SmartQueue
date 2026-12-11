@@ -8,6 +8,7 @@ import type {Proposal,ProposalSlot} from "./lib/reschedule-proposals";
 
 type Props={base:string;token:string;bookings:Booking[];blockedBookings:ReadonlySet<string>;onExpired:()=>void;onChanged:(id:string,booking:Booking)=>void};
 type Attempt={proposal:Proposal;key:string;risk:boolean};
+const proposalReadDeadline=10000;
 const labels={pending:"Awaiting your decision",accepted:"Accepted",declined:"Declined",expired:"Expired",superseded:"Booking changed"};
 const slotTime=(slot:ProposalSlot)=>formatTime(slot.starts_at,slot.timezone)+" · "+slot.professional+(slot.branch_name?" · "+slot.branch_name:"");
 
@@ -77,10 +78,24 @@ export function RescheduleProposals({base,token,bookings,blockedBookings,onExpir
     reading.current=controller;
     let timer:ReturnType<typeof setTimeout>|undefined;
     async function load(){
+      const read=new AbortController();
+      const stop=()=>read.abort();
+      controller.signal.addEventListener("abort",stop,{once:true});
+      let timedOut=false;
+      let deadline:ReturnType<typeof setTimeout>|undefined;
       setChecking(true);
       try{
-        const payload=await request<unknown>(base,proposalPath,{token,signal:controller.signal});
-        if(controller.signal.aborted)return;
+        const payload=await Promise.race([
+          request<unknown>(base,proposalPath,{token,signal:read.signal}),
+          new Promise<never>((_,reject)=>{
+            deadline=setTimeout(()=>{
+              timedOut=true;
+              read.abort();
+              reject(new Error("Proposal read timed out."));
+            },proposalReadDeadline);
+          }),
+        ]);
+        if(controller.signal.aborted||read.signal.aborted)return;
         const received=Date.now();
         const list=readCustomerProposals(payload,received);
         setItems(list);setLoadError("");setNow(received);
@@ -89,9 +104,15 @@ export function RescheduleProposals({base,token,bookings,blockedBookings,onExpir
         if(controller.signal.aborted)return;
         if(e instanceof ApiFailure&&e.status===401){expiration.current();return;}
         setReview("");setRisk(false);setRiskRequired("");
-        setLoadError("Could not verify proposed changes. Refresh before making a decision.");
+        setLoadError(timedOut?"Checking proposed changes took too long. Refresh before making a decision.":
+          "Could not verify proposed changes. Refresh before making a decision.");
       }finally{
-        if(!controller.signal.aborted){setChecking(false);timer=setTimeout(()=>void load(),20000);}
+        clearTimeout(deadline);
+        controller.signal.removeEventListener("abort",stop);
+        if(!controller.signal.aborted){
+          setChecking(false);
+          if(!timedOut)timer=setTimeout(()=>void load(),20000);
+        }
       }
     }
     void load();

@@ -63,6 +63,7 @@ export default function Book(){
   const retryDetail=useRef<(() => void)|null>(null);
   const rejectedSlots=useRef(new Set<string>());
   const [bookingConflict,setBookingConflict]=useState(false);
+  const [selectionLost,setSelectionLost]=useState(false);
   const reviewPanel=useRef<HTMLElement>(null);
   const calendarHeading=useRef<HTMLHeadingElement>(null);
   const refreshDate=useRef<HTMLButtonElement>(null);
@@ -275,7 +276,11 @@ export default function Book(){
   const finishCutoff=finishClock&&businessInfo?estimatedFinishCutoff(browseDay,finishClock,businessInfo.timezone):null;
   const matchingSlots=finishClock?detailSlots.filter(s=>finishCutoff!==null&&fitsEstimatedFinish(s,finishCutoff)):detailSlots;
   const hasAvailableTimes=detailSlots.some(slot=>slot.available);
-  const current=selected?matchingSlots.find(s=>s.id===selected.id)??null:null;
+  const current=selected?matchingSlots.find(s=>s.id===selected.id&&s.available)??null:null;
+  // A slot withdrawn from an otherwise nonempty date needs a new explicit choice.
+  if(selected&&!current) {
+    setSelected(null);setDeadline("");setAcceptedRiskReview(null);setSelectionLost(true);
+  }
   const cutoff=current&&deadline?resolveBookingDeadline(deadline,current.timezone):null;
   const valid=!!current&&(!deadline||cutoff!==null&&cutoff>Date.parse(current.starts_at));
   const deadlineInstant=cutoff!==null&&valid?new Date(cutoff).toISOString():null;
@@ -287,7 +292,7 @@ export default function Book(){
   ]):null;
   const acceptRisk=riskReview!==null&&acceptedRiskReview===riskReview;
   if(acceptedRiskReview!==null&&!acceptRisk)setAcceptedRiskReview(null);
-  const choose=(s:Slot|null)=>{setBookingConflict(false);if(profileScope&&s&&Date.parse(s.starts_at)<=Date.now()){const expiredId=s.id;setDetailSlots(old=>old.filter(row=>row.id!==expiredId));setDetailError("This time is no longer available. Refresh or choose another date.");s=null;}setSelected(s);setDeadline("");setAcceptedRiskReview(null);setNotice("");key.current=null;};
+  const choose=(s:Slot|null)=>{setSelectionLost(false);setBookingConflict(false);if(profileScope&&s&&Date.parse(s.starts_at)<=Date.now()){const expiredId=s.id;setDetailSlots(old=>old.filter(row=>row.id!==expiredId));setDetailError("This time is no longer available. Refresh or choose another date.");s=null;}setSelected(s);setDeadline("");setAcceptedRiskReview(null);setNotice("");key.current=null;};
   async function book(){
     if(!current||!session||busy||!valid||detailError||!current.available||(needsConsent&&!acceptRisk))return;
     setBusy(true);setRecentSingle(null);setNotice("");setBookingConflict(false);
@@ -405,7 +410,7 @@ export default function Book(){
         revision={receiptRevision} onExpired={onWaitlistSessionExpired} onChanged={()=>void refresh()}/>}
     </section>{session&&!checking&&!unavailable&&!logoutPending&&<><RescheduleProposals key={"reschedule-proposals:"+session.session_id} session={session} bookings={bookings} onExpired={onWaitlistSessionExpired} onAccepted={(next,previousId)=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==previousId&&row.id!==next.id):[])]}));void refresh();}}/><AppointmentWaitlist key={waitlistRevision} session={session} onExpired={onWaitlistSessionExpired}/></>}{notice&&<p role="status" className="sq-notice">{notice}</p>}<SingleBookingConfirmation receiptId={session&&!unavailable&&!logoutPending&&recentSingle?.sessionRef===session.session_id&&!notice?recentSingle.id:null}/></main><footer className="sq-footer">WINTERFELL · Estimates are not guaranteed. {session?.can_use_queue&&<Link href="/queue">Staff queue</Link>}</footer>
     {!historyFailure&&change&&session?.session_id===change.sessionRef&&<RescheduleDialog key={change.booking.id} booking={change.booking} session={session} onClose={()=>setChange(null)} onExpired={onWaitlistSessionExpired} onChanged={next=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==change.booking.id&&row.id!==next.id):[])]}));setChange(null);setNotice("Appointment changed. Your new reference is "+tokenLabel(next.token_number)+".");void refresh();}}/>}
-    <dialog ref={dialog} className="sq-sheet wf-booking-sheet wf-premium-sheet" aria-label="Book your visit" onCancel={e=>{if(busy)e.preventDefault();}} onClose={()=>{rejectedSlots.current.clear();setBookingConflict(false);setSelected(null);setBusiness(null);setFinishFilter(null);setDetailSlots([]);setAttendee(null);setGroupMode(false);if(profileScope&&detailError)setProfileNotice("The profile availability is no longer available. Explore other appointments below.");setProfileScope(null);}}><div className="wf-booking-toolbar">
+    <dialog ref={dialog} className="sq-sheet wf-booking-sheet wf-premium-sheet" aria-label="Book your visit" onCancel={e=>{if(busy)e.preventDefault();}} onClose={()=>{rejectedSlots.current.clear();setSelectionLost(false);setBookingConflict(false);setSelected(null);setBusiness(null);setFinishFilter(null);setDetailSlots([]);setAttendee(null);setGroupMode(false);if(profileScope&&detailError)setProfileNotice("The profile availability is no longer available. Explore other appointments below.");setProfileScope(null);}}><div className="wf-booking-toolbar">
       <span>Book your visit</span><button type="button" className="sq-outline" aria-label="Close booking" disabled={busy} onClick={()=>dialog.current?.close()}>Close</button>
     </div><div className="wf-booking-body">{business&&<><div className="wf-booking-cover"><BusinessArt category={businessInfo?.category??"other"}/><div><p className="sq-kicker">Your visit / availability</p><h2>{businessInfo?.business??"Select a time"}</h2><p>Choose the day, service and professional that suit you. · {businessInfo?.timezone}</p></div></div><BusinessDetails key={`${business}:${session?.session_id??"guest"}`} business={business} session={session}/><div className="wf-booking-columns"><div className="wf-booking-choices">{profileScope&&<p role="status">Profile filters are active. Choose a time yourself; this link does not reserve an appointment. To explore all businesses, close this sheet.</p>}<VisitCalendar headingRef={calendarHeading} day={browseDay} days={browseDays} disabled={busy} onChange={d=>{if(d===browseDay)return;setBrowseDay(d);setFinishFilter(null);setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}/><h3 className="wf-availability-date">Availability for {visitDateLabel(browseDay)}</h3><div className="wf-service-actions" role="group" aria-label="Availability refresh">{detailLoading?<p role="status">{loadingAvailability}</p>:detailError&&<p role="alert" className="sq-error">{detailError}</p>}
       <button ref={refreshDate} type="button" className="sq-outline" style={{minHeight:44}} aria-disabled={busy||detailLoading}
@@ -424,7 +429,7 @@ export default function Book(){
     </div>{!detailError&&!hasAvailableTimes&&<div className="wf-empty-visit-date">
       <p role="status">{detailFilter||detailBudget!==null?"No available times match your filters on this date.":"No appointments are available to book on this date."}</p>
       <button type="button" className="sq-outline" disabled={busy} onClick={()=>calendarHeading.current?.focus()}>Choose another date</button>
-    </div>}{!detailError&&<Availability hideChoices={!hasAvailableTimes} key={`${business}:${browseDay}:${detailFilter}:${detailBudget}:${profileScope?JSON.stringify(profileScope):""}`} profileContext={Boolean(profileScope)} slots={detailSlots} finishCutoff={finishClock?finishCutoff:undefined} selected={current} onSelect={choose} disabled={busy}/>}{selected&&!current&&<p role="alert" className="sq-error">This time is no longer available. Select another.</p>}{current&&<button type="button" className="sq-outline wf-review-jump" onClick={event=>{
+    </div>}<Availability hideChoices={Boolean(detailError)||!hasAvailableTimes} key={`${business}:${browseDay}:${detailFilter}:${detailBudget}:${profileScope?JSON.stringify(profileScope):""}`} profileContext={Boolean(profileScope)} slots={detailSlots} finishCutoff={finishClock?finishCutoff:undefined} selected={current} onSelect={choose} disabled={busy}/>{selectionLost&&!detailError&&<p role="status">Your earlier time choice was cleared when availability changed. Choose a time to continue.</p>}{current&&<button type="button" className="sq-outline wf-review-jump" onClick={event=>{
       const scroller=event.currentTarget.closest(".wf-booking-body");
       const review=scroller?.querySelector<HTMLElement>("#visit-review");
       if(!scroller||!review)return;

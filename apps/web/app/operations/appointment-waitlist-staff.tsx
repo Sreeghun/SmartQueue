@@ -5,6 +5,14 @@ import { apiBase, ApiFailure, localDate, request } from "../../lib/schedule-api"
 import type { Service, Session, Tenant } from "../../lib/schedule-api";
 
 const staffReadLimit = 100;
+const countTimeoutMs = 10_000;
+const retryMessage = "Could not load the waitlist count. Select View waitlist to try again.";
+type CountRequest = {controller: AbortController; timeout: ReturnType<typeof setTimeout>};
+function abortCount(read: CountRequest | null) {
+  if (!read) return;
+  clearTimeout(read.timeout);
+  read.controller.abort();
+}
 const waitlistStates = new Set(["waiting", "cancelled", "expired", "fulfilled"]);
 
 function waitlistCount(body: unknown, service: string, day: string) {
@@ -30,11 +38,11 @@ export function AppointmentWaitlistStaff({services, session, tenant, onExpired}:
   const [result, setResult] = useState<{service: string; day: string; waiting: number} | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
+  const pending = useRef<CountRequest | null>(null);
+  useEffect(() => () => abortCount(pending.current), []);
   const selected = services.find(item => item.id === service);
   function clear() {
-    pending.current?.abort();
+    abortCount(pending.current);
     pending.current = null;
     setResult(null);
     setError("");
@@ -44,7 +52,14 @@ export function AppointmentWaitlistStaff({services, session, tenant, onExpired}:
     event.preventDefault();
     if (!selected || !day || pending.current) return;
     const controller = new AbortController();
-    pending.current = controller;
+    const timeout = setTimeout(() => {
+      if (pending.current?.controller !== controller) return;
+      pending.current = null;
+      controller.abort();
+      setError("The waitlist count did not load in time. Select View waitlist to try again.");
+      setBusy(false);
+    }, countTimeoutMs);
+    pending.current = {controller, timeout};
     setResult(null);
     setError("");
     setBusy(true);
@@ -60,9 +75,10 @@ export function AppointmentWaitlistStaff({services, session, tenant, onExpired}:
     } catch (cause) {
       if (controller.signal.aborted) return;
       if (cause instanceof ApiFailure && cause.status === 401) onExpired();
-      else setError("Could not load the waitlist count. Select View waitlist to try again.");
+      else setError(retryMessage);
     } finally {
-      if (pending.current === controller) {
+      clearTimeout(timeout);
+      if (pending.current?.controller === controller) {
         pending.current = null;
         setBusy(false);
       }

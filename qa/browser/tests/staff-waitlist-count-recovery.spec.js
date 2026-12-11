@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-for (const width of [320, 390]) {
-  test("staff waitlist count keeps keyboard retry and rejects invalid rows at " + width, async ({ page }, info) => {
+for (const [width, stalls] of [[320, false], [390, false], [320, true], [390, true]]) {
+  test("staff waitlist count keeps keyboard retry and rejects " + (stalls ? "late replies at " : "invalid rows at ") + width, async ({ page }, info) => {
     const tenant = "synthetic-studio";
     const service = "synthetic-service";
     const day = "2030-01-08";
@@ -16,11 +16,14 @@ for (const width of [320, 390]) {
     ];
     let reads = 0;
     const writes = [];
+    let firstFinished = false;
     let unblock;
     const firstRequest = new Promise(resolve => { unblock = resolve; });
     await page.setViewportSize({ width, height: 854 });
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.clock.setFixedTime(new Date("2030-01-07T08:00:00Z"));
+    const now = new Date("2030-01-07T08:00:00Z");
+    if (stalls) await page.clock.install({ time: now });
+    else await page.clock.setFixedTime(now);
     await page.route("**/api/v1/**", async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -34,8 +37,13 @@ for (const width of [320, 390]) {
         expect(url.searchParams.get("day")).toBe(day);
         expect(url.searchParams.get("limit")).toBe("100");
         const next = reads++;
-        if (next === 0) await firstRequest;
-        return route.fulfill({ json: replies[next] });
+        if (next === 0) {
+          await firstRequest;
+          try { return await route.fulfill({ json: stalls ? { items: [] } : replies[0] }); }
+          catch (error) { if (!stalls || !String(error).match(/Target page, context or browser has been closed|Invalid InterceptionId/)) throw error; }
+          finally { firstFinished = true; }
+        }
+        return route.fulfill({ json: replies[next - Number(stalls)] });
       }
       const response = {
         "/auth/web/session": { session_id: "synthetic-session", expires_at: "2099-01-01T00:00:00Z", can_use_operations: true },
@@ -59,23 +67,39 @@ for (const width of [320, 390]) {
     await expect(retry).toBeFocused();
     await page.keyboard.press("Enter");
     await expect.poll(() => reads).toBe(1);
-    unblock();
+    if (stalls) {
+      await page.clock.fastForward(10_100);
+      await expect(panel.getByRole("alert")).toContainText("The waitlist count did not load in time.");
+      await expect(status).toBeEmpty();
+      await expect(selector).toHaveValue(service);
+      await expect(date).toHaveValue(day);
+      await expect(retry).toBeFocused();
+      expect(reads).toBe(1);
+      if (width === 390) await panel.screenshot({ path: info.outputPath("waitlist-count-timeout.png") });
+      await page.keyboard.press("Enter");
+    } else unblock();
     for (let attempt = 0; attempt < 4; attempt++) {
-      await expect(panel.getByRole("alert")).toContainText("Select View waitlist to try again.");
+      await expect(panel.getByRole("alert")).toHaveText("Could not load the waitlist count. Select View waitlist to try again.");
       await expect(status).toBeEmpty();
       await expect(selector).toHaveValue(service);
       await expect(date).toHaveValue(day);
       await expect(retry).toBeFocused();
       if (attempt === 0 && width === 390) await panel.screenshot({ path: info.outputPath("waitlist-count-retry.png") });
       await page.keyboard.press("Enter");
-      await expect.poll(() => reads).toBe(attempt + 2);
+      await expect.poll(() => reads).toBe(attempt + 2 + Number(stalls));
     }
     await expect(status).toContainText("1 customer waiting");
     await expect(panel.getByRole("alert")).toHaveCount(0);
+    if (stalls) {
+      unblock();
+      await expect.poll(() => firstFinished).toBe(true);
+      await expect(status).toContainText("1 customer waiting");
+      expect(reads).toBe(replies.length);
+    }
     await page.keyboard.press("Enter");
     await expect(status).toContainText("0 customers waiting");
     await expect(retry).toBeFocused();
-    expect(reads).toBe(replies.length);
+    expect(reads).toBe(replies.length + Number(stalls));
     expect(writes).toEqual([]);
     expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     expect(await panel.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(width + 1);

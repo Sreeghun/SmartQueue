@@ -62,3 +62,16 @@
 .ledgerComposition strong { color: var(--admin-gold); font-variant-numeric: tabular-nums; }
 .ledgerTrack { block-size: .5rem; border-radius: .5rem; overflow: hidden; background: #191322; }
 .ledgerTrack > div { block-size: 100%; background: var(--admin-gold); }
+
+.emptyLedger {
+  min-inline-size:0;
+  display:grid;
+  gap:.35rem;
+  padding:clamp(12px,3vw,18px);
+  border:1px solid var(--admin-border);
+  border-inline-start:3px solid var(--admin-gold);
+  border-radius:.65rem;
+  background:#191322;
+}
+.emptyLedger strong {color:var(--admin-gold)}
+.emptyLedger p {margin:0}

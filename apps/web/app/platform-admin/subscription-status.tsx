@@ -30,7 +30,7 @@ function decode(value:unknown):Snapshot|null{
 
 function LedgerComposition({snapshot}:{snapshot:Snapshot}){
   const total=snapshot.active+snapshot.grace+snapshot.expired+snapshot.noPaidPeriod;
-  if(total===0)return <p className={styles.ledgerComposition}>No businesses are tracked in the test ledger at this snapshot.</p>;
+  if(total===0)return null;
   const current=snapshot.active+snapshot.grace;
   const fraction=current/total;
   const share=fraction>0&&fraction<.001?"less than 0.1%":
@@ -83,6 +83,7 @@ export function SubscriptionStatus({sessionRef,onExpired}:{sessionRef:string;onE
 
   const loading=view.phase==="loading";
   const ready=view.phase==="ready"?view.data:null;
+  const empty=ready&&ready.active+ready.grace+ready.expired+ready.noPaidPeriod===0;
   return <section className={styles.panel} aria-labelledby={id}>
     <div className={styles.readHeader}>
       <h2 id={id}>Subscription status</h2>
@@ -91,19 +92,25 @@ export function SubscriptionStatus({sessionRef,onExpired}:{sessionRef:string;onE
       </button>
     </div>
     <p>Local test only. These counts describe subscription periods in the test ledger, not workspace access, revenue, payments or registrations.</p>
-    <div aria-live="polite" aria-atomic="true">
+    <div role="status" aria-atomic="true">
       {loading&&"Checking subscription status…"}
       {ready&&<>As of (UTC): <time dateTime={ready.asOf}>{stamp.format(Date.parse(ready.asOf))}</time></>}
+      {empty&&<div className={styles.emptyLedger}>
+        <p><strong>No businesses are tracked in the test ledger at this snapshot.</strong></p>
+        <p>There are no subscription counts or renewal figures to report.</p>
+      </div>}
     </div>
     {view.phase==="denied"&&<p role="alert">This account cannot view subscription status.</p>}
     {view.phase==="unsupported"&&<p role="alert">Subscription status isn’t available in this environment.</p>}
     {view.phase==="unavailable"&&<p role="alert">Subscription status couldn’t be verified. Refresh to try again.</p>}
-    {ready&&<>
+    {ready&&!empty&&<>
     <dl className={styles.subscriptionMetrics}>
       {fields.map(([key,label])=><div key={key}><dt>{label}</dt><dd>{number.format(ready[key])}</dd></div>)}
     </dl>
     <LedgerComposition snapshot={ready}/>
-    <p className={styles.renewalNote}>Expiring in the next 7 days: <strong>{number.format(ready.activeExpiringWithinSevenDays)}</strong> of {number.format(ready.active)} active subscriptions.</p>
+    <p className={styles.renewalNote}>{ready.active===0?"No active subscriptions to check for expiry.":<>
+      Expiring in the next 7 days: <strong>{number.format(ready.activeExpiringWithinSevenDays)}</strong> of {number.format(ready.active)} active subscriptions.
+    </>}</p>
     </>}
   </section>;
 }

@@ -2,6 +2,7 @@ import {expect,test} from '@playwright/test';
 
 test('billing-only administrator reads separate test ledger counts; overview-only administrator cannot',async({browser,playwright,baseURL},info)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_PLATFORM_SUBSCRIPTION_STATUS!=='1','Requires fresh separate test tenant and billing PostgreSQL databases.');
+  const emptyLedger=process.env.SMARTQUEUE_ACTUAL_EMPTY_LEDGER==='1';
   const port=Number(process.env.SMARTQUEUE_GROUP_API_PORT??8188);
   expect(Number.isInteger(port)&&port>=1024&&port<=65535).toBe(true);
   const api=await playwright.request.newContext({baseURL:`http://127.0.0.1:${port}/api/v1/`});
@@ -57,12 +58,17 @@ test('billing-only administrator reads separate test ledger counts; overview-onl
     const accepted=await reply;
     expect(accepted.status()).toBe(200);
     expect(accepted.headers()['cache-control']).toContain('no-store');
-    expect(await accepted.json()).toEqual({asOf:expect.stringMatching(/Z$|\+00:00$/),active:3,grace:1,expired:2,noPaidPeriod:4,activeExpiringWithinSevenDays:1});
-    const counts=allowed.section.locator('dd');
-    await expect(counts).toHaveText(['3','1','2','4']);
-    await expect(allowed.section.getByText('40% active or in grace')).toBeVisible();
-    await expect(allowed.section.getByText('4 of 10 businesses tracked in the test ledger at the time above.')).toBeVisible();
-    await expect(allowed.section.getByText('Expiring in the next 7 days: 1 of 3 active subscriptions.')).toBeVisible();
+    if(emptyLedger){
+      expect(await accepted.json()).toEqual({asOf:expect.stringMatching(/Z$|\+00:00$/),active:0,grace:0,expired:0,noPaidPeriod:0,activeExpiringWithinSevenDays:0});
+      await expect(allowed.section.getByRole('status')).toContainText('No businesses are tracked in the test ledger at this snapshot.');
+      await expect(allowed.section.locator('dd')).toHaveCount(0);
+    }else{
+      expect(await accepted.json()).toEqual({asOf:expect.stringMatching(/Z$|\+00:00$/),active:3,grace:1,expired:2,noPaidPeriod:4,activeExpiringWithinSevenDays:1});
+      await expect(allowed.section.locator('dd')).toHaveText(['3','1','2','4']);
+      await expect(allowed.section.getByText('40% active or in grace')).toBeVisible();
+      await expect(allowed.section.getByText('4 of 10 businesses tracked in the test ledger at the time above.')).toBeVisible();
+      await expect(allowed.section.getByText('Expiring in the next 7 days: 1 of 3 active subscriptions.')).toBeVisible();
+    }
     expect(allowed.requests).toEqual([subscriptions]);
     expect(await allowed.page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await allowed.section.screenshot({path:info.outputPath('platform-subscription-status-test-data.png'),animations:'disabled'});

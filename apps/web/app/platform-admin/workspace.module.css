@@ -75,3 +75,5 @@
 }
 .emptyLedger strong {color:var(--admin-gold)}
 .emptyLedger p {margin:0}
+
+.insightSnapshot {min-inline-size:0}

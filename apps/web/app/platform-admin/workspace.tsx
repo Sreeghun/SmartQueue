@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import {useCallback,useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from "react";
 import {ShieldCheck} from "lucide-react";
 import {PlatformAdminInsights,type PlatformAdminOverview,type RegistrationRange,type VerificationWorkload} from "../../components/platform-admin-insights";
 import {ApiFailure,request} from "../../lib/schedule-api";
@@ -84,11 +84,31 @@ function Overview({sessionRef,onExpired}:{sessionRef:string;onExpired:(reference
   const [view,setView]=useState<View>({phase:"loading"});
   const [registrationRange,setRegistrationRange]=useState<RegistrationRange>(90);
   const active=useRef<AbortController|null>(null);
+  const overviewButton=useRef<HTMLButtonElement>(null);
+  const insightSnapshot=useRef<HTMLDivElement>(null);
+  const restoreControl=useRef<{tag:"BUTTON"|"SUMMARY";label:string}|null>(null);
+  useLayoutEffect(()=>{
+    if(view.phase==="loading")return;
+    const previous=restoreControl.current;
+    restoreControl.current=null;
+    if(view.phase!=="ready"||!previous||document.activeElement!==overviewButton.current)return;
+    const target=Array.from(insightSnapshot.current?.querySelectorAll<HTMLElement>("button,summary")??[])
+      .find(control=>control.tagName===previous.tag&&control.textContent?.trim()===previous.label);
+    target?.focus();
+  },[view]);
   const load=useCallback(async()=>{
     if(active.current)return;
     const controller=new AbortController();
     const {signal}=controller;
     active.current=controller;
+    const focused=document.activeElement;
+    if(focused&&insightSnapshot.current?.contains(focused)){
+      const tag=focused.tagName;
+      const label=focused.textContent?.trim();
+      restoreControl.current=label&&(tag==="BUTTON"||tag==="SUMMARY")?{tag,label}:null;
+      // Hide unverified analytics during the recheck without dropping keyboard focus.
+      overviewButton.current?.focus();
+    }
     setView({phase:"loading"});
     let timedOut=false;
     const timer=window.setTimeout(()=>{timedOut=true;controller.abort();},12000);
@@ -128,7 +148,7 @@ function Overview({sessionRef,onExpired}:{sessionRef:string;onExpired:(reference
     <div className={styles.panel}>
       <div className={styles.readHeader}>
         <h2>Overview</h2>
-        <button type="button" aria-disabled={view.phase==="loading"} onClick={()=>void load()}>Refresh overview</button>
+        <button type="button" ref={overviewButton} aria-disabled={view.phase==="loading"} onClick={()=>void load()}>Refresh overview</button>
       </div>
       {view.phase==="loading"&&<p role="status">Checking platform access and loading the overview…</p>}
       {view.phase==="denied"&&<p role="alert">This account does not have access to platform administration.</p>}
@@ -136,8 +156,10 @@ function Overview({sessionRef,onExpired}:{sessionRef:string;onExpired:(reference
       {view.phase==="unavailable"&&<p role="alert">The overview couldn’t be verified. Refresh to try again.</p>}
       {view.phase==="ready"&&view.data.registeredBusinesses===0&&<p role="status">No businesses are registered.</p>}
     </div>
-    {view.phase==="ready"&&<PlatformAdminInsights overview={view.data} registrationRange={registrationRange}
-      onRegistrationRangeChange={setRegistrationRange}/>}
+    {view.phase==="ready"&&<div ref={insightSnapshot} className={styles.insightSnapshot}>
+      <PlatformAdminInsights overview={view.data} registrationRange={registrationRange}
+        onRegistrationRangeChange={setRegistrationRange}/>
+    </div>}
     <SubscriptionStatus sessionRef={sessionRef} onExpired={onExpired}/>
     <BusinessDirectory sessionRef={sessionRef} onExpired={onExpired}/>
   </>;

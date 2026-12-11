@@ -7,7 +7,7 @@ const path = '/platform/admin/overview';
 const businesses = '/platform/admin/businesses';
 const web = { Origin: origin, 'X-Winterfell-Web': '1' };
 
-test('local Platform Admin filters and pages actual registrations only for configured accounts', async ({browser, playwright}, testInfo) => {
+test('local Platform Admin filters and pages actual registrations only for configured accounts', async ({browser, playwright, baseURL}, testInfo) => {
   test.skip(process.env.SMARTQUEUE_ACTUAL_PLATFORM_ADMIN !== '1', 'Requires a fresh opt-in loopback PostgreSQL environment.');
   expect(Number.isInteger(port) && port >= 1024 && port <= 65535).toBeTruthy();
   const base = `http://127.0.0.1:${port}/api/v1`;
@@ -55,7 +55,7 @@ test('local Platform Admin filters and pages actual registrations only for confi
     expect(submitted.status()).toBe(200);
 
     async function loadDashboard(actor) {
-      const context = await browser.newContext({baseURL:'http://127.0.0.1:3198', viewport:{width:390,height:844},
+      const context = await browser.newContext({baseURL, viewport:{width:390,height:844},
         reducedMotion:'reduce'});
       contexts.push(context);
       const page = await context.newPage();
@@ -98,6 +98,13 @@ test('local Platform Admin filters and pages actual registrations only for confi
     await expect(trendPanel.getByText('2 registrations across 90 reported days.')).toBeVisible();
     await trendPanel.getByRole('button', {name:'Last 7 days',exact:true}).click();
     await expect(trendPanel.getByText('2 registrations across 7 reported days.')).toBeVisible();
+    const week=trendPanel.getByRole('button',{name:'Last 7 days',exact:true});
+    await week.focus();
+    const recheck=successful.page.waitForResponse(response=>new URL(response.url()).pathname==='/api/v1'+path);
+    await successful.page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    expect((await recheck).status()).toBe(200);
+    await expect(week).toBeFocused();
+    await expect(week).toHaveAttribute('aria-pressed','true');
     const workloadPanel = successful.page.getByRole('region', {name:'Verification workload'});
     await expect(workloadPanel.getByText('No completed reviews')).toBeVisible();
     await expect(workloadPanel.locator('dl div').filter({hasText:'Pending at period end'}).locator('dd')).toHaveText('1');

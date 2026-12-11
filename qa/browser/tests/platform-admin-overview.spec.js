@@ -69,7 +69,7 @@ for(const width of [320,390,1280])test(`verified admin overview has readable sta
   await expect(page.getByRole('main').getByRole('alert')).toHaveText('The overview couldn’t be verified. Refresh to try again.');
   await expect(insights).toHaveCount(0);
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('main').getByRole('status')).toHaveText('No businesses are registered.');
+  await expect(page.getByRole('main').getByRole('status').filter({hasText:'No businesses are registered.'})).toHaveText('No businesses are registered.');
   await expect(insights).toBeVisible();
   await expect(insights.getByText('No registered businesses to break down.')).toBeVisible();
   await expect(refresh).toBeFocused();

@@ -13,6 +13,8 @@ const fields=[
 type Snapshot={asOf:string;activeExpiringWithinSevenDays:number}&Record<(typeof fields)[number][0],number>;
 type View={phase:"idle"|"loading"|"denied"|"unsupported"|"unavailable"}|{phase:"ready";data:Snapshot};
 const stamp=new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"});
+const cutoffStamp=new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeStyle:"medium",timeZone:"UTC"});
+const renewalWindowMs=7*24*60*60*1000;
 const number=new Intl.NumberFormat("en-IN");
 const percent=new Intl.NumberFormat("en-IN",{style:"percent",maximumFractionDigits:1});
 
@@ -43,11 +45,15 @@ function LedgerComposition({snapshot}:{snapshot:Snapshot}){
 }
 
 function RenewalWorkload({snapshot}:{snapshot:Snapshot}){
+  const cutoff=Date.parse(snapshot.asOf)+renewalWindowMs;
   return <div className={styles.renewalWorkload}>
     <h3>Renewal workload</h3>
     <p>{snapshot.active===0?"No active subscriptions to check for expiry.":<>
       Expiring in the next 7 days: <strong>{number.format(snapshot.activeExpiringWithinSevenDays)}</strong> of {number.format(snapshot.active)} active subscriptions.
     </>}</p>
+    {snapshot.active>0&&<p className={styles.renewalBoundary}>
+      Includes active periods ending after the snapshot through <strong>{cutoffStamp.format(cutoff)} UTC</strong>, inclusive. Shown to the second.
+    </p>}
     <p>Already in grace: <strong>{number.format(snapshot.grace)}</strong>. These are not included in the upcoming expiry count.</p>
     <p className={styles.renewalBoundary}>This snapshot does not show whether renewal reminders were sent.</p>
   </div>;

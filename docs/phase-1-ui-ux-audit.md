@@ -536,3 +536,31 @@ state, retains business/date/profile scope, clears draft time and risk
 consent, and returns keyboard focus to the service heading. Chromium
 fixtures tested 320/390 px at 175% and desktop at 150%, reduced motion,
 full paragraph and focus-ring containment, and zero booking writes.
+
+### Mobile Home → recover a private active appointment
+
+A failed appointment-history check no longer shows stale booking details
+or its reference. The focused retry checks only appointment history,
+preserves public discovery and does not invent a time when the estimate
+is unavailable. Expo-web fixtures at 320/390 px and 125% size verified
+keyboard and touch, reduced motion, a single read and no mutation.
+
+### Public profile → expiring branch and professional comparisons
+
+When the focused comparison link expires, preserve focus on its own
+panel and let the next Tab reach that panel’s Refresh button. Do not
+steal focus from elsewhere on the page. Production Chromium at 320/390
+px and 175%, plus desktop at 150%, verified containment, reduced motion
+and removal of stale actions. Physical-device assistive checks remain open.
+
+### Platform Admin → verified overview recheck
+
+A focused control in Business Insights hands focus to the stable
+Refresh button while no snapshot is shown. Success restores the same
+control and selected range only if the user is still on Refresh;
+unauthorized or failed reads do not re-expose figures. An actual
+disposable API/PostgreSQL run verified the visibility-triggered
+recheck, trend-control restoration and unrelated account denial.
+At 320 px with 200% text, smaller chart gutters keep complete words and
+the focus indicator visible without shrinking text. The 390 px and
+desktop comparison layouts and no-stale-state checks passed again.

@@ -872,3 +872,13 @@ clear the affected sheet preferences explicitly; discovery scope and
 booking consent are unchanged. Mobile deadline warnings open only the
 matching active appointment. Staff can filter already loaded closed
 tickets by completion/cancellation without changing the queue.
+
+### Assigned equipment lifecycle and previously booked visits
+
+The existing booking transaction now checks an active assignment before
+committing new or replacement reservations. A proposal cannot move a
+booking to archived equipment, an unrelated station remains bookable,
+and restoring equipment does not accept the proposal for the customer.
+A previously successful receipt still replays without a second booking.
+The synthetic post-grace support lookup stops showing a customer-
+cancelled visit, including after renewal; live access gates remain off.

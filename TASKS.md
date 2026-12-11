@@ -914,3 +914,21 @@ repeating it. Physical device and live continuity remain open.
 - Booking availability shows a focus-safe Clear filters action only when
   the chosen filter is no longer listed. It keeps the business/date
   and does not select or confirm a replacement time.
+
+## Appointment read recovery and post-grace cancellation
+
+- In the test-only post-grace billing rehearsal, a customer cancellation
+  immediately ends the limited staff lookup, keeps the original ID in
+  customer history and does not reopen the appointment after renewal.
+- Expo Home hides unverifiable active appointment details and offers a
+  read-only retry without affecting public discovery or fabricating an
+  estimate. Native handset use is not yet verified.
+- Keyboard focus remains on the comparison panel when its branch or
+  professional link expires, and Tab reaches the appropriate refresh.
+- Fixed a booking race with ordinary inventory changes: booking and
+  replacement reject an archived assignment while preserving existing
+  appointments. Restoring equipment requires explicit confirmation;
+  a previously successful receipt remains replayable.
+- Admin overview access rechecks now keep keyboard context and restore
+  the selected trend control only if focus has not moved and the new
+  snapshot is verified. No metrics or admin capabilities are added.

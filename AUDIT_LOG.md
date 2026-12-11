@@ -955,3 +955,29 @@ and no read or write for local filtering. Initial narrow booking focus
 ring/guidance and staff nav/metric overflow were reproduced, corrected
 and checked again; superseded builds were not integrated. No changes to
 access grants, admission limits, booking locks or provider configuration.
+
+### 2026-12-11 IST: Assigned equipment and verified UI recovery
+
+Cloud reopened on the older clean b5baf51 and the private 6deb285 bundle
+was verified by SHA-256 and Git before a fast-forward. Five isolated
+worktrees were reviewed before integration. Reproduced the legitimate
+archive → pending reschedule case with disposable PostgreSQL, then fixed
+the existing booking transaction to check active assignment after replay.
+PostgreSQL: 29 focused worker cases with Ruff and mypy (91 files); the
+integrated tenant/bookings, proposals, disruptions and subscription
+suite passed 83 tests, with scoped Ruff and no Alembic drift. No schema,
+admission, lock-policy, live provider or production changes.
+
+The separate subscription worker passed 70 focused test-only billing
+and continuity checks. Mobile Expo web export, lint/types, 103 unit
+tests and two synthetic narrow Chromium cases passed. Public profile
+passed 10 production Chromium cases and scoped lint. Admin passed 19
+Chromium cases including a real isolated PostgreSQL overview recheck;
+a final mobile-gutter CSS pass ran three focus and geometry cases. No
+physical device, real payment or production release is certified here.
+
+The integrated production Webpack/TypeScript build, 54 web units and nine
+Chromium cases passed. Three real disposable PostgreSQL browser flows
+covered staff proposal consent and single-customer rescheduling; the
+six comparison/admin controls used deterministic fixtures. The 1 p.m.
+IST scheduled trigger found this batch verifying and did not overlap it.

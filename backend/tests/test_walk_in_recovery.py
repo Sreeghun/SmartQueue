@@ -9,9 +9,10 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app import live_queue_api, queue_fairness, schedule_api
-from app.models import LiveQueueToken
+from app.models import LiveQueueToken, Tenant
 
 from test_schedule_api import login, schedule_client as booking_fixture, setup
+from test_service_modes import _member
 
 schedule_client = booking_fixture
 
@@ -276,3 +277,78 @@ def test_rejoin_cutoff_is_exclusive_and_legacy_timestamps_are_not_invented() -> 
     token.skipped_at = None
     assert live_queue_api.rejoin_block(token, policy, almost, active=True) == "unknown_missed_time"
     assert live_queue_api.rejoin_block(token, live_queue_api.RejoinPolicyView(), almost, active=True) is None
+
+
+def test_duplicate_staff_rejoin_uses_one_order_and_preserves_adjacent_lane(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    desk = _member(c, owner, "receptionist")
+    base = "/api/v1/queue"
+
+    def create(path: str, payload: dict) -> dict:
+        response = c.post(path, headers=owner | {"Idempotency-Key": uuid4().hex}, json=payload)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    service = create("/api/v1/services", {"name": "Adjacent service", "duration_min": 30, "capacity": 1})
+    lane = create(base + "/sessions", {"service_id": ids["service_id"]})
+    other = create(base + "/sessions", {"service_id": service["id"]})
+    path = f"{base}/sessions/{lane['id']}"
+    other_tokens = f"{base}/sessions/{other['id']}/tokens"
+    counter = create(base + "/counters", {"name": "Assigned desk", "service_id": ids["service_id"]})
+    owner_id = next(member["user_id"] for member in c.get(base + "/counter-staff", headers=owner).json()
+                    if member["role"] == "owner")
+    assert c.put(f"{base}/counters/{counter['id']}/assignments/{owner_id}", headers=owner,
+                 json={"assigned": True}).status_code == 200
+    reserve = create("/api/v1/schedule/slots", ids | {
+        "starts_at": (now + timedelta(minutes=20)).isoformat(), "allocation": "walk_in",
+        "published": False, "buffer_min": 0,
+    })
+    waiting = path + "/tokens"
+    target, first, second = [create(waiting, {}) for _ in range(3)]
+    adjacent = [create(other_tokens, {}) for _ in range(2)]
+    called = create(path + "/call-next", {"counter_id": counter["id"], "slot_id": reserve["id"],
+                                         "expected_token_id": target["id"], "expected_version": target["version"]})
+    skipped = c.patch(f"/api/v1/schedule/reception-bookings/{called['id']}", headers=owner,
+                      json={"action": "skip", "expected_version": 1, "skip_reason": "not_present"})
+    assert skipped.status_code == 200, skipped.text
+    assert c.put(base + "/walk-in-rejoin-policy", headers=owner,
+                 json={"window_minutes": 5, "expected_version": 1}).status_code == 200
+    missed, = c.get(path + "/skipped-tokens", headers=desk).json()
+    tenant_id = UUID(owner["X-Tenant-ID"])
+    with Session(c.app.state.engine) as db:
+        org = db.get(Tenant, tenant_id)
+        row = db.get(LiveQueueToken, UUID(target["id"]))
+        assert org is not None and row is not None and row.skipped_at is not None
+        original_allocation = org.last_booking_token
+        just_eligible = row.skipped_at + timedelta(minutes=5, microseconds=-1)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return just_eligible.astimezone(tz)
+
+    address = f"{waiting}/{target['id']}/rejoin"
+    command = {"expected_version": missed["version"]}
+    with monkeypatch.context() as scoped:
+        scoped.setattr(live_queue_api, "datetime", Clock)
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(lambda actor: c.patch(address, headers=actor, json=command), (desk, owner)))
+    assert sorted(result.status_code for result in results) == [200, 409]
+    assert next(result.json()["code"] for result in results if result.status_code == 409) == "TOKEN_CHANGED"
+    joined = next(result.json() for result in results if result.status_code == 200)
+    assert (joined["id"], joined["token_number"], joined["version"]) == (
+        target["id"], target["token_number"], missed["version"] + 1,
+    )
+    assert c.get(waiting, headers=owner).json() == [first, second, joined]
+    assert c.get(other_tokens, headers=owner).json() == adjacent
+    assert c.get(path + "/skipped-tokens", headers=desk).json() == []
+    with Session(c.app.state.engine) as db:
+        org = db.get(Tenant, tenant_id)
+        row = db.get(LiveQueueToken, UUID(target["id"]))
+        assert org is not None and row is not None
+        assert org.last_booking_token == row.queue_order == original_allocation + 1
+        assert row.rejoined_at == just_eligible

@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { formatTime, localDate, tokenLabel } from "../../lib/schedule-api";
 import type { Booking, Session, Slot, Tenant } from "../../lib/schedule-api";
 import styles from "./calendar.module.css";
@@ -49,6 +49,13 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
   const [notice,setNotice]=useState("");
   const drag=useRef<MoveSource|null>(null);
   const result=useRef<HTMLParagraphElement>(null);
+  const focusResult=useRef(false);
+  useLayoutEffect(()=>{
+    if(notice&&focusResult.current){
+      focusResult.current=false;
+      result.current?.focus();
+    }
+  },[notice]);
   const heading=useRef<HTMLHeadingElement>(null);
   const [retrying,setRetrying]=useState(false);
   const retryButton=useRef<HTMLButtonElement>(null);
@@ -215,8 +222,9 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
         });
       }} onSent={()=>{
         opener.current=null;
+        const focused=document.activeElement;
+        focusResult.current=focused===document.body||Boolean(focused?.closest('dialog, [role="dialog"]'));
         setProposal(null);setSource(null);setNotice("Proposal sent. The original booking stays confirmed until the customer accepts.");
-        requestAnimationFrame(()=>result.current?.focus());
       }}/>}
     <div className={styles.pager} role="group" aria-label="Interval pages">
       <button className="sq-outline" type="button" aria-disabled={!canPrevious} onClick={()=>{

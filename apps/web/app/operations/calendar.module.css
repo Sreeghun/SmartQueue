@@ -110,7 +110,7 @@
     display:grid;
     grid-template-columns:minmax(0,1fr);
   }
-  .calendar:global(.sq-section) {padding-inline:clamp(10px,3vw,16px)}
+  :global(.wf-ops-content) .calendar:global(.sq-section) {padding-inline:clamp(10px,3vw,16px)}
 }
 
 .calendar {

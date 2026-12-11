@@ -86,3 +86,14 @@ through a separate billing visibility grant. They classify one
 paid-through snapshot; they do not join the booking database, enforce
 staff entitlement, notify anyone, or represent revenue. Provider
 verification, live grants or suspension, and billing operations are still open.
+
+### Owner-only renewal access policy
+
+The server-side policy now distinguishes booking-workspace access from
+managing the subscription. A verified owner with a current billing-specific
+step-up and active membership for the exact business can qualify for billing
+even before a first payment or after the 72-hour grace period. This does not
+grant access to the workspace. It also does not override an administrative
+business suspension. Customer, manager, unrelated owner, and platform-admin
+roles cannot use a different business's owner membership. The policy isn't
+wired into any live route and never records or confirms a payment.

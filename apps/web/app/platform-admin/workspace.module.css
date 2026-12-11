@@ -77,3 +77,10 @@
 .emptyLedger p {margin:0}
 
 .insightSnapshot {min-inline-size:0}
+
+@media(max-width:480px) {
+  .insightSnapshot > section,
+  .insightSnapshot section[aria-label="Registration trend"] {
+    padding-inline:clamp(10px,3vw,16px);
+  }
+}

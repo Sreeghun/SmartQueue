@@ -507,3 +507,65 @@ def test_two_staff_completing_one_visit_release_counter_once(
     assert (preserved["id"], preserved["status"], preserved["slot"]["id"]) == (
         booked["id"], "confirmed", slots[2]["id"],
     )
+
+
+def test_parallel_services_each_call_their_own_head_and_preserve_an_appointment(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, east = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    customer = login(c)
+    queue = "/api/v1/queue"
+
+    def create(path: str, payload: dict, actor: dict = owner) -> dict:
+        result = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=payload)
+        assert result.status_code == 201, result.text
+        return result.json()
+
+    west = {
+        "service_id": create("/api/v1/services", {"name": "West service", "duration_min": 30, "capacity": 1})["id"],
+        "professional_id": create("/api/v1/schedule/professionals", {
+            "name": "West professional", "specialty": "Synthetic",
+        })["id"],
+    }
+    owner_id = next(row["user_id"] for row in c.get(queue + "/counter-staff", headers=owner).json()
+                    if row["role"] == "owner")
+    calls = []
+    for name, fields in (("East", east), ("West", west)):
+        lane = create(queue + "/sessions", {"service_id": fields["service_id"]})
+        path = f"{queue}/sessions/{lane['id']}"
+        station = create(queue + "/counters", {"name": name, "service_id": fields["service_id"]})
+        assigned = c.put(f"{queue}/counters/{station['id']}/assignments/{owner_id}",
+                         headers=owner, json={"assigned": True})
+        assert assigned.status_code == 200, assigned.text
+        head, follower = [create(path + "/tokens", {}) for _ in range(2)]
+        reserve = create("/api/v1/schedule/slots", fields | {
+            "starts_at": (now + timedelta(minutes=20)).isoformat(),
+            "buffer_min": 0, "allocation": "walk_in", "published": False,
+        })
+        calls.append((path, station, head, follower, reserve))
+
+    protected = create("/api/v1/schedule/slots", east | {
+        "starts_at": (now + timedelta(minutes=65)).isoformat(), "buffer_min": 0, "published": True,
+    })
+    appointment = create("/api/v1/schedule/bookings", {"slot_id": protected["id"]}, customer)
+
+    def dispatch(index: int) -> dict:
+        path, station, head, _, reserve = calls[index]
+        return create(path + "/call-next", {
+            "counter_id": station["id"], "slot_id": reserve["id"],
+            "expected_token_id": head["id"], "expected_version": head["version"],
+        })
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        receipts = list(pool.map(dispatch, range(2)))
+
+    assert len({receipt["id"] for receipt in receipts}) == 2
+    assert len({receipt["token_number"] for receipt in receipts}) == 2
+    for (path, station, head, follower, reserve), receipt in zip(calls, receipts, strict=True):
+        assert (receipt["counter_id"], receipt["slot"]["id"], receipt["token_number"]) == (
+            station["id"], reserve["id"], head["token_number"],
+        )
+        assert c.get(path + "/tokens", headers=owner).json() == [follower]
+    assert c.get("/api/v1/schedule/bookings", headers=customer).json() == [appointment]

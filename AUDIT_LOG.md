@@ -1434,3 +1434,27 @@ laptop, account setting, provider or database schema changed.
   exposed missing web button selected semantics; final code and tests
   verify pressed state. No mobile-native runtime, laptop sync, push,
   external service or production activation.
+
+### 2026-12-11 17:06 UTC extra five-worker Phase 1 integration
+
+- Integrated from `c3bef6d`: suspended gallery boundary `00cbef7b`,
+  first-evidence/approval race `4100d5e3`, guided setup return
+  `323fbfe5`, mobile group status breakdown `1e4124fc`,
+  and counter assignment removal review `5b1c5bc6`.
+- Combined production Next webpack/TypeScript, scoped ESLint and 54 units
+  passed. All 18 Chromium tests passed, including real local API/
+  PostgreSQL onboarding handoff with no duplicate application or access
+  grant. The inline removal review is browser-fixture verified, with
+  adjacent real PostgreSQL counter membership revocation checks.
+  An initial obscured step was fixed using centered scrolling; the
+  counter test's duplicate alert-role locator was scoped without
+  removing the uncertainty assertion.
+- Integrated disposable PostgreSQL: 10 passed, 2 dedicated security
+  database cases skipped in the standard runner. Separate targeted
+  verification ran 17 cases (owner evidence and independent decision,
+  no external services), and 12 gallery/cover/decoder cases used local
+  fixtures and installed Pillow. Scoped Ruff and 22-operation
+  contract check passed. No actual production scanner.
+- Exact same mobile tree passed 110 units, scoped lint/types, Expo web
+  export and 6 browser checks. No physical/native, production, billing,
+  provider, laptop or remote changes.

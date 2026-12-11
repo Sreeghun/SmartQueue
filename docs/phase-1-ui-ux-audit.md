@@ -1290,3 +1290,18 @@ including focus, no horizontal overflow and no booking writes.
   confirms wrapped cards, 44 px targets, far choice reachable by
   Tab/Enter and pressed-state semantics. A filter action sends no
   booking or time selection. Native runtime is still open.
+
+### Business setup return, counter removal and mixed group receipts
+
+- Business setup guidance retains progress and returns to the visibly
+  focused current step, clear of sticky controls, at 320/390 px
+  enlarged to 175% and 1280 px at 150% in Chromium. Returning changes
+  no application, account, payment or subscription state.
+- Counter Settings uses an inline confirmation at 320/390/1280 px.
+  Keyboard starts on Keep, Escape returns to the trigger; before
+  Confirm no request is sent. With an interrupted write, the previous
+  view does not steal focus or allow replay before refresh.
+- Mobile group receipts show distinct state counts while collapsed and
+  use the same terminology as My Token after expansion. Expo Chromium
+  covered 320/390 px at 125% zoom, reduced motion and keyboard, with
+  no new GET or write. Native-device acceptance remains open.

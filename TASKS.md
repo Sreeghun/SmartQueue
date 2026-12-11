@@ -1299,3 +1299,12 @@ repeating it. Physical device and live continuity remain open.
   scroll and announce the current filter to keyboard users.
 - [x] Verify combined zero-price, rating and tenant-local deadline
   filters through the disposable PostgreSQL public catalog.
+
+### Dec 11 extra batch: clear owner guidance and reviewed assignments
+
+- [x] Return to the active business setup step without losing guidance.
+- [x] Review the exact counter assignment before an explicit removal.
+  A hidden or interrupted view must recheck the roster rather than replay.
+- [x] Show the verified status breakdown of mobile group receipts at a glance.
+- [x] Verify suspended tenant media visibility, no neighboring effect, and
+  explicit independent verification when first evidence is concurrent.

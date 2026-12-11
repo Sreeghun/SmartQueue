@@ -1502,3 +1502,20 @@ unlisted prices, the cutoff includes the protected finish estimate
 in each business's local calendar, and an unlisted or hidden rating
 does not qualify under a rating filter. These predicates apply before
 the global limit. This is correctness evidence, not a new route or speedup.
+
+### Owner guidance, assignment review and independent verification
+
+The Business setup preview provides a focusable route back to the active
+step after long guidance without resetting it or granting access.
+Counter Settings reviews the exact assignment removal before asking
+for explicit confirmation; it does not revoke the staff member's role.
+Leaving during a pending removal requires checking the roster again
+rather than replaying the request. Mobile group receipts show counts
+for verified appointment states without a new read or write.
+
+Disposable PostgreSQL verifies a suspended business's saved test gallery
+and derivative are not served publicly; a neighboring gallery is
+unchanged. The parallel first-evidence/independent-review case requires
+a new explicit decision if approval arrived before evidence. Reading an
+updated request does not itself approve it. No production modes or
+external providers were enabled.

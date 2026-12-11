@@ -1199,3 +1199,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Require verified equipment/resource receipts and read-only reconciliation; keep the resource card usable with enlarged phone text.
 - [x] Bound mobile single-booking retries and preserve the exact request and key when a receipt is uncertain.
 - [x] Clear stale waiting-room calls when a page is left and require a fresh viewer-grant check on return.
+
+## Phase 1: Area refresh, resource spacing and exact time boundaries
+- [x] Hide unverified locality results during failure and allow a deliberate same-filter retry.
+- [x] Improve large-text phone resource editor spacing without shrinking accessible touch targets or clipping controls.
+- [x] Verify outages overlap buffered slots only strictly before the previous slot's protected end.
+- [x] Verify simultaneous renewal and test reminder completion cannot finalize a stale reminder lease.
+- [x] Filter mobile past appointment history by recorded status while preserving upcoming visits and exact-reference search.

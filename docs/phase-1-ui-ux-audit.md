@@ -1162,3 +1162,16 @@ including focus, no horizontal overflow and no booking writes.
   authorization is checked before new display data. Simulated lifecycle
   Chromium checks at enlarged phone widths verify no old calls, no polling
   while away and no horizontal overflow; physical display remains open.
+
+### Resource layout, locality recovery and past appointment status
+- Inventory editor retains at least 120 px for the tested resource input
+  and at least 44 px for the tested action. Chromium checks span 320 px
+  at 200% text, 390 px at 150%, and 1280 px at 150%; geometry is tested
+  without hiding horizontal overflow.
+- Failed locality refresh hides old results and leaves the selected search
+  and intentional recheck available. Clearing keeps keyboard context.
+  320/390 px at 150% and reduced motion; no booking writes or device
+  location request.
+- Mobile past appointment status is a local filter combined with exact
+  reference; deliberate reset does not fetch and upcoming visits do not
+  disappear. Expo browser coverage does not replace physical testing.

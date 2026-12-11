@@ -1330,3 +1330,20 @@ expected revision before showing success. On mobile, an uncertain booking
 request can be checked explicitly using its exact payload and idempotency
 key. Waiting-room calls clear when a page is left; returning requires a
 fresh viewer authorization check. No new real devices or providers used.
+
+### Locality recheck and evidence at the availability boundary
+Customer web locality results cannot remain actionable after an unverified
+read. Apply the same filters to check again; clearing locality returns
+focus to its input. The displayed locality is what the business listed,
+not a measured customer location. Resource editor spacing now preserves
+readable inputs and touch targets under enlarged narrow text. Mobile can
+filter loaded past appointments by status and exact reference together
+without a new request or hiding upcoming visits.
+
+PostgreSQL validates equipment outage boundaries against the protected
+appointment buffer. An outage starting at the exact end does not block
+the preceding interval; overlap does. Independently equipped availability
+remains usable without modifying confirmed appointments. In the synthetic
+subscription ledger, committed renewal invalidates the prior period's
+reminder lease even when completion was already waiting on the entitlement
+lock; the neighboring tenant is unaffected. Nothing was sent or billed.

@@ -1352,3 +1352,22 @@ laptop, account setting, provider or database schema changed.
   Alembic drift, and the 22-operation contract checker passed.
   No real deletion, billing, paid provider, deployment or laptop/remote
   change. Test-only continuity did not grant production access.
+
+### 2026-12-11 16:30 UTC scheduled five-worker Phase 1 integration
+
+- Integrated from `5c3612e`: pre-claim storage safety `d2618769`,
+  Discovery result context `ec2cc53c`, rolling draft validation
+  `05f9e919`, mobile Home discovery `79b51dc0` and rolling Stop
+  serialization regression `afbe0a26`.
+- Combined production Next webpack/TypeScript, scoped lint, all 54 web
+  units and 14 Chromium checks passed. Actual loopback API/PostgreSQL
+  browsers tested real service availability, completed-visit rating
+  recovery and stopping rolling generation around an existing booking.
+- 19 integrated disposable PostgreSQL/media cases passed; one optional
+  real ClamAV case skipped. Scoped Ruff and Alembic drift checks passed.
+  The worker aborts new claims if either existing storage directory
+  disappears; no behavior or authorization changed on publication.
+- Identical integrated mobile tree passed 110 units, lint, types, Expo
+  web export and four browser checks. Device/production acceptance and
+  portable restore stay open. No schema changes, laptop sync, pushes,
+  delivery services or production activation. Contract checker: 22 operations.

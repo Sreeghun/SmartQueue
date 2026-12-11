@@ -1232,3 +1232,18 @@ including focus, no horizontal overflow and no booking writes.
 - Staff reschedule proposal: 320/390/768 px with 150% text and reduced
   motion, verified ten-second timeout, heading focus on retry, ignoring
   a late prior result and no writes before fresh review and explicit Send.
+
+### Discovery context, Home scroll and rolling rule validation
+
+- Customer Discover: verified result count represents displayed businesses,
+  not platform totals. Checked keyboard filter recovery, stable focus and
+  no horizontal overflow at 320/390/768 px, with adjacent 1280 px search
+  coverage. No selection or booking is made by reading the summary.
+- Operations rolling rules: checked 320/390 px at 150% text and reduced
+  motion. Invalid hours, breaks or weekdays focus the
+  relevant field before a write. A stopped rule stays stopped when
+  the corrected, separately submitted policy is saved.
+- Mobile Home: wrapped cards replace the hidden horizontal scroller.
+  Expo Chromium at 320/390 px with 25 px text and reduced motion checks
+  page scrolling, touch targets, and Tab/Enter into the intended
+  Explore result without choosing a time or writing.

@@ -1252,3 +1252,13 @@ repeating it. Physical device and live continuity remain open.
   test-only appointment lookup at the exact subscription grace cutoff.
 - [x] Make stale staff reschedule availability retryable after ten
   seconds without sending a proposal or changing the original booking.
+
+### Dec 11 scheduled batch: reachable discovery and safe rolling availability
+
+- [x] Explain verified discovery results and give scoped empty guidance.
+- [x] Validate rolling-rule hours, breaks and weekdays before saving,
+  and distinguish saved rule hours from generation results.
+- [x] Use natural page scrolling for mobile Home discovery cards.
+- [x] Check private media directories before claiming a new upload.
+- [x] Verify in PostgreSQL that Stop waits for an in-flight refresh
+  and prevents future publication without removing confirmed bookings.

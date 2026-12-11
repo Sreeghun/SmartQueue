@@ -1416,3 +1416,22 @@ Staff reschedule availability also times out with a keyboard-friendly
 retry. A retry resets selection and requires a new explicit review;
 an unverified snapshot cannot send a proposal. The original booking
 is unaffected, and customer acceptance is still required.
+
+### Visible discovery context and rolling availability protections
+
+Discover labels the number of displayed businesses from a verified result
+and clarifies that each card previews one published appointment time.
+An unavailable response does not assert an empty result. Mobile Home
+discovery cards use normal page scrolling and still open the intended
+business filter without choosing a time. Rolling rule drafts validate
+same-day hours, complete in-range breaks and selected weekdays before
+sending; the saved policy shows its business-local hours separately
+from generation counts. The server continues to authoritatively validate.
+
+Disposable PostgreSQL verified that an in-flight rolling refresh
+finishes before a concurrent staff Stop takes effect; the already
+committed slot and prior booking remain unchanged, and the next
+refresh publishes nothing for the stopped rule. The private media
+worker checks both storage directories before each claim. An outage
+between items leaves the next upload unclaimed; restored storage
+requires a fresh worker. Neither behavior certifies a production rollout.

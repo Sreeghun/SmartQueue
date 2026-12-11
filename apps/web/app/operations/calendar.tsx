@@ -31,8 +31,7 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
   onPageChange: (offset: number) => void;
   onReserve: (slot: Slot) => void;
 }) {
-  const [today] = useState(() => localDate(new Date().toISOString(), timezone));
-  const [firstDate, setFirstDate] = useState(selectedDate || today);
+  const [firstDate, setFirstDate] = useState(() => selectedDate || localDate(new Date().toISOString(), timezone));
   const [capacity, setCapacity] = useState("all");
   const [view,setView]=useState<"week"|"day">("week");
   const dates = Array.from({ length: 7 }, (_, index) => shiftCalendarDay(firstDate, index));
@@ -88,6 +87,14 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
     setRetrying(false);
     onDayChange(day);
   }
+  function goToToday() {
+    // An open workspace may cross midnight without reloading. Use the business clock
+    // at activation, without moving the date the user is reviewing in the background.
+    const today = localDate(new Date().toISOString(), timezone);
+    setFirstDate(today);
+    if (selectedDate !== today) selectDay(today);
+    else if (offset !== 0) { setRetrying(false); onPageChange(0); }
+  }
   function moveWeek(days: number) {
     const next = shiftCalendarDay(firstDate, days);
     setFirstDate(next);
@@ -104,7 +111,7 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
         <button type="button" className="sq-icon" aria-label="Previous week" onClick={() => moveWeek(-7)}>
           <ChevronLeft size={18}/>
         </button>
-        <button type="button" className="sq-outline" onClick={() => { setFirstDate(today); if(selectedDate!==today){selectDay(today);}else if(offset!==0){onPageChange(0);} }}>
+        <button type="button" className="sq-outline" onClick={goToToday}>
           Today
         </button>
         <button type="button" className="sq-icon" aria-label="Next week" onClick={() => moveWeek(7)}>

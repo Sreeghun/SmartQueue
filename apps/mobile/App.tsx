@@ -56,7 +56,7 @@ import { categoryScene, initials } from "../../packages/premium-ui/index";
 const categoryArt={care:require("./assets/wf-care-illustration.jpg"),salon:require("./assets/wf-salon-illustration.jpg"),spa:require("./assets/wf-spa-illustration.jpg"),lab:require("./assets/wf-lab-illustration.jpg"),general:require("./assets/wf-general-illustration.jpg")};
 function CategoryArtwork({category}:{category:string}){return <View style={styles.art}><Image source={categoryArt[categoryScene(category)]} style={[StyleSheet.absoluteFill,{width:"100%",height:"100%"}]} resizeMode="cover" accessible={false}/><View style={styles.artLabel}><Text style={{color:"#fff",fontSize:11,fontWeight:"600"}}>Illustration · {category}</Text></View></View>;}
 
-type AppTabs = { Home:undefined; Explore:{businessQuery?:string; discoveryRequest?:number; openOffers?:boolean}|undefined; "My Token":undefined; Notifications:undefined; Profile:undefined };
+type AppTabs = { Home:undefined; Explore:{businessQuery?:string; discoveryRequest?:number; openOffers?:boolean}|undefined; "My Token":{deadlineBooking?:string}|undefined; Notifications:undefined; Profile:undefined };
 const Tab=createBottomTabNavigator<AppTabs>();
 const base=process.env.EXPO_PUBLIC_SMARTQUEUE_API_URL ?? (Platform.OS==="web" ? "http://127.0.0.1:8000" : "");
 const nativeVault=sessionVault(nativeSessionStorage,base);
@@ -756,12 +756,22 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     onBooked={()=>{setRefreshSequence(value=>value+1);void a.refresh();}} onDone={closeBusiness}/>}
   {recoveryPanel}{message&&<Text accessibilityRole="alert" style={{color:colors.text}}>{message}</Text>}</ScrollView></SafeAreaView></View></Modal></Screen>;
 }
-function MyToken({navigation}:BottomTabScreenProps<AppTabs,"My Token">){
+function MyToken({navigation,route}:BottomTabScreenProps<AppTabs,"My Token">){
   const {session}=useApp();
-  return <MyTokenContent key={session?.access_token??"signed-out"}
+  const clearDeadlineTarget=useCallback(()=>navigation.setParams({deadlineBooking:undefined}),[navigation]);
+  return <MyTokenContent key={session?.access_token??"signed-out"} deadlineBooking={route.params?.deadlineBooking}
+    onDeadlineOpened={clearDeadlineTarget}
     onBrowse={()=>navigation.navigate("Explore",{businessQuery:"",discoveryRequest:Date.now(),openOffers:false})}/>;
 }
-function MyTokenContent({onBrowse}:{onBrowse:()=>void}){const a=useApp();const focused=useIsFocused(); const token=a.session?.access_token;const [confirm,setConfirm]=useState<{id:string;version:number}|null>(null);
+function MyTokenContent({onBrowse,deadlineBooking,onDeadlineOpened}:{
+  onBrowse:()=>void;deadlineBooking?:string;onDeadlineOpened:()=>void;
+}){
+  const a=useApp();const {colors:appointmentColors}=useTheme();const focused=useIsFocused();const token=a.session?.access_token;
+  const [confirm,setConfirm]=useState<{id:string;version:number}|null>(null);
+  const appointmentScroll=useRef<ScrollView>(null);
+  const deadlineTarget=useRef<Text>(null);
+  const handoffMessage=useRef<Text>(null);
+  const [deadlineMissing,setDeadlineMissing]=useState(false);
   const [cancelling,setCancelling]=useState(false);
   const [cancelIssue,setCancelIssue]=useState<{text:string;at:Booking[]}|null>(null);
   const cancelRequest=useRef<AbortController|null>(null);
@@ -777,6 +787,28 @@ function MyTokenContent({onBrowse}:{onBrowse:()=>void}){const a=useApp();const f
   const [asOf,setAsOf]=useState(Date.now);
   useEffect(()=>{const timer=setInterval(()=>setAsOf(Date.now()),20000);return()=>clearInterval(timer);},[]);
   const actionsReady=a.historyReady&&!a.historyFailed&&!a.historyRefreshing;
+  useEffect(()=>{
+    if(!focused||!deadlineBooking)return;
+    if(!token){onDeadlineOpened();return;}
+    if(!actionsReady)return;
+    const target=deadlineTarget.current;
+    if(!target){setDeadlineMissing(true);onDeadlineOpened();return;}
+    setDeadlineMissing(false);
+    if(Platform.OS==="web"){
+      const node=target as unknown as HTMLElement;
+      node.focus({preventScroll:true});node.scrollIntoView({block:"start"});
+    }else{
+      const scroll=appointmentScroll.current;
+      const scrollContent=scroll?.getInnerViewNode();
+      if(scrollContent)target.measureLayout(scrollContent,(_x,y)=>scroll?.scrollTo({y:Math.max(0,y-12),animated:!a.reduced}));
+      const handle=findNodeHandle(target);
+      if(handle!=null)AccessibilityInfo.setAccessibilityFocus(handle);
+    }
+    onDeadlineOpened();
+  },[a.reduced,actionsReady,deadlineBooking,focused,onDeadlineOpened,token]);
+  useEffect(()=>{
+    if(deadlineMissing&&Platform.OS==="web")handoffMessage.current?.focus();
+  },[deadlineMissing]);
   const [cancelLocks,setCancelLocks]=useState<GroupCancellationLocks>({});
   const lockedMembers=new Set(Object.values(cancelLocks).flatMap(lock=>lock.members.map(member=>member.id)));
   const onCancelPhase=useCallback((receipt:GroupBookingReceipt,phase:GroupCancellationPhase|undefined)=>{
@@ -850,14 +882,17 @@ function MyTokenContent({onBrowse}:{onBrowse:()=>void}){const a=useApp();const f
   useEffect(()=>{if(change&&!activeChange)setChange(null);},[change,activeChange]);
   const groupRevision=JSON.stringify(a.bookings.map(row=>[row.id,row.version,row.status] as const)
     .sort(([left],[right])=>left<right?-1:left>right?1:0));
-  return <Screen privateHistory heading="Your appointments" kicker="My bookings" detail="Find your visit details, check in, or manage a booking.">
+  return <Screen privateHistory scrollRef={appointmentScroll} heading="Your appointments" kicker="My bookings" detail="Find your visit details, check in, or manage a booking.">
+  {deadlineMissing&&<Text ref={handoffMessage} accessibilityLiveRegion="polite" style={{color:appointmentColors.text}} {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}>That appointment is no longer in your active list. Check your appointments below.</Text>}
   {notice&&notice.token===a.session?.access_token&&<Text accessibilityLiveRegion="polite"><Copy>{notice.text}</Copy></Text>}
   {base&&token&&<GroupReceipts key={"group-receipts:"+token} base={base} token={token} focused={focused}
     revision={groupRevision} cancelLocks={cancelLocks} onCancelPhase={onCancelPhase} onReceipts={onReceipts} onExpired={expireGroupSession} onChanged={()=>void a.refresh()}/>}
   {base&&a.session&&<RescheduleProposals key={"reschedule-proposals:"+a.session.access_token} base={base} token={a.session.access_token} bookings={a.bookings} blockedBookings={lockedMembers} onExpired={()=>a.expire(a.session?.access_token??"")} onChanged={(id,next)=>a.moved(id,next,a.session?.access_token??"")}/>}
   {activeChange&&<RescheduleBooking key={activeChange.booking.id} booking={activeChange.booking} base={base}
     token={activeChange.token} reduced={a.reduced} onClose={()=>setChange(null)} onExpired={()=>a.expire(activeChange.token)}
-    onChanged={next=>{a.moved(activeChange.booking.id,next,activeChange.token);setNotice({token:activeChange.token,text:"Appointment changed. Your new reference is "+tokenLabel(next.token_number)+"."});setChange(null);}}/>}{!a.session?<SignIn/>:<>{cancelIssue&&<Panel><Text accessibilityRole="alert"><Copy>{cancelIssue.text}</Copy></Text></Panel>}<AppointmentHistory bookings={a.bookings} now={asOf} ready={a.historyReady} failed={a.historyFailed} loading={a.historyRefreshing} refreshRef={appointmentRefresh} emptyAction={<Button onPress={onBrowse}>Find an appointment</Button>} onRefresh={()=>void a.refreshHistory()} renderBooking={b=>{const qrMode=appointmentQrMode(b,asOf);const unlocked=!lockedMembers.has(b.id);return <Panel key={b.id}><View style={styles.tokenHeader}><Copy muted size={12}>{appointmentStatus(b.status).toUpperCase()}</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(b.token_number)}</Text></View></View><Copy size={23} weight="700">{b.slot.service}</Copy>{b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}<Copy>{b.slot.business} · {b.slot.professional}</Copy>
+    onChanged={next=>{a.moved(activeChange.booking.id,next,activeChange.token);setNotice({token:activeChange.token,text:"Appointment changed. Your new reference is "+tokenLabel(next.token_number)+"."});setChange(null);}}/>}{!a.session?<SignIn/>:<>{cancelIssue&&<Panel><Text accessibilityRole="alert"><Copy>{cancelIssue.text}</Copy></Text></Panel>}<AppointmentHistory bookings={a.bookings} now={asOf} ready={a.historyReady} failed={a.historyFailed} loading={a.historyRefreshing} refreshRef={appointmentRefresh} emptyAction={<Button onPress={onBrowse}>Find an appointment</Button>} onRefresh={()=>void a.refreshHistory()} renderBooking={b=>{const qrMode=appointmentQrMode(b,asOf);const unlocked=!lockedMembers.has(b.id);return <Panel key={b.id}><View style={styles.tokenHeader}><Copy muted size={12}>{appointmentStatus(b.status).toUpperCase()}</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(b.token_number)}</Text></View></View><Text ref={deadlineBooking===b.id&&["confirmed","checked_in","serving"].includes(b.status)?deadlineTarget:undefined}
+    accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
+    style={{fontSize:23,lineHeight:31,fontWeight:"700",color:appointmentColors.text}}>{b.slot.service}</Text>{b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}<Copy>{b.slot.business} · {b.slot.professional}</Copy>
   {actionsReady&&focused&&(b.status==="checked_in"||b.status==="serving")&&<Text accessibilityLiveRegion="polite">
     <Copy weight="600">{b.status==="checked_in"
       ?"Reception has checked you in. Wait for staff to call you."
@@ -876,7 +911,7 @@ function MyTokenContent({onBrowse}:{onBrowse:()=>void}){const a=useApp();const f
       <Button secondary busy={cancelling} disabled={!cancelReady} buttonRef={confirmButton} onPress={()=>void confirmCancel(b)}>{cancelling?"Cancelling…":"Confirm cancellation"}</Button>
     </Panel>
     :<Button secondary disabled={cancelling||!cancelReady} buttonRef={node=>followCancelFocus(b.id,"cancel",node)} onPress={()=>moveCancelReview(b,true)}>Cancel booking</Button>)}</Panel>;}}/></>}</Screen>}
-function NotificationDeadlineWarnings(){
+function NotificationDeadlineWarnings({openBooking}:{openBooking:(bookingId:string)=>void}){
   const a=useApp();
   const {colors}=useTheme();
   const risky=a.session&&a.historyReady&&!a.historyFailed&&!a.historyRefreshing
@@ -892,6 +927,7 @@ function NotificationDeadlineWarnings(){
         <Copy weight="700">Deadline may be at risk</Copy>
         <Copy>{b.slot.service} · {b.slot.business}</Copy>
         <Copy muted>{finishLabel(b)}</Copy>
+        <Button secondary onPress={()=>openBooking(b.id)}>View appointment {tokenLabel(b.token_number)}</Button>
       </View>)}
     {a.session&&<Pressable accessibilityRole="button" accessibilityLabel="Check deadline warnings"
       accessibilityState={{busy:a.historyRefreshing,disabled:a.historyRefreshing}}
@@ -927,7 +963,7 @@ function Notifications({navigation}:BottomTabScreenProps<AppTabs,"Notifications"
           <Copy>Your current appointment is still booked. Review the proposed time in My Token.</Copy>
           <Button onPress={()=>{if(Date.now()<expiresAt)navigation.navigate("My Token");}}>Review appointment change</Button>
         </Panel>}</ProposalUpdate>}
-      <NotificationDeadlineWarnings/>
+      <NotificationDeadlineWarnings openBooking={deadlineBooking=>navigation.navigate("My Token",{deadlineBooking})}/>
       {base&&<PushPreference key={"mobile-push:"+token} base={base} token={token}/>}
       <Copy muted>In-app estimates refresh while the app is open.</Copy>
     </>}

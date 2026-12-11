@@ -96,3 +96,31 @@ test("390px Updates distinguishes a missing estimate and signs out without retai
   await expect(page.getByText(service+" · "+slot.business,{exact:true})).toHaveCount(0);
   expect(fixture.writes).toEqual([]);
 });
+
+for(const width of [320,390]){
+  test(`${width}px deadline warning opens only the matching appointment, without writes`,async({page},info)=>{
+    await page.emulateMedia({reducedMotion:"reduce"});
+    const fixture=await setup(page,width,()=>({json:[stable,warning]}));
+    const action=page.getByRole("button",{name:"View appointment WF-0002",exact:true});
+    await expect(action).toBeVisible();
+    await page.addStyleTag({content:"html{zoom:1.25}"});
+    await action.evaluate(node=>node.scrollIntoView({block:"center"}));
+    expect((await action.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+    if(width===390)await page.screenshot({path:info.outputPath("winterfell-updates-view-appointment.png"),animations:"disabled"});
+    await action.focus();
+    await page.keyboard.press("Enter");
+    const exact=page.getByRole("heading",{name:service,exact:true});
+    await expect(exact).toBeFocused();
+    await expect(exact).toBeInViewport();
+    await expect(page.getByRole("heading",{name:stable.slot.service,exact:true})).not.toBeFocused();
+    await expect(page.getByText("Cancel this visit?",{exact:true})).toHaveCount(0);
+    expect(fixture.writes).toEqual([]);
+
+    await page.getByRole("tab",{name:"Notifications"}).click();
+    await page.getByRole("tab",{name:"My Token"}).click();
+    // A later normal tab visit must not replay the previous jump.
+    await expect(exact).not.toBeFocused();
+    expect(fixture.writes).toEqual([]);
+  });
+}

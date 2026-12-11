@@ -115,9 +115,37 @@ def test_queue_only_needs_same_service_unoccupied_reserve_and_staffed_counter(
     })
     assert called.status_code == 201, called.text
     assert attempt() == "QUEUE_MODE_NEEDS_RESERVE"
-    create_slot(owner, ids, 5, "walk_in")
+    next_slot = create_slot(owner, ids, 5, "walk_in")
+    waiting = c.post(lane + "/tokens", headers=owner | {"Idempotency-Key": str(uuid4())})
+    assert waiting.status_code == 201, waiting.text
     accepted = c.patch(mode_path, headers=owner, json=payload)
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["mode"] == "queue_only" and accepted.json()["mode_version"] == 2
     kiosk = c.post(lane + "/kiosk", headers=owner)
     assert kiosk.status_code == 200, kiosk.text
+    later = c.post(lane + "/tokens", headers=owner | {"Idempotency-Key": str(uuid4())})
+    assert later.status_code == 201, later.text
+    assert c.get(lane + "/tokens", headers=owner).json() == [waiting.json(), later.json()]
+
+    # The first, already dispatched visitor can still be resolved after the mode changes.
+    first_receipt = called.json()
+    cancelled = c.patch(
+        f"/api/v1/schedule/reception-bookings/{first_receipt['id']}", headers=owner,
+        json={"action": "cancel", "expected_version": first_receipt["version"]},
+    )
+    assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled", cancelled.text
+    command = {
+        "counter_id": counter.json()["id"], "slot_id": next_slot,
+        "expected_token_id": waiting.json()["id"], "expected_version": waiting.json()["version"],
+    }
+    wrong_order = c.post(lane + "/call-next", headers=owner | {"Idempotency-Key": str(uuid4())}, json=command | {
+        "expected_token_id": later.json()["id"], "expected_version": later.json()["version"],
+    })
+    assert wrong_order.status_code == 409, wrong_order.text
+    assert c.get(lane + "/tokens", headers=owner).json() == [waiting.json(), later.json()]
+    dispatch = owner | {"Idempotency-Key": str(uuid4())}
+    successor = c.post(lane + "/call-next", headers=dispatch, json=command)
+    assert successor.status_code == 201, successor.text
+    assert successor.json()["token_number"] == waiting.json()["token_number"]
+    assert c.post(lane + "/call-next", headers=dispatch, json=command).json() == successor.json()
+    assert c.get(lane + "/tokens", headers=owner).json() == [later.json()]

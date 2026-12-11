@@ -89,7 +89,8 @@ test('group checkout reuses the confirmation key after a lost or partial receipt
   await dialog.getByRole('checkbox', { name: /I accept that this group/ }).check();
   await dialog.getByRole('button', { name: 'Confirm all appointments' }).click();
   await dialog.getByRole('button', { name: 'Retry group confirmation' }).click();
-  await expect(dialog.getByRole('alert')).toHaveText('The full group booking could not be verified.');
+  await expect(dialog.getByRole('region',{name:'Group appointment selection'}).getByRole('alert'))
+    .toHaveText('The full group booking could not be verified.');
   await expect(page.getByText('Group booking confirmed.', { exact: false })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Retry group confirmation' }).click();
   await expect(page.getByText('Group booking confirmed.', { exact: false })).toBeVisible();

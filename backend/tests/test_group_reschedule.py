@@ -1,6 +1,7 @@
 """Whole-group rescheduling acceptance on a disposable PostgreSQL database."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
@@ -324,3 +325,67 @@ def test_equipment_disruption_after_group_preview_preserves_every_original(
     assert [item["slot"]["id"] for item in committed.json()["items"]] == [first, second]
     assert c.post(path + "/reschedule", headers=headers, json=payload).json() == committed.json()
     assert counts(c, owner) == (4, 1, 4)
+
+
+def test_archive_racing_reviewed_mixed_group_move_keeps_one_complete_group(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    customer, neighbor = login(c), login(c)
+    profile = dependent(c, customer)
+    start = datetime.now(UTC) + timedelta(days=3)
+    a, b, x, y = [slot(c, owner, ids, start + timedelta(hours=i)) for i in range(4)]
+    body = items(a, b)
+    body["items"][1]["dependent_id"] = profile["id"]
+    create_headers = key(customer)
+    made = c.post(GROUPS, headers=create_headers, json=body)
+    assert made.status_code == 201, made.text
+    original = made.json()
+    group_path = f"{GROUPS}/{original['id']}"
+    move_path = group_path + "/reschedule"
+    payload, move_headers = move(original, [x, y]), key(customer)
+    preview = c.post(move_path + "/preview", headers=customer, json=payload)
+    assert preview.status_code == 200, preview.text
+    assert [m["slot_id"] for m in preview.json()["members"]] == [x, y]
+
+    together = Barrier(2)
+
+    def archive():
+        together.wait(timeout=10)
+        return c.delete(f"{PROFILES}/{profile['id']}", headers=customer)
+
+    def reschedule():
+        together.wait(timeout=10)
+        return c.post(move_path, headers=move_headers, json=payload)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        archiving, moving = pool.submit(archive), pool.submit(reschedule)
+        assert archiving.result(timeout=20).status_code == 204
+        result = moving.result(timeout=20)
+
+    assert c.get(PROFILES, headers=customer).json() == {"items": []}
+    retry = c.post(move_path, headers=move_headers, json=payload)
+    assert c.post(GROUPS, headers=create_headers, json=body).json() == original
+    if result.status_code == 201:
+        current = result.json()
+        assert current["id"] == original["id"] and current["items"][1]["dependent"] == profile
+        assert [member["slot"]["id"] for member in current["items"]] == [x, y]
+        assert retry.status_code == 201 and retry.json() == current
+        assert counts(c, owner) == (4, 1, 4)
+        released = [a, b]
+    else:
+        assert result.status_code == retry.status_code == 404, result.text
+        assert result.json()["code"] == retry.json()["code"] == "RESOURCE_NOT_FOUND"
+        current = original
+        assert counts(c, owner) == (2, 1, 2)
+        released = [x, y]
+
+    live = c.get(group_path, headers=customer)
+    assert live.status_code == 200, live.text
+    assert [(m["id"], m["status"], m["slot"]["id"], m["version"], m.get("dependent")) for m in live.json()["items"]] == [
+        (m["id"], "confirmed", m["slot"]["id"], m["version"], m.get("dependent")) for m in current["items"]
+    ]
+    for target in released:
+        fresh = c.post("/api/v1/schedule/bookings", headers=key(neighbor), json={"slot_id": target})
+        assert fresh.status_code == 201, fresh.text

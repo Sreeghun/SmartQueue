@@ -147,11 +147,12 @@ def test_gallery_fails_closed_on_flag_environment_storage_and_review_changes(
     c = schedule_client
     owner, _ = setup(c)
     public = _gallery(c, owner)
-    revoked, withdrawn = (_upload(c, owner), _upload(c, owner))
-    assert _worker(c, owner, gallery_stores).drain(max_jobs=2)["ready"] == 2
+    revoked, withdrawn, retained = (_upload(c, owner) for _ in range(3))
+    assert _worker(c, owner, gallery_stores).drain(max_jobs=3)["ready"] == 3
     for photo in (revoked, withdrawn):
         _approved(c, owner, photo)
-    assert c.put(_OWNER, headers=owner, json=_payload(revoked, withdrawn)).status_code == 200
+    retained_png = _approved(c, owner, retained)
+    assert c.put(_OWNER, headers=owner, json=_payload(revoked, withdrawn, retained)).status_code == 200
     monkeypatch.delenv(_FLAG)
     profile_gallery = f"/api/v1/businesses/{owner['X-Tenant-ID']}/test-gallery"
     assert c.get(profile_gallery).status_code == 404
@@ -171,18 +172,33 @@ def test_gallery_fails_closed_on_flag_environment_storage_and_review_changes(
     path.write_bytes(png)
     r = c.post(f"{_path(revoked)}/review", headers=owner, json={"expected_revision": 1, "decision": "revoke"})
     assert r.status_code == 200, r.text
-    assert c.get(public).json() == [{"media_id": str(withdrawn)}]
+    assert c.get(public).json() == [{"media_id": str(mid)} for mid in (withdrawn, retained)]
     assert c.get(f"{public}/{revoked}").status_code == 404
     assert c.get(f"{profile_gallery}/{revoked}").status_code == 404
+    for gallery in (public, profile_gallery):
+        visible = c.get(f"{gallery}/{withdrawn}")
+        assert visible.status_code == 200 and visible.headers["cache-control"] == "no-store"
     monkeypatch.setenv("SMARTQUEUE_ENABLE_TEST_MEDIA_WITHDRAWAL", "true")
     r = c.post(f"{_path(withdrawn)}/withdraw", headers=owner, json={"confirmed": True})
     assert r.status_code == 200, r.text
-    assert c.get(public).json() == []
-    assert c.get(f"{public}/{withdrawn}").status_code == 404
+    for gallery in (public, profile_gallery):
+        listing = c.get(gallery)
+        assert listing.status_code == 200
+        assert listing.json() == [{"media_id": str(retained)}]
+        assert listing.headers["cache-control"] == "no-store"
+        denied = c.get(f"{gallery}/{withdrawn}", headers={"If-None-Match": "*"})
+        assert denied.status_code == 404
+        assert PNG_SIGNATURE not in denied.content
+        sibling = c.get(f"{gallery}/{retained}")
+        assert sibling.status_code == 200 and sibling.content == retained_png
+        assert sibling.headers["cache-control"] == "no-store"
+        assert sibling.headers["x-content-type-options"] == "nosniff"
     state = c.get(_OWNER, headers=owner).json()
-    assert state["approved_candidates"] == []
+    assert state["approved_candidates"] == [str(retained)]
     assert state["selected"] == [
-        {"media_id": str(mid), "approval_current": False} for mid in (revoked, withdrawn)
+        {"media_id": str(revoked), "approval_current": False},
+        {"media_id": str(withdrawn), "approval_current": False},
+        {"media_id": str(retained), "approval_current": True},
     ]
     assert c.put(_OWNER, headers=owner, json=_payload(revoked, withdrawn, version=1)).status_code == 409
     assert c.put(_OWNER, headers=owner, json=_payload(version=1)).status_code == 200

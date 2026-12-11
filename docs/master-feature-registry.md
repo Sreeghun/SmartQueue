@@ -1175,3 +1175,14 @@ deletion or malware scanning.
   grant workspace access. Synthetic ledger tests verify failed renewal
   remains pending; exact retry records one ₹999 receipt, preserving the
   previous and neighboring receipts. No payment or reminder was sent.
+
+### Confirmed recovery and independent business state
+Kiosk status rechecks preserve keyboard focus, staff alternatives time out
+without modifying bookings, and stale mobile rating saves require a fresh
+read without replay. Synthetic browser checks cover narrow enlarged text
+and only the changed behaviors. Disposable PostgreSQL confirms a returned
+professional can reopen availability at an open branch without bypassing
+an independent branch closure or changing an existing booking. A final
+local credential rejection remains immutable and removes only its target
+from pending review; receipt and audit remain private. No production
+credential or native-device acceptance is implied.

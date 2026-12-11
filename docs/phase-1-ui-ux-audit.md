@@ -1019,3 +1019,19 @@ manual refresh of that same page. The late result does not replace the error
 and there is no automatic retry or mutation. Mobile waitlist focus lands on
 the entries heading if the final page removes the currently focused Load
 older button; it leaves focus alone if the user already moved it.
+
+### Kiosk rechecks, staff options, and rating recovery
+The kiosk's manual status check keeps its keyboard target and prevents
+duplicate reads while checking. If a verified open link replaces that
+target, it gives focus to the ticket action only when the user remained
+on the original control. No new issuance, polling, or grant behavior.
+
+Staff recovery options end a stalled read after ten seconds and provide
+an explicit same-reason retry. Error feedback stays by the retry control
+at narrow enlarged widths. Rechecking does not produce a reservation
+mutation or trigger another read without consent.
+
+A mobile rating write that cannot be confirmed after ten seconds shows
+uncertainty and requires a deliberate read before another save. The late
+response does not imply success. This is verified in Expo Chromium, not
+a native-device release.

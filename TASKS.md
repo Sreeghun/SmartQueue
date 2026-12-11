@@ -1122,3 +1122,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Keep mobile keyboard focus inside waitlist entries after the last page loads.
 - [x] Verify deliberate onboarding draft conflict recovery without granting workspace access.
 - [x] Verify a local renewal rollback leaves its receipt pending until explicit successful settlement.
+
+## Phase 1: Kiosk, appointment recovery, and independent business safeguards
+- [x] Keep keyboard context during a kiosk recheck and avoid duplicate pending reads.
+- [x] End a stalled staff recovery-options read without changing reservations.
+- [x] Verify a stalled mobile rating requires a fresh read instead of resubmitting the write.
+- [x] Verify staff return does not reopen a branch that remains independently closed.
+- [x] Verify a final synthetic professional rejection preserves other pending reviews.

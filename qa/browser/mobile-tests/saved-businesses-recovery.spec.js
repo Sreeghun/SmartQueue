@@ -97,3 +97,53 @@ test("390px unconfirmed remove never retries itself; late private rows cannot re
   expect(fixture.writes).toEqual([{path:endpoint+"/"+item.id,method:"POST",body:{saved:false},token:"Bearer mock-first"}]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+for(const width of [320,390]){
+  test(`${width}px saved availability retry keeps focus and removal cancels a pending lookup`,async({page},info)=>{
+    await page.setViewportSize({width,height:820});
+    const fixture=await setup(page,n=>({json:n===1?[item]:[]}));
+    let profileReads=0,catalogReads=0;
+    let settled;const delivered=new Promise(resolve=>{settled=resolve;});
+    let release;const pending=new Promise(resolve=>{release=resolve;});
+    await page.route("**/api/v1/**",async route=>{
+      const url=new URL(route.request().url());
+      if(url.pathname.endsWith(`/businesses/${item.id}/profile`)){
+        profileReads++;
+        return route.fulfill({json:{...item,timezone:"UTC"}});
+      }
+      if(url.pathname.endsWith("/schedule/catalog")&&url.searchParams.get("tenant_id")===item.id){
+        catalogReads++;
+        if(catalogReads===1)return route.fulfill({status:503,json:{}});
+        await pending;
+        try{await route.fulfill({json:[]});}catch{/* client cancelled the request */}finally{settled();}
+        return;
+      }
+      return route.fallback();
+    });
+    await signIn(page);
+    await page.addStyleTag({content:"html{zoom:1.25}"});
+    const open=page.getByRole("button",{name:"View availability for "+item.name,exact:true});
+    const remove=page.getByRole("button",{name:"Remove "+item.name+" from saved",exact:true});
+    await open.focus();await page.keyboard.press("Enter");
+    await expect(page.getByRole("alert").filter({hasText:"Could not open this business. Try again."})).toBeVisible();
+    await expect(open).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Checking available appointments.",{exact:true})).toBeVisible();
+    await expect(open).toBeFocused();
+    await expect(open).toHaveAttribute("aria-busy","true");
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>catalogReads).toBe(2);
+    expect(profileReads).toBe(2);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+    if(width===390)await page.getByText(item.name,{exact:true}).locator("..").screenshot({path:info.outputPath("winterfell-mobile-saved-lookup.png"),animations:"disabled"});
+    try{
+      await remove.focus();await page.keyboard.press("Enter");
+      await expect.poll(()=>fixture.writes.length).toBe(1);
+      await expect(page.getByText("Change not confirmed. Reload saved businesses to check.",{exact:true})).toBeVisible();
+    }finally{release();}
+    await delivered;
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByText("Checking available appointments.",{exact:true})).toHaveCount(0);
+    expect(fixture.writes[0].body).toEqual({saved:false});
+  });
+}

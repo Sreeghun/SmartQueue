@@ -1,0 +1,89 @@
+.station,
+.station form,
+.station label {
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.station :is(select, button) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.station button {
+  white-space: normal;
+}
+
+.nextStep {
+  display:grid;
+  min-inline-size:0;
+  gap:.3rem;
+  padding:clamp(.7rem,2vw,1rem);
+  border:1px solid currentColor;
+  border-inline-start-width:3px;
+  border-radius:.75rem;
+  overflow-wrap:anywhere;
+}
+
+.nextStep p {
+  margin:0;
+}
+
+.recoveryActions {
+  flex-wrap:wrap;
+}
+
+.recoveryActions button {
+  min-block-size:44px;
+  overflow-wrap:anywhere;
+}
+
+.nextStep:focus-visible {
+  outline:2px solid currentColor;
+  outline-offset:3px;
+}
+
+@media(max-width:480px) {
+  .station:global(.sq-panel) {
+    padding:clamp(12px,4vw,17px);
+  }
+
+  .nextStep {
+    padding:12px;
+  }
+
+  .recoveryActions {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:8px;
+  }
+}
+
+.recovery {
+  display:grid;
+  gap:.55rem;
+  min-inline-size:0;
+  padding:clamp(.75rem,2vw,1rem);
+  border:1px solid currentColor;
+  border-inline-start-width:3px;
+  border-radius:.75rem;
+  overflow-wrap:anywhere;
+}
+
+.recovery :is(h2,p) {
+  margin:0;
+}
+
+.recovery button {
+  min-block-size:44px;
+  max-inline-size:100%;
+  justify-self:start;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+
+.recovery h2:focus {
+  outline:2px solid currentColor;
+  outline-offset:3px;
+}

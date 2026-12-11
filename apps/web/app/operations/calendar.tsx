@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { formatTime, localDate, tokenLabel } from "../../lib/schedule-api";
 import type { Booking, Session, Slot, Tenant } from "../../lib/schedule-api";
 import styles from "./calendar.module.css";
@@ -31,17 +31,30 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
   onPageChange: (offset: number) => void;
   onReserve: (slot: Slot) => void;
 }) {
-  const [today] = useState(() => localDate(new Date().toISOString(), timezone));
-  const [firstDate, setFirstDate] = useState(selectedDate || today);
+  const [firstDate, setFirstDate] = useState(() => selectedDate || localDate(new Date().toISOString(), timezone));
   const [capacity, setCapacity] = useState("all");
   const [view,setView]=useState<"week"|"day">("week");
   const dates = Array.from({ length: 7 }, (_, index) => shiftCalendarDay(firstDate, index));
-  const daySlots = loaded?calendarIntervals(slots,selectedDate,timezone,capacity):[];
+  const loadedDaySlots = loaded?calendarIntervals(slots,selectedDate,timezone,"all"):[];
+  const daySlots = capacity==="all"?loadedDaySlots:loadedDaySlots.filter(slot=>slot.allocation===capacity);
+  const pageNumber=Math.floor(offset/100)+1;
+  const canPrevious=offset>0&&loadStatus!=="loading";
+  const canNext=loaded&&slots.length>=100&&offset<5000;
+  const emptyMessage=loadedDaySlots.length
+    ?"No matches for this capacity filter on this page."
+    :offset>0?"No intervals on this page. Check an earlier page.":"No loaded intervals for this date.";
   const [source,setSource]=useState<MoveSource|null>(null);
   const [proposal,setProposal]=useState<RecoveryProposalSelection|null>(null);
   const [notice,setNotice]=useState("");
   const drag=useRef<MoveSource|null>(null);
   const result=useRef<HTMLParagraphElement>(null);
+  const focusResult=useRef(false);
+  useLayoutEffect(()=>{
+    if(notice&&focusResult.current){
+      focusResult.current=false;
+      result.current?.focus();
+    }
+  },[notice]);
   const heading=useRef<HTMLHeadingElement>(null);
   const [retrying,setRetrying]=useState(false);
   const retryButton=useRef<HTMLButtonElement>(null);
@@ -74,10 +87,24 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
     setRetrying(false);
     onDayChange(day);
   }
+  function goToToday() {
+    // An open workspace may cross midnight without reloading. Use the business clock
+    // at activation, without moving the date the user is reviewing in the background.
+    const today = localDate(new Date().toISOString(), timezone);
+    setFirstDate(today);
+    if (selectedDate !== today) selectDay(today);
+    else if (offset !== 0) { setRetrying(false); onPageChange(0); }
+  }
+  function moveAdjacentDay(days: number) {
+    const day = shiftCalendarDay(selectedDate, days);
+    if (day < firstDate) setFirstDate(shiftCalendarDay(firstDate, -7));
+    else if (day > dates[6]) setFirstDate(shiftCalendarDay(firstDate, 7));
+    selectDay(day);
+  }
   function moveWeek(days: number) {
     const next = shiftCalendarDay(firstDate, days);
     setFirstDate(next);
-    selectDay(next);
+    selectDay(shiftCalendarDay(selectedDate, days));
   }
 
   return <section className={`sq-section ${styles.calendar}`} aria-labelledby="schedule-calendar-heading">
@@ -90,7 +117,7 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
         <button type="button" className="sq-icon" aria-label="Previous week" onClick={() => moveWeek(-7)}>
           <ChevronLeft size={18}/>
         </button>
-        <button type="button" className="sq-outline" onClick={() => { setFirstDate(today); if(selectedDate!==today){selectDay(today);}else if(offset!==0){onPageChange(0);} }}>
+        <button type="button" className="sq-outline" onClick={goToToday}>
           Today
         </button>
         <button type="button" className="sq-icon" aria-label="Next week" onClick={() => moveWeek(7)}>
@@ -103,7 +130,7 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
       <button type="button" className="sq-outline" aria-pressed={view==="day"} onClick={()=>setView("day")}>Day grid</button>
     </div>
     <p className={styles.note}>Only the selected date and loaded page are known. Other dates have not been checked.</p>
-    {view==="week"?<div className={styles.days} aria-label="Choose business date">
+    {view==="week"?<div className={styles.days} role="group" aria-label="Choose business date">
       {dates.map(date => <button
         type="button"
         key={date}
@@ -113,11 +140,11 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
       >
         <span>{label(date, { weekday: "short" })}</span>
         <strong>{label(date, { day: "numeric" })}</strong>
-        <small>{date===selectedDate&&loaded?`${daySlots.length} loaded`:"Not loaded"}</small>
+        <small>{date!==selectedDate?"Not loaded":loaded?`${loadedDaySlots.length} loaded`:loadStatus==="unavailable"?"Unavailable":"Loading"}</small>
       </button>)}
-    </div>:<div className={styles.navigation} aria-label="Choose adjacent business date">
-      <button type="button" className="sq-outline" onClick={()=>{const day=shiftCalendarDay(selectedDate,-1);setFirstDate(day);selectDay(day);}}>Previous day</button>
-      <button type="button" className="sq-outline" onClick={()=>{const day=shiftCalendarDay(selectedDate,1);setFirstDate(day);selectDay(day);}}>Next day</button>
+    </div>:<div className={styles.navigation} role="group" aria-label="Choose adjacent business date">
+      <button type="button" className="sq-outline" onClick={()=>moveAdjacentDay(-1)}>Previous day</button>
+      <button type="button" className="sq-outline" onClick={()=>moveAdjacentDay(1)}>Next day</button>
     </div>}
     <div className={styles.header}>
       <p ref={selectedContext} tabIndex={-1} aria-live="polite">{label(selectedDate, { day: "numeric", month: "long", year: "numeric" })} · {timezone}</p>
@@ -163,7 +190,13 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
           setRetrying(true);onRetry();
         }}>Retry selected date</button>}
     </div> : !daySlots.length
-      ? <p className={styles.empty}>No loaded intervals for this date and capacity filter.</p>
+      ? <div className={styles.empty}>
+        <p role="status">{emptyMessage}</p>
+        {loadedDaySlots.length>0&&<button type="button" className="sq-outline" onClick={()=>{
+          setCapacity("all");
+          selectedContext.current?.focus({preventScroll:true});
+        }}>Show all intervals</button>}
+      </div>
       : <div className={styles.grid} role="list" aria-label="Loaded intervals">{daySlots.map(slot => {
         const hint=calendarMoveHint(source,scope,bookings,slot,selectedDate,asOf);
         return <article key={slot.id} role="listitem" className={styles.interval}
@@ -185,12 +218,14 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
           <p>{formatTime(slot.starts_at, timezone)} · {slot.duration_min} min + {slot.buffer_min} min buffer</p>
           <p className={styles.state} data-open={slot.available}>{intervalState(slot)}</p>
         </div>
-        <button type="button" className="sq-outline" disabled={!slot.available || busy} onClick={() => onReserve(slot)}>
-          {slot.available ? "Reserve at reception" : "Unavailable"}
-        </button>
-        {hint&&!busy&&<button type="button" className="sq-outline" onClick={event=>chooseSlot(slot,source,Date.now(),event.currentTarget)}>
-          Review replacement
-        </button>}
+        <div className={styles.intervalActions}>
+          <button type="button" className="sq-outline" disabled={!slot.available || busy} onClick={() => onReserve(slot)}>
+            {slot.available ? "Reserve at reception" : "Unavailable"}
+          </button>
+          {hint&&!busy&&<button type="button" className="sq-outline" onClick={event=>chooseSlot(slot,source,Date.now(),event.currentTarget)}>
+            Review replacement
+          </button>}
+        </div>
       </article>;})}</div>}
     {proposal&&proposalBooking&&<ProposalDialog key={proposal.bookingId+":"+proposal.receivedAt}
       booking={proposalBooking} tenant={tenant.id} session={session} recovery={proposal} calendarMove
@@ -202,9 +237,18 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
         });
       }} onSent={()=>{
         opener.current=null;
+        const focused=document.activeElement;
+        focusResult.current=focused===document.body||Boolean(focused?.closest('dialog, [role="dialog"]'));
         setProposal(null);setSource(null);setNotice("Proposal sent. The original booking stays confirmed until the customer accepts.");
-        requestAnimationFrame(()=>result.current?.focus());
       }}/>}
-    <div className={styles.pager}><button className="sq-outline" type="button" disabled={!loaded||offset===0} onClick={()=>onPageChange(Math.max(0,offset-100))}>Previous intervals</button><small>Page {Math.floor(offset/100)+1} · capacity filter applies to this page</small><button className="sq-outline" type="button" disabled={!loaded||slots.length<100||offset>=5000} onClick={()=>onPageChange(offset+100)}>Next intervals</button></div>
+    <div className={styles.pager} role="group" aria-label="Interval pages">
+      <button className="sq-outline" type="button" aria-disabled={!canPrevious} onClick={()=>{
+        if(canPrevious){setRetrying(false);onPageChange(Math.max(0,offset-100));}
+      }}>Previous intervals</button>
+      <small role="status">Page {pageNumber} · Capacity filter applies to this page</small>
+      <button className="sq-outline" type="button" aria-disabled={!canNext} onClick={()=>{
+        if(canNext){setRetrying(false);onPageChange(offset+100);}
+      }}>Next intervals</button>
+    </div>
   </section>;
 }

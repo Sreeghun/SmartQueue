@@ -25,7 +25,9 @@ type Props={session:Session;tenant:Tenant;laneId:string;disabled:boolean};
 function KioskGrantControls({session,tenant,laneId,disabled}:Props){
   const [grant, setGrant] = useState<KioskGrant | null>(null);
   const [link, setLink] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [pendingMethod, setPendingMethod] = useState<Method|null>(null);
+  const busy=pendingMethod!==null;
+  const checking=pendingMethod==="GET";
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const acting=useRef<AbortController|null>(null);
@@ -61,7 +63,7 @@ function KioskGrantControls({session,tenant,laneId,disabled}:Props){
       !window.confirm("Replace the kiosk link? The current kiosk will stop accepting check-ins.")) return;
     const controller=new AbortController();
     acting.current=controller;
-    setBusy(true);setError("");setMessage("");setLink("");
+    setPendingMethod(method);setError("");setMessage("");setLink("");
     try{
       const data=await request<unknown>(apiBase,path,{
         method,sessionRef:session.session_id,tenant:tenant.id,signal:controller.signal,
@@ -82,7 +84,7 @@ function KioskGrantControls({session,tenant,laneId,disabled}:Props){
         "Could not confirm the change. Check kiosk before changing it again.");
     }finally{
       if(acting.current===controller)acting.current=null;
-      if(!controller.signal.aborted)setBusy(false);
+      if(!controller.signal.aborted)setPendingMethod(null);
     }
   }
 
@@ -91,8 +93,9 @@ function KioskGrantControls({session,tenant,laneId,disabled}:Props){
     <div className="sq-form">
       <p>Allow one shared device to issue walk-in tickets for this queue. Anyone with this link can check in, so only open it on a supervised device.</p>
       {error && <p className="sq-error" role="alert">{error}</p>}
-      {message && <p className="sq-positive" role="status">{message}</p>}
-      {grant?.expires_at && <p>Link expires {formatTime(grant.expires_at, tenant.timezone)}</p>}
+      {checking ? <p role="status">Checking kiosk status…</p>
+        : message && <p className="sq-positive" role="status">{message}</p>}
+      {!checking && grant?.expires_at && <p>Link expires {formatTime(grant.expires_at, tenant.timezone)}</p>}
       <div className="sq-actions">
         <button ref={check} type="button" className="sq-outline" onClick={() => void update("GET")} aria-disabled={disabled || busy}>Check kiosk</button>
         <button type="button" className="sq-primary" onClick={() => void update("POST")} disabled={disabled || busy || !grant}>

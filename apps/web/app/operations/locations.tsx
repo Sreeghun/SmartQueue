@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
+import styles from "./locations.module.css";
 
 import {listedHoursValid, OpeningHoursFields, type OpeningInterval} from "../book/opening-hours";
 
@@ -134,8 +135,10 @@ function Inventory({tenant, session, onExpired}: Props) {
   const [resourceFailed, setResourceFailed] = useState(false);
   const branchSelector = useRef<HTMLSelectElement>(null);
   const resourceRetry = useRef<HTMLButtonElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
   const restoreResourceFocus = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [needsInventoryCheck, setNeedsInventoryCheck] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [opened, setOpened] = useState(false);
@@ -151,7 +154,11 @@ function Inventory({tenant, session, onExpired}: Props) {
     }
   }, [busy, resourceFailed, resourceLoading]);
 
-  async function run(task: (signal: AbortSignal) => Promise<void>) {
+  useEffect(() => {
+    if (needsInventoryCheck) refreshButton.current?.focus();
+  }, [needsInventoryCheck]);
+
+  async function run(task: (signal: AbortSignal) => Promise<void>, writing = false) {
     if (inFlight.current) return false;
     const controller = new AbortController();
     inFlight.current = controller;
@@ -164,13 +171,17 @@ function Inventory({tenant, session, onExpired}: Props) {
       if (!controller.signal.aborted) {
         if (cause instanceof ApiFailure && cause.status === 401) onExpired();
         else if (cause instanceof ApiFailure && cause.code === "STALE_VERSION") {
-          setError("This item was changed elsewhere. Refresh the inventory and review the latest details before trying again.");
+          if (writing) setNeedsInventoryCheck(true);
+          setError("This item was changed elsewhere. Check current inventory before making another change.");
         } else if (cause instanceof ApiFailure && cause.code === "LOCATION_NAME_CONFLICT") {
           setError("That name is already in use. Choose a different name.");
         } else if (cause instanceof ApiFailure && cause.code === "BRANCH_HAS_ACTIVE_RESOURCES") {
           setError("Archive this branch's active resources before archiving the branch.");
         } else if (cause instanceof ApiFailure && cause.code === "BRANCH_INACTIVE") {
           setError("Reactivate the branch before adding or reactivating resources.");
+        } else if (writing && (!(cause instanceof ApiFailure) || cause.status >= 500)) {
+          setNeedsInventoryCheck(true);
+          setError("The change was not confirmed. Check current inventory before making another change.");
         } else {
           setError(cause instanceof Error ? cause.message : "The inventory request failed.");
         }
@@ -229,10 +240,15 @@ function Inventory({tenant, session, onExpired}: Props) {
       setResources(detail);
       setResourceFailed(false);
       if (!selected) setBranchId("");
+      if (needsInventoryCheck) {
+        setNeedsInventoryCheck(false);
+        setNotice("Current inventory checked. Review the latest details before making a change.");
+      }
     });
   }
 
   const save: Save = (path, method, body, message) => {
+    if (needsInventoryCheck || inFlight.current) return Promise.resolve(false);
     setNotice("");
     return run(async signal => {
       const scope = {method, body, tenant: tenant.id, sessionRef: session.session_id, signal};
@@ -244,10 +260,11 @@ function Inventory({tenant, session, onExpired}: Props) {
         if (!signal.aborted) setResources(previous => previous ? {...previous, items: merged(previous.items, [value])} : {items: [value], next_cursor: null});
       }
       if (!signal.aborted) setNotice(message);
-    });
+    }, true);
   };
 
   const branch = branches?.items.find(item => item.id === branchId);
+  const inventoryLocked = busy || needsInventoryCheck;
   return <details className="sq-panel" id="locations-inventory" onToggle={event => {
     if (event.currentTarget.open && !opened) {setOpened(true); void loadBranches();}
   }}>
@@ -255,10 +272,13 @@ function Inventory({tenant, session, onExpired}: Props) {
     <p>Manage locations and physical resources. These changes do not move, cancel or reschedule bookings.</p>
     {error && <p role="alert" className="sq-error">{error}</p>}
     <p role="status" className="sq-positive">{notice || (busy && !resourceLoading ? "Updating inventory." : "")}</p>
-    <button type="button" className="sq-outline" disabled={busy} onClick={() => void refresh()}>Refresh inventory</button>
+    {needsInventoryCheck && <p>Inventory changes are paused until you check the current inventory. No change will be sent again.</p>}
+    <button ref={refreshButton} type="button" className="sq-outline" aria-disabled={busy} onClick={() => { if (!busy) void refresh(); }}>
+      {needsInventoryCheck ? "Check current inventory" : "Refresh inventory"}
+    </button>
     {branches && <>
       <h3>Branches</h3>
-      <InventoryForm label="Create branch" submitLabel="Create branch" disabled={busy} onSubmit={data => {
+      <InventoryForm label="Create branch" submitLabel="Create branch" disabled={inventoryLocked} onSubmit={data => {
         const name = text(data, "name"), timezone = text(data, "timezone");
         return name && timezone ? save("/branches", "POST", {name, timezone}, "Branch created.") : Promise.resolve(false);
       }}>
@@ -267,12 +287,12 @@ function Inventory({tenant, session, onExpired}: Props) {
       </InventoryForm>
       {!branches.items.length && <p>No branches yet.</p>}
       <div className="sq-list">{branches.items.map(item => <InventoryItem key={item.id + ":" + item.version}
-        item={item} disabled={busy} save={save}/>)}</div>
-      {branches.next_cursor && <button type="button" className="sq-outline" disabled={busy}
+        item={item} disabled={inventoryLocked} save={save}/>)}</div>
+      {branches.next_cursor && <button type="button" className="sq-outline" disabled={inventoryLocked}
         onClick={() => void loadBranches(branches.next_cursor)}>Load more branches</button>}
 
       <h3>Resources</h3>
-      <label>Branch for resources<select ref={branchSelector} value={branchId} disabled={busy} onChange={event => {
+      <label className={styles.resourceBranch}>Branch for resources<select ref={branchSelector} value={branchId} disabled={inventoryLocked} onChange={event => {
         const id = event.target.value;
         setBranchId(id);
         setResources(null);
@@ -291,14 +311,14 @@ function Inventory({tenant, session, onExpired}: Props) {
       {branch && resourceLoading && <p role="status">Loading resources for {branch.name}.</p>}
       {branch && resourceFailed && <div>
         {!resourceLoading && <p role="alert" className="sq-error">Could not load resources for {branch.name}.</p>}
-        <button type="button" className="sq-outline" ref={resourceRetry} disabled={busy} onClick={() => {
+        <button type="button" className="sq-outline" ref={resourceRetry} disabled={inventoryLocked} onClick={() => {
           restoreResourceFocus.current = true;
           void loadResources(branch.id);
         }}>Retry loading resources</button>
       </div>}
       {branch && !branch.active && <p>This branch is archived. Reactivate it before adding or reactivating resources.</p>}
       {branch && resources && <>
-        {branch.active && <InventoryForm label="Create resource" submitLabel="Create resource" disabled={busy} onSubmit={data => {
+        {branch.active && <InventoryForm label="Create resource" submitLabel="Create resource" disabled={inventoryLocked} onSubmit={data => {
           const name = text(data, "name"), kind = text(data, "kind");
           return name && kind ? save("/resources", "POST", {branch_id: branch.id, name, kind}, "Resource created.") : Promise.resolve(false);
         }}>
@@ -307,8 +327,8 @@ function Inventory({tenant, session, onExpired}: Props) {
         </InventoryForm>}
         {!resources.items.length && <p>No resources in this branch.</p>}
         <div className="sq-list">{resources.items.map(item => <InventoryItem key={item.id + ":" + item.version}
-          item={item} branch={branch} disabled={busy} save={save}/>)}</div>
-        {resources.next_cursor && <button type="button" className="sq-outline" disabled={busy}
+          item={item} branch={branch} disabled={inventoryLocked} save={save}/>)}</div>
+        {resources.next_cursor && <button type="button" className="sq-outline" disabled={inventoryLocked}
           onClick={() => void loadResources(branch.id, resources.next_cursor)}>Load more resources</button>}
       </>}
     </>}

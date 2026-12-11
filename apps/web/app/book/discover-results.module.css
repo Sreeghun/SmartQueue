@@ -1,0 +1,15 @@
+/* No pre-reveal styling: artwork and headings remain visible if observation is unavailable. */
+.grid > :global(.wf-business) > :global(.sq-result-body) > h3 > span { display: block; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .grid > [data-discover-revealed="true"]:not([data-discover-motion-static]) > :global(.wf-editorial-art),
+  .grid > [data-discover-revealed="true"]:not([data-discover-motion-static]) > :global(.sq-result-body) > h3 > span {
+    animation: discover-arrival 480ms cubic-bezier(.2,.64,.3,1);
+  }
+
+}
+
+@keyframes discover-arrival {
+  from { opacity: .86; translate: 0 5px; }
+  to { opacity: 1; translate: 0 0; }
+}

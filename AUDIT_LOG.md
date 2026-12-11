@@ -593,3 +593,624 @@ Production Next.js webpack with TypeScript, scoped ESLint and 54 web units passe
 
 ### 2026-12-10: Two-business PostgreSQL fixture recovery and booking context
 Ran the repeatable rehearsal in a fresh PostgreSQL 17.12 loopback cluster with runtime roles scoped per business and a separate platform store. Seven unauthorized database connections were denied. A's two synthetic rows restored into a fresh test database; original A and B retained exact rows and B kept its original session. Scoped Ruff passed. A separate disposable cluster verified current Alembic head and no drift on two fresh application databases. Production-build Chromium passed 15 tests including the two-business no-write fixture and an actual API/PostgreSQL consent journey on the current shared setup. No dedicated application routing, native backup, production data, or billing was enabled.
+
+### 2026-12-11 IST: Dedicated demo API persistence and discovery filter focus
+The fixed local dual-API rehearsal passed against PostgreSQL 17.12 using two databases at migration 0070 and distinct non-admin runtime roles. Two real synthetic confirmed bookings were visible only in their respective customer and staff histories. Script Ruff passed. A discovery hit test initially failed at 320 px/200% because the sticky masthead caught the pointer over the visit-date control; the narrow booking masthead is now in flow. Production Webpack/TypeScript, scoped ESLint, 54 web unit tests and all 11 focused Chromium tests passed after that fix. No production routing, deployment, database migration on the laptop, or native restore was performed.
+
+### 2026-12-11 IST: Closed demo catalog selection and hosted web failure follow-up
+Hosted SmartQueue CI run 48616451546 on published 8850e2c passed backend, mobile and contract; Chromium reported 205 passed, 61 skipped and six failures. Three mocked discovery catalog entries were missing required display fields, the staff design test expected outdated copy, and the missed-ticket test tried to drive a JavaScript confirm instead of the current review dialog. These tests now exercise their original intent against the current contracts without relaxing parser, role or confirmation rules. The 320 px reception review's grid now fits the visible panel. Customer cancellation retains focus through a pending/uncertain result with one write per deliberate confirmation and a fresh snapshot before rerun.
+
+Production Webpack/TypeScript, scoped ESLint, 54 web units and 26 focused Chromium tests passed, including the six hosted cases and actual disposable API/PostgreSQL service discovery and QR check-in. The real two-database demo script also passed with distinct catalog keys, no fallback, and separate confirmed bookings; script Ruff passed. No code was pushed, and hosted status for the fixes has not been measured.
+
+The full production-build browser suite also passed locally: 215 passed, 61 expected configuration-gated skips, zero failures (276 total) using the cached Chromium runtime. The two relevant real API opt-in cases were included separately in the 26-test focused run. GitHub's previous result remains attached to the earlier SHA and is not replaced by this local evidence.
+
+### 2026-12-11 IST: Three parallel verification packages
+The owned Coral API process was stopped, and its route explicitly reported unavailable with no fallback. Marigold retained its authenticated booking and known public slot while Coral was stopped. After restarting with the same local database, credentials and address, Coral recovered the verified booking and own catalog. The integrated rehearsal and Ruff passed. Customer proposal back/focus and kiosk pending-read/focus passed the large-text matrix without stale state or unexpected writes. Web production webpack/TypeScript, scoped ESLint, 54 unit tests and all 14 Chromium cases passed, including actual appointment consent, self-service rescheduling and kiosk recovery with disposable PostgreSQL. No deployment, real kiosk, database outage or native backup restore was performed.
+
+### 2026-12-11 IST: Separate mobile, counter and outage runs
+Mobile proposal review has a safe Back and explicit keyboard/touch deadline consent with enlarged text. Expo web, Android and iOS exports, mobile lint/typecheck and 91 units passed. Six Expo Chromium cases included an actual API/PostgreSQL mobile booking-change journey where backing out preserved the original booking. Counter Operator initially overflowed the page and clipped its reserve select at 320 px. The station grid and shared narrow toolbar now reflow. Production web webpack/TypeScript, scoped ESLint, 54 web units and 12 focused Chromium cases passed, including actual automatic walk-in capacity without moving a booking. The separate PostgreSQL demo rehearsal verified a new booking during another test API's outage, exact independent histories before and after restart, and no fallback; Ruff passed. No database/server changes were made to the laptop or production, no GitHub push, and no physical device test.
+
+### 2026-12-11 IST: Separate Explore, closures and catalog runs
+Mobile Explore baseline overflow at 320 px with enlarged 26 px text was reproduced and corrected; switching dates removed old branch/service/time choices without selecting or booking. Five integrated Expo Chromium cases passed including actual business-local finish filtering, plus 91 mobile unit tests, lint/typecheck and web/Android/iOS exports. Web production build/types, scoped lint, 54 unit tests and 13 targeted Chromium cases passed, including existing explicit owner close/reopen and actual service search. The newly integrated locality/service/price/branch/finish/limit test and neighboring discovery and closure tests passed (15 disposable PostgreSQL tests); scoped Ruff passed and there was no backend production code change. Hardware, real businesses, laptop files and GitHub were not changed.
+
+### 2026-12-11 IST: Private setup snapshot and next-action usability
+
+Four onboarding route/repository tests passed in disposable PostgreSQL,
+with Ruff and mypy (90 files). Both bearer and browser session/reference
+authentication were exercised. No account grants or write route were
+added. Integrated Next production build/types and 54 web units passed,
+as did 17 Account/directory Chromium cases. The real Admin overview case
+expected two registrations but counted a third created by the concurrent
+Account fixture; a fresh database with the Admin case alone passed
+without changing its assertion. Mobile lint/types, Expo web export,
+99 units and five Chromium cases passed. No deployment, native/mobile
+hardware test, real billing, laptop sync, or push.
+
+### 2026-12-11 IST: Integrated setup preview and waitlist cooldown
+
+Opt-in and default Next production-mode builds, TypeScript, lint and
+54 web unit tests passed. Seven Chromium checks on the enabled build
+included two real API and disposable PostgreSQL flows; three explicitly
+checked the disabled build and seven adjacent default application cases
+passed. Four revision/read/authorization PostgreSQL tests passed with
+Ruff and mypy (90 modules); two simultaneous saves at one revision
+yielded 200/409 and invalid or unauthorized requests did not save.
+Mobile repeatedly reproduced the old early waitlist refresh against the
+previous export. After correcting test-only async timestamp sampling,
+all 15 Expo Chromium regressions passed, including unresolved acceptance
+after expiry; test assertions were preserved. Mobile lint/types, 99
+units and web export passed. No billing, production, physical device,
+laptop or GitHub action was performed.
+
+### 2026-12-11 IST: Recovery, conflict-safe setup edit and registration comparison
+
+The cloud checkout started at b5baf51. Verified the exact cumulative
+Library backup 44389d7 with SHA-256 and fast-forwarded without replacing
+changes; all previously verified commits were recovered. Both opt-in and
+combined default Next webpack builds/types, scoped lint and 54 web units
+passed. Account: 13 fixture Chromium checks, one environment-gated
+skip in that run; two separate real disposable PostgreSQL/Chromium
+journeys verified explicit save, persistence, conflict, deliberate reload,
+and unchanged access. Admin: 11 focused fixtures, plus combined default
+smoke with 10 passed (including actual Admin API/PG) and five intentional
+test-editor flag-off skips. Mobile: 99 units, lint/types, Expo web,
+seven Chromium cases; baseline retained a stale session on simulated
+pagehide, candidate cleared it without a write. No physical/native,
+production, payment, laptop or GitHub work.
+
+### 2026-12-11 IST: Subscription cutoff rehearsal and booking receipt
+
+Exact 4a53906 recovered from the private verified cumulative bundle; the
+cloud checkout again opened at b5baf51. Restore was fast-forward only.
+41 targeted policy and PostgreSQL tests plus Ruff passed; the synthetic
+appointment spans the cutoff, confirmed histories remain unchanged, and
+renewal replay adds no second settlement. Scheduling tenants share a test
+database, separate from the ledger; no route enforcement or payments.
+Web scoped lint, 54 units, production build/types and eight Chromium
+cases passed (one actual API/PostgreSQL). Mobile 101 units, lint/types,
+Expo web export and four 320/390 Chrome fixtures passed, plus one actual
+loopback API/PostgreSQL booking and reschedule. No native/device,
+production, laptop or GitHub changes.
+
+### 2026-12-11 IST: Exact post-grace lookup policy and public image fallback
+
+Restored the verified 1c636eb cumulative backup by checksum and
+fast-forward before edits. Seventy-four targeted policy and PostgreSQL
+checks passed, with Ruff and mypy (91 modules). The rehearsal reads the
+persisted tenant, membership, and booking metadata and verifies exact
+eligibility at cutoff, rejecting another owner or booking ID and no
+longer using the exception after renewal. No runtime access changed.
+
+Combined web production webpack/TypeScript and nine Chromium tests
+passed, including actual independent billing-grant API/PostgreSQL and
+public profile fallbacks. Six adjacent subscription fixtures, scoped
+lint and 54 unit tests passed. No production routes, payments, hosting,
+laptop changes, native test, or GitHub push.
+
+### 2026-12-11 IST: Test-only exact reception read and scoped focus
+
+Restored 5839812 from verified Library backup with fast-forward only.
+Ran 35 focused policy and disposable PostgreSQL tests and Ruff. The
+private TestClient-only app tests ordinary authentication, exact tenant
+and appointment, expiry boundary/renewal, and no production route.
+Nightly runtime access, payment, and booking rules were not changed.
+
+Staff production build/types, scoped lint, 54 units and five Chromium
+fixtures passed. At 320 px with 150% text the Refresh button initially
+overflowed to 386 px; scoped wrapping kept it reachable at final recheck.
+A separate actual Chromium/API/PostgreSQL case verified keyboard focus
+and identical references scoped across two test businesses, with zero
+writes. The final real fixture waits for the exact lookup rather than
+unrelated initial board refresh.
+
+Mobile lint/types, 101 units, Expo web export, five Chromium fixtures
+and an actual disposable PostgreSQL/browser case passed. The real
+decline response was dropped after commit and resolved by read-only
+status without replaying the decision. Both 320/390 fixtures also
+passed with the final unconfirmed label. No native, laptop, GitHub,
+deployment, or paid work.
+
+### 2026-12-11 IST: Five-worker on-demand verification
+
+Restored exact 96415af from its verified private cumulative bundle with
+fast-forward only. Five independent worktrees completed. Group and
+dependent PostgreSQL regressions: 10 passed incl simultaneous archive
+and checkout. Media regressions: 11 passed, one decoder case skipped
+because Pillow is unavailable in the cached environment. Withdrawn
+bytes remain unavailable on both public aliases, and the surviving media
+matches its sanitized derivative. This did not verify production media.
+Disposable MFA/verification regression: 22 passed, scoped Ruff and
+mypy (91 modules) also passed.
+
+Combined web production Webpack and TypeScript passed, plus two real
+Chromium/API/disposable PostgreSQL flows: web proposal decline with
+dropped response and GET-only confirmation; and staff waitlist counts.
+Scoped browser fixtures passed (customer seven plus final copy cases,
+staff six), along with 54 units and lint. Mobile lint had one pre-existing
+warning and no errors, types and 101 unit tests passed, Expo web export,
+six fixtures and one real Chromium/API/disposable PostgreSQL family
+profile flow passed. No live security checks, paid services, physical
+device, GitHub push or laptop changes.
+
+### 2026-12-11 IST: Device acceptance prep, selected date, reconnect and rating
+
+Restored exact dcd0241 from the private verified cumulative bundle,
+fast-forward only, then combined five independent workstreams. A
+standalone Pillow 11.1.0 smoke successfully re-encoded a clean 6×4
+synthetic JPEG to metadata-free PNG. The Python 3.12 PostgreSQL test
+environment still cannot run the real decoder suite without a compatible
+build; no production scanning, storage or publication was tested. Seven
+PostgreSQL queue/scheduling tests and Ruff passed, including one safe
+reserve under simultaneous requests and unchanged confirmed booking.
+
+The combined production Webpack/TypeScript build and six Chromium cases
+passed, including actual API/PostgreSQL customer discovery; an
+independent actual Waiting Room call/hold/resume and tenant-safe display
+case passed on the exact waiting-room worker build. Both web packages
+passed 54 units, lint and seven fixtures each. Mobile 101 units, types,
+Expo export, three rating fixtures and one actual PostgreSQL/browser
+uncertain rating save passed. Removed a prior unused-variable lint
+warning with no behavior change. Added a physical-device checklist; no
+hardware, live customer data, paid services, deployment, laptop sync or
+GitHub push.
+
+### 2026-12-11 IST: Real restart, decoder, and booking burst checks
+
+Verified the clean cloud head at 04d887a before opening five independent
+worktrees. The waitlist process/lifespan/advisory-selection run passed
+6/6 against fresh loopback PostgreSQL using two actual Uvicorn processes.
+No notification delivery, multi-replica behavior or production worker
+activation was tested. The gallery/purge/decoder set passed 8/8 before
+final transport hardening; the final 4 KiB/10s bounded optional decoder
+transport passed its exact lifecycle test. It used existing system
+Pillow 11.1.0 and synthetic ClamD protocol peers, not a malware scan.
+
+Root migrated disposable PostgreSQL and ran the timezone contract,
+subscription continuity HTTP and scheduling regressions: 11 passed,
+one missing-ledger skip and one 100-concurrent-booking failure. A rerun
+with a separate disposable platform ledger completed all four timezone
+and continuity tests. The unchanged 100-booking test also reproduced
+HTTP 503 SERVER_BUSY in a standalone verification with UTC PostgreSQL.
+No change to runtime admission, database pool, locks, limits or tests
+was made to hide that result. The mixed-load p95 target was not remeasured.
+
+Integrated backend verification: 13 passed, none skipped, across real
+waitlist process/lifespan and gallery decoder/storage/purge tests on
+migrated disposable PostgreSQL with a non-UTC session. Scoped Ruff
+passed. No customer content or credentials were used.
+
+The customer and counter web changes passed a combined Webpack/TypeScript
+build and nine Chromium cases including real isolated waitlist leave and
+counter hold/transfer/resume. Final narrowly scoped CSS specificity
+keeps the enlarged counter header compact; its exact worker production
+build, lint and eight Chromium cases passed, including a disposable API
+journey. No booking permission, reserve allocation or staff role changed.
+Mobile typecheck and 101 unit tests passed in the integrated tree. The
+worker export passed four Expo/Chromium cases; a repeat fixture decoded
+the rendered QR and confirmed separate checked-in and in-service wording
+without any customer check-in mutation. Native hardware and production
+execution remain open.
+The final combined production Webpack/TypeScript build and all eight
+layout Chromium fixtures passed after the counter style adjustment.
+
+### 2026-12-11 IST: Equipment restoration and expired-session checks
+
+Confirmed clean 0cc9bb1 restored in cloud and assigned five independent
+workers. Fresh disposable PostgreSQL with non-UTC session timezone
+passed the exact integrated native-session/disruption/blocking test set
+(12 passed) and scoped Ruff. A separate migration/drift and client policy
+regression passed (33 tests for mock push, closures, private headers, web
+sessions and admin authority). No production identity or push
+provider was enabled.
+
+Combined production Webpack/TypeScript, full web lint/54 units and
+21 scoped Chromium cases passed, including real API/PostgreSQL guest
+discovery and staff proposal consent. The independent branch fallback
+ran with a simulated business-wide preview miss but a real narrow
+date/read path. The Configuration 320 px/200% regression first exposed
+a heading and neighboring form overflow; the scoped fix passed strict
+viewport width, control size, no collision and adjacent navigation
+checks. There were no database migrations required by these changes.
+Mobile Expo web export, lint/types, 101 units and four phone-sized
+Chromium cases passed; native and real push remain unverified.
+
+### 2026-12-11 IST: Booking deadline, kiosk cooldown and reminder rehearsal
+
+Verified clean cloud baseline 124ea8b before five parallel workspaces.
+Disposable non-UTC PostgreSQL combined branch-travel/finish discovery,
+reminder dispatch/outbox/settlement and admin aggregates: 33 passed,
+Ruff passed. An initial broader billing command passed 22 and failed two
+aggregate tests because they counted other test modules' fixture rows.
+Isolated the aggregate fixtures in randomized schemas, preserving the
+real read-only PostgreSQL connection, route, role checks and counting
+SQL. The 24 billing tests then all passed in the same execution order.
+No runtime billing policy changed, and no delivery was sent.
+
+Local OpenAPI draft check verified 22 operations and references; five
+contract unit checks and a strict TypeScript check of the shared types
+passed. The cached backend interpreter lacked jsonschema; used the
+already installed system Python package for the check. No install or
+hosted CI claim.
+
+Exact worker web builds, 54 units each, and Chromium passed: rating
+freshness eight including a real completed test visit/rating and guest
+read; kiosk eight including real 429, no new ticket during cooldown,
+deliberate same-key 201, original issue replay and revocation. Mobile
+lint, types, 101 units, Expo web export and two group review/clock
+fixtures passed. No physical-device, native push or production changes.
+The integrated web production Webpack/TypeScript build and all 19
+scoped Chromium cases passed, including actual local lost-response
+kiosk and rating recovery without repeat issuance or writes. The
+previous 100-booking burst and production timing gates remain open;
+no admission or pool defaults were changed.
+
+### 2026-12-11 IST: Verified cloud recovery, rejoin and private record state
+
+Cloud checkout showed older b5baf51. Verified the private cumulative
+579ba5e bundle checksum and fast-forwarded without dropping work before
+opening five worktrees. Integrated non-UTC disposable PostgreSQL passed
+23 recovery/professional evidence/attestation/reception checks and
+scoped Ruff. Independently ran 12 actual PostgreSQL reception, auto
+walk-in, history and timezone cases. New rejoin requires one winning
+mutation at the cutoff; stale test-only professional decisions are no
+longer projected after detail change or archive, but storage is retained.
+No live approvals, real data, identity/provider, GitHub or deployment.
+
+Mobile Expo web, lint/types, 102 units and three Chromium cases passed,
+including an actual API/PostgreSQL cancellation that left a separate
+appointment unchanged. The group receipt validator rejects partial or
+mismatched member/version data; unconfirmed handling never auto-writes.
+The customer worker built the exact source and passed six browser cases,
+including two deliberate same-key uncertain cases and a real competing
+slot. The integrated initial run passed 16/17; the real competing-slot
+test had an ambiguous business-card selector when another fixture
+business coexisted. Scoped it to the exact seeded business so it still
+checks real server competition without changing product behavior.
+The final combined production Webpack/TypeScript build and all 17
+Chromium checks passed after the exact business-selector correction,
+including actual competing booking and consent-preserving calendar
+proposal against disposable PostgreSQL/FastAPI. Adjusted calendar
+gutter specificity and focused the committed result without moving focus
+away from a separate active control. Exact worker calendar build and
+nine browser checks also passed; 320/390 enlarged text and desktop
+fixtures checked no horizontal overflow. No new load, real hardware or
+live identity acceptance was claimed.
+
+### 2026-12-11 IST: Branch race, expired staff proof and public/staff receipts
+
+Verified clean cloud c2229f9 and assigned five non-overlapping
+workstreams. Integrated PostgreSQL verification passed 29 cases across
+privileged enrollment/recovery/storage, branch disruption and appointment
+closures. MFA and booking used separate disposable databases, non-UTC
+database session and the MFA fixture's required loopback port; scoped
+Ruff passed. A further 24 tenant, session, booking reference and public
+branch checks passed on an isolated instance. The branch race verifies
+serial booking/closure outcomes, preservation of the earlier visit
+and independent counter dispatch with no duplicate on retry. Expired
+replacement proof keeps the existing factor/session and backup state.
+No runtime backend policy, production identity or live records changed.
+
+Expo web, mobile lint/types, 103 units and three Chromium cases passed,
+including a real disposable API/PG cancellation and a separate visit.
+The public status worker passed seven Chromium tests, including a real
+rendered QR, anonymous lookup and terminal cancellation. The combined web
+Webpack/TypeScript build and all 16 Chromium tests passed, including a
+real QR decoded against API/PostgreSQL. The test intentionally lost an
+arrival response after the server saved it: reception did not claim
+success or issue another write, and Reservations opened for verification.
+The arrival remains checked in with no start timestamp. Initial worker
+fixture overlap was fixed with a separate synthetic customer. No real
+camera, native device, provider, performance or publication checks ran.
+The final Webpack/TypeScript build and 10 targeted Chromium checks
+passed again after the reception reference and narrow button layout
+adjustment. Layout verification included narrow, tablet and desktop
+views with enlarged text. The exact final visuals show a reviewed
+reference, not private QR credentials.
+
+### 2026-12-11 IST: Business setup and estimate acceptance
+
+Cloud reopened on b5baf51. Restored exact 26d5a5c from the verified
+private cumulative bundle by checksum, Git verification and fast-forward
+before opening five isolated worktrees. Root ran 64 local disposable
+PostgreSQL and policy cases for staff/admin access, subscription
+entitlement, appointment queue rules, discovery cutoff and branch
+projection. No live user, external service or purchased provider was used.
+
+Integrated disposable PostgreSQL on the fixture-required loopback port
+passed 44 onboarding/draft, counter dispatch and subscription
+entitlement checks with scoped Ruff. The first-time/pending guide passed
+eight Chromium cases including the actual pending application, with no
+duplicate submission or provisioned workspace. Mobile lint/typecheck,
+103 units, Expo web, four enlarged 320/390 fixture checks and one actual
+discovery API case passed. The withdrawn/reappearing time was simulated;
+the real case confirmed scope on actually published slots. No device,
+payment, production activation, or new load test was involved.
+Exact admin build and 11 Chromium cases passed, including real
+separate empty and populated PostgreSQL ledgers and scoped role denial.
+The final integrated Webpack/TypeScript build and all 23 browser cases
+passed, including the real pending-application handoff and aggregate
+UI recovery. The worker's initial duplicate empty notice was removed
+before integration; current output shows one notice and an as-of
+timestamp. The booking-burst/production/native acceptance remains open.
+
+### 2026-12-11 IST: Waitlist conflict, media role loss, and focused follow-up
+
+Started from clean verified 4078ced with five file-disjoint isolated
+worktrees. Integrated 25 appointment-offer, waitlist, media-review and
+cover tests passed on newly migrated disposable PostgreSQL using
+America/New_York sessions; scoped Ruff and Alembic drift check passed.
+The regular Python environment passed all five QA contract tests after
+the isolated backend environment lacked the optional JSON Schema package;
+no new package was installed.
+Mobile scoped lint, types, Expo web export, four narrow/adjacent Chromium
+fixtures and 103 unit tests passed; root repeated the 103 units on the
+integrated tree. No real identity/provider, portable recovery or physical
+mobile check was performed. Billing and performance gates are unchanged.
+
+Integrated production webpack/TypeScript, 54 web units, and 18
+Chromium cases passed. Two Chromium flows used disposable API/PostgreSQL
+for actual staff offer recovery and closed-ticket outcomes; browser
+fixtures covered 320/390 px, tablet and desktop, text enlargement, focus
+and no read or write for local filtering. Initial narrow booking focus
+ring/guidance and staff nav/metric overflow were reproduced, corrected
+and checked again; superseded builds were not integrated. No changes to
+access grants, admission limits, booking locks or provider configuration.
+
+### 2026-12-11 IST: Assigned equipment and verified UI recovery
+
+Cloud reopened on the older clean b5baf51 and the private 6deb285 bundle
+was verified by SHA-256 and Git before a fast-forward. Five isolated
+worktrees were reviewed before integration. Reproduced the legitimate
+archive → pending reschedule case with disposable PostgreSQL, then fixed
+the existing booking transaction to check active assignment after replay.
+PostgreSQL: 29 focused worker cases with Ruff and mypy (91 files); the
+integrated tenant/bookings, proposals, disruptions and subscription
+suite passed 83 tests, with scoped Ruff and no Alembic drift. No schema,
+admission, lock-policy, live provider or production changes.
+
+The separate subscription worker passed 70 focused test-only billing
+and continuity checks. Mobile Expo web export, lint/types, 103 unit
+tests and two synthetic narrow Chromium cases passed. Public profile
+passed 10 production Chromium cases and scoped lint. Admin passed 19
+Chromium cases including a real isolated PostgreSQL overview recheck;
+a final mobile-gutter CSS pass ran three focus and geometry cases. No
+physical device, real payment or production release is certified here.
+
+The integrated production Webpack/TypeScript build, 54 web units and nine
+Chromium cases passed. Three real disposable PostgreSQL browser flows
+covered staff proposal consent and single-customer rescheduling; the
+six comparison/admin controls used deterministic fixtures. The 1 p.m.
+IST scheduled trigger found this batch verifying and did not overlap it.
+
+### 2026-12-11 IST: Reoffer lifecycle and private booking recovery
+
+The cloud reopened on b5baf51 and restored 2ec878c from its verified
+private cumulative bundle before the five isolated assignments. Root
+verified 18 disposable PostgreSQL offer, automatic recovery and mobile
+outbox cases with scoped Ruff. The initial combined verification runner
+migrated only its privileged database, so four adjacent professional
+tests could not access their uninitialized test database. Migrated both
+fresh loopback databases and reran: all six business/professional
+verification cases passed with scoped Ruff. No production identity or
+screening was used, and no push was sent.
+
+Mobile worker: 103 units, Expo export, lint/types and six Chromium
+fixtures, with outcome focus and no replay at 320/390 px. Web customer
+worker: five Chromium cases including real dependent cancellation after
+archive; web staff worker: nine Chromium cases including the exact
+real reference lookup after simulated transport stall. Final worker
+production builds, scoped lint and responsive geometry passed. This
+does not verify physical-device behavior or production access.
+
+Integrated production webpack/TypeScript and 54 web units passed. Nine
+Chromium cases passed together, including the real dependent
+cancellation and exact staff lookup against a disposable API/PostgreSQL
+database. No customer data, providers, schema, deployment, or live access
+changes were involved.
+
+### 2026-12-11 IST: Queue pause, renewal and guided recovery
+
+Verified the unchanged clean 607b51c cloud checkout and its cumulative
+backup, then assigned five file-disjoint worktrees. Integrated 27 local
+PostgreSQL dispatch, fairness, recovery and platform settlement/receipt
+tests passed with scoped Ruff. Worker runs additionally confirmed 11
+queue cases and 15 receipt cases; the receipt test paused a normal
+synthetic settlement transaction before commit. No payment was made.
+
+The mobile Expo build/lint/types, 103 units and 14 fixture browser cases
+passed. A separate real disposable FastAPI/PostgreSQL mobile offer flow
+passed and still requires explicit confirmation. The waiting room
+passed 11 Chromium checks, including actual local hold/move/recall.
+The test-only preparation workstream passed its opt-in build, scoped
+lint and ten Chromium checks, including actual separate disposable app
+and preparation databases. An initial actual fixture run lacked backend
+PYTHONPATH, fixed in the temporary runner and rerun before integration.
+No device, live settlement, entitlement changes or deployment.
+
+Integrated opt-in production Webpack/TypeScript, 54 web unit tests and
+17 Chromium cases passed. Actual disposable PostgreSQL exercised
+the anonymous waiting-room hold/move/recall. The browser fixtures
+checked 320/390/768/1280/1920 widths as applicable, larger text,
+reduced motion, focus, and stale state. The opt-in preparation UI did
+not enable server billing or activation.
+
+### 2026-12-11 IST: Reception continuity and push consent
+
+Verified the retained clean 7151936 baseline before five isolated
+workstreams. Root integrated 18 focused appointment check-in,
+closure, recovery and mobile push PostgreSQL tests; Ruff and Alembic
+drift checks passed. The worker tests used a real receptionist test
+session and a controlled clock for service start/completion; no
+physical camera test. The push worker used only a simulated sender,
+including opt-out/re-enrollment; no external traffic or live token.
+
+Exact worker changes verified the mobile proposal outcome in Expo web,
+104 units, lint/types and seven Chromium fixture checks. One separate
+real disposable FastAPI/PostgreSQL lifecycle passed. Customer search
+passed six Chromium and staff Calendar nine, both production build/TS,
+lint and 54 web units in their isolated worktrees. Calendar's real
+proposal check still requires customer consent. No new database schema,
+performance tuning, production configuration, or device checks.
+
+The integrated production webpack/TypeScript build, 54 web units and
+eight Chromium cases passed. Three wide/narrow customer search and
+three local-midnight Calendar fixtures passed alongside actual
+disposable PostgreSQL service discovery and calendar consent flows.
+No physical QR or native push verification is implied.
+
+### 2026-12-11 IST: Cross-branch booking, private media and scoped reads
+
+Cloud reopened on clean b5baf51. Verified the private 86ece07 bundle
+by checksum and Git, then fast-forwarded before five isolated worktrees.
+Root integrated 58 backend cases (using disposable PostgreSQL where required), with six optional decoder/
+scanner checks skipped (one real local ClamAV, five Pillow-backed
+adapter cases). Scoped Ruff and Alembic drift passed. The interrupted
+private derivative result was verified with synthetic scanner/decoder
+and a forced test-only finalize interruption. No production media
+pipeline or orphan recovery is verified. The 19-case worker travel
+check passed with an America/New_York database session and Kolkata
+business dates; no booking rules or database schema changed.
+
+Mobile budget validation passed Expo web/lint/types, 105 units,
+four Chromium fixtures and three disposable PostgreSQL pricing checks.
+Public branch built and passed seven exact Chromium including actual
+local owner-published hours. Staff Access passed five narrow/desktop
+fixtures, including both existing authenticator paths and exact
+timeout/failed-read/manual refresh. The staff fixtures are not a
+production or actual MFA test.
+
+Integrated webpack/TypeScript, 54 web units and nine Chromium cases
+passed. The browser run included actual disposable PostgreSQL branch
+hours/resource lifecycle plus narrow staff timeout, manual refresh
+and authenticator-path fixtures. No access grants, settings, published
+content, schema or live media providers changed.
+
+### 2026-12-11 IST: Lane closure and recovered Pillow acceptance
+
+Cloud reopened at clean b5baf51. Verified checksum and exact Git ref of
+the private 21d4ddc backup, fast-forwarded, and assigned five isolated
+workstreams. Six focused queue cases passed at worker. Integrated
+PostgreSQL kiosk, lane closure and recovery: ten passed with scoped Ruff
+and no Alembic drift. No runtime queue changes.
+
+Exact unchanged media worker/adapters at 21d4ddc: 21 passed, one skipped.
+An existing Pillow 13.0.0 runtime was selected only in the disposable
+test process, with no installs or dependency changes. All five formerly
+skipped Pillow cases passed. Actual ClamAV stayed skipped because a
+local service was not available; local adapter/simulated checks are not
+antivirus verification and do not establish orphan recovery.
+
+Mobile: 105 units, Expo web, lint, types and eight Chromium fixtures
+passed. The initial browser launcher was absent; existing cached
+headless Chromium was used for the passing verification. The shareable
+preview is pre-QR only; it contains no barcode or session token.
+
+Staff travel: isolated production build, TypeScript, lint and three
+keyboard/reduced-motion Chromium checks passed. Eleven disposable
+PostgreSQL travel regressions and migration/drift check passed. The
+initial browser launch occurred during build and was rerun after
+completion. Transport conflict UI used a fixture; no actual-provider
+or native-device claim.
+
+Customer booking: isolated production Webpack/TypeScript, lint and
+54 units passed. Initial 320 px test caught horizontal sheet overflow;
+changed responsive grid/toolbar/input sizing instead of hiding overflow.
+Final 13 Chromium fixture checks passed including 320/390 at 175% and
+desktop at 125%. Adjacent actual Chromium/FastAPI/disposable
+PostgreSQL competition flow passed with explicit re-selection.
+
+Integrated production Webpack/TypeScript, 54 web units and seven
+Chromium cases passed, including actual disposable PostgreSQL
+business-local finish-by and consent. Six fixtures checked the
+narrow booking and travel-recovery workflows. No production,
+laptop, account setting, provider or database schema changed.
+
+### 2026-12-11 09:00 UTC cloud integration
+- Restored checksum-verified cloud head `98db804` and used five separate worker branches; no laptop, GitHub or production changes.
+- Integrated waitlist test `ecc167d`, renewal workload `85ff425`, mobile history `94ccfa4`, counter recovery `96fb651` and browser session review `3ae283a`.
+- Canonical disposable PostgreSQL: subscription/continuity/reminder-outbox 41 passed; waitlist/offer checks 18 passed, four opt-in skips; all four skips and the standalone process passed in a separate fresh opt-in run (five passed). Ruff and migration drift clean.
+- Canonical Next webpack production build/TypeScript, focused web ESLint, 54 web units and 105 mobile units passed. Isolated Expo export and five mobile browser checks passed. Actual disposable PostgreSQL Account scenario passed in its worker after browser sign-out with a lost response; current browser survived, without replay.
+- No provider delivery, live charge, native device, real scanner or production acceptance was attempted in this batch.
+- Integrated Chromium fixtures: 17 passed at narrow, enlarged and desktop layouts; no skips.
+
+### 2026-12-11 09:30 UTC cloud integration
+- Restored and verified `c7d2c03`, then integrated five independent packages: reminder continuity `d0a1dc2`, mobile group receipts `571d9a8`, staff week/day navigation `fc2e481`, customer availability `7169154`, and prior-business-date queue enforcement `c023970`.
+- Canonical PostgreSQL: 23 reminder, outbox and settlement checks; 9 queue/counter checks; 7 timezone/grant checks in each of Asia/Kolkata and America/New_York. Worker broader queue suite passed 18. Ruff, mypy (91 files) and migration drift passed.
+- Canonical Next webpack production build/TypeScript, 54 web and 105 mobile units, and 6 Chromium checks passed. The latter includes the real loopback API/PostgreSQL missed-call/rejoin shift. Separate customer/staff focused ESLint and browser checks, Expo web export/types/lint, and four mobile Chromium checks passed. No combined skips or failures.
+- Laptop, GitHub, live services, actual payment/reminder delivery and physical devices unchanged or untested.
+
+### 2026-12-11 09:36 UTC extra cloud integration
+- Verified base `692b0db`; integrated independent restore rehearsal `01e27fd`, QR read timeout `7d736b6`, profile expiry focus `9c88748`, archived-dependent group acceptance `310497a`, and deliberate mobile offer decline `48ef1a5`.
+- Canonical local database rehearsal 11 checkpoints; targeted test-enrollment/recovery 4 and focused group suite 7 passed on disposable PostgreSQL. Worker broader group/booking/travel suite 26 passed. Ruff/drift clean on touched test scope. The database restore check is a disposable same-cluster snapshot only.
+- Canonical production webpack/TypeScript, 54 web and 105 mobile units passed. Mobile Expo export/types/lint and 8 Chromium checks (one real disposable waitlist scenario) passed in the isolated worker. Focused web lint passed. No production, phone, paid provider or live payment/notification change.
+- Combined Chromium: 13 passed, including real loopback profile booking and customer-consent recovery, plus explicit QR timeout at 320/390 px.
+
+### 2026-12-11 09:42 UTC extra cloud integration
+- Verified base `ed47398` and integrated catalog regression `6dd898c`, mobile saved lookup `83693c7`, staff offer pagination `a8bddbb`, admin directory navigation `ed69048`, and customer reschedule timeout `98ddd40`.
+- Canonical disposable PostgreSQL: 12 related verification/history checks and 3 public branch checks passed; broader worker discovery suite 8 passed. Ruff and migration drift passed for the touched regression.
+- Canonical Next webpack/TypeScript, 54 web and 105 mobile units passed. Focused web lint passed separately; Mobile Expo export/types/lint and 5 Chromium fixtures passed. No laptop, production, phone, payments or provider changes.
+- Combined Chromium: 20 passed, including three real disposable PostgreSQL scenarios for staff proposals and customer self-rescheduling.
+
+### 2026-12-11 09:49 UTC extra cloud integration
+- Verified base `53aa515`; integrated queue chronology `12c992f`, web history batches `4ecf988`, business prep guidance `aa0c139`, mobile dependent retry `55e2f49`, and staff inventory recovery `a7356e1`.
+- Canonical disposable PostgreSQL: 6 adjacent dependent/travel checks and 2 waiting-room checks passed; broader worker queue/kiosk/ticket suite 5 passed. Ruff and migration drift passed.
+- Isolated mobile Expo export/lint/types and 105 units, 10 Chromium fixtures passed. Isolated web builds, focused lint and all targeted fixtures passed. No mounted laptop, GitHub, real hardware, payment or deployment work.
+- Canonical Next webpack/TypeScript, 54 web units, 105 mobile units, and 11 combined Chromium checks passed, including real branch hours and resource-before-branch archival in disposable PostgreSQL.
+
+### 2026-12-11 10:00 UTC scheduled cloud integration
+- Verified `14d8b7c`; integrated local date closure rerun `e0eacd2`, persisted grace boundary `bb30dd1`, mobile filtered search `266f64a`, confirmation focus `b78c1c7`, and staff assignment review `6273417`.
+- Canonical disposable PostgreSQL: 3 reschedule and 2 persisted subscription continuity tests passed, clean migration drift. Broader workers verified 5 scheduling/closure and 36 subscription checks with targeted Ruff and clean diffs.
+- Canonical 105 mobile units and isolated Expo export/lint/types and five Chromium fixtures passed. No laptop, production, native hardware or live provider changes.
+- Canonical production webpack/TypeScript, 54 web units and 8 combined Chromium passed (including real disposable QR start and check-in receipt recovery). Worker-generated large build caches cleaned after their exact tests.
+
+### 2026-12-11 10:07 UTC extra cloud integration
+- Verified base `8cfe87d`. Integrated fresh recovery rehearsal `894a206`, gallery withdrawal/purge `3005f22`, mobile QR sizing `af87e42` and test screenshot mask `548c45d`, web decline confirmation `70659b9` and test owner recovery focus `4be71ab`.
+- Canonical disposable PostgreSQL: one renewed recovery acceptance and eight gallery/purge checks passed; Ruff and media migration drift passed. Worker broader enrollment suite passed 11. No real scanner binary/signatures were available in this cloud run; synthetic gallery processing is not malware scanning.
+- Canonical 105 mobile units, isolated Expo export/types/lint and eight Chromium fixtures including decoded QR at 200% zoom passed. Browser layout evidence masks the synthetic QR. Web worker targeted lint/production build/TypeScript and fixtures passed; MFA was intentionally classified as test-only. No native devices, production, real data, payments or identity delivery.
+- Canonical production webpack/TypeScript with explicit local MFA fixture flag, 54 web units and 12 combined Chromium passed, including real disposable staff offer recovery and withdrawal. No production flag changes.
+
+### 2026-12-11 10:15 UTC extra cloud integration
+- Verified base `3f0de4a`; integrated scanner-outage privacy `192801b`, same-owner application isolation `b89bb19`, web waitlist read recovery `5a9dc1e`, staff hours field focus `41fbba6` and mobile Updates state `6321871`.
+- Canonical disposable PostgreSQL: five media review and four onboarding draft/HTTP checks passed. Scoped Ruff and media migration drift passed. Synthetic scanner and activation are local only.
+- Canonical 105 mobile units and isolated eight Expo Chromium fixtures, Expo export/types/lint passed. Isolated web builds, 54 units and scoped lint passed for both worker slices. No production, laptop, actual billing or provider delivery.
+- Canonical Next webpack/TypeScript, 54 web units and 6 combined Chromium passed, including real disposable public hours publication/removal and appointment waitlist with no booking.
+
+### 2026-12-11 10:30 UTC scheduled cloud integration
+- Restored verified `38333dd`; canonical focused PostgreSQL checks: four service-mode and rating/filter checks passed, migration drift clean. Isolated workers ran nine queue/mode checks and three reviewer/discovery checks. No production change from the backend regressions.
+- Mobile 105 canonical units, isolated Expo export/types/lint and five narrow Chromium cases passed. Staff scan read fixture tested a synthetic timeout with no scanner call or review writes. Laptop, GitHub, native devices, real data and real providers untouched.
+- Canonical production webpack/TypeScript, 54 web units and 10 combined Chromium passed, including two real disposable rating and rolling-rule cases; no unexpected failures.
+
+### 2026-12-11 10:37 UTC extra cloud integration
+- Verified `dd35434`; integrated equipment recheck `4cef4f8`, cover/gallery acceptance `c25d0a0`, web dependent read `ef49e08`, mobile member retry/reflow `7fa3d5c`/`0a35872`, and rolling confirmation `e3c339f`.
+- Canonical PostgreSQL: eight group reschedule and nine cover/gallery checks passed with clean drift. Group worker's separate cross-disruption scope passed 14. Scoped lint/diff passed.
+- Expo export/types/lint, mobile units and four Chromium tests passed. The first narrow enlarged mobile evidence showed an adjacent date label clipping; fixed the actual card/button layout, then verified geometry and captured a new synthetic screenshot. No laptop, GitHub, native device, real scanner or production changes.
+- Canonical production webpack/TypeScript, 54 web and 105 mobile units, and seven combined Chromium checks passed, including real disposable rating and the updated rolling stop without moving an existing appointment.
+
+### 2026-12-11 10:52 UTC extra cloud integration
+- Restored verified `9e043c6`; integrated reminder isolation `f77cb09`, pause-lane acceptance `84f77a1`, service-mode write verification `fedb68c`, mobile session privacy `680c24b`, and proposal feedback `0392354`.
+- Canonical 19 reminder and 3 live queue PostgreSQL tests passed, with migration drift clean; isolated queue suite passed 12. Mobile Expo export/types/lint, 105 units and nine Chromium fixtures passed. No laptop/GitHub, real reminder, production or native activation.
+- Canonical Next webpack/TypeScript, 54 web units and 15 combined Chromium cases passed, including real disposable service-mode cutover and three proposal/reschedule workflows.
+
+### 2026-12-11 11:00 UTC scheduled cloud integration
+- Verified `17bde94` and integrated admin decisions `4c7aa3e`, scoped retained media quota `bee85af`, exact proposal receipts `385ad17`, staff reference reset `e799ab3` and QR privacy `8b30f10`.
+- Canonical disposable PostgreSQL: 3 directory and 6 media purge checks passed; no migration drift. Isolated media worker passed 10; production scanning/deletion and real verification were not exercised.
+- Canonical 105 mobile units, isolated Expo export/types/lint and 11 Chromium fixtures passed on clean output. Web workers built and validated narrow screenshot/focus evidence. No laptop/GitHub/production, native camera, real accounts or external provider changes.
+- Canonical Next webpack/TypeScript, 54 web units and 14 integrated Chromium checks passed, including three real disposable PostgreSQL consent/reschedule flows.
+
+### 2026-12-11 11:16 UTC extra cloud integration
+- Restored verified `aeb5c64` and integrated concurrent counter completion `fb6f406`, waitlist exit/rejoin `ca1e0b7`, mobile category recovery `dad8920`, the Calendar Day action rail `41c7f45`, and ticket keyboard focus `3b2a39b`.
+- Disposable PostgreSQL: 28 counter/waitlist checks passed and five opt-in checks initially skipped. All five passed in a separate freshly migrated loopback database with the dedicated switch. Seven UTC-wire cases passed in each of Asia/Kolkata and America/New_York. Full migration upgrade/downgrade/upgrade and drift, API contract inspection (22 operations), five contract tests, Ruff and mypy passed.
+- 105 mobile unit tests, scoped lint, TypeScript, offline Expo web export and six integrated Chromium checks passed. The first mobile run correctly rejected incomplete synthetic catalog rows; completing the fixture brought the final runs green without loosening validation. The ticket fixture requires visible title start and scroll reachability for titles taller than the viewport, not impossible full simultaneous visibility. No native devices, production, paid providers or laptop/GitHub changes.
+- Canonical Next production webpack/TypeScript, 54 web units and all 18 integrated Chromium cases passed. Two used the loopback API and disposable PostgreSQL to verify calendar proposal consent and the issued ticket's read-only cancellation status. Synthetic screenshots show enlarged-text layout, not physical-device acceptance.
+
+### 2026-12-11 12:00 UTC scheduled cloud integration
+- A worker preview limit interrupted the 11:30 UTC work before integration. The next cloud instance did not retain those worktrees or candidate objects. Restored verified `0725914` and rebuilt the five scopes. Integrated closure `fb82462`, gallery repeat intake `dce9907`, mobile push status recovery `c0cc9b6`, admin chart continuity `20b6c45` and shared branch link `ae446ba`.
+- Disposable PostgreSQL: all 21 combined scheduling/UTC, media and push cases passed, no migration drift. The media case used actual Pillow and benign synthetic scan responses; no real scanner, storage, credential or production verification. No push provider, delivery, laptop, GitHub or native-device claims.
+- All 107 mobile units, scoped lint and TypeScript passed; offline Expo export and two Chromium browser cases confirmed the adjacent browser-disabled behavior. The native read timeout and late-response cancellation are covered by unit tests, not browser or phone delivery evidence.
+- Canonical production webpack and TypeScript, 54 web units, and 21 integrated Chromium checks passed, including real loopback publishing/removal of public opening hours. The branch worker's first development-only run doubled effects during hydration; unmodified exact-request assertions passed on the production build. Synthetic admin and branch screenshots were inspected separately from physical-device coverage.
+
+### 2026-12-11 12:06 UTC extra cloud integration
+- Verified base `c41e6a1`; integrated onboarding draft `e8a1d07`, synthetic receipt rollback `7e56e83`, public reconnect status `0c40240`, mobile last-page focus `5f34b3f`, and staff history timeout `42cc412`.
+- Disposable PostgreSQL: 22 integrated waiting-room/waitlist cases, 4 dedicated onboarding tests in two databases, 21 synthetic ledger/settlement/reminder cases. Ruff and migration drift passed. No charges, actual reminder delivery, providers, or production access.
+- Canonical Next webpack/TypeScript and 15 integrated Chromium checks passed, including a real loopback counter call/hold/resume on the anonymous display. 54 web units passed in each isolated web lane; one first Next development attempt failed to serve the dev build manifest, before any test; final production tests passed.
+- Mobile 107 units, lint/types, Expo export and 8 Chromium passed. Narrow enlarged and reduced-motion browser checks and inspected synthetic screenshots do not count as native or physical phone acceptance.

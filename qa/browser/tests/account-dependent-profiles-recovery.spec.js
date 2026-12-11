@@ -79,3 +79,49 @@ test("Account hides unverified dependents and recovers by keyboard at 320px",asy
   expect(reads).toEqual(Array(7).fill(session.session_id));
   expect(writes).toEqual([]);
 });
+
+for(const width of [320,390])test("stalled dependent read waits for a deliberate retry at "+width,async({page},info)=>{
+  await page.clock.install();
+  await page.setViewportSize({width,height:820});
+  const reads=[], writes=[];
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=="GET"){writes.push(req.method());return route.fulfill({status:405,json:{}});}
+    if(path.endsWith("/auth/web/session"))return route.fulfill({json:session});
+    if(path.endsWith("/account/dependents")){
+      reads.push(req.headers()["x-winterfell-session"]);
+      if(reads.length===1){await held;return route.fulfill({json:{items:[profile]}}).catch(()=>{});}
+      return route.fulfill({json:{items:[]}});
+    }
+    if(path.endsWith("/tenants")||path.endsWith("/appointment-waitlist"))return route.fulfill({json:{items:[]}});
+    return route.fulfill({json:[]});
+  });
+  try{
+    await page.goto("/account#dependents");
+    await page.addStyleTag({content:"html{font-size:150%}"});
+    const panel=page.locator("#dependents");
+    const summary=panel.locator("summary");
+    await summary.press("Enter");
+    await expect.poll(()=>reads.length).toBe(1);
+    await expect(panel.getByRole("status")).toHaveText("Loading dependent profiles.");
+    await page.clock.fastForward(10_001);
+    await expect(panel.getByRole("alert")).toHaveText("The dependent profile check took too long. Retry to check again.");
+    await summary.press("Tab");
+    const retry=panel.getByRole("button",{name:"Retry dependent profiles"});
+    await expect(retry).toBeFocused();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if(width===390)await panel.getByRole("alert").screenshot({path:info.outputPath("dependent-read-timeout.png")});
+    await page.clock.fastForward(15_000);
+    expect(reads).toHaveLength(1);
+    await expect(panel.getByRole("button",{name:"Add dependent"})).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect(panel.getByText("No active dependent profiles.")).toBeVisible();
+    await expect(summary).toBeFocused();
+    release();
+    await expect(panel.getByText(profile.name,{exact:true})).toHaveCount(0);
+    expect(reads).toEqual(Array(2).fill(session.session_id));
+    expect(writes).toEqual([]);
+  }finally{release();}
+});

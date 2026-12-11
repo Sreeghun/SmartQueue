@@ -1,16 +1,19 @@
 """Whole-group rescheduling acceptance on a disposable PostgreSQL database."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import ScheduleBooking, ScheduleCallReceipt, ScheduleEvent
-from test_booking_groups import GROUPS, counts, dependent, items
+from test_appointment_offers import _slot
+from test_appointment_recovery import _branch, _resource
+from test_booking_groups import GROUPS, PROFILES, counts, dependent, items
 from test_customer_reschedule import key, slot
 from test_schedule_api import login, schedule_client as schedule_fixture, setup
+from test_schedule_disruptions import PATH, window
 
 schedule_client = schedule_fixture
 
@@ -227,3 +230,97 @@ def test_change_and_clear_group_deadline_without_rewriting_checkout_receipt(sche
     receipt = c.get(path, headers=customer).json()
     assert receipt["deadline"] is None and all(m["deadline"] is None for m in receipt["items"])
     assert c.post(GROUPS, headers=headers, json=initial).json() == original
+
+
+def test_archived_dependent_invalidates_review_without_stranding_original_group(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    customer, other_customer = login(c), login(c)
+    profile = dependent(c, customer)
+    start = datetime.now(UTC) + timedelta(days=2)
+    a, b, x, y = [slot(c, owner, ids, start + timedelta(hours=hour)) for hour in range(4)]
+    body = items(a, b)
+    body["items"][1]["dependent_id"] = profile["id"]
+    created = c.post(GROUPS, headers=key(customer), json=body)
+    assert created.status_code == 201, created.text
+    original = created.json()
+    base = f"{GROUPS}/{original['id']}"
+    payload, headers = move(original, [x, y]), key(customer)
+
+    quote = c.post(f"{base}/reschedule/preview", headers=customer, json=payload)
+    assert quote.status_code == 200, quote.text
+    assert [member["slot_id"] for member in quote.json()["members"]] == [x, y]
+    assert c.delete(f"{PROFILES}/{profile['id']}", headers=customer).status_code == 204
+
+    for path, auth in (
+        (f"{base}/reschedule/preview", customer),
+        (f"{base}/reschedule", headers),
+        (f"{base}/reschedule", headers),
+    ):
+        response = c.post(path, headers=auth, json=payload)
+        assert response.status_code == 404 and response.json()["code"] == "RESOURCE_NOT_FOUND", response.text
+        assert c.get(base, headers=customer).json() == original
+        assert counts(c, owner) == (2, 1, 2)
+
+    # Neither replacement was held by the preview or the rejected writes.
+    for target in (x, y):
+        result = c.post("/api/v1/schedule/bookings", headers=key(other_customer), json={"slot_id": target})
+        assert result.status_code == 201, result.text
+
+    # Archival is not itself cancellation; the customer may still cancel explicitly.
+    cancellation = {"members": [
+        {"booking_id": member["id"], "expected_version": member["version"]} for member in original["items"]
+    ]}
+    result = c.post(f"{base}/cancel", headers=customer, json=cancellation)
+    assert result.status_code == 200 and result.json()["items"] == [
+        {"id": member["id"], "version": member["version"] + 1, "status": "cancelled"} for member in original["items"]
+    ], result.text
+
+
+def test_equipment_disruption_after_group_preview_preserves_every_original(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    customer = login(c)
+    branch = _branch(c, owner, "Synthetic group branch")
+    machine = _resource(c, owner, branch["id"], "Synthetic equipment")
+    scope = ids | {"branch_id": branch["id"]}
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=10, minute=0, second=0, microsecond=0)
+    originals = [_slot(c, owner, scope, start + timedelta(hours=h)) for h in (0, 1)]
+    first = _slot(c, owner, scope, start + timedelta(hours=2))
+    second_start = start + timedelta(hours=3)
+    second = _slot(c, owner, scope | {"resource_id": machine["id"]}, second_start)
+    original = group(c, customer, originals)
+    path = f"{GROUPS}/{original['id']}"
+    payload, headers = move(original, [first, second]), key(customer)
+    preview = c.post(path + "/reschedule/preview", headers=customer, json=payload)
+    assert preview.status_code == 200, preview.text
+    assert [member["slot_id"] for member in preview.json()["members"]] == [first, second]
+
+    incident = f"{PATH}/{uuid4()}"
+    created = c.put(incident, headers=owner, json={
+        "cause": "equipment_failure", "branch_id": branch["id"], "resource_id": machine["id"],
+        "blocks_appointments": True, **window(second_start, second_start + timedelta(hours=1)),
+    })
+    assert created.status_code == 200, created.text
+    refused = c.post(path + "/reschedule", headers=headers, json=payload)
+    assert refused.status_code == 409 and refused.json()["code"] == "SLOT_UNAVAILABLE", refused.text
+    assert c.get(path, headers=customer).json() == original
+    assert counts(c, owner) == (2, 1, 2)
+
+    available = c.get("/api/v1/schedule/catalog", params={
+        "tenant_id": owner["X-Tenant-ID"], "day": start.date().isoformat(),
+    })
+    assert available.status_code == 200, available.text
+    visible = {row["id"] for row in available.json()}
+    assert first in visible and second not in visible
+
+    assert c.put(incident + "/resolve", headers=owner).status_code == 200
+    committed = c.post(path + "/reschedule", headers=headers, json=payload)
+    assert committed.status_code == 201, committed.text
+    assert [item["slot"]["id"] for item in committed.json()["items"]] == [first, second]
+    assert c.post(path + "/reschedule", headers=headers, json=payload).json() == committed.json()
+    assert counts(c, owner) == (4, 1, 4)

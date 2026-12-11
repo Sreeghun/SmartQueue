@@ -37,13 +37,15 @@ type Props={session:Session;tenant:Tenant;laneId:string;disabled:boolean};
 function DisplayGrantControls({session,tenant,laneId,disabled}:Props){
   const [state,setState]=useState<Display|null>(null);
   const [link,setLink]=useState("");
-  const [busy,setBusy]=useState(false);
+  const [pendingMethod,setPendingMethod]=useState<Method|null>(null);
+  const busy=pendingMethod!==null;
   const [note,setNote]=useState("");
   const [error,setError]=useState("");
   const requestInFlight=useRef<AbortController|null>(null);
   const revision=useRef(0);
   const check=useRef<HTMLButtonElement>(null);
   const opener=useRef<HTMLAnchorElement>(null);
+  const stop=useRef<HTMLButtonElement>(null);
   const clipboard=useRef<HTMLButtonElement>(null);
   const focusCheck=useRef(false);
   const path="/queue/sessions/"+encodeURIComponent(laneId)+"/display";
@@ -54,7 +56,7 @@ function DisplayGrantControls({session,tenant,laneId,disabled}:Props){
     if(!expiry)return;
     function expire(){
       if(!expiry||Date.parse(expiry)>Date.now())return;
-      if(document.activeElement===opener.current||document.activeElement===clipboard.current)focusCheck.current=true;
+      if(document.activeElement===opener.current||document.activeElement===clipboard.current||document.activeElement===stop.current)focusCheck.current=true;
       revision.current++;
       setState(null);setLink("");setNote("The display link expired. Check display to continue.");
     }
@@ -77,11 +79,12 @@ function DisplayGrantControls({session,tenant,laneId,disabled}:Props){
     const controller=new AbortController();
     requestInFlight.current=controller;
     revision.current++;
-    setBusy(true);setError("");setNote("");setLink("");
+    setPendingMethod(method);setError("");setNote("");setLink("");
     try{
       const data=await request<unknown>(apiBase,path,{method,sessionRef:session.session_id,tenant:tenant.id,signal:controller.signal});
       if(controller.signal.aborted)return;
       const result=receipt(data,method);
+      if(!result.state.enabled&&document.activeElement===stop.current)focusCheck.current=true;
       setState(result.state);
       if(result.key){
         setLink(window.location.origin+"/waiting-room#"+result.key);
@@ -95,7 +98,7 @@ function DisplayGrantControls({session,tenant,laneId,disabled}:Props){
         "Could not confirm the change. Check display before changing it again.");
     }finally{
       if(requestInFlight.current===controller)requestInFlight.current=null;
-      if(!controller.signal.aborted)setBusy(false);
+      if(!controller.signal.aborted)setPendingMethod(null);
     }
   }
 
@@ -115,16 +118,18 @@ function DisplayGrantControls({session,tenant,laneId,disabled}:Props){
     <div className="sq-form">
       <p>Show only called walk-in numbers and numbered counters. A link ends when stopped, when the queue closes, or by the end of the business day.</p>
       {error&&<p className="sq-error" role="alert">{error}</p>}
-      {note&&<p className="sq-positive" role="status">{note}</p>}
+      <p role="status" className={note?"sq-positive":pendingMethod?undefined:"sr-only"}>
+        {pendingMethod==="GET"?"Checking waiting-room display status.":pendingMethod?"Updating waiting-room display.":note}
+      </p>
       {expiry&&<p>Link expires {formatTime(expiry,tenant.timezone)}</p>}
       {!!state?.stations.length&&<ul>{state.stations.map(s=><li key={s.counter} style={{overflowWrap:"anywhere"}}>{s.counter} = {s.internal_name}</li>)}</ul>}
       <div className="sq-actions">
         <button ref={check} type="button" className="sq-outline" onClick={()=>void update("GET")}
           aria-disabled={disabled||busy}>Check display</button>
         <button type="button" className="sq-primary" onClick={()=>void update("POST")}
-          disabled={disabled||busy||!state}>{state?.enabled?"Replace display link":"Enable display"}</button>
-        {state?.enabled&&<button type="button" className="sq-outline" onClick={()=>void update("DELETE")}
-          disabled={disabled||busy}>Stop display</button>}
+          disabled={disabled||!state} aria-disabled={disabled||busy||!state}>{state?.enabled?"Replace display link":"Enable display"}</button>
+        {state?.enabled&&<button ref={stop} type="button" className="sq-outline" onClick={()=>void update("DELETE")}
+          disabled={disabled} aria-disabled={disabled||busy}>Stop display</button>}
         {link&&<><a ref={opener} className="sq-outline" href={link} target="_blank" rel="noopener noreferrer"
           onClick={event=>{if(disabled||requestInFlight.current||!expiry||Date.parse(expiry)<=Date.now())event.preventDefault();}}>Open waiting-room display</a>
           <button ref={clipboard} type="button" className="sq-outline" disabled={disabled||busy} onClick={()=>void copy()}>Copy link</button></>}

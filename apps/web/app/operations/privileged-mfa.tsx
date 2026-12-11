@@ -1,6 +1,7 @@
 "use client";
+import staffStyles from "./staff-access.module.css";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 
@@ -33,7 +34,9 @@ function failure(error: unknown, step: Step): string {
     if ([404, 503].includes(error.status)) return "Test verification is not available in this environment.";
     if (error.status === 403) return "Only an active owner of this business can use this panel.";
     if (error.status === 429) return "Too many requests. Wait before starting a new verification.";
-    if (error.status === 409) return "An authenticator already exists. Recovery and replacement are not available here.";
+    if (error.status === 409) return step === "start"
+      ? "This test account already has an authenticator. To replace it, start test recovery with an unused backup code."
+      : "Authenticator setup changed. Close private setup and start a new verification.";
     if (error.status === 401) return step === "start"
       ? "Your session may have ended. Sign in again before continuing."
       : "That code or challenge was not accepted. Check the code or start again.";
@@ -46,7 +49,7 @@ function failure(error: unknown, step: Step): string {
 
 export function PrivilegedMfaPanel({ tenant, sessionRef, onRecovered }: Scope) {
   return <section className="sq-panel" aria-label="Owner account protection">
-    <div className="sq-section-head"><div>
+    <div className={`sq-section-head ${staffStyles.heading}`}><div>
       <p className="sq-kicker">People / security</p>
       <h3>Owner account protection</h3>
     </div><span className="sq-kicker">{enabled ? "Test only" : "Unavailable"}</span></div>
@@ -61,6 +64,25 @@ function MfaFlow({ tenant, sessionRef, onRecovered }: Scope) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const inflight = useRef<AbortController | null>(null);
+  const scope = useRef<HTMLDivElement>(null);
+  const stageFocus = useRef<HTMLElement | null>(null);
+  function focusTarget(node: HTMLElement | null) { if (node) stageFocus.current = node; }
+  const returnPurpose = useRef<Purpose>("enroll");
+  const previousStage = useRef<Flow["stage"]>("idle");
+
+  useLayoutEffect(() => {
+    if (previousStage.current === flow.stage) return;
+    previousStage.current = flow.stage;
+    // A completed private request must not pull focus back from another control.
+    if (document.hidden || !document.hasFocus()) return;
+    const active = document.activeElement;
+    if (active === document.body || scope.current?.contains(active)) {
+      const target = flow.stage === "idle"
+        ? scope.current?.querySelector<HTMLButtonElement>(`[data-mfa-start="${returnPurpose.current}"]`)
+        : stageFocus.current;
+      target?.focus();
+    }
+  }, [flow.stage]);
   const deadline = flow.stage === "identity" ? Date.parse(flow.challenge.expires_at)
     : "until" in flow ? flow.until : null;
 
@@ -120,6 +142,7 @@ function MfaFlow({ tenant, sessionRef, onRecovered }: Scope) {
   }
 
   function start(purpose: Purpose) {
+    returnPurpose.current = purpose;
     void post<Challenge>("start", "/challenges", { purpose: purpose === "recover" ? "reverify" : purpose }, (challenge) => {
       if (!challenge.challenge_id || !(Date.parse(challenge.expires_at) > Date.now())) {
         setError("A valid verification challenge was not received.");
@@ -221,17 +244,17 @@ function MfaFlow({ tenant, sessionRef, onRecovered }: Scope) {
     }
   }
 
-  return <>
+  return <div ref={scope}>
     {flow.stage === "idle" && <div>
       <p>Use only a disposable owner account. No real verification code is sent.</p>
       <div className="sq-actions">
-        <button type="button" className="sq-primary" disabled={busy} onClick={() => start("enroll")}>Start authenticator setup</button>
-        <button type="button" className="sq-outline" disabled={busy} onClick={() => start("reverify")}>Verify identity again</button>
-        <button type="button" className="sq-outline" disabled={busy} onClick={() => start("recover")}>Recover test authenticator</button>
+        <button type="button" className="sq-primary" disabled={busy} data-mfa-start="enroll" onClick={() => start("enroll")}>Start authenticator setup</button>
+        <button type="button" className="sq-outline" disabled={busy} data-mfa-start="reverify" onClick={() => start("reverify")}>Verify identity again</button>
+        <button type="button" className="sq-outline" disabled={busy} data-mfa-start="recover" onClick={() => start("recover")}>Recover test authenticator</button>
       </div>
     </div>}
     {flow.stage === "recovery-setup" && <div className="sq-actions">
-      <button type="button" className="sq-primary" disabled={busy} onClick={startReplacement}>Show replacement setup key</button>
+      <button type="button" className="sq-primary" disabled={busy} ref={focusTarget} onClick={startReplacement}>Show replacement setup key</button>
       <button type="button" className="sq-outline" onClick={reset}>Close private setup</button>
     </div>}
     {(flow.stage === "identity" || flow.stage === "authenticator" || flow.stage === "recovery-code") && <>
@@ -246,7 +269,7 @@ function MfaFlow({ tenant, sessionRef, onRecovered }: Scope) {
       </>}
       <form key={flow.stage} className="sq-form" onSubmit={submit} autoComplete="off">
         <label>{flow.stage === "identity" ? "Synthetic identity code" : flow.stage === "recovery-code" ? "Unused backup code" : flow.replacement ? "New authenticator code" : "Authenticator code"}
-          <input name="code" type="password" inputMode={flow.stage === "recovery-code" ? "text" : "numeric"}
+          <input ref={focusTarget} name="code" type="password" inputMode={flow.stage === "recovery-code" ? "text" : "numeric"}
             pattern={flow.stage === "recovery-code" ? undefined : "[0-9]{6}"} maxLength={flow.stage === "recovery-code" ? 39 : 6}
             autoComplete="off" spellCheck={false} required/>
         </label>
@@ -258,12 +281,12 @@ function MfaFlow({ tenant, sessionRef, onRecovered }: Scope) {
     </>}
     {(flow.stage === "enrolled" || flow.stage === "backup") && <p role="status">Authenticator enrolled for this test account. Login rules are unchanged.</p>}
     {flow.stage === "backup" && <div className="sq-panel" role="group" aria-label="One-time test backup codes">
-      <p>These codes are shown once for this disposable account. They cannot yet be used to recover an account.</p>
+      <p>These codes are shown once for this disposable account. They are only for this test recovery flow, not for production sign-in or account recovery.</p>
       <ul>{flow.codes.map(code => <li key={code}><code style={{ overflowWrap: "anywhere" }}>{code}</code></li>)}</ul>
-      <button type="button" className="sq-outline" onClick={() => setFlow({ stage: "enrolled" })}>Hide backup codes</button>
+      <button type="button" className="sq-outline" ref={focusTarget} onClick={() => setFlow({ stage: "enrolled" })}>Hide backup codes</button>
     </div>}
     {flow.stage === "verified" && <p role="status">Identity verified for this business and session. No authenticator setup or permission change was made.</p>}
-    {(flow.stage === "enrolled" || flow.stage === "verified") && <button type="button" className="sq-outline" onClick={reset}>Done</button>}
+    {(flow.stage === "enrolled" || flow.stage === "verified") && <button type="button" className="sq-outline" ref={focusTarget} onClick={reset}>Done</button>}
     {error && <p className="sq-error" role="alert">{error}</p>}
-  </>;
+  </div>;
 }

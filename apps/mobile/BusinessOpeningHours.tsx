@@ -6,8 +6,8 @@ import {publicAddressMapsUrl} from "../../packages/schedule-client/public-addres
 import {businessProfilePath} from "./lib/saved-paths";
 import {branchHintDeadline,branchOpeningHours,businessOpeningHours,openingIntervalLabel,weekdays,type PublishedHours} from "./lib/business-opening-hours";
 
-type Props={base:string;businessId:string;branchName?:string};
-export function BusinessOpeningHours({base,businessId,branchName}:Props){
+type Props={base:string;businessId:string;branchName?:string;onSeeTimes?:()=>void};
+export function BusinessOpeningHours({base,businessId,branchName,onSeeTimes}:Props){
   const [expanded,setExpanded]=useState(false);
   const {colors}=useTheme();
   if(!base)return null;
@@ -17,7 +17,7 @@ export function BusinessOpeningHours({base,businessId,branchName}:Props){
       style={{minHeight:48,justifyContent:"center"}}>
       <Text style={{color:colors.text,fontSize:17,fontWeight:"700"}}>{(expanded?"Hide ":"View ")+label}</Text>
     </Pressable>
-    {expanded&&<HoursList key={JSON.stringify([base,businessId,branchName])} base={base} businessId={businessId} branchName={branchName}/>}
+    {expanded&&<HoursList key={JSON.stringify([base,businessId,branchName])} base={base} businessId={businessId} branchName={branchName} onSeeTimes={onSeeTimes}/>}
   </View>;
 }
 function PublicAddress({address}:{address:string}){
@@ -47,7 +47,7 @@ function PublicAddress({address}:{address:string}){
     </>}
   </View>;
 }
-function HoursList({base,businessId,branchName}:Props){
+function HoursList({base,businessId,branchName,onSeeTimes}:Props){
   const {colors}=useTheme();
   const [result,setResult]=useState<{hours:PublishedHours;receivedAt:number}|"unavailable"|null>(null);
   const [busy,setBusy]=useState(false);
@@ -116,6 +116,10 @@ function HoursList({base,businessId,branchName}:Props){
         })}
         </>:<Text style={copy}>This {branchName?"branch":"business"} hasn’t published opening hours.</Text>}
       </>}
+    {branchName&&onSeeTimes&&<Pressable accessibilityRole="button" accessibilityLabel="Go to available times" onPress={onSeeTimes}
+      style={{minHeight:48,borderWidth:1,borderColor:colors.border,borderRadius:12,paddingHorizontal:12,paddingVertical:10,justifyContent:"center"}}>
+      <Text style={[copy,{fontWeight:"600"}]}>Go to available times</Text>
+    </Pressable>}
     {(result==="unavailable"||expired||retryFocused)&&<Pressable accessibilityRole="button" aria-busy={busy}
       onFocus={()=>setRetryFocused(true)} onBlur={()=>setRetryFocused(false)}
       onPress={()=>{if(!busy)void load();}} style={{minHeight:48,justifyContent:"center"}}>

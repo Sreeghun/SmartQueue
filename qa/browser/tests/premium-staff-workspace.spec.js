@@ -17,7 +17,7 @@ test('operations and queue use the editorial system without hiding staff actions
   });
 
   await page.goto('/operations');
-  const overview=page.getByRole('heading',{name:'Make every minute count.',exact:true});
+  const overview=page.getByRole('heading',{name:'What would you like to do?',exact:true});
   await expect(overview).toHaveCSS('font-family','Georgia, "Times New Roman", serif');
   const active=page.getByRole('navigation',{name:'Operations sections'}).getByRole('link',{name:'Overview',exact:true});
   await expect(active).toHaveAttribute('aria-current','page');

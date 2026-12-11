@@ -4,7 +4,10 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import pytest
 from fastapi.testclient import TestClient
+
+from app import live_queue_api
 
 from test_schedule_api import login, schedule_client as booking_fixture, setup
 
@@ -115,3 +118,55 @@ def test_staff_waiting_tokens_are_retry_safe_and_preserve_reservations(schedule_
     [preserved] = c.get("/api/v1/schedule/bookings", headers=customer).json()
     assert (preserved["id"], preserved["slot"]["id"], preserved["status"]) == (
         reservation["id"], reservation["slot"]["id"], "confirmed")
+
+
+
+def test_resume_does_not_reopen_previous_business_day_but_staff_can_close(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="Asia/Kolkata")
+    root = "/api/v1/queue/sessions"
+    # The UTC date is unchanged at Kolkata midnight.
+    clock = datetime(2030, 3, 3, 18, 29, tzinfo=UTC)
+
+    class QueueClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock.astimezone(tz)
+
+    monkeypatch.setattr(live_queue_api, "datetime", QueueClock)
+    opened = c.post(root, headers=owner, json={"service_id": ids["service_id"]})
+    assert opened.status_code == 201, opened.text
+    lane = opened.json()
+    assert lane["business_date"] == "2030-03-03"
+    path = f"{root}/{lane['id']}"
+    tokens = f"{path}/tokens"
+    issued = c.post(tokens, headers=owner | {"Idempotency-Key": uuid4().hex})
+    assert issued.status_code == 201, issued.text
+    ticket = issued.json()
+
+    def action(value: str, version: int):
+        return c.patch(path, headers=owner, json={"action": value, "expected_version": version})
+
+    assert action("pause", 1).status_code == 200
+    assert action("resume", 2).status_code == 200
+    assert action("pause", 3).status_code == 200
+    clock += timedelta(minutes=1)
+    assert clock.date().isoformat() == lane["business_date"]
+
+    rejected = action("resume", 4)
+    assert rejected.status_code == 409 and rejected.json()["code"] == "QUEUE_DAY_CHANGED"
+    [still_paused] = c.get(root, headers=owner).json()
+    assert still_paused == {**lane, "status": "paused", "version": 4}
+    [still_waiting] = c.get(tokens, headers=owner).json()
+    assert {key: still_waiting[key] for key in ticket} == ticket
+    assert action("close", 4).json()["code"] == "QUEUE_HAS_WAITING_TOKENS"
+    cancelled = c.patch(f"{tokens}/{ticket['id']}/cancel", headers=owner, json={"expected_version": 1})
+    assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
+    assert action("close", 4).status_code == 200
+    replacement = c.post(root, headers=owner, json={"service_id": ids["service_id"]})
+    assert replacement.status_code == 201, replacement.text
+    today = replacement.json()
+    assert today["business_date"] == "2030-03-04" and today["id"] != lane["id"]
+    assert c.get(f"{root}/{today['id']}/tokens", headers=owner).json() == []

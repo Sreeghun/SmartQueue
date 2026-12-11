@@ -145,3 +145,37 @@ def test_expired_sign_in_cannot_dispatch_but_new_session_can_enroll(schedule_cli
     assert c.get(PATH, headers=first).status_code == 401
     enroll(c, second, address)
     assert c.delete(PATH, headers=second).status_code == 200
+
+
+def test_opt_out_discards_queued_hint_without_closing_appointment_or_proposal(schedule_client, monkeypatch):
+    c = schedule_client
+    sends = enable(monkeypatch)
+    owner, ids = setup(c, timezone="UTC")
+    customer = login(c)
+    previous_address = enroll(c, customer)
+    start = datetime.now(UTC) + timedelta(days=2)
+    old, first, second = [_slot(c, owner, ids, start + timedelta(hours=i)) for i in range(3)]
+    original = book(c, customer, old)
+    proposal = offer(c, owner, original, first)
+    assert proposal.status_code == 201
+    path = f"/api/v1/schedule/reschedule-proposals/{proposal.json()['id']}/decline"
+    with Session(app.state.engine) as db:
+        assert db.scalar(select(func.count()).select_from(MobilePushAlert)) == 1
+
+    opted_out = c.delete(PATH, headers=customer)
+    assert opted_out.status_code == 200 and opted_out.json() == {"enabled": False, "available": True}
+    with Session(app.state.engine) as db:
+        assert db.scalar(select(func.count()).select_from(MobilePushAlert)) == 0
+    new_address = enroll(c, customer)
+    assert new_address != previous_address
+    mobile_push_worker.dispatch_push(app.state.engine, app.state.secret)
+    assert not sends
+    assert c.get("/api/v1/schedule/bookings", headers=customer).json() == [original]
+    assert c.post(path, headers=customer, json={}).status_code == 200
+
+    assert offer(c, owner, original, second).status_code == 201
+    for _ in range(2):
+        mobile_push_worker.dispatch_push(app.state.engine, app.state.secret)
+    assert len(sends) == 1 and sends[0][1]["to"] == new_address
+    assert c.get("/api/v1/schedule/bookings", headers=customer).json() == [original]
+    assert c.delete(PATH, headers=customer).status_code == 200

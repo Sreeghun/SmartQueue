@@ -76,7 +76,7 @@ See [Counter OpenAPI draft](docs/counter.openapi.draft.json). Owners and manager
 
 ## Live service queue sessions (draft)
 
-The [queue session OpenAPI draft](docs/live-queue.openapi.draft.json) defines staff listing, manager opening, and versioned pause/resume/close. Scope comes from the authenticated tenant context. Business date comes from the server in the tenant's timezone. A closed session cannot reopen; its service can open another session. This does not modify appointment reservations or allocate a token.
+The [queue session OpenAPI draft](docs/live-queue.openapi.draft.json) defines staff listing, manager opening, and versioned pause/resume/close. Scope comes from the authenticated tenant context. Business date comes from the server in the tenant's timezone. Resuming a paused session from a prior business date returns `409 QUEUE_DAY_CHANGED` and preserves its tickets and version; staff can still resolve remaining work and close the session. A closed session cannot reopen; its service can open another session. This does not modify appointment reservations or allocate a token.
 
 ## General reception waiting tokens
 
@@ -324,3 +324,17 @@ Assigned counter reads may include `active.expected_end` for service in progress
 ### Closed waitlist offer history
 
 `GET /api/v1/appointment-waitlist/staff/offers/history?limit=20&offset=0` gives authorized staff a read-only, paginated history for their selected business. Results show status (accepted, declined, expired or revoked) and direct replacement status, when present. No recipient, booking, waitlist-entry or slot IDs are returned. Limit is at most 50 and offset at most 1000.
+
+### Disposable Business application preparation snapshot
+
+`GET /api/v1/business-applications/{application_id}/preparation-draft` is excluded from the production contract. It works only in explicitly enabled test mode with local `smartqueue_test` and a separately configured loopback `winterfell_onboarding_draft_test` database. It requires an authenticated active owner of a still-pending application, a pre-provisioned active account/application binding, and an existing draft. Returns only the exact `application_id`, `revision` and fixed enum `completed_steps` with private/no-store caching. No draft or schema is created and no checklist, payment, permission, or onboarding status is changed. Disabled or out-of-scope requests are not found. Database setup or connection failures return a redacted `503 DATABASE_UNAVAILABLE`.
+
+`PUT /api/v1/business-applications/{application_id}/preparation-draft` uses the same test-only gates, ownership/binding and private/no-store response as GET. It replaces the entire list of completed steps on an existing initialized draft, receives only `expected_revision` as a strict positive JSON integer below JavaScript's maximum safe integer (the result increments by one) and `completed_steps` as an array of distinct step IDs from `business_basics`, `operating_hours`, `services` and `staff_setup`. Cookie authentication continues to require WINTERFELL's web marker, current session reference and trusted Origin for writes. Missing or inaccessible drafts return 404; a stale revision returns `409 DRAFT_REVISION_CONFLICT` without changing the checklist. Recheck via GET before a subsequent save. The response is the same exact receipt shape as GET. No write creates drafts, schema, permission, payment, or changes business status.
+
+Single-appointment confirmation (online or staff-assisted), offer
+acceptance and single-appointment replacement revalidate the chosen
+branch/equipment under the existing tenant transaction. If it has been
+archived, a new confirmation returns 409 `SLOT_UNAVAILABLE` without
+moving the original appointment. Existing successful idempotent receipts
+are still replayable; restoring equipment does not itself accept a
+pending proposal or book a time.

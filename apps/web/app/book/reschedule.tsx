@@ -5,6 +5,8 @@ import type {Booking,Session,Slot} from "../../lib/schedule-api";
 import {deadlineFieldValue,resolveBookingDeadline} from "./business-local-deadline";
 import styles from "./reschedule.module.css";
 
+const availabilityTimeoutMs=10_000;
+
 type DeadlineParts={date:string;time:string};
 type DeadlineDraft={kind:"edit";parts:DeadlineParts}|{kind:"clear"};
 
@@ -32,12 +34,19 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
   useEffect(()=>{
     if(!day||day<today)return;
     const ctrl=new AbortController();
+    const timer=window.setTimeout(()=>{
+      if(ctrl.signal.aborted)return;
+      ctrl.abort();
+      setOptions([]);
+      setLoadError("Availability lookup timed out. Your date is still selected. Retry availability.");
+      setLoading(false);
+    },availabilityTimeoutMs);
     void request<Slot[]>(apiBase,catalogDayPath(original.tenant_id,day),{signal:ctrl.signal}).then(rows=>{
       if(!ctrl.signal.aborted)setOptions(rows.filter(s=>s.available&&s.id!==original.id&&s.tenant_id===original.tenant_id&&serviceKey(s)===serviceKey(original)));
     }).catch(()=>{
       if(!ctrl.signal.aborted)setLoadError("Could not load available times. Try again.");
-    }).finally(()=>{if(!ctrl.signal.aborted)setLoading(false);});
-    return()=>ctrl.abort();
+    }).finally(()=>{window.clearTimeout(timer);if(!ctrl.signal.aborted)setLoading(false);});
+    return()=>{window.clearTimeout(timer);ctrl.abort();};
   },[original,day,today,reload]);
   const next=options.find(slot=>slot.id===selected);
   const timezone=next?.timezone??original.timezone;

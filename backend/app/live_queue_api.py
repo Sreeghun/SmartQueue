@@ -282,6 +282,12 @@ def install_live_queue_routes(app: FastAPI) -> None:
         if status is None:
             raise ApiError(409, "INVALID_QUEUE_TRANSITION", "This queue session cannot perform that action.")
         if status == "open":
+            tenant = db.get(Tenant, tenant_id)
+            if tenant is None:
+                raise unavailable()
+            if row.business_date != datetime.now(UTC).astimezone(ZoneInfo(tenant.timezone)).date():
+                raise ApiError(409, "QUEUE_DAY_CHANGED",
+                               "Resolve and close the previous day's queue before opening today's queue.")
             require_queue_service(db, tenant_id, row.service_id)
         if status == "closed" and db.scalar(select(exists().where(
                 LiveQueueToken.tenant_id == tenant_id, LiveQueueToken.session_id == session_id,

@@ -1197,6 +1197,10 @@ def install_schedule_routes(app: FastAPI) -> None:
             if source == "self":
                 raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
             raise error(409, "SERVICE_MODE_CONFLICT", "This type of booking is unavailable for the current service mode.")
+        # Inventory changes take the same tenant lock. Recheck after replay,
+        # so archived assignments cannot take new bookings or invalidate already-committed receipts.
+        if not assignment_active(db, selected_tenant, slot.branch_id, slot.resource_id):
+            raise error(409, "SLOT_UNAVAILABLE", "The appointment location or resource is unavailable.")
         view = slot_view(db, slot, exclude_offer_id=offer_id)
         if not view.available:
             raise error(409, "SLOT_UNAVAILABLE", "This slot is no longer available.")
@@ -1423,8 +1427,6 @@ def install_schedule_routes(app: FastAPI) -> None:
 
     def validate_group_replacement(db: Session, original: ScheduleBooking, slot: ScheduleSlot,
                                    view: SlotView) -> None:
-        if not assignment_active(db, slot.tenant_id, slot.branch_id, slot.resource_id):
-            raise error(409, "SLOT_UNAVAILABLE", "The appointment location or resource is unavailable.")
         siblings = db.execute(select(ScheduleBooking, ScheduleSlot).join(
             ScheduleSlot, ScheduleSlot.id == ScheduleBooking.slot_id,
         ).where(ScheduleBooking.tenant_id == original.tenant_id,

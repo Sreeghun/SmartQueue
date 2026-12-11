@@ -37,6 +37,63 @@ def test_independent_review_can_hide_and_restore_without_destroying_rating(
     author_path = f"/api/v1/account/ratings/{booking_id}"
     assert c.post(author_path, headers=author, json={"stars": 1}).status_code == 200
     assert c.get(public).json()["rating"] == 1
+
+    other_owner, other_ids = setup(c)
+    other_public = f"/api/v1/businesses/{other_owner['X-Tenant-ID']}/profile"
+
+    def add_visible_rating(staff, fields, start_offset, stars):
+        patron = login(c)
+        fresh_slot = c.post("/api/v1/schedule/slots", headers=staff, json=fields | {
+            "starts_at": (datetime.now(UTC) + timedelta(days=start_offset)).isoformat(), "published": True,
+        })
+        assert fresh_slot.status_code == 201, fresh_slot.text
+        booking = c.post("/api/v1/schedule/bookings", headers=patron | {"Idempotency-Key": uuid4().hex},
+                         json={"slot_id": fresh_slot.json()["id"]})
+        assert booking.status_code == 201, booking.text
+        booked_id = UUID(booking.json()["id"])
+        with Session(engine) as db, db.begin():
+            db.execute(update(ScheduleBooking).where(ScheduleBooking.id == booked_id).values(status="completed"))
+        assert c.post(f"/api/v1/account/ratings/{booked_id}", headers=patron, json={"stars": stars}).status_code == 200
+
+    def summary(path: str) -> tuple[float | None, int]:
+        profile = c.get(path)
+        assert profile.status_code == 200, profile.text
+        data = profile.json()
+        return data["rating"], data["rating_count"]
+
+    add_visible_rating(owner, ids, 2, 5)
+    add_visible_rating(other_owner, other_ids, 1, 4)
+    assert summary(public) == (3, 2)
+    assert summary(other_public) == (4, 1)
+
+    # Both tenants have future availability; only visible ratings decide
+    # whether each belongs in the same public filtered catalog.
+    locality = "Moderation fixture " + uuid4().hex
+    start = datetime.now(UTC) + timedelta(days=3)
+    ids_by_tenant = {}
+    for offset, (staff, fields) in enumerate(((owner, ids), (other_owner, other_ids))):
+        profile = c.post("/api/v1/businesses/profile", headers=staff, json={
+            "description": "", "locality": locality,
+        })
+        assert profile.status_code == 200, profile.text
+        upcoming = c.post("/api/v1/schedule/slots", headers=staff, json=fields | {
+            "starts_at": (start + timedelta(hours=offset)).isoformat(), "published": True,
+        })
+        assert upcoming.status_code == 201, upcoming.text
+        ids_by_tenant[staff["X-Tenant-ID"]] = upcoming.json()["id"]
+
+    def catalog() -> list[str]:
+        response = c.get("/api/v1/schedule/catalog", params={
+            "locality": locality, "from_time": start.isoformat(),
+            "min_rating": 4, "one_per_business": "true", "limit": 2,
+        })
+        assert response.status_code == 200, response.text
+        return [item["id"] for item in response.json()]
+
+    local_slot = ids_by_tenant[owner["X-Tenant-ID"]]
+    neighboring_slot = ids_by_tenant[other_owner["X-Tenant-ID"]]
+    assert catalog() == [neighboring_slot]
+
     with Session(engine) as db, db.begin():
         row = db.get(VerifiedRating, booking_id)
         assert row is not None
@@ -78,17 +135,21 @@ def test_independent_review_can_hide_and_restore_without_destroying_rating(
     with ThreadPoolExecutor(max_workers=2) as pool:
         statuses = sorted(pool.map(lambda _: c.post(path, headers=reviewer, json=hide).status_code, range(2)))
     assert statuses == [200, 409]
-    profile = c.get(public).json()
-    assert profile["rating"] is None and profile["rating_count"] == 0
+    assert summary(public) == (5, 1)
+    assert summary(other_public) == (4, 1)
+    assert catalog() == [local_slot, neighboring_slot]
     assert c.get(author_path, headers=author).json() == {"stars": 1}
 
     assert c.post(author_path, headers=author, json={"stars": 2}).status_code == 200
-    assert c.get(public).json()["rating_count"] == 0
+    assert summary(public) == (5, 1)
+    assert catalog() == [local_slot, neighboring_slot]
     restore = {"hidden": False, "reason": "restored_after_review", "expected_version": 2}
     assert c.post(path, headers=reviewer, json=restore).status_code == 409
     restored = c.post(path, headers=reviewer, json=restore | {"expected_version": 3})
     assert restored.status_code == 200 and restored.json()["review_version"] == 4, restored.text
-    assert c.get(public).json()["rating"] == 2
+    assert summary(public) == (3.5, 2)
+    assert summary(other_public) == (4, 1)
+    assert catalog() == [neighboring_slot]
     with Session(engine) as db:
         events = list(db.scalars(select(RatingModerationEvent).where(
             RatingModerationEvent.review_ref == ref,

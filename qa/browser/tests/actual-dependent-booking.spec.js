@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
-const base='http://127.0.0.1:8188/api/v1';
+const base='http://127.0.0.1:'+(process.env.SMARTQUEUE_GROUP_API_PORT??'8188')+'/api/v1';
 const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 
 test('real dependent booking stays private and archiving does not cancel it',async({page,playwright})=>{
@@ -96,5 +96,15 @@ test('real dependent booking stays private and archiving does not cancel it',asy
     expect(await call(customer.api,'/account/dependents','GET',customer.auth)).toEqual({items:[]});
     expect((await call(customer.api,'/schedule/bookings','GET',customer.auth)).find(row=>row.id===booking.id))
       .toMatchObject({dependent:profile,status:'confirmed'});
+    await page.goto('/book#my-bookings');
+    const history=page.locator('#my-bookings');
+    const booked=history.getByRole('article').filter({hasText:serviceName});
+    await booked.getByRole('button',{name:'Cancel booking',exact:true}).press('Enter');
+    const cancel=booked.getByRole('button',{name:'Confirm cancellation',exact:true});
+    await cancel.press('Enter');
+    await expect(history.getByRole('heading',{name:'My bookings',exact:true})).toBeFocused();
+    await expect(page.getByRole('status').filter({hasText:/Appointment WF-.* cancelled/})).toBeVisible();
+    expect((await call(customer.api,'/schedule/bookings','GET',customer.auth)).find(row=>row.id===booking.id))
+      .toMatchObject({dependent:profile,status:'cancelled',version:booking.version+1});
   }finally{await Promise.all(apis.map(api=>api.dispose()));}
 });

@@ -26,7 +26,8 @@ function fixtureSlot(id, service, professional, start, finish, upper) {
   };
 }
 
-test('Expo web reviews two attendees and recovers a private receipt after a mock lost response', async ({ page }) => {
+for (const width of [320, 390]) test('Expo web reviews two attendees and recovers a private receipt at '+width, async ({ page }) => {
+  await page.setViewportSize({width,height:844});
   const day = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
   const at = time => day + 'T' + time + ':00Z';
   const slots = [
@@ -47,6 +48,8 @@ test('Expo web reviews two attendees and recovers a private receipt after a mock
   };
   const submissions = [];
   let reviewed;
+  let releasePreview;
+  const previewReady=new Promise(resolve=>{releasePreview=resolve;});
   let committed = false;
   let receiptReads = 0;
   const privateHeader = 'Bearer ' + session.access_token;
@@ -68,6 +71,7 @@ test('Expo web reviews two attendees and recovers a private receipt after a mock
       case '/api/v1/schedule/booking-groups/preview':
         expect(req.headers().authorization).toBe(privateHeader);
         reviewed = req.postDataJSON();
+        await previewReady;
         return respond(preview);
       case '/api/v1/schedule/booking-groups':
         expect(req.headers().authorization).toBe(privateHeader);
@@ -112,8 +116,22 @@ test('Expo web reviews two attendees and recovers a private receipt after a mock
   await page.getByLabel('Group finish-by time').fill('07:59');
   await expect(page.getByRole('button', { name: 'Review group availability' })).toBeDisabled();
   await page.getByLabel('Group finish-by time').fill('08:27');
-  await page.getByRole('button', { name: 'Review group availability' }).click();
+  await page.addStyleTag({content:'[role="button"] > * { font-size:26px !important }'});
+  const review=page.getByRole('button', { name: 'Review group availability' });
+  await review.focus();
+  await page.keyboard.press('Enter');
+  try {
+    await expect.poll(()=>reviewed?.items?.length).toBe(2);
+    await expect(page.getByRole('heading',{name:'Group availability review'})).toHaveCount(0);
+    expect(submissions).toHaveLength(0);
+  } finally {releasePreview();}
+  const heading=page.getByRole('heading',{name:'Group availability review'});
+  await expect(heading).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button',{name:'Accept estimated deadline risk'})).toBeFocused();
   await expect(page.getByText(/Estimated group finish/)).toBeVisible();
+  expect(submissions).toHaveLength(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   expect(reviewed).toMatchObject({
     items: [{ slot_id: 'first', dependent_id: null }, { slot_id: 'second', dependent_id: dependent.id }],
     deadline: new Date(preview.deadline).toISOString(),

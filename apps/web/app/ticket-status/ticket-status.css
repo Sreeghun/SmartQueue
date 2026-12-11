@@ -39,3 +39,12 @@
   white-space:normal;
   overflow-wrap:anywhere;
 }
+
+.wf-ticket-status h1 {scroll-margin-block:8px}
+.wf-ticket-status h1:focus-visible {
+  outline:3px solid var(--wf-floor-metal);
+  outline-offset:4px;
+}
+@media (forced-colors:active) {
+  .wf-ticket-status h1:focus-visible {outline-color:Highlight}
+}

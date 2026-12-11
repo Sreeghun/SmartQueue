@@ -9,6 +9,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 import app.media_worker as media_worker
@@ -180,3 +181,50 @@ def test_worker_quota_and_uncertain_write_fail_closed(
         row = db.get(BusinessMediaProcessing, media_id)
         assert row is not None and row.state == "failed" and row.failure_reason == "storage_uncertain"
         assert row.charged_bytes == media_worker.MAX_PREVIEW_BYTES and row.artifact_sha256 is None
+
+
+def test_interrupted_finalization_reserves_private_bytes_without_reclaim_or_publication(
+    schedule_client: TestClient, stores: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    media_id = received(c, owner)
+    engine = c.app.state.engine
+    scanner = FixtureScanner()
+    tenant = UUID(owner["X-Tenant-ID"])
+    worker = media_worker.MediaWorker(engine, *stores, tenant_id=tenant, scanner=scanner, decoder=FixtureDecoder())
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_PRIVATE_MEDIA_REVIEW", "true")
+    monkeypatch.setenv("SMARTQUEUE_MEDIA_PRIVATE_OUTPUT_DIR", str(stores[1]))
+
+    def fail_finalization(_connection, _cursor, statement, *_):
+        if statement.startswith("UPDATE business_media_processing SET"):
+            assert len(list(stores[1].iterdir())) == 1  # after the private derivative write
+            raise RuntimeError("Interrupted finalization in disposable test")
+
+    event.listen(engine, "before_cursor_execute", fail_finalization)
+    try:
+        with pytest.raises(RuntimeError, match="Interrupted finalization"):
+            worker.drain()
+    finally:
+        event.remove(engine, "before_cursor_execute", fail_finalization)
+
+    with Session(engine) as db:
+        row = db.get(BusinessMediaProcessing, media_id)
+        assert row is not None and row.state == "processing"
+        assert row.charged_bytes == media_worker.MAX_PREVIEW_BYTES
+        assert row.completed_at is None and row.artifact_sha256 is None
+        private_bytes = (stores[1] / row.artifact_object_id).read_bytes()
+        assert private_bytes.startswith(PNG_SIGNATURE)
+    restarted = media_worker.MediaWorker(engine, *stores, tenant_id=tenant, scanner=scanner, decoder=FixtureDecoder())
+    assert not restarted.drain() and scanner.input == [_SOURCE, private_bytes]
+    preview = c.get(f"/api/v1/business-media/{media_id}/preview", headers=owner)
+    assert preview.status_code == 409 and "x-media-preview-token" not in preview.headers
+    assert c.get(f"/api/v1/business-media/{media_id}/bytes", headers=owner).status_code == 404
+
+    next_id = received(c, owner)
+    assert restarted.drain() == {"ready": 1}
+    with Session(engine) as db:
+        stuck = db.get(BusinessMediaProcessing, media_id)
+        next_row = db.get(BusinessMediaProcessing, next_id)
+        assert stuck is not None and stuck.state == "processing"
+        assert next_row is not None and next_row.state == "ready"

@@ -89,6 +89,13 @@
   cursor: not-allowed;
 }
 
+.businessHeading {
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+.businessHeading h2 { min-inline-size: 0; }
+.businessHeading button { min-block-size: 44px; max-inline-size: 100%; }
+
 .mobileAccount{display:none}
 @media(max-width:900px){
   header.desktopHeader{display:none}

@@ -9,6 +9,7 @@ export function AppointmentQrCamera({onCode,onClose}:{onCode:(code:string)=>void
   const closeButton=useRef<HTMLButtonElement>(null);
   const video=useRef<HTMLVideoElement>(null);
   const [ready,setReady]=useState(false);
+  const [sawOtherCode,setSawOtherCode]=useState(false);
   const decoded=useEffectEvent(onCode);
   const close=useEffectEvent(onClose);
   useEffect(()=>{
@@ -54,7 +55,10 @@ export function AppointmentQrCamera({onCode,onClose}:{onCode:(code:string)=>void
           try{
             ctx.drawImage(target,0,0,width,height);
             const qr=decode(ctx.getImageData(0,0,width,height).data,width,height,{inversionAttempts:"dontInvert"});
-            if(qr&&appointmentCode.test(qr.data)){stop();decoded(qr.data);}
+            if(!qr)return;
+            if(appointmentCode.test(qr.data)){stop();decoded(qr.data);return;}
+            // Never look up, show, or retain the contents of an unrelated code.
+            setSawOtherCode(true);
           }catch{finish("Could not read the camera. Reopen it or enter the code.");}
         },180);
       }catch(e){
@@ -69,7 +73,9 @@ export function AppointmentQrCamera({onCode,onClose}:{onCode:(code:string)=>void
   return <div className={styles.camera}>
     <div className={styles.viewfinder}><video ref={video} muted playsInline aria-label="Live QR camera preview"/>
       {ready&&<span aria-hidden="true"/>}</div>
-    <p role="status">{ready?"Keep the full QR in the guide.":"Waiting for camera permission…"}</p>
+    <p role="status">{sawOtherCode
+      ?"That wasn’t an appointment QR. Scan the QR from the customer’s booking, or close the camera to enter the code."
+      :ready?"Keep the full QR in the guide.":"Waiting for camera permission…"}</p>
     <button type="button" ref={closeButton} className="sq-outline" onClick={()=>onClose()}>Close camera</button>
     <small>Only the QR code is sent. Camera frames stay on this device.</small>
   </div>;

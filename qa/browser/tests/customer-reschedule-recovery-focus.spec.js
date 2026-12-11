@@ -12,7 +12,8 @@ const to={...from,id:"replacement-slot",starts_at:day+"T11:00:00Z",ends_at:day+"
 const booking={id:"original-booking",token_number:51,status:"confirmed",version:1,source:"self",deadline:null,risk:"none",ahead:null,slot:from};
 const session={session_id:"synthetic-reschedule-session",user_id:"fixture-customer",expires_at:"2026-12-11T10:00:00Z",
   can_use_operations:false,can_use_queue:false};
-async function setup(page,zoom,respond){
+async function setup(page,zoom,respond,simulateClock=false){
+  if(simulateClock)await page.clock.install({time:new Date("2026-12-10T10:00:00Z")});
   await page.clock.setFixedTime(new Date("2026-12-10T10:00:00Z"));
   const reads=[],writes=[];
   await page.route("**/api/v1/**",async route=>{
@@ -26,7 +27,9 @@ async function setup(page,zoom,respond){
       expect(actualDay).toBe(day);
       expect(url.searchParams.get("tenant_id")).toBe(tenant);
       reads.push(actualDay);
-      return route.fulfill(await respond(reads.length));
+      const response=await respond(reads.length);
+      await route.fulfill(response).catch(error=>{if(!simulateClock)throw error;});
+      return;
     }
     if(path.endsWith("/appointment-waitlist"))return route.fulfill({json:{items:[]}});
     return route.fulfill({json:[]});
@@ -124,5 +127,49 @@ for(const [width,height,zoom] of [[320,710,200],[390,844,175],[768,740,200],[128
     await expect(opener).toBeFocused();
     await expect(page.getByText("WF-0051",{exact:true})).toBeVisible();
     expect(writes).toEqual([]);
+  });
+}
+
+for(const [width,height,zoom] of [[320,710,200],[390,844,175]]){
+  test(`${width}px a stalled reschedule lookup keeps the date and waits for a deliberate safe retry`,async({page},info)=>{
+    await page.setViewportSize({width,height});
+    let release;
+    const stalled=new Promise(resolve=>{release=resolve;});
+    const returned={...to,id:"fresh-replacement-slot"};
+    const {dialog,opener,reads,writes}=await setup(page,zoom,count=>count===1?stalled:{json:[returned]},true);
+    try{
+      await expect.poll(()=>reads.length).toBe(1);
+      await expect(dialog.getByRole("status")).toContainText("Loading available times");
+      await page.clock.fastForward(11_000);
+      const notice=dialog.getByRole("alert");
+      const date=dialog.getByLabel("New appointment date",{exact:true});
+      const retry=dialog.getByRole("button",{name:"Retry availability",exact:true});
+      const confirm=dialog.getByRole("button",{name:"Confirm new time",exact:true});
+      await expect(notice).toHaveText("Availability lookup timed out. Your date is still selected. Retry availability.");
+      await expect(date).toHaveValue(day);
+      await expect(confirm).toBeDisabled();
+      expect(reads).toEqual([day]);
+      await date.focus();
+      // Chromium exposes the individual segments of native date fields.
+      for(let i=0;i<6&&!(await retry.evaluate(node=>node===document.activeElement));i++)await page.keyboard.press("Tab");
+      await expect(retry).toBeFocused();
+      await retry.scrollIntoViewIfNeeded();
+      expect(await hitControl(retry)).toBe(true);
+      if(width===390)await notice.screenshot({path:info.outputPath("winterfell-reschedule-availability-timeout.png"),animations:"disabled"});
+      await page.keyboard.press("Enter");
+      const choices=dialog.getByRole("combobox",{name:"New appointment time",exact:true});
+      await expect(choices).toHaveValue("");
+      await expect(retry).toBeFocused();
+      await expect.poll(()=>reads.length).toBe(2);
+      release({json:[to]});
+      await expect(choices.locator("option")).toHaveCount(2);
+      await expect(choices.locator("option").last()).toHaveAttribute("value",returned.id);
+      await expect(confirm).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(opener).toBeFocused();
+      await expect(page.getByText("WF-0051",{exact:true})).toBeVisible();
+      expect(writes).toEqual([]);
+    }finally{release({json:[to]});}
   });
 }

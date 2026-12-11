@@ -444,3 +444,232 @@ def test_manager_withdrawal_and_customer_acceptance_have_only_one_winner(schedul
     }
     bookings = c.get("/api/v1/schedule/bookings", headers=customer).json()
     assert len(bookings) == int(booked.status_code == 201)
+
+
+def test_cancelling_conflicting_appointment_restores_waitlist_seniority_without_stealing_hold(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    other_owner, other_ids = setup(c, timezone="UTC")
+    first, second, third = (login(c) for _ in range(3))
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=11, minute=0, second=0, microsecond=0)
+    alternate = c.post("/api/v1/schedule/professionals", headers=owner,
+                       json={"name": "Parallel provider", "specialty": "Synthetic care"})
+    assert alternate.status_code == 201, alternate.text
+    original_slot = _slot(c, owner, ids, start)
+    parallel_slot = _slot(c, owner, ids | {"professional_id": alternate.json()["id"]}, start)
+    conflicting_slot = _slot(c, other_owner, other_ids, start)
+    bookings = "/api/v1/schedule/bookings"
+    booked = c.post(bookings, headers=first | {"Idempotency-Key": uuid4().hex}, json={"slot_id": conflicting_slot})
+    assert booked.status_code == 201, booked.text
+    existing = booked.json()
+    first_entry, _, _ = [_join(c, customer, ids, start) for customer in (first, second, third)]
+
+    issued = _issue(c, owner, original_slot)
+    assert issued.status_code == 201, issued.text
+    preserved = issued.json()
+    assert c.get(OFFERS, headers=second).json()["items"] == [preserved]
+    assert c.get(OFFERS, headers=first).json()["items"] == []
+    assert c.get(WAITLIST, headers=first).json()["items"] == [first_entry]
+    assert c.get(bookings, headers=first).json() == [existing]
+
+    cancelled = c.patch(f"{bookings}/{existing['id']}", headers=first,
+                        json={"action": "cancel", "expected_version": existing["version"]})
+    assert cancelled.status_code == 200, cancelled.text
+    assert _issue(c, owner, original_slot).json()["code"] == "SLOT_UNAVAILABLE"
+    issued_next = _issue(c, owner, parallel_slot)
+    assert issued_next.status_code == 201, issued_next.text
+    assert c.get(OFFERS, headers=first).json()["items"] == [issued_next.json()]
+    assert c.get(OFFERS, headers=second).json()["items"] == [preserved]
+    assert c.get(OFFERS, headers=third).json()["items"] == []
+    assert c.get(bookings, headers=second).json() == []
+
+    for customer, offer in ((first, issued_next.json()), (second, preserved)):
+        confirmed = c.post(f"{OFFERS}/{offer['id']}/accept",
+                           headers=customer | {"Idempotency-Key": uuid4().hex},
+                           json={"expected_version": offer["version"]})
+        assert confirmed.status_code == 201, confirmed.text
+        assert confirmed.json()["slot"]["id"] == offer["slot_id"]
+
+
+def test_reoffer_waits_for_archived_equipment_without_staging_an_alert(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.appointment_reoffer_worker import sweep_due_reoffers
+    from app.models import MobilePushAlert
+    from test_mobile_push import enable, enroll
+
+    c = schedule_client
+    sends = enable(monkeypatch)
+    owner, ids = setup(c, timezone="UTC")
+    manager = _member(c, owner, "manager")
+    first, second, third = (login(c) for _ in range(3))
+    branch = _branch(c, owner, "Synthetic equipment clinic")
+    station = _resource(c, owner, branch["id"], "Service station")
+    start = datetime.now(UTC) + timedelta(days=1)
+    slot = _slot(c, owner, ids | {"branch_id": branch["id"], "resource_id": station["id"]}, start)
+    for actor in (first, second, third):
+        enroll(c, actor)
+        _join(c, actor, ids, start)
+    key = {"Idempotency-Key": uuid4().hex}
+    payload = {"slot_id": slot, "auto_reoffer": True}
+    issued = c.post(STAFF, headers=owner | key, json=payload)
+    assert issued.status_code == 201, issued.text
+    prior = issued.json()
+    prior_id = UUID(prior["id"])
+    declined = c.patch(f"{OFFERS}/{prior_id}/decline", headers=first, json={"expected_version": 1})
+    assert declined.status_code == 200, declined.text
+
+    def staged() -> set[UUID]:
+        with Session(c.app.state.engine) as db:
+            return set(db.scalars(select(MobilePushAlert.source_id).join(
+                AppointmentOffer, AppointmentOffer.id == MobilePushAlert.source_id,
+            ).where(MobilePushAlert.kind == "waitlist", AppointmentOffer.slot_id == UUID(slot))))
+
+    inventory = "/api/v1/resources/" + station["id"]
+    archive = c.patch(inventory, headers=manager, json={"active": False, "expected_version": 1})
+    assert archive.status_code == 200, archive.text
+    preview = c.get(STAFF + "/preview", headers=owner, params={"slot_id": slot})
+    assert preview.status_code == 200 and preview.json()["status"] == "unavailable"
+    assert _issue(c, owner, slot).json()["code"] == "SLOT_UNAVAILABLE"
+    replay = c.post(STAFF, headers=owner | key, json=payload)
+    assert replay.status_code == 201 and replay.json() == declined.json(), replay.text
+
+    status = f"{STAFF}/{prior_id}/status"
+    cursor = UUID(int=prior_id.int - 1)
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    assert c.get(status, headers=owner).json() == {"status": "declined", "replacement_status": None}
+    assert staged() == {prior_id}
+    assert c.get(OFFERS, headers=second).json()["items"] == []
+    assert c.get(OFFERS, headers=third).json()["items"] == []
+
+    reopen = c.patch(inventory, headers=manager, json={"active": True, "expected_version": archive.json()["version"]})
+    assert reopen.status_code == 200, reopen.text
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    replacement, = c.get(OFFERS, headers=second).json()["items"]
+    assert replacement["slot_id"] == slot and replacement["status"] == "offered"
+    assert staged() == {prior_id, UUID(replacement["id"])}
+    assert c.get(OFFERS, headers=third).json()["items"] == []
+    assert c.get("/api/v1/schedule/bookings", headers=second).json() == []
+    assert sends == []  # Exercise only the private durable outbox, not delivery.
+    # Revoke only this test’s synthetic enrollment so global outbox tests start empty.
+    for actor in (first, second, third):
+        assert c.post("/api/v1/auth/logout", headers=actor).status_code == 200
+
+
+@pytest.mark.parametrize("manual_supersession", [False, True])
+def test_reoffer_respects_business_local_closure_and_newer_staff_decision(
+    schedule_client: TestClient, manual_supersession: bool,
+) -> None:
+    from datetime import time
+    from zoneinfo import ZoneInfo
+
+    from app.appointment_reoffer_worker import sweep_due_reoffers
+
+    c = schedule_client
+    local = ZoneInfo("Asia/Kolkata")
+    owner, ids = setup(c, timezone="Asia/Kolkata")
+    first, second, third = (login(c) for _ in range(3))
+    day = datetime.now(local).date() + timedelta(days=2)
+    start = datetime.combine(day, time(1, 30), local)
+    assert start.astimezone(UTC).date() != day
+    slot = _slot(c, owner, ids, start)
+    for actor in (first, second, third):
+        _join(c, actor, ids, start)
+
+    issued = c.post(STAFF, headers=owner | {"Idempotency-Key": uuid4().hex},
+                    json={"slot_id": slot, "auto_reoffer": True})
+    assert issued.status_code == 201, issued.text
+    prior_id = UUID(issued.json()["id"])
+    status_url = f"{STAFF}/{prior_id}/status"
+    cursor = UUID(int=prior_id.int - 1)
+    closures = "/api/v1/schedule/appointment-closures"
+    assert c.put(closures, headers=owner, json={"day": day.isoformat()}).status_code == 200
+    decline = c.patch(f"{OFFERS}/{prior_id}/decline", headers=first, json={"expected_version": 1})
+    assert decline.status_code == 200, decline.text
+
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    assert c.get(status_url, headers=owner).json() == {"status": "declined", "replacement_status": None}
+    assert c.get(OFFERS, headers=second).json() == {"items": []}
+    assert c.get(OFFERS, headers=third).json() == {"items": []}
+
+    assert c.delete(f"{closures}/{day}", headers=owner).status_code == 200
+    if manual_supersession:
+        manual = _issue(c, owner, slot)
+        assert manual.status_code == 201, manual.text
+        newer = manual.json()
+        declined = c.patch(f"{OFFERS}/{newer['id']}/decline", headers=second,
+                           json={"expected_version": newer["version"]})
+        assert declined.status_code == 200, declined.text
+        # A newer staff offer took over this slot. The older automatic
+        # predecessor cannot issue a third hold even when no hold remains.
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    latest, = c.get(OFFERS, headers=second).json()["items"]
+    assert latest["slot_id"] == slot
+    if manual_supersession:
+        assert latest["id"] == newer["id"] and latest["status"] == "declined"
+        assert c.get(status_url, headers=owner).json() == {"status": "declined", "replacement_status": None}
+    else:
+        assert latest["status"] == "offered"
+        assert c.get(status_url, headers=owner).json() == {
+            "status": "declined", "replacement_status": "offered",
+        }
+    assert c.get(OFFERS, headers=third).json() == {"items": []}
+    for actor in (first, second, third):
+        assert c.get("/api/v1/schedule/bookings", headers=actor).json() == []
+
+
+def test_leaving_waitlist_releases_offer_and_rejoining_goes_behind_existing_customer(
+    schedule_client: TestClient,
+) -> None:
+    from app.appointment_reoffer_worker import sweep_due_reoffers
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    leaving, waiting = login(c), login(c)
+    start = datetime.now(UTC) + timedelta(days=2)
+    slot = _slot(c, owner, ids, start)
+    original = _join(c, leaving, ids, start)
+    waiting_entry = _join(c, waiting, ids, start)
+    issued = c.post(STAFF, headers=owner | {"Idempotency-Key": uuid4().hex},
+                    json={"slot_id": slot, "auto_reoffer": True})
+    assert issued.status_code == 201, issued.text
+    offer = issued.json()
+    assert c.get(OFFERS, headers=leaving).json() == {"items": [offer]}
+
+    cancelled = c.patch(f"{WAITLIST}/{original['id']}/cancel", headers=leaving,
+                        json={"expected_version": original["version"]})
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json() == original | {"status": "cancelled", "version": original["version"] + 1}
+    revoked = offer | {"status": "revoked", "version": offer["version"] + 1}
+    assert c.get(OFFERS, headers=leaving).json() == {"items": [revoked]}
+    rejoined = _join(c, leaving, ids, start)
+    assert rejoined["id"] != original["id"] and rejoined["status"] == "waiting"
+
+    prior_id = UUID(offer["id"])
+    sweep_due_reoffers(c.app.state.engine, UUID(int=prior_id.int - 1))
+    assert c.get(f"{STAFF}/{prior_id}/status", headers=owner).json() == {"status": "revoked"}
+    assert c.get(OFFERS, headers=waiting).json() == {"items": []}
+    assert c.get(WAITLIST, headers=waiting).json()["items"] == [waiting_entry]
+    assert c.get("/api/v1/schedule/bookings", headers=leaving).json() == []
+    assert c.get("/api/v1/schedule/bookings", headers=waiting).json() == []
+
+    # Rejoining does not revive a revoked hold or move ahead of the customer who stayed.
+    issued_next = _issue(c, owner, slot)
+    assert issued_next.status_code == 201, issued_next.text
+    next_offer = issued_next.json()
+    assert next_offer["id"] != offer["id"] and next_offer["slot_id"] == slot
+    assert c.get(OFFERS, headers=waiting).json() == {"items": [next_offer]}
+    assert c.get(OFFERS, headers=leaving).json() == {"items": [revoked]}
+    assert c.get("/api/v1/schedule/bookings", headers=waiting).json() == []
+
+    accepted = c.post(f"{OFFERS}/{next_offer['id']}/accept",
+                      headers=waiting | {"Idempotency-Key": uuid4().hex},
+                      json={"expected_version": next_offer["version"]})
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["slot"]["id"] == slot
+    assert accepted.json()["status"] == "confirmed"
+    assert c.get("/api/v1/schedule/bookings", headers=leaving).json() == []

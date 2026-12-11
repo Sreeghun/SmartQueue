@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from test_schedule_api import login, schedule_client as booking_fixture, setup
@@ -12,7 +13,10 @@ schedule_client = booking_fixture
 SCHEDULE = "/api/v1/schedule"
 
 
-def test_preapproved_capacity_has_no_appointment_or_fifo_side_effects(schedule_client: TestClient) -> None:
+@pytest.mark.parametrize("distinct_counters", [False, True], ids=["same-key-replay", "distinct-counters"])
+def test_preapproved_capacity_has_no_appointment_or_fifo_side_effects(
+    schedule_client: TestClient, distinct_counters: bool,
+) -> None:
     c = schedule_client
     now = datetime.now(UTC).replace(second=0, microsecond=0)
     timezone = "Pacific/Honolulu" if now.hour >= 20 else "UTC"
@@ -71,13 +75,34 @@ def test_preapproved_capacity_has_no_appointment_or_fifo_side_effects(schedule_c
     assert c.get(root + "/tokens", headers=owner).json() == [first, second]
     assert c.put(incident + "/resolve", headers=owner).status_code == 200
 
+    attempts = [(call_key, command), (call_key, command)]
+    if distinct_counters:
+        alternate = c.post("/api/v1/queue/counters", headers=owner,
+                           json={"name": "Second auto counter", "service_id": ids["service_id"]})
+        assert alternate.status_code == 201, alternate.text
+        alternate_id = alternate.json()["id"]
+        assert c.put(f"/api/v1/queue/counters/{alternate_id}/assignments/{owner_id}", headers=owner,
+                     json={"assigned": True}).status_code == 200
+        attempts = [
+            (call_key, command),
+            (owner | {"Idempotency-Key": uuid4().hex}, command | {"counter_id": alternate_id}),
+        ]
+
+    def send(attempt):
+        headers, requested = attempt
+        return c.post(root + "/call-next", headers=headers, json=requested)
+
     with ThreadPoolExecutor(max_workers=2) as pool:
-        def send(_: int):
-            return c.post(root + "/call-next", headers=call_key, json=command)
-        results = list(pool.map(send, range(2)))
-    assert [r.status_code for r in results] == [201, 201], [r.text for r in results]
-    receipt = results[0].json()
-    assert receipt == results[1].json()
+        results = list(pool.map(send, attempts))
+    expected = [201, 409] if distinct_counters else [201, 201]
+    assert sorted(r.status_code for r in results) == expected, [r.text for r in results]
+    winner = next(index for index, response in enumerate(results) if response.status_code == 201)
+    receipt = results[winner].json()
+    assert receipt["counter_id"] == attempts[winner][1]["counter_id"]
+    if not distinct_counters:
+        assert results[1].json() == receipt
+    replay = send(attempts[winner])
+    assert replay.status_code == 201 and replay.json() == receipt
     assert receipt["token_number"] == first["token_number"]
     assert receipt["slot"]["allocation"] == "walk_in" and not receipt["slot"]["published"]
     assert datetime.fromisoformat(receipt["slot"]["ends_at"]) <= datetime.fromisoformat(planned.json()["starts_at"])

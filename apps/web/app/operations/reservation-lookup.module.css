@@ -1,0 +1,53 @@
+.form { min-inline-size: 0; grid-template-columns: minmax(0, 1fr); }
+.form button {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  padding-inline: min(.85rem, 4vw);
+  white-space: normal;
+}
+
+.resultHeading {
+  scroll-margin-block-start: 7rem;
+}
+
+.timeout {
+  min-inline-size:0;
+  padding:clamp(10px,3vw,16px);
+  border:1px solid currentColor;
+  border-inline-start-width:3px;
+  border-radius:.65rem;
+  overflow-wrap:anywhere;
+}
+
+@media(max-width:480px) {
+  .reservations > :global(.sq-section-head) {
+    min-inline-size:0;
+    flex-wrap:wrap;
+    align-items:flex-start;
+    overflow-wrap:anywhere;
+  }
+  .reservations > :global(.sq-section-head) > * {
+    min-inline-size:0;
+    max-inline-size:100%;
+  }
+}
+
+@media(max-width:480px) {
+  .reservations > :global(.sq-list) {
+    grid-template-columns:minmax(0,1fr);
+  }
+  .reservations > :global(.sq-list) > article {
+    padding-inline:min(1rem,4vw);
+    overflow-wrap:anywhere;
+  }
+  .reservations > :global(.sq-list) > article > div {
+    min-inline-size:0;
+    max-inline-size:100%;
+  }
+  .reservations > :global(.sq-list) > article :global(.sq-actions) button {
+    min-block-size:44px;
+    max-inline-size:100%;
+    padding-inline:min(.85rem,4vw);
+    white-space:normal;
+  }
+}

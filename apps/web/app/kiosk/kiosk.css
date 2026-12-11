@@ -43,3 +43,6 @@
   padding:.3em .4em;
   overflow-wrap:anywhere;
 }
+
+.wf-kiosk h1:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+.wf-kiosk-card button[aria-disabled="true"] { opacity: .65; cursor: wait; }

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   groupCanMove,groupMoveAttempt,groupMoveInput,groupMovePath,groupReplacementPath,
-  matchesGroupPreview,replacementSlots,
+  matchesGroupPreview,readGroupMovePreview,replacementSlots,
 } from "../lib/group-reschedule.ts";
 
 const now=Date.parse("2026-12-08T13:00:00Z");
@@ -77,4 +77,20 @@ test("finish-by edits match an exact instant and removal stays distinct from kee
   assert.equal(matchesGroupPreview({...quote,deadline:null},edited),false);
   assert.equal(matchesGroupPreview({...quote,deadline},cleared),false);
   assert.equal(matchesGroupPreview({...quote,deadline:null},cleared),true);
+});
+
+test("a group review rejects changed times under the same slot ID and never relaxes disclosed risk",()=>{
+  const make=id=>slot(id,{category:"salon",business:"Fixture studio",professional:"Fixture professional",
+    professional_id:"pro",specialty:"Consultation",ends_at:"2026-12-08T14:30:00Z",estimated_start:"2026-12-08T14:00:00Z",
+    estimated_finish:"2026-12-08T14:30:00Z",upper_finish:"2026-12-08T14:45:00Z",duration_min:30,buffer_min:15});
+  const picked={a:make("new-a"),b:make("new-b")};
+  const body=groupMoveInput(group,picked,false,now);
+  const quote={slots:[picked.a,picked.b],members:[{booking_id:"a",slot_id:"new-a",deadline:null,risk:"none"},
+    {booking_id:"b",slot_id:"new-b",deadline:null,risk:"none"}],requires_risk_acceptance:false,
+    estimated_finish:"2026-12-08T14:30:00Z",upper_finish:"2026-12-08T14:45:00Z",deadline:null,risk:"none"};
+  assert.equal(readGroupMovePreview(quote,body,picked),quote);
+  assert.equal(readGroupMovePreview({...quote,slots:[{...picked.a,starts_at:"2026-12-08T14:15:00Z"},picked.b]},body,picked),null);
+  assert.equal(readGroupMovePreview({...quote,slots:[{...picked.a,timezone:"Invalid/Timezone"},picked.b]},body,picked),null);
+  assert.equal(readGroupMovePreview({...quote,risk:"tight"},body,picked),null);
+  assert.equal(readGroupMovePreview({...quote,members:[quote.members[0],null]},body,picked),null);
 });

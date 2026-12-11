@@ -121,9 +121,9 @@ export function ProposalUpdate({base,token,children}:{
     snapshot?.phase==="limited"?"Appointment changes will be checked again shortly.":
     snapshot?.phase==="signed-out"?"Sign in again to check appointment changes.":
     snapshot?.phase==="ready"&&expiry===null?"No pending appointment changes.":
-    snapshot?.phase==="checking"?"Checking appointment changes.":null;
-  const checking=snapshot?.phase==="checking";
-  const retryDisabled=checking||snapshot?.phase==="limited"||!snapshot;
+    (!snapshot||snapshot.phase==="checking")?"Checking appointment changes.":null;
+  const checking=!snapshot||snapshot.phase==="checking";
+  const retryDisabled=checking||snapshot?.phase==="limited";
   const showRetry=snapshot?.phase==="failed"||(usedRetry&&snapshot?.phase!=="signed-out");
   return <>
     {expiry!==null&&children(expiry)}

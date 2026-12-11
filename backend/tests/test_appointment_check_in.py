@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -247,3 +248,61 @@ def test_advance_code_can_be_saved_but_only_redeemed_on_the_business_day(
         assert redemption.status_code == 200, redemption.text
         assert redemption.json()["status"] == "serving"
         assert c.post(REDEEM, headers=staff, json=body).status_code == 409
+
+
+def test_closing_booking_date_after_scan_preserves_existing_arrival_and_service(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, ids, customer, existing, path = appointment(c)
+    reception = staff_session(c, owner, "receptionist")
+    starts = datetime.fromisoformat(existing["slot"]["starts_at"])
+    day = starts.astimezone(ZoneInfo(existing["slot"]["timezone"])).date().isoformat()
+    later = slot(c, owner, ids, starts + timedelta(minutes=35))
+    booking_path = f"{SCHEDULE}/bookings"
+    scan = {"code": issue(c, customer, path)["code"]}
+    reviewed = c.post(f"{REDEEM}/preview", headers=reception, json=scan)
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["token_number"] == existing["token_number"]
+    assert c.get(booking_path, headers=customer).json() == [existing]
+
+    closed = c.put(f"{SCHEDULE}/appointment-closures", headers=owner, json={"day": day})
+    assert closed.status_code == 200 and closed.json()["closed"] is True, closed.text
+    unrelated = login(c)
+    denied = c.post(booking_path, headers=key(unrelated), json={"slot_id": later})
+    assert denied.status_code == 409 and denied.json()["code"] == "SLOT_UNAVAILABLE", denied.text
+    assert c.get(booking_path, headers=unrelated).json() == []
+    preview_again = c.post(f"{REDEEM}/preview", headers=reception, json=scan)
+    assert preview_again.status_code == 200 and preview_again.json() == reviewed.json()
+    assert c.get(booking_path, headers=customer).json() == [existing]
+
+    checked = c.post(REDEEM, headers=reception, json=scan)
+    assert checked.status_code == 200, checked.text
+    assert (checked.json()["id"], checked.json()["slot"]["id"], checked.json()["status"]) == (
+        existing["id"], existing["slot"]["id"], "checked_in",
+    )
+    assert c.post(f"{REDEEM}/preview", headers=reception, json=scan).status_code == 409
+    assert c.post(REDEEM, headers=reception, json=scan).status_code == 409
+    at = starts
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(schedule_api, "datetime", Clock)
+        staff_booking = f"{SCHEDULE}/reception-bookings/{existing['id']}"
+        started = c.patch(staff_booking, headers=reception,
+                          json={"action": "start", "expected_version": checked.json()["version"]})
+        assert started.status_code == 200 and started.json()["status"] == "serving", started.text
+        at = starts + timedelta(minutes=30)
+        completed = c.patch(staff_booking, headers=reception,
+                            json={"action": "complete", "expected_version": started.json()["version"]})
+        assert completed.status_code == 200 and completed.json()["status"] == "completed", completed.text
+
+    final, = c.get(booking_path, headers=customer).json()
+    assert (final["id"], final["slot"]["id"], final["status"], final["version"]) == (
+        existing["id"], existing["slot"]["id"], "completed", existing["version"] + 3,
+    )
+    assert c.get(f"{SCHEDULE}/appointment-closures", headers=owner).json()["days"] == [day]

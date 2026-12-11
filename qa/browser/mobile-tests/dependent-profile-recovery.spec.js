@@ -19,7 +19,7 @@ async function setup(page,respond,mutate){
     }
     if(path.startsWith(endpoint)){
       writes.push({method:req.method(),body:req.postDataJSON()});
-      return route.fulfill(await mutate());
+      return route.fulfill(await mutate(req));
     }
     return route.fulfill({json:[]});
   });
@@ -35,7 +35,7 @@ async function signIn(page){
   await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
 }
 
-test.use({reducedMotion:"reduce"});
+test.use({reducedMotion:"reduce",hasTouch:true});
 
 test("320px dependent profiles distinguish malformed from empty and retry with stable focus",async({page},info)=>{
   await page.setViewportSize({width:320,height:790});
@@ -88,3 +88,130 @@ test("390px uncertain create only issues one write and a late account response c
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect(fixture.writes).toEqual([{method:"POST",body:{name:"Uncertain draft",confirm_authority:true}}]);
 });
+
+for(const width of [320,390]){
+  test(`${width}px Archive names the dependent, defaults to Keep, and clears when leaving Profile`,async({page},info)=>{
+    await page.setViewportSize({width,height:844});
+    const fixture=await setup(page,()=>({json:{items:[{id:"sample-other",name:"Another sample profile"},dependent]}}));
+    await signIn(page);
+    const archive=page.getByRole("button",{name:"Archive "+dependent.name,exact:true});
+    const keep=page.getByRole("button",{name:"Keep profile",exact:true});
+    const confirm=page.getByRole("button",{name:"Confirm archive",exact:true});
+    const message=page.getByText("Archive "+dependent.name+"? Existing appointments stay booked.",{exact:true});
+    await archive.focus();
+    await page.keyboard.press("Enter");
+    await expect(message).toBeVisible();
+    await expect(page.getByText("Archive Another sample profile? Existing appointments stay booked.",{exact:true})).toHaveCount(0);
+    await page.addStyleTag({content:'[role="button"] > [dir] {font-size: 26px !important; line-height: 1.4 !important}'});
+    await expect(keep.locator("[dir]").first()).toHaveCSS("font-size","26px");
+    await expect(keep).toBeFocused();
+    for(const action of [keep,confirm]){
+      const box=await action.boundingBox();
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x+box.width).toBeLessThanOrEqual(width);
+    }
+    if(width===390){
+      await message.evaluate(node=>node.scrollIntoView({block:"center"}));
+      await page.screenshot({path:info.outputPath("winterfell-dependent-archive-review.png"),animations:"disabled"});
+    }
+    await page.keyboard.press("Enter");
+    await expect(archive).toBeFocused();
+    await expect(confirm).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect(keep).toBeFocused();
+    await page.getByRole("tab",{name:"Explore"}).click();
+    await page.getByRole("tab",{name:"Profile"}).click();
+    await expect(archive).toBeVisible();
+    await expect(confirm).toHaveCount(0);
+    expect(fixture.writes).toEqual([]);
+  });
+}
+
+for(const width of [320,390]){
+  test(`${width}px dependent archive reports the verified outcome without losing the user's place`,async({page},info)=>{
+    await page.setViewportSize({width,height:790});
+    const other={id:"sample-other",name:"Another sample profile"};
+    const confirmed=width===320;
+    const target=endpoint+"/"+dependent.id;
+    let release;
+    const held=new Promise(resolve=>{release=resolve;});
+    const fixture=await setup(page,n=>({json:{items:n===1||!confirmed?[other,dependent]:[other]}}),async request=>{
+      expect(new URL(request.url()).pathname).toBe(target);
+      expect(request.method()).toBe("DELETE");
+      expect(request.headers().authorization).toBe("Bearer "+account.access_token);
+      await held;
+      return confirmed?{status:204}:{status:503,json:{message:"Archive response unknown"}};
+    });
+    await signIn(page);
+    await page.addStyleTag({content:"html{zoom:1.25}"});
+    const archive=page.getByRole("button",{name:"Archive "+dependent.name,exact:true});
+    await archive.click();
+    const confirm=page.getByRole("button",{name:"Confirm archive",exact:true});
+    expect((await confirm.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+    expect(fixture.writes).toEqual([]);
+    try{
+      if(confirmed){await confirm.focus();await page.keyboard.press("Enter");}
+      else await confirm.tap();
+      const busy=page.getByRole("button",{name:"Archiving profile…",exact:true});
+      await expect(busy).toHaveAttribute("aria-busy","true");
+      if(confirmed){
+        await expect(busy).toBeFocused();
+        await page.keyboard.press("Enter");
+      }
+      await expect.poll(()=>fixture.writes.length).toBe(1);
+    }finally{release();}
+    const outcome=page.getByRole("heading",{name:confirmed?"Archive confirmed":"Archive not confirmed",exact:true});
+    await expect(outcome).toBeVisible();
+    if(confirmed){
+      await expect(outcome).toBeFocused();
+      await expect(page.getByText("Profile archived. Existing appointments stay booked.",{exact:true})).toBeVisible();
+      await expect(archive).toHaveCount(0);
+    }else{
+      await expect(page.getByText(/The change was not confirmed/)).toBeVisible();
+      await expect(page.getByRole("heading",{name:"Archive confirmed",exact:true})).toHaveCount(0);
+      await expect(archive).toBeVisible();
+    }
+    await expect(page.getByRole("button",{name:"Archive "+other.name,exact:true})).toBeVisible();
+    await expect.poll(()=>fixture.reads.length).toBe(2);
+    expect(fixture.writes).toHaveLength(1);
+    if(!confirmed){
+      await outcome.evaluate(node=>node.scrollIntoView({block:"center"}));
+      await page.screenshot({path:info.outputPath("winterfell-profile-archive-outcome.png"),animations:"disabled"});
+    }
+  });
+}
+
+for(const width of [320,390]){
+  test(`${width}px unanswered profile lookup offers explicit retry and discards withdrawn results`,async({page},info)=>{
+    await page.setViewportSize({width,height:844});
+    let release;
+    const stale=new Promise(resolve=>{release=resolve;});
+    const fixture=await setup(page,n=>n===1?stale:{json:{items:[]}});
+    await signIn(page);
+    await page.addStyleTag({content:"html{zoom:1.25}"});
+    const retry=page.getByRole("button",{name:"Retry profiles",exact:true});
+    try{
+      await expect.poll(()=>fixture.reads.length).toBe(1);
+      await expect(page.getByText("Loading dependent profiles.",{exact:true})).toBeVisible();
+      await page.clock.fastForward(10_100);
+      await expect(page.getByRole("alert").filter({hasText:"Dependent profiles are unavailable."})).toBeVisible();
+      await expect(retry).toBeVisible();
+      expect(fixture.reads).toHaveLength(1);
+      expect((await retry.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+      await retry.focus();
+      if(width===390){
+        await retry.evaluate(node=>node.scrollIntoView({block:"center"}));
+        await page.screenshot({path:info.outputPath("winterfell-mobile-dependent-timeout.png"),animations:"disabled"});
+      }
+      await page.keyboard.press("Enter");
+      await expect(page.getByText("No active dependent profiles.",{exact:true})).toBeVisible();
+      await expect(retry).toBeFocused();
+    }finally{release({json:{items:[dependent]}});}
+    await expect(page.getByText(dependent.name,{exact:true})).toHaveCount(0);
+    expect(fixture.reads).toHaveLength(2);
+    expect(fixture.writes).toEqual([]);
+  });
+}

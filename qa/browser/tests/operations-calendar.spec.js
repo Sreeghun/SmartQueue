@@ -41,7 +41,7 @@ test('staff calendar filters capacity and opens reception booking on a narrow sc
   await expect(calendar.getByText('Not loaded',{exact:true})).toHaveCount(6);
   expect(fetchedDays[0]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   await calendar.getByLabel('Capacity').selectOption('appointment');
-  await expect(calendar.getByText('No loaded intervals', { exact: false })).toBeVisible();
+  await expect(calendar.getByText('No matches for this capacity filter on this page.')).toBeVisible();
   await calendar.getByLabel('Capacity').selectOption('walk_in');
   await calendar.getByRole('button', { name: 'Next week' }).click();
   await expect(calendar.getByText('No loaded intervals', { exact: false })).toBeVisible();

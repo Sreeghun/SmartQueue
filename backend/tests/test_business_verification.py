@@ -254,6 +254,23 @@ def test_decisions_are_private_scoped_and_final(monkeypatch: pytest.MonkeyPatch)
             assert client.get(reviewer_evidence, headers=member).status_code == 404
             assert client.get(reviewer_evidence, headers=owner).status_code == 404
             assert client.get(reviewer_evidence, headers=reader_one).json() == {"evidence": None}
+
+            # Revoking tenant staff access cannot erase the conflict of interest.
+            with engine.begin() as conn:
+                conn.execute(sa.update(Membership).where(
+                    Membership.tenant_id == tenant, Membership.user_id == member_id,
+                ).values(status="inactive"))
+            pending_for_former_staff = client.get(f"{platform}/pending", headers=member)
+            assert pending_for_former_staff.status_code == 200
+            assert tenant not in {item["tenant_id"] for item in pending_for_former_staff.json()}
+            assert client.get(reviewer_evidence, headers=member).status_code == 404
+            assert client.post(route(tenant), headers=member, json=approve).status_code == 404
+            assert client.post(route(tenant), headers=member, json=reject).status_code == 404
+            assert client.get(result_path, headers=scoped_owner).json() == {"result": None}
+            with engine.begin() as conn:
+                conn.execute(sa.update(Membership).where(
+                    Membership.tenant_id == tenant, Membership.user_id == member_id,
+                ).values(status="active"))
             unavailable_owner = {**owner, "X-Tenant-ID": unsubmitted}
             assert client.post(evidence_path, headers=unavailable_owner, json=synthetic).status_code == 404
             assert client.post(evidence_path, headers={**member, "X-Tenant-ID": tenant}, json=synthetic).status_code == 403
@@ -314,6 +331,23 @@ def test_decisions_are_private_scoped_and_final(monkeypatch: pytest.MonkeyPatch)
                     verification_reviewers.c.user_id.in_([reader_one_id, reader_two_id]),
                 ))
             assert client.post(route(tenant), headers=winner, json=payload).status_code == 403
+
+            # A historical decision (including approval) is not a workspace grant.
+            approved_tenant = tenant if payload == approve else other_tenant
+            approved_owner = scoped_owner if payload == approve else other_owner
+            unaffected_owner = other_owner if payload == approve else scoped_owner
+            unaffected_receipt = second.json() if payload == approve else receipt
+            with engine.begin() as conn:
+                conn.execute(sa.update(Tenant).where(Tenant.id == approved_tenant).values(status="suspended"))
+            for private_route in ("/api/v1/services", PATH, result_path, evidence_path):
+                assert client.get(private_route, headers=approved_owner).status_code == 404
+            assert client.get("/api/v1/services", headers=unaffected_owner).status_code == 200
+            assert client.get(result_path, headers=unaffected_owner).json() == {"result": unaffected_receipt}
+            with engine.connect() as conn:
+                assert conn.scalar(sa.select(verification_test_decisions.c.decision).where(
+                    verification_test_decisions.c.tenant_id == approved_tenant,
+                )) == "approved"
+
             monkeypatch.setenv("SMARTQUEUE_ENV", "production")
             assert client.post(route(tenant), headers=winner, json=payload).status_code == 404
             assert client.get(result_path, headers=scoped_owner).status_code == 404

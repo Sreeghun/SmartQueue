@@ -222,7 +222,8 @@ test('customer-only account cannot open staff workspace or load tenant data', as
   });
   await page.goto('/book');
   await expect(page.getByRole('button',{name:'Sign out'})).toBeVisible();
-  await expect(page.getByRole('link',{name:'Business',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('link',{name:'For businesses',exact:true})).toHaveAttribute('href','/business');
+  await expect(page.getByRole('link',{name:'Business workspace',exact:true})).toHaveCount(0);
   await expect(page.getByRole('link',{name:'Staff queue'})).toHaveCount(0);
   await page.goto('/operations');
   await expect(page.getByRole('heading',{name:'Business access required'})).toBeVisible();
@@ -453,7 +454,7 @@ test('counter operator sees only assigned stations and serves a called token', a
     return route.fulfill(result?{json:result}:{status:404});
   });
   await page.goto('/queue');
-  await expect(page.getByRole('heading',{name:'Counter workspace'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Your counters'})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Counter 1'})).toBeVisible();
   await expect(page.getByText('3 waiting · Queue open')).toBeVisible();
   await expect(page.getByRole('link',{name:'Scheduling studio'})).toHaveCount(0);
@@ -527,11 +528,16 @@ test('reception puts a missed caller at the back without issuing a new number', 
     await page.locator("details").filter({has:close}).last()
       .screenshot({path:process.env.SMARTQUEUE_MISSED_CLOSE_SCREENSHOT});
   }
-  page.once('dialog',dialog=>dialog.dismiss());
   await close.click();
+  const review=page.getByRole('dialog',{name:'Close missed ticket WF-0083?'});
+  const keep=review.getByRole('button',{name:'Keep ticket',exact:true});
+  await expect(keep).toBeFocused();
+  await keep.press('Enter');
+  await expect(review).toHaveCount(0);
+  await expect(close).toBeFocused();
   expect(closeWrites).toBe(0);
-  page.once('dialog',dialog=>dialog.accept());
   await close.click();
+  await review.getByRole('button',{name:'Close ticket',exact:true}).click();
   await expect(page.getByText('Missed ticket WF-0083 closed.')).toBeVisible();
   expect(closeWrites).toBe(1);
   await expect(page.getByRole('button',{name:'Cancel WF-0083'})).toHaveCount(0);

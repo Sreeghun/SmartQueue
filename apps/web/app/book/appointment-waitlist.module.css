@@ -1,0 +1,5 @@
+.entry > div { min-inline-size: 0; overflow-wrap: anywhere; }
+.review { display: grid; gap: .55rem; min-inline-size: 0; max-inline-size: 100%; }
+.review button { min-block-size: 44px; max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; justify-self: start; }
+.confirmation:not([hidden]) { display: grid; gap: .6rem; }
+.confirmation p { margin: 0; }

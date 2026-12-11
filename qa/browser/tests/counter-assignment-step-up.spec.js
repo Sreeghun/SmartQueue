@@ -73,6 +73,27 @@ test('cancel while verification is pending never submits the assignment',async({
   release();
   await expect(form).toHaveCount(0);
   await expect(page.getByText('No assigned staff.')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Assign staff',exact:true})).toBeFocused();
   await page.unrouteAll({behavior:'wait'});
   expect(calls).toEqual(['request','code']);
 });
+
+for (const [width, cancelWith] of [[320, 'Escape'], [390, 'button']]) {
+  test(`cancelling the approval returns to the same staff choice at ${width}px`, async ({page},info)=>{
+    await page.setViewportSize({width,height:900});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    const {form,calls}=await setup(page);
+    await page.addStyleTag({content:'html {font-size:150%}'});
+    const input=form.getByLabel('Authenticator code');
+    await expect(input).toBeFocused();
+    await input.fill('123456');
+    if(cancelWith==='Escape')await input.press('Escape');
+    else await form.getByRole('button',{name:'Cancel assignment'}).press('Enter');
+    await expect(form).toHaveCount(0);
+    await expect(page.getByLabel('Staff for Front desk')).toHaveValue(member);
+    await expect(page.getByRole('button',{name:'Assign staff',exact:true})).toBeFocused();
+    expect(calls).toEqual(['request']);
+    if(width===390)await page.locator('article').filter({has:page.getByRole('heading',{name:'Front desk'})}).screenshot({path:info.outputPath('counter-assignment-focus-restored.png'),animations:'disabled'});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+}

@@ -2,17 +2,18 @@
 
 import Link from "next/link";
 import { ArrowLeft, CalendarDays, MapPin, Moon, Sun } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { apiBase, ApiFailure, formatTime, request } from "../../../lib/schedule-api";
 import { useSession } from "../../session-provider";
 import { publicAddressMapsUrl } from "../../../../../packages/schedule-client/public-address-maps";
 import { BusinessFavorite } from "../../book/profile";
 import { BusinessArt } from "../../book/visuals";
-import { profileBookingHref } from "../../book/profile-booking-context";
+import { profileBookingHref, tenantDay } from "../../book/profile-booking-context";
 import { branchVisitHref } from "./branch-visit-link";
 import { availabilityLifetime, branchPath, branchesPath, professionalComparison, professionalAppointments, professionalPath, profilePaths, publishedAppointments, visibleBranches } from "./profile-data";
 import { PublicTestGallery } from "./public-test-gallery";
+import { ProfileHeadingArrival } from "./profile-heading-arrival";
 import styles from "./public-profile.module.css";
 
 import { OpeningHours } from "../../book/opening-hours";
@@ -21,7 +22,7 @@ import { publicBusinessResponse, type Profile } from "./public-business-response
 import { publicAppointmentResponse, publicBranchResponse, type PublicBranch, type PublicTime } from "./public-preview-response";
 type Result<T>={phase:"loading"|"missing"|"failed"|"expired"}|{phase:"ready";data:T;receivedAt:number};
 
-function usePublicData<T>(path:string,availability=false,decode?:(payload:unknown)=>T){
+function usePublicData<T>(path:string,availability=false,decode?:(payload:unknown)=>T,onAvailabilityExpiry?:()=>void){
   const [attempt,setAttempt]=useState(0);
   const [snapshot,setSnapshot]=useState<{path:string;attempt:number;result:Result<T>}|null>(null);
   const result:Result<T>=snapshot?.path===path&&snapshot.attempt===attempt?snapshot.result:{phase:"loading"};
@@ -36,12 +37,14 @@ function usePublicData<T>(path:string,availability=false,decode?:(payload:unknow
       const data=decode?decode(payload):payload;
       const receivedAt=Date.now();
       setResult({phase:"ready",data,receivedAt});
-      if(availability)expiry=setTimeout(()=>{if(!signal.aborted)setResult({phase:"expired"});},availabilityLifetime(data,receivedAt));
+      if(availability)expiry=setTimeout(()=>{
+        if(!signal.aborted){onAvailabilityExpiry?.();setResult({phase:"expired"});}
+      },availabilityLifetime(data,receivedAt));
     }).catch(error=>{
       if(!signal.aborted)setResult({phase:error instanceof ApiFailure&&error.status===404?"missing":"failed"});
     }).finally(()=>clearTimeout(timeout));
     return()=>{controller.abort();clearTimeout(timeout);clearTimeout(expiry);};
-  },[path,attempt,availability,decode]);
+  },[path,attempt,availability,decode,onAvailabilityExpiry]);
   return {result,retry:()=>setAttempt(value=>value+1)};
 }
 
@@ -50,14 +53,14 @@ function useBusinessProfile(businessId:string) {
   return usePublicData(profilePaths(businessId).profile,false,decode);
 }
 
-function useAppointmentPreview(path:string,businessId:string) {
+function useAppointmentPreview(path:string,businessId:string,onExpiry?:()=>void) {
   const decode=useCallback((payload:unknown)=>publicAppointmentResponse(payload,businessId),[businessId]);
-  return usePublicData(path,true,decode);
+  return usePublicData(path,true,decode,onExpiry);
 }
 
-function useBranchPreview(businessId:string,branchName?:string) {
+function useBranchPreview(businessId:string,branchName?:string,onExpiry?:()=>void) {
   const decode=useCallback((payload:unknown)=>publicBranchResponse(payload,businessId,branchName),[businessId,branchName]);
-  return usePublicData(branchesPath(businessId,branchName),true,decode);
+  return usePublicData(branchesPath(businessId,branchName),true,decode,onExpiry);
 }
 
 function RetryProfile({retry,children="Retry profile"}:{retry:()=>void;children?:ReactNode}) {
@@ -85,13 +88,26 @@ function AppointmentTimes({slots,showBranch=false}:{slots:PublicTime[];showBranc
   </ul>;
 }
 
+function usePreviewExpiryFocus<E extends HTMLElement=HTMLElement>(restoreToMain=false){
+  const panel=useRef<E>(null);
+  const clearFocus=useCallback(()=>{
+    const active=document.activeElement;
+    if(active instanceof HTMLElement&&active.matches("a, button, [data-preview-focus]")&&panel.current?.contains(active)){
+      const destination=restoreToMain?panel.current.closest("main"):panel.current;
+      destination?.focus({preventScroll:true});
+    }
+  },[restoreToMain]);
+  return {panel,clearFocus};
+}
+
 function Appointments({businessId,path,timezone}:{businessId:string;path:string;timezone:string}){
-  const {result,retry}=useAppointmentPreview(path,businessId);
+  const {panel,clearFocus}=usePreviewExpiryFocus();
+  const {result,retry}=useAppointmentPreview(path,businessId,clearFocus);
   const slots=result.phase==="ready"?publishedAppointments(result.data,businessId,result.receivedAt):[];
   const professionals=result.phase==="ready"?professionalComparison(explicitlyPublished(result.data),businessId,result.receivedAt):[];
-  return <section className={"sq-panel "+styles.panel} aria-labelledby="profile-appointments" data-preview-focus tabIndex={-1}>
+  return <section className={"sq-panel "+styles.panel} aria-labelledby="profile-appointments" ref={panel} data-preview-focus tabIndex={-1}>
     <p className="sq-kicker">Appointments</p>
-    <h2 id="profile-appointments">Upcoming published times</h2>
+    <ProfileHeadingArrival id="profile-appointments">Upcoming published times</ProfileHeadingArrival>
     <p className={styles.muted}>A preview of available appointments. Confirm the date and time in booking.</p>
     {result.phase==="loading"&&<p role="status">Checking appointment availability…</p>}
     {(result.phase==="failed"||result.phase==="missing")&&<>
@@ -100,7 +116,7 @@ function Appointments({businessId,path,timezone}:{businessId:string;path:string;
     </>}
     {result.phase==="expired"&&<><p role="status">Availability preview expired. Refresh before choosing a time.</p><RetryProfile retry={retry}>Refresh availability</RetryProfile></>}
     {result.phase==="ready"&&slots.length===0&&<p role="status">No available appointments are currently published.</p>}
-    {professionals.length>0&&<nav className={`${styles.directory} ${styles.comparison}`} aria-label="Professionals in these appointments">
+    {professionals.length>0&&<nav className={`${styles.directory} ${styles.comparison}`} aria-label="Professionals in these appointments" data-profile-directory>
       <strong>Professionals in these appointments</strong>
       <ul>{professionals.map(professional=><li key={professional.id}>
         <Link href={professionalPath(businessId,professional.id)}>{professional.name}</Link>
@@ -111,7 +127,7 @@ function Appointments({businessId,path,timezone}:{businessId:string;path:string;
     </nav>}
     {slots.length>0&&<p className={styles.muted}>Showing {Math.min(slots.length,6)} of {slots.length} available {slots.length===1?"time":"times"} in this preview.</p>}
     <AppointmentTimes slots={slots} showBranch/>
-    <Link className="sq-primary" href={result.phase==="ready"?profileBookingHref(result.data,businessId,timezone,result.receivedAt,{},result.receivedAt):"/book#discover"}>Go to appointment booking</Link>
+    <Link className="sq-primary" href={result.phase==="ready"?profileBookingHref(result.data,businessId,timezone,result.receivedAt,{},result.receivedAt):"/book#discover"}>{result.phase==="expired"?"Browse other appointments":"Go to appointment booking"}</Link>
   </section>;
 }
 
@@ -127,6 +143,60 @@ function ProfileShell({children}:{children:ReactNode}){
     </header>
     <main className={"sq-main "+styles.main} id="wf-main" tabIndex={-1}>{children}</main>
     <footer className="sq-footer">WINTERFELL · Availability may change.</footer>
+  </div>;
+}
+
+const ratingFreshnessMs=60_000;
+
+function BusinessRatings({profile,receivedAt}:{profile:Profile;receivedAt:number}){
+  const [snapshot,setSnapshot]=useState({rating:profile.rating,count:profile.rating_count,receivedAt});
+  const [outdated,setOutdated]=useState(false);
+  const [state,setState]=useState<"idle"|"loading"|"failed">("idle");
+  const requestRef=useRef<AbortController|null>(null);
+  const container=useRef<HTMLDivElement>(null);
+
+  useEffect(()=>()=>requestRef.current?.abort(),[]);
+  useEffect(()=>{
+    const markOutdated=()=>{
+      if(Date.now()-snapshot.receivedAt>=ratingFreshnessMs)setOutdated(true);
+    };
+    const timer=setTimeout(markOutdated,Math.max(0,snapshot.receivedAt+ratingFreshnessMs-Date.now()));
+    document.addEventListener("visibilitychange",markOutdated);
+    return()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",markOutdated);};
+  },[snapshot.receivedAt]);
+
+  async function refresh(){
+    if(requestRef.current)return;
+    if(container.current?.contains(document.activeElement))
+      container.current.focus({preventScroll:true});
+    const controller=new AbortController();
+    requestRef.current=controller;
+    const timeout=setTimeout(()=>{
+      setState("failed");
+      controller.abort();
+    },12_000);
+    setState("loading");
+    try{
+      const raw=await request<unknown>(apiBase,profilePaths(profile.id).profile,{signal:controller.signal});
+      if(controller.signal.aborted)return;
+      const fresh=publicBusinessResponse(raw,profile.id);
+      setSnapshot({rating:fresh.rating,count:fresh.rating_count,receivedAt:Date.now()});
+      setOutdated(false);setState("idle");
+    }catch{
+      if(!controller.signal.aborted)setState("failed");
+    }finally{
+      clearTimeout(timeout);
+      if(requestRef.current===controller)requestRef.current=null;
+    }
+  }
+
+  return <div className={styles.ratingSummary} tabIndex={-1} ref={container} role="group" aria-label="Business ratings">
+    <p className={styles.rating} role="status">{state==="loading"?"Checking ratings…":state==="failed"
+      ?"Could not refresh ratings right now.":outdated?"Ratings may have changed. Refresh to see the current summary.":
+      snapshot.rating===null?"No verified ratings yet.":
+      `${snapshot.rating.toFixed(1)} out of 5 from ${snapshot.count} verified ${snapshot.count===1?"rating":"ratings"}`}</p>
+    {state!=="loading"&&(outdated||state==="failed")&&<button className={"sq-outline "+styles.profileRetry}
+      type="button" onClick={()=>void refresh()}>Refresh ratings</button>}
   </div>;
 }
 
@@ -153,9 +223,8 @@ export function BusinessProfile({businessId}:{businessId:string}){
             <p className="sq-kicker">{data.category}</p>
             <h1>{data.name}</h1>
             {data.locality&&<p className={styles.locality}><MapPin size={18} aria-hidden="true"/><span>{data.locality} <small>(business-provided)</small></span></p>}
-            <p className={styles.rating}>{data.rating_count>0&&typeof data.rating==="number"
-              ?`${data.rating.toFixed(1)} out of 5 from ${data.rating_count} verified ${data.rating_count===1?"rating":"ratings"}`
-              :"No verified ratings yet."}</p>
+            {result.phase==="ready"&&<BusinessRatings key={data.id+":"+result.receivedAt}
+              profile={data} receivedAt={result.receivedAt}/>}
             {session&&!checking&&!unavailable&&!logoutPending&&<div className="sq-actions">
               <BusinessFavorite key={session.session_id+":"+businessId} business={businessId} session={session}/>
             </div>}
@@ -196,7 +265,8 @@ export function ProfessionalProfile({businessId,professionalId}:{businessId:stri
 }
 
 function ProfessionalAvailability({business,professionalId,path}:{business:Profile;professionalId:string;path:string}){
-  const {result,retry}=useAppointmentPreview(path,business.id);
+  const {panel,clearFocus}=usePreviewExpiryFocus(true);
+  const {result,retry}=useAppointmentPreview(path,business.id,clearFocus);
   const slots=result.phase==="ready"?professionalAppointments(explicitlyPublished(result.data),business.id,professionalId,result.receivedAt):[];
   if(result.phase==="loading")return <section className={"sq-panel "+styles.panel}>
     <h1>Professional profile</h1><p role="status">Checking published appointments.</p>
@@ -220,7 +290,7 @@ function ProfessionalAvailability({business,professionalId,path}:{business:Profi
       {first.specialty&&<p><strong>Business-listed specialty:</strong> {first.specialty}</p>}
       <p><strong>Services in these appointments:</strong> {services.join(", ")}</p>
     </section>
-    <section className={"sq-panel "+styles.panel}>
+    <section className={"sq-panel "+styles.panel} ref={panel}>
       <h2>Upcoming published times</h2>
       <p className={styles.muted}>A preview of appointments, not a complete schedule or a claim of verified credentials.</p>
       <AppointmentTimes slots={slots} showBranch/>
@@ -235,10 +305,11 @@ function publishedAddress(value:unknown):string|null{
 }
 
 function BranchDirectory({businessId}:{businessId:string}){
-  const {result,retry}=useBranchPreview(businessId);
+  const {panel,clearFocus}=usePreviewExpiryFocus();
+  const {result,retry}=useBranchPreview(businessId,undefined,clearFocus);
   const branches=result.phase==="ready"?visibleBranches(result.data,result.receivedAt):[];
-  return <section className={"sq-panel "+styles.panel} aria-labelledby="profile-branches" data-preview-focus tabIndex={-1}>
-    <h2 id="profile-branches">Branches with published availability</h2>
+  return <section className={"sq-panel "+styles.panel} aria-labelledby="profile-branches" ref={panel} data-preview-focus tabIndex={-1}>
+    <ProfileHeadingArrival id="profile-branches">Branches with published availability</ProfileHeadingArrival>
     {result.phase==="loading"&&<p role="status">Loading branches.</p>}
     {(result.phase==="missing"||result.phase==="failed")&&<>
       <p className="sq-error" role="alert">Could not load public branches right now.</p>
@@ -246,7 +317,7 @@ function BranchDirectory({businessId}:{businessId:string}){
     </>}
     {result.phase==="expired"&&<><p role="status">Branch availability preview expired.</p><RetryProfile retry={retry}>Refresh branches</RetryProfile></>}
     {result.phase==="ready"&&!branches.length&&<p role="status">No branch appointments are currently listed.</p>}
-    {branches.length>0&&<nav className={`${styles.directory} ${styles.comparison}`} aria-label="Public business branches">
+    {branches.length>0&&<nav className={`${styles.directory} ${styles.comparison}`} aria-label="Public business branches" data-profile-directory>
       <ul>{branches.map(branch=><li key={branch.name}>
         <Link href={branchPath(businessId,branch.name)}>{branch.name}</Link>
         <p>Next published appointment</p><time dateTime={branch.next_appointment}>{formatTime(branch.next_appointment,branch.timezone)}</time>
@@ -259,6 +330,18 @@ function BranchDirectory({businessId}:{businessId:string}){
 export function BranchProfile({businessId,branchName}:{businessId:string;branchName:string}){
   const {result,retry}=useBusinessProfile(businessId);
   const business=result.phase==="ready"?result.data:null;
+  // The fragment target is absent until the scoped branch response is verified.
+  const arrived=useRef(false);
+  const arriveAtPreview=useCallback((title:HTMLHeadingElement)=>{
+    if(arrived.current||window.location.hash!=="#branch-appointment-preview")return;
+    arrived.current=true;
+    const active=document.activeElement;
+    if(active&&active!==document.body&&active!==document.documentElement)return;
+    title.focus({preventScroll:true});
+    const header=title.closest("main")?.previousElementSibling;
+    const inset=header?.getBoundingClientRect().height??0;
+    window.scrollTo({top:window.scrollY+title.getBoundingClientRect().top-inset-16,behavior:"instant"});
+  },[]);
   return <ProfileShell>
     <Link className={styles.back} href={`/business/${businessId}`}><ArrowLeft aria-hidden="true" size={17}/> Back to business profile</Link>
     {result.phase==="loading"&&<section className={"sq-panel "+styles.panel}><h1>Branch profile</h1><p role="status">Loading business details.</p></section>}
@@ -267,12 +350,13 @@ export function BranchProfile({businessId,branchName}:{businessId:string;branchN
       <h1>Branch profile</h1><p role="alert" className="sq-error">Could not load this business right now.</p>
       <RetryProfile retry={retry}/>
     </section>}
-    {business&&<PublicBranchDetails business={business} branchName={branchName}/>}
+    {business&&<PublicBranchDetails business={business} branchName={branchName} arriveAtPreview={arriveAtPreview}/>}
   </ProfileShell>;
 }
 
-function PublicBranchDetails({business,branchName}:{business:Profile;branchName:string}){
-  const {result,retry}=useBranchPreview(business.id,branchName);
+function PublicBranchDetails({business,branchName,arriveAtPreview}:{business:Profile;branchName:string;arriveAtPreview:(title:HTMLHeadingElement)=>void}){
+  const {panel,clearFocus}=usePreviewExpiryFocus(true);
+  const {result,retry}=useBranchPreview(business.id,branchName,clearFocus);
   const branch=result.phase==="ready"?visibleBranches(result.data,result.receivedAt).find(item=>item.name===branchName):null;
   if(result.phase==="loading")return <section className={"sq-panel "+styles.panel}>
     <h1>Branch profile</h1><p role="status">Checking branch availability.</p>
@@ -287,7 +371,7 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
   </section>;
   const publicAddress=publishedAddress(branch.public_address);
   const mapsUrl=publicAddressMapsUrl(publicAddress);
-  return <section className={"sq-panel "+styles.panel}>
+  return <section className={"sq-panel "+styles.panel} ref={panel}>
     <p className="sq-kicker">Branch · {business.name}</p>
     <h1>{branch.name}</h1>
     <p><strong>Branch timezone:</strong> {branch.timezone}</p>
@@ -302,14 +386,22 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
         <small className={styles.muted}>Opens a separate service. WINTERFELL does not share your location.</small>
       </div>}
     </div>:<p className={styles.muted}>Availability can change. No street address or directions have been verified for this branch.</p>}
-    <OpeningHours hours={branch.opening_hours} timezone={branch.timezone} branch/>
-    <BranchAppointments business={business} branch={branch} branchReceivedAt={result.receivedAt}/>
+    <OpeningHours hours={branch.opening_hours} timezone={branch.timezone} branch className={styles.branchHours} nextAction={
+      <div className={styles.branchHoursAction}>
+        {Boolean(branch.opening_hours?.length)&&<p>Unlisted days have no published hours. These aren’t appointment times.</p>}
+        <a className={"sq-outline "+styles.profileRetry} href="#branch-appointment-preview">See appointment times</a>
+      </div>
+    }/>
+    <BranchAppointments business={business} branch={branch} branchReceivedAt={result.receivedAt} arriveAtPreview={arriveAtPreview}/>
   </section>;
 }
 
 
-function BranchAppointments({business,branch,branchReceivedAt}:{business:Profile;branch:PublicBranch;branchReceivedAt:number}){
-  const {result,retry}=useAppointmentPreview(profilePaths(business.id).appointments,business.id);
+function BranchAppointments({business,branch,branchReceivedAt,arriveAtPreview}:{business:Profile;branch:PublicBranch;branchReceivedAt:number;arriveAtPreview:(title:HTMLHeadingElement)=>void}){
+  const title=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{if(title.current)arriveAtPreview(title.current);},[arriveAtPreview]);
+  const {panel,clearFocus}=usePreviewExpiryFocus<HTMLDivElement>();
+  const {result,retry}=useAppointmentPreview(profilePaths(business.id).appointments,business.id,clearFocus);
   const slots=result.phase==="ready"?publishedAppointments(result.data,business.id,result.receivedAt)
     .filter(slot=>slot.branch_name===branch.name):[];
   const projectedLink=result.phase==="ready"&&!slots.length
@@ -317,15 +409,39 @@ function BranchAppointments({business,branch,branchReceivedAt}:{business:Profile
   const href=projectedLink??(result.phase==="ready"
     ?profileBookingHref(result.data,business.id,business.timezone,result.receivedAt,{branch:branch.name},result.receivedAt)
     :"/book#discover");
-  return <div className={styles.branchPreview} data-preview-focus tabIndex={-1}>
-    <h2>Professionals and services at this branch</h2>
-    <p className={styles.muted}>Only appointments in the first 20 available business times are included here, shown in the branch timezone. This is not a complete branch schedule.</p>
+  const publishedDay=projectedLink?tenantDay(Date.parse(branch.next_appointment),business.timezone):null;
+  const hasBranchContext=href!=="/book#discover";
+  return <div id="branch-appointment-preview" className={styles.branchPreview} data-preview-focus tabIndex={-1} ref={panel}>
+    <h2 tabIndex={-1} ref={title}>Professionals and services at this branch</h2>
+    <p className={styles.muted}>This limited preview shows times in the branch timezone. Use booking to check more availability.</p>
     {result.phase==="loading"&&<p role="status">Checking published times…</p>}
     {result.phase==="failed"||result.phase==="missing"||result.phase==="expired"?<>
       <p role="status">Branch appointment preview unavailable or expired.</p><RetryProfile retry={retry}>Refresh branch appointments</RetryProfile>
     </>:null}
-    {result.phase==="ready"&&!slots.length&&<p role="status">No matching branch times in this limited preview. {projectedLink?"Check the published date for this branch.":"Check booking for more availability."}</p>}
+    {result.phase==="ready"&&!slots.length&&!projectedLink&&<p role="status">No matching branch times in this limited preview. Check booking for more availability.</p>}
+    {publishedDay&&<BranchPublishedDay business={business} branch={branch} day={publishedDay}/>}
     <AppointmentTimes slots={slots.map(slot=>({...slot,timezone:branch.timezone}))}/>
-    <Link className="sq-primary" href={href}>Go to appointment booking</Link>
+    {result.phase!=="loading"&&(hasBranchContext
+      ?<Link className="sq-primary" href={href}>Go to appointment booking</Link>
+      :<Link className="sq-outline" href={href}>Browse other appointments</Link>)}
+  </div>;
+}
+
+
+function BranchPublishedDay({business,branch,day}:{business:Profile;branch:PublicBranch;day:string}){
+  const {result,retry}=useAppointmentPreview(
+    profilePaths(business.id).appointments+"&day="+encodeURIComponent(day),business.id);
+  const slots=result.phase==="ready"?publishedAppointments(result.data,business.id,result.receivedAt)
+    .filter(slot=>slot.branch_name===branch.name&&slot.published===true&&
+      tenantDay(Date.parse(slot.starts_at),business.timezone)===day):[];
+  return <div className={styles.branchPreview} data-preview-focus tabIndex={-1}>
+    <p className={styles.muted}>More times at this branch. Times are shown in the branch’s time zone. This is not a complete schedule.</p>
+    {result.phase==="loading"&&<p role="status">Checking the branch’s published date…</p>}
+    {result.phase==="ready"&&!slots.length&&<p role="status">No matching branch times in this limited preview. Use booking to check more availability.</p>}
+    {result.phase!=="loading"&&result.phase!=="ready"&&<>
+      <p role="status">Could not show the branch’s published-date preview right now.</p>
+      <RetryProfile retry={retry}>Retry published date</RetryProfile>
+    </>}
+    <AppointmentTimes slots={slots.map(slot=>({...slot,timezone:branch.timezone}))}/>
   </div>;
 }

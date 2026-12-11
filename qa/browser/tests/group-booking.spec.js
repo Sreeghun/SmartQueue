@@ -72,7 +72,7 @@ test('mock API group checkout reviews deadline risk and reuses the confirmation 
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await page.getByRole('button', { name: 'Explore availability' }).click();
   const dialog = page.getByRole('dialog', { name: 'Book your visit' });
-  await dialog.getByRole('button', { name: 'Book multiple appointments' }).click();
+  await dialog.getByRole('button', { name: 'Book multiple visits' }).click();
   const add = dialog.getByRole('button', { name: 'Add selected appointment to group' });
   await expect(add).toBeDisabled();
   await dialog.getByRole('button', { name: /Stylist One.*Haircut/ }).click();

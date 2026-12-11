@@ -1,30 +1,33 @@
 import {isGroupReceiptList} from "../../packages/schedule-client/group-receipt-list";
 import { useTheme } from "@react-navigation/native";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ApiFailure, bookingGroupsPath, formatTime, localDate, request, tokenLabel } from "../../packages/schedule-client/index";
 import type { Dependent, GroupBookingPreview, GroupBookingReceipt, GroupBookingRequest, Slot } from "../../packages/schedule-client/index";
 import { canAddGroupAppointment, groupBookingInput, maxGroupAppointments } from "./lib/group-booking";
 import type { GroupDraftItem } from "./lib/group-booking";
 
 import { GroupCancellation } from "./GroupCancellation";
+import type {GroupCancellationPhase,GroupCancellationLocks} from "./lib/group-cancellation-lock";
 import { GroupReschedule } from "./GroupReschedule";
 import {latestDeadlineAnchor,localDeadline} from "./lib/local-deadline";
 import { groupCanMove } from "./lib/group-reschedule";
 
 type CheckoutAttempt = { body: GroupBookingRequest; key: string };
 
-function GroupButton({ label, onPress, disabled = false, primary = false, selected }: {
+function GroupButton({ label, onPress, disabled = false, primary = false, selected, expanded, buttonRef }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
   primary?: boolean;
   selected?: boolean;
+  expanded?: boolean;
+  buttonRef?: React.Ref<View>;
 }) {
   const { colors } = useTheme();
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled, selected }} disabled={disabled}
+  return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityState={{ disabled, selected, expanded }} aria-expanded={expanded} disabled={disabled}
     onPress={onPress} style={({ pressed }) => [styles.button, {
-      borderColor: selected ? colors.primary : colors.border,
+      borderColor: selected || expanded ? colors.primary : colors.border,
       backgroundColor: primary ? "#6846c4" : colors.background,
       opacity: disabled ? 0.48 : pressed ? 0.75 : 1,
     }]}>
@@ -89,6 +92,17 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
   const [receipt, setReceipt] = useState<GroupBookingReceipt | null>(null);
   const pending = useRef<AbortController | null>(null);
   const attempt = useRef<CheckoutAttempt | null>(null);
+  const reviewButton = useRef<View>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const reviewFocus = useRef<Element | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== "web" || !preview || !reviewFocus.current) return;
+    const origin = reviewFocus.current;
+    reviewFocus.current = null;
+    if (document.activeElement === origin || document.activeElement === document.body) {
+      reviewHeading.current?.focus();
+    }
+  }, [preview]);
   useEffect(() => () => pending.current?.abort(), []);
 
   const locked = working || uncertain;
@@ -134,6 +148,9 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
 
   function review() {
     if (locked || items.length < 2 || !validDeadline) return;
+    reviewFocus.current = Platform.OS === "web" &&
+      document.activeElement === (reviewButton.current as unknown as Element)
+      ? document.activeElement : null;
     void run(async signal => {
       resetReview();
       const body = groupBookingInput(items, deadline, false);
@@ -226,8 +243,12 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
           {deadlineResult&&!deadlineResult.ok&&<Text accessibilityRole="alert" style={text}>{deadlineResult.message}</Text>}
         </>}
       </>}
-      <GroupButton label="Review group availability" disabled={locked || items.length < 2 || !validDeadline} onPress={review}/>
+      <GroupButton label="Review group availability" buttonRef={reviewButton} disabled={locked || items.length < 2 || !validDeadline} onPress={review}/>
       {preview && <>
+        {Platform.OS === "web"
+          ? <h3 ref={reviewHeading} tabIndex={-1} style={{ margin: 0, color: colors.text, fontSize: "1em" }}>Group availability review</h3>
+          : <Text accessibilityRole="header" accessibilityLiveRegion="polite"
+              style={[styles.emphasis, text]}>Group availability review</Text>}
         <FinishEstimate preview={preview} timezone={items[0].slot.timezone}/>
         {risk && <GroupButton label={acceptRisk ? "Deadline risk accepted" : "Accept estimated deadline risk"}
           disabled={locked} selected={acceptRisk} onPress={() => setAcceptRisk(value => !value)}/>}
@@ -241,13 +262,16 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
   </View>;
 }
 
-export function GroupReceipts({ base, token, focused, revision, onExpired, onChanged }: {
+export function GroupReceipts({ base, token, focused, revision, onExpired, onChanged, cancelLocks, onCancelPhase, onReceipts }: {
   base: string;
   token: string;
   focused: boolean;
   revision: unknown;
   onExpired: () => void;
   onChanged: () => void;
+  cancelLocks: GroupCancellationLocks;
+  onCancelPhase:(receipt:GroupBookingReceipt,phase:GroupCancellationPhase|undefined)=>void;
+  onReceipts:(receipts:GroupBookingReceipt[])=>void;
 }) {
   const { colors } = useTheme();
   const [groups, setGroups] = useState<GroupBookingReceipt[] | null>(null);
@@ -263,7 +287,7 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
       .then(rows => {
         if (controller.signal.aborted) return;
         if(!isGroupReceiptList(rows))throw new Error("Invalid group receipt response.");
-        setGroups(rows);
+        setGroups(rows);onReceipts(rows);
         setError("");
       })
       .catch(cause => {
@@ -275,7 +299,7 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
         else setError("Could not refresh private group receipts.");
       });
     return () => controller.abort();
-  }, [base, focused, onExpired, reload, revision, token]);
+  }, [base, focused, onExpired, onReceipts, reload, revision, token]);
 
   if (groups?.length === 0 && !error) return null;
   const text = { color: colors.text };
@@ -289,19 +313,24 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
     {groups?.map(receipt => {
       const first = receipt.items[0];
       const expanded = open === receipt.id;
+      const cancelPhase=cancelLocks[receipt.id]?.phase;
       const versions=receipt.items.map(item=>item.id+":"+item.version).join("|");
       const summary = first ? first.slot.business + " · " + tokenLabel(first.token_number) : "Group booking";
       return <View key={receipt.id} style={[styles.item, { borderColor: colors.border }]}>
-        <GroupButton label={`${expanded ? "Hide" : "View"} receipt for ${summary}`} selected={expanded}
+        <GroupButton label={`${expanded ? "Hide" : "View"} receipt for ${summary}`} expanded={expanded}
           onPress={() => setOpen(expanded ? null : receipt.id)}/>
+        <Text style={text}>{receipt.items.length} appointments in this receipt</Text>
+        {expanded&&<GroupReceiptDetails receipt={receipt}/>}
+        <GroupCancellation key={versions} group={receipt} base={base} token={token} onExpired={onExpired}
+          visible={expanded} phase={cancelPhase} onPhase={phase=>onCancelPhase(receipt,phase)}
+          onCancelled={()=>{setReload(n=>n+1);onChanged();}}/>
         {expanded&&<>
-          <GroupReceiptDetails receipt={receipt}/>
-          <GroupCancellation key={versions} group={receipt} base={base} token={token} onExpired={onExpired}
-            onCancelled={()=>{setReload(n=>n+1);onChanged();}}/>
-          {groupCanMove(receipt)&&<GroupButton label="Reschedule entire group" onPress={()=>{
+          {cancelPhase&&<Text accessibilityLiveRegion="polite" style={text}>Booking changes are paused for this group while the cancellation is being verified.</Text>}
+          {cancelPhase==="uncertain"&&<GroupButton label="Check group receipt" onPress={()=>{setReload(n=>n+1);onChanged();}}/>}
+          {!cancelPhase&&groupCanMove(receipt)&&<GroupButton label="Reschedule entire group" onPress={()=>{
             setNotice("");setMove({id:receipt.id,versions});
           }}/>}
-          {focused&&move?.id===receipt.id&&move.versions===versions&&<GroupReschedule key={versions}
+          {!cancelPhase&&focused&&move?.id===receipt.id&&move.versions===versions&&<GroupReschedule key={versions}
             group={receipt} base={base} token={token} onExpired={onExpired}
             onClose={()=>{setMove(null);setReload(value=>value+1);}}
             onChanged={updated=>{

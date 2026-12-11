@@ -2,7 +2,7 @@
 
 import {useEffect,useId,useRef,useState} from "react";
 import {ApiFailure,apiBase,formatTime,request,tokenLabel} from "../../lib/schedule-api";
-import type {Booking} from "../../lib/schedule-api";
+
 
 import {Camera,CheckCircle2,Clock3,QrCode} from "lucide-react";
 import {AppointmentQrCamera,appointmentCode} from "./appointment-qr-camera";
@@ -20,7 +20,15 @@ function previewVisit(value:unknown):Preview{
   return row as Preview;
 }
 
+type Receipt={token_number:number;status:"serving"|"checked_in"};
+function readReceipt(value:unknown,expectedToken:number,expectedState:Receipt["status"]):Receipt|null{
+  if(typeof value!=="object"||value===null)return null;
+  const {token_number,status}=value as Partial<Receipt>;
+  return token_number===expectedToken&&status===expectedState?{token_number,status}:null;
+}
+
 const endpoint="/schedule/appointment-check-in";
+const previewTimeoutMs=10_000;
 
 export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOpenReservations}:{
   tenant:string;sessionRef:string;onExpired:()=>void;onCheckedIn:()=>void;onOpenReservations:()=>void;
@@ -32,13 +40,16 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
   const id=useId();
   const [camera,setCamera]=useState(false);
   const [cameraNote,setCameraNote]=useState("");
-  const [result,setResult]=useState<Booking|null>(null);
+  const [result,setResult]=useState<Receipt|null>(null);
+  const [unconfirmed,setUnconfirmed]=useState<number|null>(null);
   const cameraButton=useRef<HTMLButtonElement>(null),cameraPanel=useRef<HTMLDivElement>(null);
   const alert=useRef<HTMLParagraphElement>(null);
+  const recovery=useRef<HTMLHeadingElement>(null);
   const focusAfter=useRef<"camera"|"field"|"error"|null>(null);
   const field=useRef<HTMLInputElement>(null),review=useRef<HTMLHeadingElement>(null),success=useRef<HTMLParagraphElement>(null);
   useEffect(()=>{if(preview)review.current?.focus();},[preview]);
   useEffect(()=>{if(result)success.current?.focus();},[result]);
+  useEffect(()=>{if(unconfirmed!==null)recovery.current?.focus();},[unconfirmed]);
   useEffect(()=>{
     if(busy||camera||!focusAfter.current)return;
     const target=focusAfter.current;
@@ -52,18 +63,34 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
   const active=useRef<AbortController|null>(null);
   useEffect(()=>()=>active.current?.abort(),[]);
 
+  function markUnconfirmed(token:number){
+    setCode("");setPreview(null);setUnconfirmed(token);
+    onCheckedIn(); // Refresh the staff board only; never retry the QR action automatically.
+  }
+
   async function submit(action:"preview"|"check_in"|"start",scanned=code){
-    if(active.current||!appointmentCode.test(scanned.trim())||(action!=="preview"&&!preview))return;
+    if(active.current||unconfirmed!==null||!appointmentCode.test(scanned.trim())||(action!=="preview"&&!preview))return;
+    const reviewedToken=preview?.token_number;
     const controller=new AbortController();
     active.current=controller;
+    const timeout=action==="preview"?window.setTimeout(()=>{
+      if(active.current!==controller)return;
+      active.current=null;
+      controller.abort();
+      focusAfter.current="field";
+      setError("Appointment lookup timed out. Your code is still entered. Review it again.");
+      setBusy(false);
+    },previewTimeoutMs):null;
     setBusy(true);
     setError("");
     setCamera(false);setCameraNote("");setResult(null);
     const options={method:"POST",sessionRef,tenant,body:{code:scanned.trim(),...(action==="start"?{start_service:true}:{})},signal:controller.signal};
     try{
-      if(action!=="preview"){
-        const booking=await request<Booking>(apiBase,endpoint,options);
+      if(action!=="preview"&&reviewedToken!==undefined){
+        const response=await request<unknown>(apiBase,endpoint,options);
         if(controller.signal.aborted)return;
+        const booking=readReceipt(response,reviewedToken,action==="start"?"serving":"checked_in");
+        if(!booking){markUnconfirmed(reviewedToken);return;}
         setCode("");
         setPreview(null);
         setResult(booking);
@@ -75,6 +102,10 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
     }catch(failure){
       if(controller.signal.aborted)return;
       if(failure instanceof ApiFailure&&failure.status===401){onExpired();return;}
+      if(action!=="preview"&&reviewedToken!==undefined&&(!(failure instanceof ApiFailure)||failure.status>=500)){
+        markUnconfirmed(reviewedToken);
+        return;
+      }
       focusAfter.current="error";
       if(failure instanceof ApiFailure&&failure.code==="CHECK_IN_UNAVAILABLE"){
         setCode("");
@@ -83,7 +114,8 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
       }
       setError(failure instanceof Error?failure.message:"Unable to update this appointment.");
     }finally{
-      active.current=null;
+      if(timeout!==null)window.clearTimeout(timeout);
+      if(active.current===controller)active.current=null;
       if(!controller.signal.aborted)setBusy(false);
     }
   }
@@ -97,7 +129,7 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
   }
 
   function reset(){
-    setCode("");setPreview(null);setError("");setCameraNote("");setResult(null);
+    setCode("");setPreview(null);setError("");setCameraNote("");setResult(null);setUnconfirmed(null);
     window.requestAnimationFrame(()=>field.current?.focus());
   }
 
@@ -108,9 +140,9 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
     </div></header>
     <ol className={styles.steps} aria-label="QR check-in steps">
       {["Scan code","Review visit","Confirm arrival"].map((label,i)=><li key={label}
-        aria-current={(result?2:preview?1:0)===i?"step":undefined}><span>{i+1}</span>{label}</li>)}
+        aria-current={(result||unconfirmed!==null?2:preview?1:0)===i?"step":undefined}><span>{i+1}</span>{label}</li>)}
     </ol>
-    {!preview&&!result&&<div className={styles.entry}>
+    {!preview&&!result&&unconfirmed===null&&<div className={styles.entry}>
       {camera?<div ref={cameraPanel} className={styles.camera} onKeyDown={event=>{
         if(event.key==="Escape"){event.preventDefault();closeCamera();}
       }}><AppointmentQrCamera onClose={closeCamera}
@@ -150,7 +182,17 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
       <div className={styles.intro}><button type="button" className="sq-primary" onClick={onOpenReservations}>Open Reservations</button>
         <button type="button" className="sq-outline" onClick={reset}>Scan next</button></div>
     </div></div>}
+    {unconfirmed!==null&&<section className={styles.unconfirmed} aria-labelledby={id+"-unconfirmed"}>
+      <h4 ref={recovery} tabIndex={-1} id={id+"-unconfirmed"}>Check the visit status</h4>
+      <p><strong className={styles.recoveryReference}>{tokenLabel(unconfirmed)}</strong></p>
+      <p>We couldn’t confirm the last action.</p>
+      <p>Check Reservations before trying this code again.</p>
+      <div className={styles.intro}>
+        <button type="button" className="sq-primary" onClick={onOpenReservations}>Check Reservations</button>
+        <button type="button" className="sq-outline" onClick={reset}>Scan another code</button>
+      </div>
+    </section>}
     {error&&<p ref={alert} tabIndex={-1} role="alert" className="sq-error">{error}</p>}
-    {!result&&<p className={styles.fallback}>No QR? <button type="button" onClick={onOpenReservations}>Open Reservations</button> for manual check-in.</p>}
+    {!result&&unconfirmed===null&&<p className={styles.fallback}>No QR? <button type="button" onClick={onOpenReservations}>Open Reservations</button> for manual check-in.</p>}
   </section>;
 }

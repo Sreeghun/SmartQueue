@@ -75,3 +75,10 @@ The opt-in browser test `qa/browser/tests/actual-phase-one-journey.spec.js` uses
 The normal suite skips checks that need dedicated local MFA storage or a real waitlist worker. Run `bash scripts/verify-phase1-opt-in-local.sh` with the backend's Python and two freshly migrated local PostgreSQL databases. Set `MFA_TEST_DATABASE_URL` to the dedicated `winterfell_privileged_mfa_test` database on 127.0.0.1:55463, and `TEST_DATABASE_URL` to `smartqueue_test` on a separate explicit loopback port. Optionally set `WINTERFELL_BACKEND_PYTHON` to the existing backend virtual environment's Python. The runner does not create schemas, change production, or use live credentials. Run with no application data in either database.
 
 This verifies synthetic business verification, exact-action MFA grants and enrollment/recovery, backup-code replay protection, and the opt-in waitlist worker's ability to reoffer once without booking for the recipient. It does not claim native-device behavior, live OTP, or production enforcement.
+
+### Physical phone acceptance
+
+Use [the physical-device checklist](docs/phase-1-physical-device-checklist.md)
+when the laptop and test phone are available. Record separate results
+for actual camera, mobile browser and native Android/iOS; cloud browser
+coverage is not a substitute.

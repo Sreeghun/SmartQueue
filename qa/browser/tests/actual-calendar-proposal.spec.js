@@ -56,6 +56,12 @@ test('real keyboard calendar proposal leaves the appointment untouched until cus
     const calendar=page.getByRole('region',{name:'Appointment calendar'});
     await calendar.getByRole('button',{name:'Day grid'}).click();
     await calendar.getByRole('button',{name:'Next day'}).click();
+    await expect(calendar.getByRole('listitem')).toHaveCount(2);
+    await calendar.getByLabel('Capacity').selectOption('walk_in');
+    await expect(calendar.getByText('No matches for this capacity filter on this page.')).toBeVisible();
+    expect(writePaths).toEqual([]);
+    await calendar.getByRole('button',{name:'Show all intervals'}).click();
+    await expect(calendar.getByRole('listitem')).toHaveCount(2);
     const source=calendar.getByRole('button',{name:/Select .*Consultation/});
     await expect(source).toBeVisible();
     await source.focus();

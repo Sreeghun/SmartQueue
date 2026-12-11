@@ -68,3 +68,42 @@ test("390px online event recovers the Telugu view without moving language focus"
   await expect(language).toBeFocused();
   expect(calls).toHaveLength(2);
 });
+
+for(const width of [320,390])test(`keyboard retry keeps its focus target in view on a short ${width}px screen`,async({page},info)=>{
+  await page.setViewportSize({width,height:240});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.clock.install();
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  const calls=await setup(page,n=>n===1?{status:503,json:{}}:held);
+  await page.goto("/ticket-status?lang=hi#"+reference);
+  await page.addStyleTag({content:"html{font-size:250% !important}"});
+  const retry=page.getByRole("button",{name:retryHindi});
+  const title=page.getByRole("heading",{name:"टिकट की स्थिति"});
+  await expect(retry).toBeVisible();
+  await retry.focus();
+  await expect(retry).toBeInViewport();
+  await expect(title).not.toBeInViewport();
+  try {
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>calls.length).toBe(2);
+    await expect(title).toBeFocused();
+    await expect.poll(()=>title.evaluate(node=>{
+      const bounds=node.getBoundingClientRect();
+      // At 250% the title can be taller than a short viewport. Its start and
+      // focus ring still need to be visible, with the remaining text scrollable.
+      const fits=bounds.height<=innerHeight-16;
+      return bounds.top>=7 && (fits ? bounds.bottom<=innerHeight-7 :
+        bounds.top<=9 && bounds.bottom<=document.documentElement.scrollHeight-scrollY);
+    })).toBe(true);
+    await expect(title).toHaveCSS("outline-style","solid");
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if(width===320)await page.screenshot({path:info.outputPath("winterfell-ticket-keyboard-retry.png"),animations:"disabled",
+      style:"nextjs-portal{display:none}"});
+  } finally {
+    release({json:ticket});
+  }
+  await expect(page.getByText("WF-0077",{exact:true})).toBeVisible();
+  await expect(title).toBeFocused();
+  expect(calls).toHaveLength(2);
+});

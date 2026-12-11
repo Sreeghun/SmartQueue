@@ -38,7 +38,7 @@ test(entry==='self'?'real customer reschedule recovers availability before movin
     const current=await slot('10'), replacement=await slot('11');
     const booking=await create(customer,'/schedule/bookings',{slot_id:current.id});
     const customerBookings=()=>call(customer.api,'/schedule/bookings','GET',customer.auth);
-    let actor=entry==='self'?customer:owner,availabilityDown=false,readFailures=0;
+    let actor=entry==='self'?customer:owner,availabilityDown=false,readFailures=0,dropDecline=false;
     const writes=[];
     await page.route('**/api/v1/**',async route=>{
       const request=route.request(), observed=await request.allHeaders(), url=new URL(request.url());
@@ -55,6 +55,7 @@ test(entry==='self'?'real customer reschedule recovers availability before movin
       const body=request.postDataBuffer();
       const reply=await actor.api.fetch(base+url.pathname.slice('/api/v1'.length)+url.search,
         {method:request.method(),headers,...(body?{data:body}:{}),maxRedirects:0});
+      if(dropDecline&&url.pathname.endsWith('/decline')&&reply.ok())return route.abort();
       await route.fulfill({status:reply.status(),contentType:'application/json',body:await reply.body()});
     });
     if(entry==='self'){
@@ -125,6 +126,27 @@ test(entry==='self'?'real customer reschedule recovers availability before movin
     const after=await customerBookings();
     expect(after.find(x=>x.id===booking.id)?.status).toBe('cancelled');
     expect(after.filter(x=>x.status==='confirmed').map(x=>x.slot.id)).toEqual([replacement.id]);
+    if(entry==='reservations'){
+      const [retained]=after.filter(x=>x.status==='confirmed');
+      const alternative=await slot('12');
+      const decline=await create(owner,'/schedule/reception-bookings/'+retained.id+'/proposals',
+        {slot_id:alternative.id,expected_version:retained.version},scope);
+      await section.getByRole('button',{name:'Refresh proposed changes'}).click();
+      const declineButton=section.getByRole('button',{name:'Decline and keep current appointment'});
+      await expect(declineButton).toBeEnabled();
+      dropDecline=true;
+      const before=writes.length;
+      await declineButton.click();
+      const check=section.getByRole('button',{name:'Check decline status'});
+      await expect(check).toBeVisible();
+      expect(writes.slice(before)).toEqual(['/api/v1/schedule/reschedule-proposals/'+decline.id+'/decline']);
+      await check.click();
+      await expect(section.getByRole('status')).toContainText('Proposal declined.');
+      expect(writes).toHaveLength(before+1);
+      const proposals=await call(customer.api,'/schedule/reschedule-proposals','GET',customer.auth);
+      expect(proposals.find(x=>x.id===decline.id)?.status).toBe('declined');
+      expect((await customerBookings()).filter(x=>x.status==='confirmed').map(x=>x.id)).toEqual([retained.id]);
+    }
   }finally{await Promise.all(apis.map(api=>api.dispose()));}
 });
 }

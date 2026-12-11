@@ -13,8 +13,8 @@ body { margin: 0; background: #08080d; font-family: Inter, system-ui, sans-serif
 .workspace :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .skip-link { position: absolute; z-index: 1; left: 1rem; top: 1rem; transform: translateY(-200%); background: var(--surface); color: var(--primary); padding: .5rem; }
 .skip-link:focus { transform: none; }
-.wf-global-skip { position: fixed; z-index: 10000; left: 1rem; top: 1rem; transform: translateY(calc(-100% - 2rem)); background: #f5f3ff; color: #241344; padding: .75rem 1rem; border-radius: .5rem; font-weight: 600; }
-.wf-global-skip:focus { transform: none; outline: 3px solid #8b5cf6; outline-offset: 3px; }
+.wf-global-skip { position: fixed; z-index: 10000; left: 1rem; top: 1rem; transform: translateY(calc(-100% - 2rem)); clip-path: inset(50%); background: #f5f3ff; color: #241344; padding: .75rem 1rem; border-radius: .5rem; font-weight: 600; }
+.wf-global-skip:focus { transform: none; clip-path: none; outline: 3px solid #8b5cf6; outline-offset: 3px; }
 table { border-collapse: collapse; width: 100%; text-align: left; }
 th, td { border-bottom: 1px solid var(--border); padding: .7rem .85rem; white-space: nowrap; }
 tr:last-child td { border-bottom: none; }
@@ -93,3 +93,27 @@ tr:last-child td { border-bottom: none; }
 .wf-customer .sq-results>.wf-business:only-child,.wf-customer .sq-results>.sq-booking-card:only-child{width:100%;max-width:34rem}
 
 .wf-service-filter,.wf-service-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem}.wf-service-filter{margin-top:.75rem}.wf-service-filter .sq-search{flex:1 1 16rem}.wf-service-actions p{margin:.4rem 0;color:var(--sq-muted)}
+
+.wf-availability-date{font-size:1rem;font-weight:700;margin:0 0 .7rem;line-height:1.4;overflow-wrap:anywhere}
+
+.wf-empty-visit-date {
+  display: grid;
+  gap: .65rem;
+  justify-items: start;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.wf-empty-visit-date .sq-outline {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  white-space: normal;
+}
+/* Calendar controls must fit the sheet at enlarged text size, not widen its scroller. */
+@media (max-width: 400px) {
+  .wf-booking-sheet .wf-booking-columns { grid-template-columns: minmax(0, 1fr); }
+  .wf-booking-sheet .wf-month-panel { grid-template-columns: minmax(0, 1fr); padding: .65rem; }
+  .wf-booking-sheet .wf-month-toolbar { flex-wrap: wrap; }
+  .wf-booking-sheet .wf-month-day { min-inline-size: 0; padding-inline: 0; }
+  .wf-booking-choices input { min-inline-size: 0; max-inline-size: 100%; }
+}

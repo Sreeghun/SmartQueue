@@ -9,9 +9,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.main import access_session
 from app.media_processing import PNG_SIGNATURE, ScanVerdict
 from app.media_worker import MediaWorker
-from app.models import BusinessMediaProcessing, BusinessMediaReview, WorkspaceAudit
+from app.models import BusinessMediaProcessing, BusinessMediaReview, Membership, WorkspaceAudit
 
 from test_media_worker import FixtureDecoder, FixtureScanner, received, stores as fixture_stores
 from test_schedule_api import schedule_client as booking_fixture, setup
@@ -145,3 +146,69 @@ def test_disabled_switch_scanner_rejection_and_review_rejection(
     assert response.status_code == 200, response.text
     assert response.json()["review"] == "rejected"
     assert c.get(f"{clean_path}/preview", headers=owner).status_code == 404
+
+
+def test_previous_preview_does_not_extend_manager_permission(
+    schedule_client: TestClient, review_stores: tuple[Path, Path],
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    manager = _member(c, owner, "manager")
+    mid = received(c, owner)
+    assert _worker(c, owner, review_stores).drain()["ready"] == 1
+    path = _path(mid)
+    preview = c.get(f"{path}/preview", headers=manager)
+    assert preview.status_code == 200, preview.text
+    stored_approval = _approval(preview.headers["x-media-preview-token"])
+    with Session(c.app.state.engine) as db, db.begin():
+        session = access_session(db, c.app.state.secret, manager["Authorization"].removeprefix("Bearer "))
+        assert session is not None
+        membership = db.scalar(select(Membership).where(
+            Membership.tenant_id == UUID(owner["X-Tenant-ID"]), Membership.user_id == session.user_id,
+        ))
+        assert membership is not None and membership.role == "manager"
+        membership.role = "receptionist"
+
+    # The account session still works, but cannot authorize private review.
+    assert c.get("/api/v1/auth/sessions", headers=manager).status_code == 200
+    denied_preview = c.get(f"{path}/preview", headers=manager)
+    assert denied_preview.status_code == 403 and "x-media-preview-token" not in denied_preview.headers
+    assert c.post(f"{path}/review", headers=manager, json=stored_approval).status_code == 403
+    with Session(c.app.state.engine) as db:
+        assert db.scalar(select(BusinessMediaReview).where(BusinessMediaReview.media_id == mid)) is None
+
+    owner_preview = c.get(f"{path}/preview", headers=owner)
+    assert owner_preview.status_code == 200 and owner_preview.content == preview.content
+    approved = c.post(f"{path}/review", headers=owner, json=_approval(owner_preview.headers["x-media-preview-token"]))
+    assert approved.status_code == 200 and approved.json()["review"] == "approved"
+
+
+def test_scanner_recovery_requires_fresh_upload_and_explicit_review(
+    schedule_client: TestClient, review_stores: tuple[Path, Path],
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    failed = received(c, owner)
+    failed_path = _path(failed)
+    assert _worker(c, owner, review_stores, ScanVerdict.UNKNOWN).drain() == {"failed": 1}
+    assert c.get(f"{failed_path}/review", headers=owner).json()["processing"] == "failed"
+    assert c.get(f"{failed_path}/preview", headers=owner).status_code == 409
+    assert not list(review_stores[1].iterdir())
+
+    restored = _worker(c, owner, review_stores)
+    assert not restored.drain()
+    replacement = received(c, owner)
+    assert replacement != failed
+    replacement_path = _path(replacement)
+    assert restored.drain() == {"ready": 1}
+    preview = c.get(f"{replacement_path}/preview", headers=owner)
+    assert preview.status_code == 200
+    approval = _approval(preview.headers["x-media-preview-token"])
+    assert c.get(f"{replacement_path}/review", headers=owner).json()["review"] == "pending"
+    decision = c.post(f"{replacement_path}/review", headers=owner, json=approval)
+    assert decision.status_code == 200
+    assert decision.json()["review"] == "approved"
+    assert c.get(f"{failed_path}/review", headers=owner).json()["processing"] == "failed"
+    assert c.get(f"{failed_path}/preview", headers=owner).status_code == 409
+    for path in (failed_path, replacement_path):
+        assert c.get(f"{path}/bytes", headers=owner).status_code == 404

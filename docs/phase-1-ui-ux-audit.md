@@ -72,3 +72,950 @@ On each updated surface, check at 320/390 CSS px, tablet and desktop. Look for c
 | Reservations → equipment disruption recovery | At 320/390/768/1280 px and 150% text, a failed inventory read discards the old selection and blocks recording while keeping the branch and times. Keyboard retry returns to the refreshed picker, and a delayed result from another branch cannot replace it. The actual local API/DB outage simulation showed no write until deliberate fresh selection; the subsequent proposal kept the booking intact. | Long names in native closed dropdowns, repeated-failure focus, physical devices and assistive technology. |
 | Customer rescheduling → separate finish-by date and time | Separate labeled native inputs stack below the business timezone. At 320/200%, 390/175%, 768/200% and 1280/150%, each input is independently reachable, partial input cannot confirm, and Clear restores focus to the date. Untouched deadlines keep their exact stored instant rather than rounding through the displayed minute. | Native date/time styling in other workflows, physical browser/OS settings, other browser engines and assistive technology. |
 | Reservations → repeat equipment inventory retry | At 320/390 with 150% text, the Retry button stays in place through two failed reads, blocks duplicates and only transfers focus on success if the user has not moved elsewhere. Tablet and desktop regressions cover normal recovery and stale branch isolation. | Physical devices, assistive technology and long names in closed native selectors. |
+| Discovery → visit date and finish-by reset | At 320/200%, 390/175%, 768/200% and 1280/150%, clearing only the finish cutoff returns focus to its input and preserves the date; clearing the visit date returns focus to the date and disables finish-by. The hint changes with the enabled state, and reset sends only scoped reads. At 320/200% a click hit test caught the masthead covering the scrolled-to date field. The phone-only booking masthead now scrolls with the page, and the rerun hit all controls without page overflow. The actual API/PostgreSQL discovery regression also passed. | Physical phones, other browsers and all remaining discovery interactions under assistive technology. |
+| Reception QR → narrow review and action row | The panel and its action columns can shrink to the available width; headings and action text reflow without moving or hiding Start and Check in only. 320/390/768/1280 at 150% Chromium passed the scroll-width, distinct controls and explicit transition checks. | Physical Android Chrome on the synthetic laptop stack (8850e2c): Reception displayed Appointment found while the API still reported Confirmed, and the API later reported Checked in. Start-to-serving, other browsers, and native-app acceptance remain unverified. |
+| My Bookings → cancellation after a lost response | Confirm keeps keyboard focus while the request is pending and when the result cannot be verified. A held request plus repeated Enter produced one PATCH; another attempt needs a fresh booking snapshot. Existing keep/refresh/confirm behavior remains deliberate. | Native/device accessibility and other interrupted-write scenarios. |
+| My Bookings → proposed-time review and back | Keyboard Enter opens review but keeps focus on the same disclosure button, now labeled Back without deciding. Leaving and reopening resets deadline-risk acknowledgment and never changes the booking. Long service and branch labels and controls were checked at 320/200%, 390/175%, 768/175%, and 1280/150%. Existing deliberate accept and same-key uncertain acceptance recovery still pass. | Other browser engines, physical devices and assistive technology. |
+| Staff kiosk controls → check status through repeated failures | The status control remains focusable and its name stays stable while waiting. A live checking message replaces the old expiry until a confirmed read, and repeated Enter does not duplicate a waiting GET. The failure/retry and recovery were checked at 320/390/1280 with 150% text; grant changes remain deliberate. | Physical kiosk, other browser engines and assistive technology. |
+| Mobile My Token → appointment change review | Expo Chromium at 320 px with 26 px rendered labels verified keyboard Review → safe Back and focus restoration; reopening resets risk, and Space and touch toggle the explicitly labeled consent once. During the real API/PostgreSQL Updates → My Token journey, backing out did not change the confirmed appointment, and it moved only after explicit acceptance. | Native-device and screen-reader focus/consent behavior. |
+| Staff Counter Operator → assigned station, reserve and toolbar | At 320 px, a long station/service name and reserve option no longer widen the page or station, at normal text or 200%. Reserve selection remains intact, Call is still reachable without writing, and Sign out and theme controls are independently visible and hit-tested after wrapping. The wider queue checks cover 390/768/1280 at 150%. | Native closed-select label presentation, other browsers and physical staff devices. |
+| Mobile Explore → branch and service choice on date change | At 320 px with 26 px rendered labels, a long branch choice previously extended beyond 1050 px. Location, service and time controls now wrap in the available space with 44 px hit areas. A date reload clears prior choices until current availability arrives. Keyboard selection is announced and opening/refreshing does not book anything. | Native font scaling, other browsers and hardware. |
+| Staff Configuration → appointment closures read retry | At 320 px and desktop, Refresh remains a keyboard target, announces waiting, and blocks writes or duplicate refreshes while checking. Failed reads clear stale date-changing controls; a fresh read restores them without changing an appointment. | Physical devices and other engines. |
+| Mobile Notifications → booking deadline status | Expo Chromium at 320/390 px showed an explicit unavailable state for unreadable history or missing estimates, not stale personalized warnings or an epoch date. At 320 px with 26 px labels, the retry target was reachable, retained focus, and issued one scoped read despite repeated Enter. Sign-out clears private details. Eight targeted browser checks passed. | Native phone font scaling, screen readers, and actual push delivery. |
+| Staff Waitlist → temporary offer withdrawal | At 390 px, opening review puts keyboard focus on Keep offer active. Keeping the offer restores focus to Withdraw temporary offer and does not write. A separate explicit confirmation issues one versioned withdrawal. Nine targeted Chromium fixture checks passed. | Physical staff devices, other engines and production delivery. |
+| Mobile Profile → Family booking permission | At 320 and 390 px with enlarged text, a focused permission checkbox now responds to Space and exposes the updated checked state. Touch toggles once, Add remains deliberate, and changing consent alone writes nothing. Four Expo Chromium checks passed. | Physical browser, native devices and screen readers. |
+| Staff Queue → Waiting-room display grant | At 320/390 px, checking or stopping a display announces progress and keeps the initiating control keyboard-reachable during the request. Stopping restores focus to Check; an active viewer reference is not disclosed after stopping. Three Chromium checks passed. | Physical display, browser engines and assistive technology. |
+| Customer Discover → scroll reveal | Business artwork and titles make a small once-only arrival as they enter the viewport. Whole cards, actions and scroll remain native and stable. Eight Chromium checks at 320/390 with enlarged text and desktop included fast scroll, keyboard focus, reduced motion and missing viewport observer. | Physical-device smoothness, business profile rollout, and other browser engines. |
+| Mobile Profile → Push settings | At 320/390 px with enlarged text, signed-in Expo Web explains that push setup is in the native app and never requests permission or calls push setup. In-app updates remain available. Native settings use explicit, read-only status recovery when a response is unreadable or contradictory. Eight Expo Chromium cases and 93 unit tests passed. | Native permission and real-device delivery/recovery. |
+| Customer public business profile → section headings | Below-fold branch and appointment headings have a small once-only arrival; in-view and keyboard-focused headings skip it. The hero, booking controls, and native scroll do not move. Eleven Chromium checks at 320/390 with enlarged text and desktop included restored scroll, reduced motion and missing observer. | Physical-device smoothness and other browser engines. |
+| Mobile My Token → stalled QR request | At 320/390 px with enlarged text, the action stays keyboard-reachable, times out after 12 seconds and shows an unconfirmed state rather than waiting forever. An old response cannot expose a code; continued retry requires explicit action. Hide never writes. Five Expo Chromium checks and 93 unit tests passed. | Native behavior and physical-device timeout testing. |
+| Customer booking → confirmed single appointment | At 320/390 px with enlarged text, malformed/mismatched responses do not display success or replace the retry key. Confirmed scoped receipts get a brief check cue, live status and direct My bookings link; reduced motion removes animation. Production Chromium plus real API/PostgreSQL verified the dependent appointment flow. | Native-device checks and other browser engines. |
+| Mobile Explore → branch details to appointment times | At 320/390 px, Go to available times transfers keyboard or touch focus to the selected branch’s current appointments without selecting a time, changing filters, or booking. The action wraps with enlarged text and remains touchable. Five Expo Chromium checks and 93 unit tests passed; one optional live-API case was not run. | Native and live-API verification of this shortcut. |
+| Staff media → local test gallery confirmation | At 320/390 px, a review focuses Cancel first; cancellation returns focus to Review; confirming is a separate action and the announced result stays reachable. Five opt-in Chromium fixture checks passed; no production publication or approval changes. | Actual production identity, scanning, storage, data and publishing policy. |
+| Mobile appointment offers → polling and error recovery | At 320/390 px a failed polling read announces unavailable status, removes stale confirmation, and recovers on a fresh read without writing. A definitive acceptance conflict plus a failed refresh cannot leave the previous offer actionable. Nine Expo Chromium checks passed including the existing same-key response recovery. | Native device behavior and production offer delivery. |
+| Staff Calendar → week overview | At 320/390 px with enlarged text, the seven day buttons wrap onto two rows with 44 px targets; keyboard focus stays on the selected day while loading, unavailable and empty results are distinguishable. Five Chromium checks passed including Calendar → Reception. | Physical staff devices and screen readers. |
+| Mobile group booking → reviewed availability | At 320/390 px, an asynchronously prepared preview moves a keyboard user from the initiating button to the review heading and onward to deadline risk. No checkout request occurs before explicit confirmation, and the same-key lost-response recovery still works. Two Expo Chromium checks passed. | Native announcement and focus behavior. |
+| Account → Saved businesses after removal | At 320/390 px with 150% text, a confirmed removal remains announced even if the reconciliation read fails. Stale rows stay hidden, Refresh remains focused, and a successful read restores only verified rows without repeating the removal. Seven Chromium checks passed. | Physical browser and assistive technology. |
+| Mobile My Token → cancel entire group | At 320/390 px with enlarged text, keyboard review focuses Keep appointments, and Keep restores the initiating control. Actual Expo Chromium/FastAPI/PostgreSQL verified that review and Keep cause no cancellation; one explicit confirmation cancels only the selected group. | Native access technologies and physical phones. |
+| Customer public branch → appointment actions | Production Chromium at 320/390/1280 px with 150% text checked deferred availability, keyboard retry and a real branch/date handoff. Unverified availability does not show the primary booking button; a clearly labelled fallback opens general browsing. Valid branch links do not select or reserve a time. Twenty-five adjacent checks passed. | Physical device and other browser engines. |
+| Mobile Explore → recover a rejected dependent booking | At 320/390 px and 26 px test labels, Retry profiles keeps focus during an explicit read, reports checking separately from confirmed removal, and never silently substitutes the account holder. A new attendee and explicit confirmation are required to send another booking. Four Expo Chromium cases passed (including adjacent Profile checks). | Native-device accessibility and real API journey for this particular failure-recovery UI. |
+| Staff Reservations → exact reference | Editing to a different reference immediately hides the old booking and its actions; an explicit search is required. Repeated Enter while waiting performs only one scoped read, and Clear returns focus to the field. Four production Chromium checks passed, including 320/390 px at 150% text. | Physical-device and assistive-technology checks. |
+| Mobile My Token → reschedule one appointment | At 320/390 px with 26 px labels, a wrong-date result is rejected; retry keeps focus without a write. A definitive unavailable-slot response clears the selection, leaves the original appointment on screen, and requires a fresh explicit choice and confirmation. Two Expo Chromium fixture tests passed. | This specific recovery journey still needs native and real API verification. |
+| Public kiosk → issue and reset keyboard focus | At 320/390 px and 150% text, the pending issue button keeps keyboard focus and repeated Enter does not send another request. If still focused at successful issuance, focus moves to Done; manual and 30-second reset return focus from ticket controls to the heading. Six production Chromium checks verified adjacent privacy and translated controls. | Physical kiosk and assistive-technology validation. |
+| Mobile My Token → review a proposed appointment | 320/390 px Expo Chromium at enlarged label sizes verified that loading or failed rechecks disable new decisions, inconsistent slot details are not displayed, and changed details under the same proposal require fresh consent. Browsing and recovery never accept a proposal automatically. Three browser tests and four focused unit tests passed. | Native accessibility and real API check for this UI recovery variant. |
+| Public Business → pricing and owner onboarding preview | Production Chromium verified visible ₹999 monthly plan and three-day wording at 320/390/1280 px with 150% text, with checkout disabled. The six steps and payment setup are keyboard reachable; narrow enlarged labels use one column. Payment info is explained, never entered or transmitted, and customer-only accounts retain no staff access. | Billing, owner onboarding persistence, payout/payment detail storage, and subscription enforcement are not connected. |
+
+### Mobile waitlist cancellation review
+
+Cancellation now prompts with the selected service and date before any write,
+and explains that the waitlist place may be lost without cancelling booked
+visits. Keyboard focus moves to Keep and returns to the original action when
+the review is dismissed. Only explicit confirmation submits the reviewed
+entry version. Existing uncertain-response reconciliation remains read-only.
+Verified in Expo Chromium at 320 and 390 px with 26 px labels and 44 px controls;
+six targeted unit and six browser checks passed, including a disposable
+PostgreSQL test for retaining the waitlist during review, confirmed cancellation,
+and preserving an existing booked appointment. Native device behavior was not tested.
+
+### Mobile My Token: appointment check-in validity
+
+My Token shows the server-owned expiry for a same-day code and both endpoints
+of an advance appointment-day window. Advance credentials are only displayed
+for the verified local appointment date; the window cannot extend into a
+different date (the exclusive midnight end is permitted). Malformed responses
+show a retry/reception explanation without exposing the credential. Expiry
+hides the code without automatically generating another. Expo export,
+lint/types, two units and five Chromium fixture cases passed, including
+320/390 px, enlarged labels and timeout/late-response/hide recovery. This
+change has not been verified on a physical phone.
+
+### Mobile Account security: expired session list
+
+The verified active-session list and any open revoke review disappear when the
+earliest displayed session expires. A read returning an expired snapshot is
+rejected. No automatic list read or revoke is triggered; the customer can
+manually recheck, and keyboard focus returns to the recheck only if a removed
+control held it. Nine focused Node checks, five Expo Chromium fixtures
+(including 320/390 px at enlarged text with expiry during review), Expo export,
+lint and types passed. Native and physical checks remain unverified.
+
+### Guided Business preparation and admin chart period controls
+
+Business preview: each step exposes a keyboard-accessible preparation
+disclosure. Payment preparation clearly separates the WINTERFELL monthly
+fee from payments customers make to the business. Final-step navigation
+opens Account without applying automatically. At 320/390 px with 150% text
+and at desktop width, controls stayed within the layout.
+
+Platform Admin: 7/30/90 UTC-day buttons filter only registration chart
+and daily counts without more reads; keyboard focus and selected state
+are visible, and no overflow was observed at 320/390 px with 150% text
+and 1280 px. The scoped disposable API/PostgreSQL journey passed. No
+production billing, account changes, or device checks were performed.
+
+Mobile Explore: a matched-but-empty result has a direct recheck and an
+advanced-filter reset. With focus on Retry, a pending repeat remains
+reachable but does not issue a second read; recovery retains search text
+and ordering. Clearing a filter returns focus to its field and clearing
+the date clears its dependent finish time. Expo web lint, types, export,
+96 mobile units and five Chromium cases passed; the new scenarios
+exercised 320/390 px with 26 px labels. No physical/native test ran.
+
+### Account application and My Token recovery
+
+The Account application recovers an unconfirmed result with a deliberate
+recheck, holding the draft and keeping keyboard focus on the recovery
+control. A matching server result can confirm the exact pending
+application without resubmission. 320/390 px at 150% text and the actual
+disposable PostgreSQL journey passed; no new permission, billing or
+publication resulted.
+
+My Token suspends stale QR, move and cancel controls during appointment
+history refresh. Cancellation review puts keyboard focus on Keep.
+If a cancellation result is unconfirmed, keyboard focus returns to
+Refresh rather than a stale write. Ten Expo Chromium fixtures and one
+real disposable API/PostgreSQL cancellation passed, including 320/390 px
+with enlarged labels. Native/device behavior was not tested.
+
+### Subscription dashboard and mobile group move
+
+The separate subscription card fits 320/390 px at 150% text and desktop.
+The button loads read-only counts on request with keyboard focus intact.
+Failed checks and navigation away from the foreground hide figures;
+an actual authorized Chromium read used a separate disposable ledger.
+Real subscription access remains unchanged.
+
+Mobile group rescheduling validates that the returned preview matches
+the exact selected replacements and rejects invalid times, estimates
+and risk states before offering consent. Retry keeps focus; verified
+review receives it and does not submit. Two 320/390 px enlarged Expo
+Chromium fixtures and a real disposable PostgreSQL group reschedule
+passed. The actual check confirmed a single atomic change only after
+separate deadline-risk and whole-group confirmation. No physical device.
+
+### Reception camera, renewal workload and mobile offer decline
+
+- Reception: real Chromium QR decoder with generated camera frames;
+  unrelated then correct QR at 320/390 px with 150% text and at 1280 px.
+  Wrong code neither leaves the device nor closes the scanner. Correct
+  code stops the video and focuses review, without check-in. The global
+  skip link now clips out when not focused and remains keyboard reachable.
+  Rehearsal uses synthetic camera input, not another physical scan.
+- Platform Admin: renewal workload label reflows at 320/390 px with
+  150% text and at 1280 px. Zero, malformed counts, and lost visibility
+  remain distinct. One real browser/API/disposable PostgreSQL test checked
+  counts and independent grants. This is not production billing evidence.
+- Mobile Updates: a mismatched or uncertain decline receipt removes stale
+  actions until a fresh read. Focus moves from the retired control to
+  Refresh if the user hasn't moved elsewhere. Seven Expo Chromium fixtures
+  and one disposable API/PostgreSQL journey passed, including 320/390 px
+  with large text and a real versioned decline that didn't book a slot.
+  No native-device or live-notification claim.
+
+### Business application handoff and mobile acceptance verification
+
+- Business → Account opens the contextual sign-in or focuses the private
+  application panel. Existing pending applications are listed, and a
+  different business is a deliberate action. At 390 px/150% text actual
+  pending data from disposable PostgreSQL reflowed with a measured gap
+  between actions. 320/390/1280 fixtures and two real application journeys
+  passed; no public submission or workspace access was granted.
+- Mobile Updates: 320/390 px with enlarged text verifies that a wrong
+  slot or malformed token cannot show confirmation. Explicit recheck
+  keeps the same key and request; only a matching receipt confirms the
+  visit. Expo Chromium used fixtures and a disposable real API/PG flow.
+  Native-device validation was not repeated.
+
+### Admin directory find and private mobile QR lifecycle
+
+- Platform Admin: find applies to only the currently loaded directory
+  page by name/category. 320/390 px enlarged text and desktop fixtures
+  check the search controls, no-match copy, next page, focus, denial,
+  and obsolete responses. The real disposable API/PostgreSQL browser
+  test also filters a returned row without another directory request.
+- Mobile My Token: simulated browser pagehide/pageshow events within
+  Expo Chromium clear previously shown QR codes and abort pending
+  issuance. Return never issues automatically, and an explicit new
+  gesture still works. 320/390 px at 26 px text, 44 px controls and
+  reduced motion checked. Actual browser history cache traversal and
+  native/physical mobile were not verified.
+
+### Business access expectations, verification list, and empty appointments
+
+The Account application explains that a pending application is not
+workspace access; verification and the ₹999/month subscription are separate.
+In the administrator directory, moving between results pages returns
+keyboard focus to the heading instead of a disabled button at the bottom.
+Clearing private search when the page is hidden also preserves orientation.
+Phone (320/390 px at 150% text) and desktop (1280 px) Chromium checks
+covered the affected flows; the real Business application check used a
+disposable API/database and verified no additional application or access.
+
+Mobile My Token offers **Find an appointment** only after successfully
+loading an empty signed-in history, not during loading or errors. It opens
+Explore without booking. Expo web Chromium exercised 320/390 px,
+keyboard, reduced motion and 26 px controls; the new action fit without
+horizontal overflow and met the 44 px hit-target minimum. No native
+device check ran.
+
+### Saved business setup preview
+
+At 320/390 px with 150% text and 1280 px, the opt-in Account disclosure
+shows four checklist steps for the selected synthetic pending owner
+application. Keyboard focus stays on the disclosure button, which
+retains a 44 px minimum touch height. It does not preload progress.
+Leaving the page cancels an in-flight read; a late result does not
+restore progress or cause a repeat request. Invalid responses show no
+saved steps. A real loopback API and two disposable PostgreSQL databases
+verified the populated preview and unchanged workspace access.
+
+Mobile Explore shows a refresh-delay message when the offer list is
+temporarily rate limited. The focused refresh button stays reachable but
+does not send early duplicate reads. Baseline reproduced both 320/390 px
+fixtures; the fix honors 60 seconds even after leaving and returning.
+The new state fits 26 px controls without horizontal overflow and is
+read-only. Fifteen targeted Expo Chromium checks passed. Native untested.
+
+### Setup editing, registration comparison and mobile session privacy
+
+The test-only Business checklist accepts explicit selections and Save.
+The read/saved status, checkboxes and actions fit at phone widths with
+enlarged text and at desktop width. Confirmed saves require a matching
+receipt; conflicts clear the stale controls and provide an explicit
+reload. Real Chromium/API and disposable PostgreSQL verified reopening
+a saved state, one genuine stale write conflict and deliberate recovery
+without changing workspace access.
+
+The admin registration panel compares two complete UTC periods using
+the existing allowed snapshot. Missing daily data does not become zero,
+and the latest possibly partial day is not used in the comparison.
+Layouts and interaction were exercised at 320/390/1280 px. No new API
+calls or permissions were added.
+
+Mobile Account browser history checks (320/390 px, 26 px controls,
+reduced motion) showed a baseline stale session and then verified it
+clears. No revoked session, automatic refresh, or restored stale read.
+Tests dispatch lifecycle events; actual browser cache and native device
+checks are not claimed.
+
+### Revisiting public Business guidance
+
+Previously opened guidance now remains open when customers revisit a
+setup step, and Restart clears remembered disclosures. Keyboard focus
+still moves to the selected heading. Tested at 320/390 px with 150% type,
+1280 px desktop, reduced motion, minimum 44 px action height and no
+sideways overflow or writes. A real disposable API/PostgreSQL journey
+also verified the guide still opens only the existing pending
+application. Checkout and activation remain off.
+
+### Mobile booking confirmation and explicit recovery
+
+Explore no longer shows success from a mismatched receipt. An uncertain
+request stays recoverable after closing the sheet; one explicit retry
+uses the original request and key. Verified success is brought into
+view without motion and links directly to My Token. The 320/390 px
+fixture tests covered enlarged text, keyboard and no sideways overflow.
+An actual Expo browser/API/disposable PostgreSQL run verified a real
+appointment receipt with business-local finish-by time and subsequent
+rescheduling. No native-device behavior was verified.
+
+### Subscription composition and missing public illustrations
+
+The test subscription status widget pairs counts with an active-or-grace
+share and UTC snapshot time. The share is not shown for an empty ledger.
+Checks at 320/390 px with enlarged text and desktop verify no overlap,
+as well as denial for an ungranted account in the real disposable
+PostgreSQL scenario. No additional data fetch or permission was added.
+
+Public business profile now renders a contained placeholder if a
+bundled illustration fails. The layout stays sized, and the appointment
+link is still usable at 320/390/1280 px. Checked a normal image load,
+synthetic blocked image, 150% text and reduced motion; no customer or
+business photo rights or production gallery checks were involved.
+
+### Exact reservation result focus and uncertain mobile decline
+
+In Reservations a successful exact lookup sends keyboard focus to its
+result heading only if the initiating field or button still owns focus.
+A late result does not interrupt another task; older results remain
+read-only, and clearing the lookup returns to the field. The Business
+Workspace heading/refresh row now wraps at enlarged phone sizes instead
+of pushing Refresh beyond the viewport.
+
+My Token distinguishes an unconfirmed proposal decline from a confirmed
+one. The deliberate Check proposal status action reads the server without
+sending another decision. The recovered result and the existing booking
+were verified after deliberately dropping one successful response in an
+isolated browser/API/PostgreSQL test. Native runtime remains unverified.
+
+### Read-only proposal recovery, staff count retry, and family review
+
+Customer web now verifies an uncertain decline by reading status. Exact
+proposal identity matters, untouched proposals keep their original
+labels, and the review provides a keyboard-accessible recovery action.
+Mobile shows a named Archive review for an exact dependent, defaults
+focus to Keep profile, restores focus on dismissal, and clears the
+pending review on leaving Profile. Tested with enlarged phone text and
+reduced motion. Staff waitlist retries preserve focus/filters and avoid
+displaying a misleading zero from invalid rows. No extra decision,
+archive or booking occurs as part of these recovery controls.
+
+### Booking date, waiting-room reconnect and rating save feedback
+
+The date above customer availability remains business-local and explicit
+while the calendar's visible month changes. Tests at 320/390 enlarged
+text and desktop checked the date heading, clearing stale time selection
+on date change, and zero booking writes during browsing. The waiting
+room provides one reachable Try again action during a transient outage,
+drops stale tokens and only moves keyboard focus when it still owns it.
+320/390 enlarged text and reduced motion were checked.
+
+Mobile Visit Rating presents saved and unsaved stars separately and
+returns keyboard orientation to the verified saved message. Editing
+again clears the old confirmation. Checked 320/390 touch/keyboard,
+including a real Expo browser/API/disposable PostgreSQL uncertain save.
+No physical-device behavior was verified.
+
+### Waitlist leave review and mobile appointment arrival
+
+Customer web now shows a specific service/date and the safe Keep my
+place action before a waitlist removal. Leaving is one explicit,
+versioned request; retaining the place sends no request. Larger text at
+320/390 px and desktop, keyboard, and an actual isolated API/PostgreSQL
+cancellation were exercised. Booked appointments are separate.
+
+Mobile My Token explains that reception must confirm arrival after
+the QR is shown, then distinguishes checked in from in service.
+Chromium decoded the rendered synthetic QR pixels and exercised both
+status changes, narrow widths, increased text and reduced motion.
+A failed refresh hides stale guidance. This is an Expo web fixture,
+not a physical camera or native runtime verification.
+
+The assigned counter workspace now labels the next action from Hold to
+Resume, Start and Complete. Resuming is separate from starting and the
+existing protected start time remains in force. The same counter panel
+retains keyboard orientation through Resume and Start without moving
+pointer focus or animating live updates. The narrow operator layout uses
+compact gutters and stacked targets; the customer-view link remains
+visible. Tested at 320 px with 200% text, 390 px at normal/enlarged text,
+desktop, keyboard and reduced motion.
+
+### Branch appointment preview and signed-out Updates
+
+A busy business-wide preview can omit an active branch. The branch page
+may now read the projected business day and show its matching published
+appointments only. The day used for the query is not displayed as a
+competing date; visible times use the branch timezone. Keyboard retry
+stays scoped, and no appointment is selected or created. Verified with
+enlarged text at 320/390 px and desktop; real disposable API evidence
+includes a simulated miss of the bounded first preview.
+
+Mobile Updates now gives signed-out visitors a direct, keyboard/touch
+path to Profile sign-in. Existing private appointments and push settings
+are not shown or requested until authenticated. Unverified restored
+sign-in can be rechecked without exposing private data. 320/390 px Expo
+web fixtures covered this without requesting permission. Physical device
+or push delivery is not verified.
+
+### Appointment closure review
+
+Configuration asks the owner or manager to review the exact date and
+timezone before closing or reopening. Booked visits remain in place and
+walk-ins are unaffected. A mismatched receipt cannot report success or
+repeat the write. A failed recheck hides stale actions until refreshed.
+The new responsive CSS is limited to Configuration on narrow phones.
+Chromium checked 320 px at 200% text, 390 px at 150%, desktop, keyboard
+review and adjacent navigation; the review controls stay at least 44 px.
+Separate disposable PostgreSQL API checks verified closure behavior,
+including a closure added after a reschedule proposal.
+
+### Kiosk cooldown, rating refresh and mobile finish-by clock
+
+A server-confirmed kiosk cooldown tells the visitor that no ticket was
+issued and preserves keyboard orientation. A held key does not auto-retry;
+after the wait only an explicit action with the same key can issue. Browser
+checks at 320/390 px with enlarged text and desktop covered replacement and
+revoked links; real loopback API verified cooldown and same-ticket recovery.
+
+The public business profile hides old rating counts when stale while
+keeping business details usable. A guest can retry its exact scoped read
+without seeing old numbers or a false empty state. Verified at phone
+and desktop widths with enlarged text and an anonymous profile read
+against the real scheduling API and disposable PostgreSQL.
+
+Mobile group rescheduling shows the applicable time zones on dates and
+finish estimates. A new replacement zone requires entering an edited
+deadline again; no implicit conversion of typed local time occurs.
+Expo browser tests used synthetic data at 320/390 px. Physical/native
+operation remains unverified.
+
+### Slot conflicts, calendar page recovery and mobile group cancellation
+
+A definitive slot conflict clears the previous choice and deadline
+consent, keeps the same business-local date and focuses the summary.
+An explicit scoped refresh does not book. The rejected slot is suppressed
+for the lifetime of this open sheet; a new choice still requires
+explicit confirmation. Ambiguous responses retain the old retry path.
+
+Staff Calendar keeps the loaded count distinct from a filter with no
+matches, and distinguishes that empty result from an unavailable page.
+A stable keyboard pager can return to an earlier page without changing
+the date or applying a booking action. Adjusted phone spacing bounds the
+calendar on enlarged narrow screens.
+
+Mobile group cancellation accepts only a complete response for the exact
+group and all its reviewed member versions. An ambiguous response stays
+unconfirmed across close/reopen and does not auto-retry. A real
+Expo-browser/API/PostgreSQL cancellation left a separate appointment
+unchanged. Physical and native behavior remain unverified.
+
+### Unverified public ticket and private group/reception actions
+
+Anonymous Ticket Status rejects impossible business dates and a changed
+number/date for the same QR reference. The unverified state hides both
+old and suspect details and offers a localized read retry. Revocation
+still closes the page; valid polling can show the current ticket again.
+
+The mobile group and individual appointment controls for its exact
+members pause after a pending or ambiguous cancellation. Collapsing the
+review or receiving missing/unchanged rows does not lift the hold.
+Only a positive match in the group receipt and fresh appointment
+history releases it; unrelated appointments remain editable. Tests
+used Expo browser fixtures and a real disposable PostgreSQL/API visit.
+
+For reception QR, a success receipt must match the reviewed reference
+and requested state (Checked in versus In service). An unknown result
+focuses the short review reference and recommends reading Reservations
+before another action. Camera permissions and server-side validation
+are unchanged, and no automatic repeat POST occurs.
+
+### Professional refresh, business next steps, and empty billing
+
+Mobile Explore now lists professionals from the selected branch,
+service and finish-by scope. A withdrawn selection clears the draft
+once and remains cleared if the time reappears. The fallback explicitly
+changes only the professional filter, without choosing a time or
+booking. Expo browser checked enlarged 320/390 px and reduced motion;
+an actual disposable API verified scoped published availability.
+
+The public guide distinguishes a first application and a pending one.
+It links to the existing Account screen and warns that payment won't
+activate access. Shorter copy and narrower nested gutters keep the
+phone panel readable without shrinking the text.
+
+The test admin subscription page presents one verified empty result
+with the UTC timestamp, rather than a chart of zeros. A populated
+ledger can still have a measured zero; unavailable or denied data does
+not become a verified empty state.
+
+### Mobile Updates → exact visit from deadline warning
+
+The warning links directly to the matching active appointment in My
+Token. Expo Chromium fixtures at 320/390 px, 125% scale and reduced motion
+confirmed keyboard focus reaches that appointment, the route is consumed
+once, and no writing action opens or runs. This navigation does not alter
+the appointment or imply that the finish estimate is guaranteed.
+Physical/native accessibility and device scrolling remain unverified.
+
+### Queue Command → filter recently closed tickets
+
+At 320 px/200%, 390 px/150% and desktop, the queue history selector
+remains keyboard-operable and the regular staff nav, controls and metric
+labels fit. It filters the loaded results without another request and
+names the latest-50 cap instead of implying old matches cannot exist.
+The actual disposable API test includes both completed and cancelled
+tokens, and preserves a separate waiting token. Physical devices remain
+unverified for this change.
+
+### Customer booking → recover a withdrawn availability preference
+
+When refresh invalidates a previously selected location, service or
+professional preference, the normal sheet does not silently broaden or
+select a new time. A compact Clear filters action appears only in that
+state, retains business/date/profile scope, clears draft time and risk
+consent, and returns keyboard focus to the service heading. Chromium
+fixtures tested 320/390 px at 175% and desktop at 150%, reduced motion,
+full paragraph and focus-ring containment, and zero booking writes.
+
+### Mobile Home → recover a private active appointment
+
+A failed appointment-history check no longer shows stale booking details
+or its reference. The focused retry checks only appointment history,
+preserves public discovery and does not invent a time when the estimate
+is unavailable. Expo-web fixtures at 320/390 px and 125% size verified
+keyboard and touch, reduced motion, a single read and no mutation.
+
+### Public profile → expiring branch and professional comparisons
+
+When the focused comparison link expires, preserve focus on its own
+panel and let the next Tab reach that panel’s Refresh button. Do not
+steal focus from elsewhere on the page. Production Chromium at 320/390
+px and 175%, plus desktop at 150%, verified containment, reduced motion
+and removal of stale actions. Physical-device assistive checks remain open.
+
+### Platform Admin → verified overview recheck
+
+A focused control in Business Insights hands focus to the stable
+Refresh button while no snapshot is shown. Success restores the same
+control and selected range only if the user is still on Refresh;
+unauthorized or failed reads do not re-expose figures. An actual
+disposable API/PostgreSQL run verified the visibility-triggered
+recheck, trend-control restoration and unrelated account denial.
+At 320 px with 200% text, smaller chart gutters keep complete words and
+the focus indicator visible without shrinking text. The 390 px and
+desktop comparison layouts and no-stale-state checks passed again.
+
+### Mobile Profile → dependent archive result
+
+At 320/390 px and 125% size, synthetic Expo Chromium verified that
+confirmed archive and unconfirmed completion have distinct outcomes.
+Keyboard focus can move from a completed confirmation to its result
+without stealing focus elsewhere. No repeat write is sent, other
+profiles remain usable, and existing appointments are not changed.
+Native focus and physical-device gestures were not exercised here.
+
+### Web My bookings → verify the cancellation result
+
+Chromium at 320/390 px and 175%, and desktop at 150%, verified exact
+receipt identity and version, blocked stale or mismatched replies,
+and kept the confirmation outline and explanatory text contained. The
+keyboard returns to My bookings after a confirmed cancellation only if
+it was on the confirmation. Actual disposable API/PostgreSQL confirmed
+that archiving a dependent does not cancel a visit; a separate explicit
+cancellation moves just that booking to history.
+
+### Staff Reservations → recover a timed-out reference lookup
+
+The lookup times out after ten seconds and preserves the typed reference
+and keyboard focus. Retry is deliberate, read-only and scoped to the
+selected business; late stale replies do not restore actions. At 320
+px and 200% text the header now wraps instead of spilling horizontally,
+with 44 px or larger lookup controls; 390 px and desktop also passed.
+Actual disposable API/PostgreSQL confirmed retry and identical
+references safely separated between two synthetic businesses.
+
+### Mobile Explore and Updates → waitlist handoff
+
+The manual disclosure announces expansion and focuses the entries
+heading. The Updates offer shortcut focuses the offers heading once and
+does not open a review or accept an offer. 320/390 px Expo Chromium at
+125% with reduced motion verified keyboard and touch, no overflow and
+zero writes from navigation. A real disposable mobile browser offer
+flow still requires explicit review and confirmation before booking.
+Native handset focus/scroll remains open.
+
+### Anonymous waiting room → actions for call states
+
+Called and Called again instruct the visitor to go to the numbered
+counter. On hold says to wait; Serving says service is underway. The
+board still publishes only anonymous tokens and counters. Chromium
+verified 320/390 enlarged and desktop layouts, keyboard reconnect,
+and a real disposable PostgreSQL hold/move/recall. No polling, queue
+rules, identifiers or motion were added.
+
+### Pending business → continue the saved setup checklist
+
+The test-only resume action focuses the next incomplete *saved* item.
+It does not select or save the checkbox. Completing the list does not
+change the application. Production-built Chromium checked 320/390 px
+at 175%, desktop at 150%, reduced motion, keyboard and containment.
+Real disposable application and preparation databases verified the
+same scoped path, unchanged workspace access and no request on jump.
+
+### Staff Calendar → Today across business midnight
+
+At 320 px/200%, 390 px/150% and desktop, Kolkata midnight leaves the
+chosen day alone until the staff member activates Today. Two scoped
+reads and no writes were observed; focus remains reachable and no bars
+or labels spill. Adjacent actual disposable PostgreSQL proposal
+verification preserves the original appointment until customer consent.
+
+### Customer Discover → business text excluded all scoped results
+
+Only a text miss over a successful nonempty scope offers Clear business
+search. It restores keyboard focus and preserves service, locality,
+business date and finish time, without new reads, writes or booking
+selection. 320/390 at 175% and desktop at 150% Chromium verified the
+compact card, contained focus outline, reduced motion and distinct genuine
+catalog empty/recovery states.
+
+### Mobile My Token → exact staff proposal acceptance receipt
+
+The app verifies the new booking, business, exact reviewed slot/time,
+timezone and confirmed status before replacing the original in history.
+A mismatched response retains the prior card and offers one deliberate
+same-key, same-consent check. 320/390 px Expo fixtures distinguished this
+from verified success and verified keyboard/touch and no overflow.
+Real disposable PostgreSQL proposal acceptance and decline also passed;
+native hardware and provider delivery remain unverified.
+
+### Mobile Explore → verify budget results
+
+A missing or out-of-budget listed price in a budget-scoped read is
+treated as a failed read, not as an empty result. Scoped retry preserves
+budget and other filters, while clearing reveals ordinary discovery.
+An unlisted price is not shown as zero. Expo Chromium at 320/390 px and
+125% with reduced motion verified keyboard/touch, no overlap and zero
+writes. Three adjacent disposable PostgreSQL pricing/filter cases
+passed; native phone and live payment remain out of scope.
+
+### Public branch → hours and the appointment preview
+
+The public hours block links to its existing branch preview and explains
+that opening hours are not appointment times. The action is available
+whether hours are provided or not and carries no booking write or new
+read. 320/390 px at 175% and desktop at 150% confirmed keyboard/focus
+geometry and reduced motion. Actual disposable PostgreSQL confirmed
+owner-published overnight opening hours and the preview handoff.
+
+### Staff Access → uncertain removal outcome
+
+An unconfirmed result stops the UI from offering another removal until
+a deliberate scoped roster refresh succeeds. It never declares success
+from absence in a bounded list. Failed refresh does not restore stale
+actions. 320 px/200%, 390 px/150% and desktop browser fixtures checked
+keyboard focus and one original POST; existing step-up fixtures still
+pass. Staff access and owner-protection headings now wrap on phones.
+No device or actual authorization-provider verification in this slice.
+
+### Mobile My Token → explain who scans the appointment QR
+
+Before issuance, customers see that reception scans the code and help
+is available if they cannot show it. The issued-code panel distinguishes
+the next action from its validity window. Eight Expo Chromium fixture
+cases passed; 320/390 px enlarged text, touch, keyboard and reduced
+motion enabled. No camera, native issuance or production claim.
+
+### Staff Locations → directed branch travel conflict
+
+Keyboard focus enters the confirmation group, returns after cancellation
+and moves to Refresh after a stale response without retrying the write.
+Refreshing the current direction requires a new review and confirmation.
+Three fixture cases checked 320/390 px at 150%, desktop, and reduced
+motion. Eleven adjacent disposable PostgreSQL travel/group checks passed;
+browser transport recovery was fixture-tested, not a production test.
+
+### Customer booking sheet → verified empty date
+
+An empty date offers a keyboard route back to the calendar without
+selecting another date or booking. A successful empty refresh keeps
+browsing filters while clearing the old appointment and its risk
+consent; a later poll does not reselect it. The existing waitlist route
+remains. 320/390 px at 175% and desktop were checked with reduced
+motion and focus. The narrow calendar grid, toolbar and input now
+fit the scroll region without masking horizontal overflow. Actual
+disposable PostgreSQL verified the adjacent competing-slot recovery.
+
+### Renewal workload
+The subscription dashboard shows active businesses whose subscription
+ends in the next seven days separately from businesses already in grace.
+It distinguishes verified zero from an unavailable or empty ledger and
+does not imply that a reminder was sent. Chromium checked 320/390 px at
+150% text, desktop, keyboard activation and denied/malformed responses.
+
+### Past appointments and assigned-counter recovery
+Mobile My Token shows the newest five past appointments first, with
+keyboard-operable older batches and a return to the newest five. The
+history disclosure exposes its expanded state on Expo Web; revealing
+older rows triggers no new history request. Five Chromium checks passed,
+including 320/390 px at 125% text with reduced motion and adjacent rating
+fixtures. Expo export, lint/types and 105 mobile units passed. Native
+hardware and assistive-technology validation are still open.
+
+After an uncertain assigned-counter mutation, the staff workspace hides
+the previous controls and focuses a single refresh action. A failed read
+keeps writes unavailable; a successful read shows current state without
+repeating the original action. Verified with dropped and 503 responses in
+Chromium fixtures, including 320/390 px at 175% text with reduced motion.
+This slice did not change the counter API.
+
+### Customer Account active sessions
+The browser marks the current session and reviews only another session
+before sign-out. Keep session gets initial keyboard focus; Escape
+returns to the originating action. An uncertain result clears stale
+controls and requires a fresh read without replaying sign-out. Final
+fixtures checked malformed or unavailable data and responsive keyboard
+recovery at 320 px/200% and 390 px/175%; adjacent Account reflow
+passed through desktop.
+A real disposable API/PostgreSQL scenario signed out a second
+authenticated browser even though the response was lost, kept the
+current browser signed in and recovered with one explicit read.
+
+### Mobile group receipt review
+My Token announces collapsed/expanded state for the receipt rather than
+marking it selected. The appointment count is visible before opening,
+and keyboard focus stays on the disclosure. Four Expo Chromium fixtures
+passed for group cancellation/rescheduling and 320/390 px at 125%
+text with reduced motion. No network or consent flow changed. Native
+device and real screen-reader verification remain open.
+
+### Customer availability and staff week/day navigation
+A chosen time that becomes unavailable clears the selected time, deadline
+and consent even if other times remain. Browsing preferences survive a
+read failure; the customer must choose again after recovery, not restore
+the previous choice automatically. Chromium fixtures covered a 503,
+320/390 px at 175%, and 1280 px at 150%.
+
+The staff calendar carries the selected weekday into the next or previous
+week. Day view moves the week only when stepping past its visible edge.
+Keyboard tests at 320/390 px with 150% text verified the exact dates and
+no schedule writes; related calendar and reception fixtures passed.
+
+### Reception QR lookup timeout
+A stalled read-only QR lookup times out after ten seconds. The
+code stays entered, focus returns to the field, and recovery
+requires an explicit Review again. A late response cannot replace
+the new review. Production-build Chromium fixtures at 320/390 px
+and 175% text checked reduced motion, focus and zero write calls.
+Adjacent camera simulation still works; no new physical-device
+or production result is implied.
+
+### Profile preview expiry and mobile offer review
+When a public preview expires with focus on a contextual booking link,
+business, branch and professional profiles restore focus to the
+relevant preview or page. The expired business preview distinguishes
+refreshing available times from browsing other appointments. Production
+Chromium checked 320/390 px with 150% text and reduced motion.
+
+Declining a mobile offer now requires confirmation. Keep offer gets
+keyboard focus first; abandoning the review does not release it. The
+authorized real disposable API flow confirmed actual accept and decline,
+and seven other Expo Chromium fixtures covered narrow enlarged layouts,
+focus and uncertain replies. Native hardware remains unverified.
+
+### Directory and staff offer history paging
+The verification directory can go back to a recently visited page in
+the same filter using a fresh GET. It stores only a bounded list of
+cursors and discards it on filter change or close. Chromium covered
+320/390 px at 175%, keyboard focus, and the exact sequence of page reads.
+Staff offer history now retains focus on its numbered heading when a
+page loads or fails. A read-only refresh retries that page. Chromium
+covered 320/390 px at 150% and reduced motion; neither flow writes data.
+
+### Mobile saved business availability
+A pending read belongs to one saved business. Removing that business
+cancels its read, preventing late data from opening a booking sheet.
+A failed lookup keeps the focused retry action. Expo Chromium tested
+320/390 px at 125%, reduced motion and a synthetic 503, with no new
+write except the customer's explicit saved-list removal. Native
+runtime remains unverified.
+
+### Customer reschedule read timeout
+An unanswered availability lookup now times out after ten seconds.
+The chosen business date stays selected, keyboard users can reach
+the explicit retry, and late results cannot replace a newer review.
+No appointment changes until explicit confirmation. Production-build
+Chromium exercised 320/390 px at 200%/175%, reduced motion and
+adjacent tablet and desktop layouts.
+
+### Web past appointments
+My bookings now shows the five newest past appointments first. The
+customer can reveal more in batches or return to five. Keyboard focus
+remains reachable when the reveal action disappears. Production
+Chromium at 320/390 px and 150% text with reduced motion verified
+the list boundaries, no overflow and no added reads or writes.
+
+### Business preparation review
+The final review shows how many guidance sections the user opened
+and links to unopened sections with keyboard navigation. This count
+is session-local and is explicitly not readiness, application filing
+or publication. Chromium checked 320/390 px at 175% text, reduced
+motion, restart and zero writes.
+
+### Branch inventory and mobile dependent retry
+An uncertain inventory write or stale version requires a fresh,
+tenant-scoped read before staff can edit again. Reads retain the selected
+resource branch and do not replay the original change. At 320 px and
+150% text a long archived branch label no longer overflows the selector.
+Chromium also checked 390 px, reduced motion and a failed first refresh.
+
+Mobile dependent-profile loading times out after ten seconds. Late
+results are ignored; existing retry is keyboard reachable and read-only.
+Ten Expo Chromium fixtures, including 320/390 px at 125% text and
+reduced motion, passed. Native devices were not tested.
+
+### Mobile filtered discovery timeout
+Filtered Explore stops a stalled read after 12 seconds and offers a
+deliberate retry with the existing filters. Polling does not retry the
+timed-out request by itself and late results are ignored. Expo Chromium
+verified keyboard access at 320/390 px with 24 px text, reduced motion,
+and no mutations. Native runtime remains unverified.
+
+### Keyboard handoff after verified booking
+After a verified single booking closes its active sheet, focus moves to
+the confirmation link; activating it moves focus to My bookings and
+preserves same-page navigation. An uncertain result or a response to a
+no-longer-focused page does not take focus. Chromium covered 320/390
+px at 150%, reduced motion, an invalid receipt and deliberate retry.
+
+### Counter assignment review cancellation
+Cancel and Escape in the authenticator review return keyboard focus to
+the same assignment action and preserve the selected staff member.
+Cancelling even while verification is pending does not assign staff.
+Chromium checked 320/390 px, 150%, reduced motion and the original
+scoped proof checks. At 320 px the control header wraps instead of
+extending the page. No authorization changes.
+
+### Mobile appointment QR fit
+The QR now uses whole cells fitted to the measured card content width
+rather than the device width. Its quiet zone remains visible. Expo
+Chromium decoded the fixture at 320 px at 125% and 200% zoom and
+390 px at 200%; Checked in and Serving remained distinct, and issue
+still required an explicit action. This was not a physical camera or
+native-device test.
+
+### Web waitlist offer release
+Declining a web offer now requires explicit confirmation. Keep offer
+gets first keyboard focus, and Keep or Escape restores the original
+action. The review clears when the disclosure closes and stale or
+expired offers cannot be acted on. Chromium verified the exact one
+decline request only after confirmation at 320/390 px, 150% text and
+reduced motion. No appointment is created by declining.
+
+### Test owner authenticator stages
+The explicit test-only owner panel hands keyboard focus to the relevant
+step and returns it to the initiating action on close. It accurately
+directs a previously enrolled test owner to test recovery instead of
+saying no recovery exists. Chromium used 320/390 px, 150% text and
+reduced motion. No real identity proof is sent and production enrollment
+and recovery remain disabled.
+
+### Waitlist recovery, opening-hour range focus and Updates
+An unconfirmed web waitlist join or cancellation disables further
+changes until a deliberate, successful read. Customer service/date
+choices survive. Chromium at 320 px/200% and 390 px/175% covered a
+failed first read and no replay of either operation.
+
+In the staff hours editor, adding a second range focuses its opening
+time; removing restores the Add button and preserves the first range.
+Chromium checked keyboard access, reduced motion and no draft writes
+at 320/390 px and 150%. Public hours display is unchanged.
+
+Mobile Updates distinguishes first loading from verified empty and
+keeps last verified results during routine background polling. Eight
+Expo Chromium fixtures, including 320/390 px at 125% and reduced
+motion, checked no mutation. Native and notification delivery
+remain untested.
+
+### Mobile rating drafts and private scan retry
+Mobile distinguishes the saved rating from the pending selection.
+Discard restores the saved score (or no selection) and returns
+keyboard focus without reading or writing. Expo Chromium at 320/390
+px, 125% and reduced motion checked reachable 44 px controls and
+no overlap. The native runtime remains unverified.
+
+Private scan status times out after ten seconds. No review action is
+offered until a deliberate scoped recheck succeeds; late responses
+are ignored. Closing returns focus to the same photo. Production-build
+Chromium at 320/390 px, 150%, reduced motion tested read-only recovery
+with synthetic inputs, not a real scanner.
+
+### Scoped service reset
+All services clears only the in-sheet service filter and any selected
+visit. It retains the selected branch and compatible professional;
+profile-origin sheets label it All matching services and keep the
+profile scope. The control remains focused even for one service.
+Chromium verified 320/390 px, 150%, reduced motion and no extra catalog
+read or mutation.
+
+### Web dependent-profile timeout
+The Account dependent-profile read times out after ten seconds and
+lets the user explicitly recheck before managing profiles. Forms stay
+unavailable until the correct session's result is verified. Chromium
+at 320/390 px, 150% and reduced motion checked a late response,
+read-only retry and subsequent keyboard reachability.
+
+### Rolling generation review
+Stop and Resume review the current rule inline rather than freezing
+the workspace in a browser confirmation. Keep gets keyboard focus.
+A changed rule cannot be confirmed from the older review; staff
+must close it and check the current rule. The form now wraps its
+heading controls on narrow enlarged screens. Existing bookings
+remain unchanged.
+
+### Mobile group member retry
+A stalled replacement-date lookup times out after ten seconds for the
+affected member only. Retrying keeps that member's date and sibling
+choices. The date and retry controls wrap entirely inside the member
+card at 320/390 px with 24 px text, maintaining full accessible
+appointment names. Four Expo Chromium checks tested no clipping,
+keyboard focus, and no partial moves or writes. Native runtime is open.
+
+### Service mode, proposal feedback and mobile session privacy
+An uncertain service-mode write requires a scoped read of the current
+service before an owner can make another change. The UI accepts only
+the expected service, mode and next revision; failed reads do not
+unlock writes. Chromium tested 320/390 px, 125% text and explicit retry.
+
+Customer proposal feedback and Check acceptance stay together and
+reachable after an uncertain response. Keyboard focus is not stolen
+after the user moves away; the original same-key and consent rules
+continue to apply. Chromium tested 320/390 px at 200%/175%, reduced
+motion and no write without explicit acceptance.
+
+On mobile, Hide session details clears shown devices and an unsubmitted
+revocation review without making a request or signing out. Reopening
+needs a fresh explicit check. Nine Expo Chromium fixtures and 105
+mobile units passed; native devices were not tested.
+
+### Proposal receipt, reservation board and mobile QR recovery
+Customer proposal acceptance does not display a move until the verified
+receipt matches the reviewed replacement and attendee. An uncertain
+response preserves the original and offers an explicit same-key retry.
+The outlined retry control has space before the next card at 320/390 px
+with 200%/175% text and reduced motion.
+
+Blanking or clearing a reservation reference cancels its pending read
+and restores the same-business board without a write. Invalid input
+focuses the reference field. Chromium checked 320px/200% and 390px/150%,
+plus adjacent scoped lookup and timeout behaviors.
+
+Mobile uses local actionable QR failure messages instead of exposing
+arbitrary server diagnostic text. Retry stays explicit and expired
+sessions retain their existing behavior. Eleven Expo Chromium fixtures
+at 320/390 px tested error, visibility and expiry behavior; real phones
+and native runtime remain unverified.
+
+### Calendar action rail and mobile Explore categories
+Calendar Day groups Reserve at reception and Review replacement inside
+the same interval. A container breakpoint uses the actual room beside
+the sidebar. Chromium at 320/390/768/1280 px with enlarged text verified
+label fit, touch target height, Tab order, and the proposal review.
+
+Explore now displays categories from the verified filtered results and
+retains an already-selected category when it has no results. The wrapped
+choices expose selection and keep separate service and area filters when
+All is selected. Synthetic Expo Chromium covered 320/390 px with
+enlarged text and reduced motion. No native device coverage.
+
+If a focused keyboard retry disappears from Ticket status, the page moves
+focus to the title and reveals it immediately when outside the viewport.
+At 320/390 px with 250% text and a short viewport, Chromium checks a
+visible title start, a visible focus ring, scroll access to remaining
+text, and no horizontal overflow. Background recovery does not move
+focus away from the language control. Ticket reads remain anonymous.
+
+### Unreported registration days and shared appointment-preview links
+The admin chart does not draw a line across unreported UTC dates. A text
+annotation distinguishes missing observations from reported zero, and the
+table shows only reported days. The presentation changes no reported
+total, approval or subscription state.
+
+An incoming public branch link can land on the appointment-preview
+heading once its independently verified branch data appears. It honors
+the user if they already moved focus while the data loaded, leaves
+clearance below the sticky navigation, and performs no extra lookup or
+booking action. Narrow and desktop browsers are covered separately from
+physical devices.
+
+### Waiting-room checks and waitlist recovery
+The waiting-room display now announces an active connection check separately
+from waiting to retry. Its reconnect control retains keyboard context and
+keeps stale token information hidden. Large display and narrow enlarged-text
+checks use token-only synthetic fixtures.
+
+Staff closed-offer history ends a stalled read after ten seconds and offers a
+manual refresh of that same page. The late result does not replace the error
+and there is no automatic retry or mutation. Mobile waitlist focus lands on
+the entries heading if the final page removes the currently focused Load
+older button; it leaves focus alone if the user already moved it.

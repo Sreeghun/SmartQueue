@@ -2,6 +2,7 @@ import {expect,test} from '@playwright/test';
 
 for(const width of [320,390])test('rolling rules recover without dropping a draft or replaying a write at '+width+'px',async({page},info)=>{
   await page.setViewportSize({width,height:760});
+  await page.addInitScript(()=>document.addEventListener('DOMContentLoaded',()=>document.documentElement.style.fontSize='150%'));
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.clock.install({time:new Date('2030-01-07T12:00:00Z')});
   const tenant={id:'rolling-recovery-fixture',name:'Sample Studio',role:'manager',timezone:'Asia/Kolkata',status:'active'};
@@ -32,8 +33,8 @@ for(const width of [320,390])test('rolling rules recover without dropping a draf
         return route.fulfill({json:[current]});
       }
       writes.push([req.method(),path]);
-      if(path!=='/schedule/recurring/rule-1/stop'||writes.length===1)return route.fulfill({status:503,json:{message:'Uncertain change'}});
-      current={...current,active:false};
+      if(writes.length===1)return route.fulfill({status:503,json:{message:'Uncertain change'}});
+      current={...current,active:path.endsWith('/resume')};
       return route.fulfill({json:current});
     }
     if(req.method()!=='GET')writes.push([req.method(),path]);
@@ -65,8 +66,31 @@ for(const width of [320,390])test('rolling rules recover without dropping a draf
   await expect(save).toBeEnabled();
   await expect(windowDays).toHaveValue('42');
   const stop=panel.getByRole('button',{name:'Stop generation'});
-  page.once('dialog',dialog=>dialog.accept());
+  await stop.focus();
+  await page.keyboard.press('Enter');
+  const review=panel.getByRole('region',{name:'Review generation change'});
+  const keep=review.getByRole('button',{name:'Keep current rule'});
+  const confirm=review.getByRole('button',{name:'Confirm stop'});
+  await expect(keep).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(stop).toBeFocused();
+  expect(writes).toEqual([]);
+  await page.keyboard.press('Enter');
+  current={...current,horizon_days:32};
+  await refresh.click();
+  await expect(review.getByRole('status')).toContainText('This rule changed.');
+  await expect(confirm).toBeDisabled();
+  expect(writes).toEqual([]);
+  await keep.click();
+  await expect(stop).toBeFocused();
   await stop.click();
+  await expect(keep).toBeFocused();
+  expect(await review.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await review.screenshot({path:info.outputPath('rolling-confirmation.png'),animations:'disabled'});
+  await keep.click();
+
+  await stop.click();
+  await panel.getByRole('button',{name:'Confirm stop',exact:true}).click();
   await expect(panel.getByRole('alert')).toContainText('Could not confirm the change.');
   await expect(refresh).toBeFocused();
   await expect(stop).toBeDisabled();
@@ -79,9 +103,16 @@ for(const width of [320,390])test('rolling rules recover without dropping a draf
   await expect(stop).toBeEnabled();
   await expect(panel.getByRole('heading',{name:'New recurring rule'})).toBeVisible();
   expect(writes).toHaveLength(1);
-  page.once('dialog',dialog=>dialog.accept());
   await stop.click();
+  await panel.getByRole('button',{name:'Confirm stop',exact:true}).click();
   await expect(panel.getByRole('button',{name:'Resume generation'})).toBeVisible();
   await expect(panel.getByText('Automatic generation stopped. Existing intervals remain.')).toBeVisible();
   expect(writes).toEqual(Array.from({length:2},()=>['POST','/schedule/recurring/rule-1/stop']));
+  await panel.getByRole('button',{name:'Resume generation'}).click();
+  await expect(keep).toBeFocused();
+  expect(writes).toHaveLength(2);
+  await review.getByRole('button',{name:'Confirm resume'}).click();
+  await expect(stop).toBeVisible();
+  await expect(panel.getByText('Automatic generation resumed.')).toBeVisible();
+  expect(writes).toEqual([['POST','/schedule/recurring/rule-1/stop'],['POST','/schedule/recurring/rule-1/stop'],['POST','/schedule/recurring/rule-1/resume']]);
 });

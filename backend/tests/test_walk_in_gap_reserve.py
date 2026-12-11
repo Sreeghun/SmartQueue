@@ -1,8 +1,14 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
+from app.models import ScheduleSlot
+
+from test_locations import _branch, _resource
 from test_schedule_api import login, schedule_client as booking_fixture, setup
 from test_service_modes import _member
 
@@ -10,7 +16,10 @@ schedule_client = booking_fixture
 RESERVE = "/api/v1/schedule/walk-in-gap-reserve"
 
 
-def test_authorized_queue_adds_one_reserve_and_keeps_confirmed_appointment(schedule_client: TestClient) -> None:
+@pytest.mark.parametrize("shared_equipment", [False, True], ids=["same-professional", "shared-equipment"])
+def test_authorized_queue_adds_one_reserve_and_keeps_confirmed_appointment(
+    schedule_client: TestClient, shared_equipment: bool,
+) -> None:
     c = schedule_client
     now = datetime.now(UTC)
     zone = "UTC" if now.hour < 20 else "Pacific/Honolulu"
@@ -22,6 +31,17 @@ def test_authorized_queue_adds_one_reserve_and_keeps_confirmed_appointment(sched
     end = start + timedelta(hours=2)
     payload = ids | {"window_start": start.isoformat(), "window_end": end.isoformat(),
                      "buffer_min": 5, "confirm_one_reserve": True}
+    appointment_resources = ids.copy()
+    if shared_equipment:
+        branch = _branch(c, owner, "Synthetic clinic")
+        equipment = _resource(c, owner, branch["id"], "Shared equipment")
+        independent_professional = c.post("/api/v1/schedule/professionals", headers=owner, json={
+            "name": "Second professional", "specialty": "Synthetic care",
+        })
+        assert independent_professional.status_code == 201, independent_professional.text
+        shared = {"branch_id": branch["id"], "resource_id": equipment["id"]}
+        payload |= shared
+        appointment_resources |= shared | {"professional_id": independent_professional.json()["id"]}
     assert c.post(RESERVE, headers=reception, json=payload).status_code == 403
     assert c.post(RESERVE, headers=foreign, json=payload).status_code == 404
     assert c.post(RESERVE, headers=owner, json=payload | {"confirm_one_reserve": 1}).status_code == 422
@@ -43,7 +63,7 @@ def test_authorized_queue_adds_one_reserve_and_keeps_confirmed_appointment(sched
     assert c.post(RESERVE, headers=owner, json=payload).json()["code"] == "QUEUE_RESERVE_NOT_NEEDED"
     issued = c.post(lane + "/tokens", headers=owner | {"Idempotency-Key": "first-gap-token"})
     assert issued.status_code == 201
-    original_slot = c.post("/api/v1/schedule/slots", headers=owner, json=ids | {
+    original_slot = c.post("/api/v1/schedule/slots", headers=owner, json=appointment_resources | {
         "starts_at": (start + timedelta(minutes=5)).isoformat(), "published": True, "buffer_min": 10,
     })
     assert original_slot.status_code == 201
@@ -62,6 +82,12 @@ def test_authorized_queue_adds_one_reserve_and_keeps_confirmed_appointment(sched
     added = next(response.json() for response in results if response.status_code == 201)
     assert added["allocation"] == "walk_in" and not added["published"]
     assert datetime.fromisoformat(added["starts_at"]) == start + timedelta(minutes=45)
+    if shared_equipment:
+        with Session(c.app.state.engine) as db:
+            reserve = db.get(ScheduleSlot, UUID(added["id"]))
+            assert reserve is not None
+            assert str(reserve.resource_id) == payload["resource_id"]
+        assert added["professional_id"] != original_slot.json()["professional_id"]
     assert c.get(lane + "/tokens", headers=owner).json() == [issued.json()]
     assert c.get("/api/v1/schedule/bookings", headers=customer).json() == [original_booking.json()]
     assert c.post(RESERVE, headers=owner, json=payload).json()["code"] == "QUEUE_RESERVE_NOT_NEEDED"

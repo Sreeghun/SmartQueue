@@ -473,3 +473,705 @@ Production webpack and TypeScript, scoped ESLint, 54 web unit tests and 14 Chrom
 ### Managed business service proof (target architecture)
 
 A subscribing business should receive a maintained booking site, staff dashboard and dedicated operational database; billing and platform configuration remain separate. The current application still uses its shared database with tenant-level authorization. The [isolation and recovery proof](managed-business-data-isolation.md) records the two-business fixture restore, two actual application-schema migration checks, separate roles and 15 public booking browser regressions. Website-to-database routing, native backups, payment integration and production onboarding are not yet implemented or approved.
+
+Two-backend follow-up: independently migrated test APIs under distinct non-admin operational database roles each write a real synthetic booking and return only their local customer and staff history. No production routing, billing store integration, full recovery, or cutover. Discovery filter reset keeps the corresponding input in keyboard focus, and the phone masthead no longer blocks the controls at the tested large text sizes. Web build/lint, 54 units and 11 production Chromium cases passed, including actual API/PostgreSQL discovery.
+
+Demo site registry follow-up: two known keys return only their explicitly configured, live synthetic catalogs while both catalogs are available, and unrecognized or disabled keys do not fall back. Fixed-instance booking behavior is unchanged. Real domains, identity routing, subscriptions and full backup recovery remain open. This pass also restores keyboard focus through uncertain customer cancellation and removes a narrow reception review overflow found by hosted web CI.
+
+Fixed-demo process isolation: Coral can be explicitly offline while Marigold returns its own booking and public slot; restarting Coral keeps its exact booking and original route without fallback. No production failover or backup proof. Customer proposal review now offers a keyboard-safe Back action that does not decide, and staff kiosk status shows an in-progress read rather than a stale expiry. Production web build/types, scoped lint, 54 unit tests and 14 focused browser tests passed, including actual API/PostgreSQL proposal and kiosk journeys.
+
+The fixed-instance outage rehearsal now proves an **authorized new booking** can complete for the unaffected demo, while the other site's API remains unavailable with no fallback. The affected site's exact booking and public slot are restored after process restart, not a database restore. Mobile proposal consent supports labeled Space and touch input and back-out without a write; staff Counter Operator long labels and controls reflow without requiring horizontal page scrolling at the tested sizes.
+
+Mobile Explore long branch and service controls now wrap and preserve explicit fresh selections only. Staff Configuration retries closure reads without losing keyboard focus or allowing writes from unavailable data. A PostgreSQL regression confirms archived-branch, locality, service, listed-price, business-local buffered finish, and result-limit rules compose. Native camera/phone and production verification are still separate.
+
+### Physical Android reception verification
+
+On the isolated Windows demo at 8850e2c, Android Chrome showed the synthetic appointment review for WF-0001. The test API still reported Confirmed at review and later reported Checked in after a staff action. No real customer or appointment was involved. This verifies the phone-browser review/check-in path; a physical Start-to-serving transition, native app, and kiosk/walk-in QR hardware remain separate acceptance checks.
+
+### Dedicated database recovery rehearsal
+
+The loopback rehearsal uses PostgreSQL to copy one stopped synthetic business database into a separate recovery database on the same temporary cluster. The recovered runtime serves the original booking and availability, with database grants scoped to the recovery database. A new recovery-only booking does not affect either live demo business. This does not demonstrate portable dump/restore, cluster-loss recovery, or production failover.
+
+The same-cluster database rehearsal additionally checks that exact seeded appointment start and end instants and the Asia/Kolkata business timezone survive snapshot recovery and live restart in both customer and staff histories. This is not a production or portable-backup sign-off.
+
+### Waitlist worker and occupied capacity
+
+The disposable PostgreSQL application lifecycle test verifies that a filled slot receives no replacement offer while a confirmed booking occupies it. After ordinary cancellation and development app restart, only the next eligible waiter receives an offer; no booking is created automatically and the replacement cannot chain. Fifteen targeted PostgreSQL tests passed. Production worker deployment and delivery remain open.
+
+A disposable PostgreSQL walk-in recovery scenario verifies that an open lane stops accepting missed-ticket rejoin at local midnight in Asia/Kolkata even while the UTC calendar date is unchanged. Rejection preserves ticket number, version, history and FIFO position of the next waiting ticket. Seven targeted tests passed; a cross-day recovery policy remains open.
+
+A separate real PostgreSQL disruption test verifies that failure of backup equipment after a staff move proposal prevents acceptance and preserves the original confirmed booking. Resolving the newer disruption permits the same customer-consent request to retry and move the booking. Thirteen scoped tests passed.
+
+Real PostgreSQL moderation regression verified that hiding a rating changes only the affected business's public average/count, editing a hidden rating leaves it hidden, and restoring it recomputes the public summary. Three scoped PostgreSQL tests passed.
+
+Real PostgreSQL group-reschedule regression verifies that accepting deadline risk cannot override newly insufficient directional branch travel after preview. Both original bookings remain unchanged. After the route is restored, explicit consent remains required and both bookings move together. Fifteen focused group and route tests passed.
+
+On disposable PostgreSQL, a Kolkata appointment just after local midnight belongs to the correct business date even when UTC is still yesterday. Resuming a rolling rule after a local closure creates no new closed-day slots and preserves the original confirmed booking and slot. Seven targeted recurring and closure tests passed.
+
+### Missed walk-in configured deadline boundary
+
+The staff API regression now checks the saved missed time against the configured rejoin window. With a five-minute window, the staff view offers rejoin immediately before the cutoff and marks it expired at the cutoff itself. A late request leaves the missed ticket's number and version and the waiting line unchanged. Seven focused tests passed against disposable PostgreSQL. No queue policy, production data or hardware was changed.
+
+### Branch booking clarity and mobile attendee recovery
+
+Customer-facing branch pages now distinguish a verified branch booking link from general browsing. Mobile booking for a dependent separates pending eligibility from confirmed removal, keeps retry keyboard access, and clears a stale deadline acknowledgment after a definitive rejection. There is no silent substitution or auto-booking. Targeted checks: 25 production-mode Chromium, four Expo Chromium, 54 web units and 93 mobile units. The changed web production build, mobile web export, focused lint and type checks passed. No production or native verification.
+
+Local backend regression on the 2506d16 baseline: 335 passed, 32 skipped, zero failed, and no Alembic drift with a disposable PostgreSQL database using Asia/Kolkata. Skip reasons: privileged MFA/reviewer configurations, optional Pillow/ClamAV adapters, and the opt-in waitlist worker lifecycle. The new missed-walk-in boundary was separately verified on the updated source; skips are not evidence of completion.
+
+### Dedicated local verification and MFA tests
+
+The dedicated disposable PostgreSQL cluster ran the 22 previously skipped business-verification and privileged-MFA tests (reviewer routing, enrollment, step-up state and backup-code storage). All 22 passed, with no skips or failures in that separate run. The enforced production identity and staff recovery gates remain open.
+
+### Automatic waitlist withdrawal across startup
+
+A fresh opt-in worker lifecycle test verifies that after a staff withdrawal, application startup and a completed sweep do not restore the offer, hold its slot, or create any booking. An ordinary booking then claims the original slot. All four opt-in lifecycle cases and adjacent offer tests passed (16 total) on isolated PostgreSQL. No live notifications or external services were used.
+
+Staff exact-reference lookup now removes old results/actions as soon as a different reference is drafted and keeps Clear keyboard-reachable. Mobile single-appointment rescheduling rejects unverified dates and requires a new manual selection after definite slot loss. Four production web and two Expo Chromium fixtures passed; production web build, mobile web export, targeted lint and type checks passed. Fixture actions did not modify bookings. No native or production verification.
+
+### Local Pillow decoder and gallery recheck
+
+The actual installed Pillow decoder and a fresh disposable PostgreSQL database ran 16 gallery-lifecycle and adapter checks with no skips. Those checks cover re-encoded files, local approval/withdrawal and failure handling. The scanner adapter tests use fixtures, not a running ClamAV service; production malware-scanning, storage and publication remain open.
+
+### Local counter concurrency and review recovery
+
+Each of two assigned counters tried to call the same FIFO ticket against one automatic-capacity budget. Exactly one call used capacity, the next ticket stayed in line, and the existing confirmed appointment remained unchanged. The prior same-key concurrent replay case still passes; eight targeted disposable PostgreSQL tests passed altogether.
+
+Kiosk focus stays reachable during issuance and returns safely on ticket reset. Mobile proposal review disables new decisions when the read can't be verified and requires fresh consent when the proposed details change, even for the same proposal. Six production Chromium and three Expo Chromium fixtures passed; the production web build, Expo web export, focused lint and types passed. No deployment or physical checks performed.
+
+### Business subscription foundation (owner priority)
+
+The approved Business entry sells a ₹999/month business plan with a three-day renewal grace period and pre-expiry reminders. Paying WINTERFELL is separate from a business's customer-payment QR, UPI ID or bank details. See [Business subscription and onboarding](business-subscription-onboarding.md) for the owner setup sequence, required payment verification, privacy boundaries and open rollout gates. Complete test-mode billing integration, scoped authorization and safe suspension before calling this live.
+
+Platform operator dashboard is an explicit owner requirement: registration and verification totals, protected verification work queues, audited grant/suspend/restore, billing and delivery status, and scoped support. Existing review tools are local-only; no live platform admin access has been granted. See [Platform Admin dashboard](platform-admin-dashboard.md).
+
+Verified in the cloud: the Business website entry and six-step no-write setup preview, including QR/UPI/bank guidance; 35 local policy tests for price/grace/access/reminder timing and 21 tests for separate platform-admin capabilities and target-bound step-up. Existing test reviewer paths are unchanged. Policy tests are not evidence of live enforcement, payment reconciliation, user onboarding, grant persistence, or reminder delivery.
+
+Local Platform Admin overview now reads PostgreSQL registration and test
+verification aggregates behind an explicit account grant, with no access for an
+ordinary business owner. The 90-day trend and verification counts were verified
+in Chromium and disposable PostgreSQL. Subscription and revenue figures remain
+unavailable rather than zero. Production access, actions, and live billing
+remain open. Mobile waitlist cancellation now requires review and explicit
+confirmation (including real disposable API/PostgreSQL acceptance in Expo web).
+
+Local Admin also includes a status-filtered verification directory with
+independent read permission and bounded cursors. It does not approve,
+reject, or grant access. The subscription reconciliation rules enforce the
+₹999 amount and exact verified invoice/payment binding locally; no provider,
+persisted billing event/entitlement, reminders or live collection were enabled.
+The mobile QR presentation now displays the actual expiry and rejects advance
+codes for the wrong business-local appointment day before rendering.
+
+The local Platform Admin overview now measures actual review throughput,
+median time-to-decision, pending volume and oldest pending age in disposable
+PostgreSQL. Renewal reminder deduplication and freshness rules are tested
+without a persistent worker or delivery. Mobile Account Security retires
+expired session lists and open reviews without a revocation or automatic read.
+
+Guided Business setup now explains preparation and provides an Account
+application handoff without granting access. The protected admin chart
+filters registration totals and daily counts by 7/30/90 UTC calendar
+days without changing verification totals. The separate subscription
+ledger was exercised with disposable PostgreSQL; duplicate captures,
+exact replay, stale terms, and atomic audit rollback passed. It is not
+connected to billing providers, entitlement enforcement, or revenue
+reporting.
+Mobile Explore retains search context during an empty or failed search
+recheck. Clearing only advanced filters preserves name search and sorting.
+Verified in Expo Chromium, not on a native device.
+
+The separate test ledger now issues fixed ₹999 INR invoices without
+granting access. Immutable replay and one invoice per expected term
+were verified in disposable PostgreSQL. Account rechecks an unreadable
+business application receipt without sending another request to create
+the business. Platform directory details use the existing authorized
+read only, and My Token suspends stale actions during history refresh.
+Production billing and native-device acceptance remain open.
+
+A separately authorized, local-only Platform Admin status view reads a
+dedicated test billing database. Active, grace, expired, and no paid
+period are distinct; a failed read does not show zero. Production
+subscription gating, checkout and provider/revenue integrations remain open.
+
+Mobile group move requires a verified, matching preview before showing
+consent. Retry does not send a booking write, and the actual disposable
+group workflow verified the single intentional atomic move.
+
+The subscription rehearsal persists unique, exclusively leased reminder
+jobs in a disposable ledger and rechecks the current audited term before
+claiming. The admin dashboard shows the upcoming seven-day renewal workload
+as a subset of active subscriptions. An owner-only renewal policy keeps
+billing eligibility distinct from expired workspace access. Production
+staff gates, payment provider, notification delivery, and detailed billing
+operations remain open.
+
+Reception recognizes an unrelated QR and lets staff continue scanning
+without showing or sending its contents; a matching code still only
+opens review. Mobile Waitlist Updates checks the exact decline receipt
+and hides stale decisions until refresh when the response is uncertain.
+
+Business setup's public guide now hands off to Account and prioritizes
+checking an existing pending application before showing a different
+business's form. Real disposable auth/database tests found the pending
+item without creating another or granting staff permissions.
+
+The separate test ledger exposes an owner-scoped receipt read to server
+code only; issued and settled are distinct and prior paid-through is
+preserved after renewal. Receipt reads do not route or take payments.
+Reminder rehearsal completion needs the exact live lease and verified
+period, never marks a notice delivered. Mobile waitlist acceptance now
+requires a confirmed self-booked receipt matching the offered slot,
+service and time. An unverified reply uses an explicit same-key check.
+
+Business preparation has a test-only resumable checklist scoped to an
+explicit account/application binding; no UI connection or sensitive data.
+Platform Admin can find already-loaded directory rows by business name
+or category without transmitting the search term. In the separate
+synthetic reviewer workflow, inactive as well as active tenant memberships
+now count as conflicts: former staff see neither the review queue item nor
+its evidence and cannot decide it. Independent reviewers still can.
+
+The pending Business application panel now separates verification from
+the ₹999 monthly platform subscription and states that no payment is
+taken there. A test-only authenticated, private/no-store snapshot now
+returns saved setup progress for the active owner of the exact pending
+application and a pre-provisioned binding in the separate draft database.
+It does not create a draft, recognize payment, or grant workspace
+access. Account integration and live checkout are not yet available.
+
+The opt-in Account preview now reads saved setup on demand only for the
+chosen pending owner application. It clears private progress on page
+hide and refuses a mismatched or malformed snapshot. The separate
+test-only save API updates existing checklist flags with an exact
+revision precondition; duplicate concurrent revisions cannot both save.
+The opt-in Account preview also supports explicit editing and saving of
+existing setup items. It recognizes an exact next-revision receipt only;
+a conflict or uncertain result requires an explicit fresh read before
+further edits. No live workflow uses this path to verify credentials,
+take a payment, or enable workspace access.
+
+Mobile Explore now defers waitlist offer reads until the server's
+Retry-After interval has elapsed, including repeat clicks and reopening
+the same panel. It does not change eligibility, acceptance or billing.
+
+Platform Admin compares recent and previous equal-length registration
+periods when both are complete. It excludes the newest potentially
+partial UTC date, distinguishes a measured zero from a missing day,
+and uses only the authorized snapshot. It does not report revenue.
+
+Mobile Account clears device sessions and any revoke prompt on browser
+page history transitions. A late response cannot bring private rows
+back, and the user must recheck before revoking a session. Physical/native
+behavior and actual history-cache restoration remain open.
+
+The subscription cutoff rehearsal keeps confirmed appointments unchanged,
+shows the policy moves from grace to locked at exactly 72 hours, and
+shows a separate tenant can still book. A verified test renewal resumes
+the same business's entitlement; replay adds no duplicate settlement.
+The API remained ungated in this rehearsal. Reception continuity after
+real expiry, new-booking cutoff handling and enforcement are release
+gates, not completed features.
+
+The public Business guide remembers which preparation disclosures were
+opened during that visit. Restart clears them. This is not the Account
+draft, does not write browser storage, and does not submit a business or
+collect payment.
+
+Mobile Explore verifies the exact single-appointment receipt before
+displaying confirmation, including reviewed slot, tenant, service,
+start, deadline and dependent where applicable. An uncertain reply offers
+a deliberate retry using the same request and key, not a new booking.
+A verified confirmation remains visible after closing the booking sheet
+and links to My Token without any extra booking write.
+
+A server-side decision function now rehearses limited post-grace
+eligibility for one exact, previously confirmed appointment. It checks
+verified expired billing, active authorized reception membership, tenant
+and booking identity, and the immutable pre-cutoff booking timestamp.
+It does not expose a lookup, contact information, check-in, or workspace
+access. Production policy, endpoint authorization, and reception
+continuity remain open. A disposable PostgreSQL case exercises the
+decision against persisted booking and billing facts.
+
+Platform Admin's test-only subscription widget now shows the share of
+tracked businesses that are active or in grace, using only the existing
+authorized ledger snapshot. It distinguishes an empty ledger from a
+measured zero and does not represent verified workspace access,
+registrations, or revenue.
+
+If a bundled public business illustration is unavailable, the image
+area now keeps its size and offers a neutral fallback. It does not
+fetch another image, change verification, show private media, or affect
+appointment availability. Secure photo publication remains a separate
+production gate.
+
+An isolated HTTP rehearsal now uses real test authentication and
+PostgreSQL to verify only a confirmed-status read for one exact
+eligible appointment under the continuity policy. The test app is not
+registered on the runtime. Production expiry enforcement, live
+reception access and check-in continuity remain open.
+
+Mobile My Token now checks a staff proposal decline against the exact
+proposal, booking and slots before calling it successful. A lost or
+mismatched response leads to a deliberate read-only status check, not
+a second decline or stale action. An actual disposable database test
+committed the decline while dropping the response and verified one
+decline, unchanged appointment and no additional write on recovery.
+
+The five-way acceptance pass adds a disposable PostgreSQL regression for
+dependent archival racing group checkout: archive-first leaves no
+partial group or consumed slot, and checkout-first preserves the whole
+group and its exact retry receipt. Secure gallery verification checks
+both public aliases after withdrawal and verifies that a different
+retained sanitized derivative is unchanged. The new gallery assertion
+uses a synthetic scanner adapter, not production scanner verification.
+
+Customer web upgrades the staff proposal decline flow: an unverified
+result is not success and a deliberate read can verify it without a
+second decision. Staff Waitlist rejects malformed, duplicate or
+wrong-filter rows before showing a count, and can recheck the same
+filters using the keyboard. Mobile dependent archive review names the
+profile, focuses Keep profile first and clears pending review when
+leaving Profile. None of these change booking or authorization rules.
+
+The added zero-reserve acceptance scenario uses two professionals
+sharing equipment and a confirmed appointment with buffer. It denies
+a window that would consume that capacity and verifies that two
+concurrent eligible requests create only one unpublished reserve.
+The confirmed appointment, general waiting ticket and receptionist
+restrictions remain unchanged. No runtime dispatch change.
+
+The existing real image decoder and PNG encoder successfully converted
+a synthetic JPEG into a metadata-free PNG in a standalone local
+check. The fully integrated decoder, scanner and publication path was
+not rerun. Physical browser and native-device acceptance steps are
+now collected in a runbook, separate from browser simulation evidence.
+
+Customer booking displays the full selected availability date even
+when paging another calendar month. A new date discards the previous
+chosen time; paging alone does not run a booking. Mobile Visit Rating
+distinguishes the saved stars from another unsaved selection and
+confirms only a verified save. The waiting-room display offers a
+read-only reconnect on transient failure; old tokens stay hidden
+and the normal anonymous output and viewer grant scope are unchanged.
+
+### Local restart, gallery decoder and booking burst evidence
+
+One durable replacement per original waitlist slot was verified across
+real local service restarts for both decline and expiry. Customer consent
+was still required to create a booking. Multi-replica and live delivery
+requirements remain open. The local gallery lifecycle now covers a real
+decoder end to end, including metadata removal and post-withdrawal read
+blocking; its scanner peers are synthetic, so production malware
+scanning/storage/publication gates remain open.
+
+The 100-concurrent-reception booking test returned HTTP 503 SERVER_BUSY
+both in a broader run and in a standalone UTC rerun. This is distinct
+from the prior mixed-read/write latency baseline and does not close
+performance or burst acceptance. The targeted timezone/continuity
+checks passed with a non-UTC database session.
+
+Waiting customers keep or explicitly release one selected waitlist
+entry after reviewing its details. Mobile appointment guidance
+distinguishes showing a reception QR, verified arrival and staff
+starting service. The assigned counter shows the appropriate next
+action for held, scheduled, ready and serving states. These are
+disposable local and browser checks; physical acceptance is unchanged.
+
+### Equipment recovery and native session expiry
+
+Real disposable PostgreSQL scenarios keep the original confirmed booking
+unchanged through two overlapping backup equipment faults. Repairing one
+fault is insufficient; repairing both does not apply prior failed consent.
+An explicit decline is respected, and eligible restored capacity can
+be booked by another customer. Native booking and session-list queries
+reject an expired session; a new test OTP session sees the original
+appointment. Production identity delivery and native-device cold
+restore are not implied by these checks.
+
+Public branch discovery now recovers a scoped read when a limited
+business-wide preview misses the branch. Mobile Updates gives a clear
+sign-in path without exposing private content or asking for push
+permission. Configuration reviews closure changes and trusts only an
+exact save receipt. No production delivery or data changed.
+
+### Exact deadlines, public rating freshness and retry boundaries
+
+Non-UTC PostgreSQL verification covers a Kolkata-local visit day crossing
+UTC midnight, including an exact fit after travel and buffers, then a
+conflicting reservation and an atomic same-key retry after release. Mobile
+review explicitly uses the selected replacement clock for deadline edits.
+The kiosk recognizes a confirmed cooldown, waits for the server and
+never issues automatically. Expired public rating summaries are hidden
+until a verified read; unrelated profile content stays visible.
+
+Reminder rehearsal tests confirm the final UTC due/expiry boundaries
+and suppression for inactive input; live dispatch, recipient/cancellation
+persistence and delivery remain open. The aggregate status suite's
+temporary schema prevents it from counting other synthetic test rows
+without modifying the underlying admin query or authorization.
+
+### Rejoin and professional evidence state
+
+Real disposable PostgreSQL verifies a simultaneous receptionist/owner
+rejoin just before the configured cutoff: one approved operation
+preserves the number and FIFO order without affecting a neighboring
+service. In the synthetic professional flow, grant revocation disallows
+new decisions, and changed or archived details no longer show stale
+evidence or approval. Auditable historical decisions remain recorded.
+Live identity, policy for expiry/reverification and rollout remain open.
+
+Customer appointment conflicts preserve explicit choice, and staff
+calendar distinguishes no matching page rows from read failure. Mobile
+group cancellation does not infer success from an incomplete response.
+These do not alter capacity, booking rules or customer consent.
+
+### Branch closure and recovery lifecycle
+
+A real database race verified that one branch's temporary appointment
+block affects only the correct new checkout while an independent
+branch's assigned counter can dispatch. Previously confirmed bookings
+remain intact. A synthetic expired staff recovery proof does not replace
+the factor, revoke established sessions or consume an extra backup
+code. Production identity delivery and mandatory staff MFA rollout
+are separate gates.
+
+Public ticket refresh no longer displays inconsistent anonymous
+details. When a private staff QR action or group cancellation is
+unconfirmed, the UI guides the person to verified read recovery rather
+than declaring success or replaying a write. Mobile limits the
+temporary change hold to the affected appointments, leaving other
+visits available. These do not imply native hardware coverage.
+
+### Exact counter fit and readiness versus access
+
+The local PostgreSQL counter test accepts an exact service-and-buffer fit
+before a currently advertised appointment; an overrun by one microsecond
+is rejected without changing the called ticket, publishing a finish
+estimate or consuming the next slot. The test-only onboarding checklist
+remains saved after all steps without granting pending businesses staff
+operations or queue permissions. Neither check enables live access.
+
+Mobile availability remains scoped when a professional or selected
+time drops out. Business onboarding UI and admin empty reporting are
+test-aware: no live checkout, no inferred activation, and no
+fabricated subscription metrics. Existing manual access controls remain.
+
+### Waitlist priority after a conflict and private media role boundaries
+
+A disposable PostgreSQL test maintains the order of a waitlist when an
+earlier customer temporarily has a conflicting appointment. Canceling
+that appointment restores priority on a separate eligible opening, without
+reassigning another customer's hold or booking until each customer
+accepts individually. A downgraded manager loses private image review
+and preview access immediately, even with a formerly valid preview.
+This does not certify production scanning or storage.
+
+When availability refresh drops a selected filter, the customer may
+clear the affected sheet preferences explicitly; discovery scope and
+booking consent are unchanged. Mobile deadline warnings open only the
+matching active appointment. Staff can filter already loaded closed
+tickets by completion/cancellation without changing the queue.
+
+### Assigned equipment lifecycle and previously booked visits
+
+The existing booking transaction now checks an active assignment before
+committing new or replacement reservations. A proposal cannot move a
+booking to archived equipment, an unrelated station remains bookable,
+and restoring equipment does not accept the proposal for the customer.
+A previously successful receipt still replays without a second booking.
+The synthetic post-grace support lookup stops showing a customer-
+cancelled visit, including after renewal; live access gates remain off.
+
+### Suspended business and historical verification
+
+The disposable verifier harness now tests suspension after an approval:
+the past approval is preserved for audit, while the suspended owner's
+service access and private verification views are unavailable. A second
+business retains its records and access. This is not a production
+verification or workspace activation.
+
+The disposable waitlist worker keeps opted-in reoffers paused on
+archived equipment. Restoring equipment allows exactly one replacement
+and private queued alert across repeated sweeps, preserves the earlier
+declined receipt, and does not deliver a push or book an appointment.
+
+Single web cancellation now validates the exact receipt before changing
+history; mismatches require fresh data and are not automatically
+retried. Staff reference lookup has a bounded retryable read; no last-
+known service controls become active after a request times out.
+
+### Queue pause and renewal visibility
+
+Pausing a service queue preserves its called receipt and current
+cleanup actions while preventing a new dispatch; another service
+remains available and resuming retains FIFO. A separate test ledger
+proves a new renewal stays pending during an uncommitted settlement
+and does not modify the original paid receipt. Neither verifies live
+provider settlement or entitlement activation.
+
+The opt-in owner checklist resumes at the next unfinished saved
+step without writing or affecting workspaces. The anonymous display
+keeps call actions separate from hold/service status; mobile routing
+opens only the selected waitlist view, not an acceptance action.
+
+### Previously booked visits on a closed date and push consent
+
+On a closed appointment date, disposable PostgreSQL proves an existing
+confirmed booking can still be previewed, checked in, started and
+completed by reception without changing its slot. No new bookings are
+admitted. The push opt-out rehearsal removes queued hints; signing up
+again does not replay them or mutate appointments. A later proposal
+stages one new hint to the local simulated sender. Physical QR or
+provider delivery is separate evidence.
+
+Calendar Today derives the current business date at activation, not
+mount. Discover can clear a nonmatching business search without
+affecting other verified filters. Mobile staff-proposal acceptance
+requires the reviewed appointment receipt before replacing the original
+display. No new booking, authorization or queue rules.
+
+### Media finalization recovery boundary
+
+An interrupted final DB write does not create a usable media preview or
+expose private bytes. Storage remains reserved for the uncertain item;
+restarting the worker processes later uploads without duplicating the
+unfinished item. This is a local interruption rehearsal, not orphan
+recovery or production scanning/storage verification.
+
+A Kolkata Saturday-to-Sunday group move keeps three booked slots and
+token counts unchanged if the travelling attendee's route grows by one
+minute after preview. An independently scheduled dependent does not
+need that travel route. Restoring the route permits only an explicit
+same-key retry of the entire group.
+
+Mobile budget discovery checks the returned listed INR prices against
+the verified filter, distinguishes a real zero from an unlisted price,
+and offers retry or scoped clearing if the read cannot be verified.
+This does not calculate or alter payment amounts.
+
+Public branch hours and bookable times are separate; the profile
+jumps to its existing preview without a booking mutation. Staff roster
+recovery after uncertain removal requires a scoped fresh read and never
+repeats the operation automatically.
+
+### Lane isolation and local decoder acceptance
+
+A pending kiosk ticket must be resolved before its lane can close.
+Closing that lane does not disable a second kiosk; its request still
+replays its own original ticket. Local verification with an available
+Pillow installation passed the five real decoder cases previously
+skipped. The actual ClamAV path and production media processing are
+still separate acceptance gates.
+
+The mobile appointment QR tells customers that reception scans and can
+help without a code. Staff branch travel version conflicts now guide
+users back to a read-only refresh, without repeating the save or moving
+an existing booking.
+
+The booking sheet guides customers to the calendar for a verified
+empty date without selecting another day or booking. A temporarily
+empty read preserves browsing preferences but not an unavailable
+appointment selection or its risk consent.
+
+### Waitlist replacement and subscription continuity regression
+
+A waitlist successor is not issued while its appointment date is closed
+in the business timezone, even when that date starts on the previous
+UTC date. Once reopened, the original automatic offer can advance to
+the next eligible person once; a newer staff offer supersedes it even
+after that newer offer has been declined. No booking is created in
+either case. Separate fresh local PostgreSQL checks exercised the
+opt-in reoffer worker lifecycle and standalone process.
+
+The subscription continuity and reminder-outbox regressions passed on
+disposable PostgreSQL (41 checks). They do not verify live delivery,
+production entitlements, or payment collection.
+
+Customer web session management uses an explicit review for signing
+out another session and a read-only recovery if confirmation is lost.
+A disposable PostgreSQL browser scenario verified that the other
+session ended, the current browser stayed signed in, and the write
+was not repeated. Billing workload, mobile history, and counter
+status recovery were verified against the UI audit matrix.
+
+### Renewal rollback and timezone verification
+
+A synthetic renewal whose audit transaction fails leaves the paid period
+and its reminder eligibility unchanged. After retry commits, the next
+reminder period is only eligible for that business; another business's
+leased reminder remains valid. The disposable ledger records rehearsal
+completion, not delivery, and no payment or reminder was sent.
+Seven targeted scheduling and queue-grant tests also passed in each of
+two non-UTC PostgreSQL session timezones.
+
+A paused queue cannot resume after its business-local date changes.
+Disposable PostgreSQL verified the Kolkata midnight case while the
+UTC date was unchanged: the old lane stayed paused and its waiting
+ticket remained, while staff could resolve and close it before
+opening today's empty lane. Same-day resume remains available.
+
+### Independent writes after local tenant recovery
+
+The original Coral demo and its restored snapshot independently booked
+the same copied spare slot and received different booking IDs. Authenticated
+customer and staff histories stayed separate, and neighboring Marigold's
+two bookings remained intact. This verifies a disposable same-cluster
+snapshot, not production routing, failover or portable backups.
+
+Archiving a dependent after a successful group-move preview makes
+later preview and same-key move attempts reject without changing
+the original group, using the destination slots or preventing
+explicit cancellation. Verified with synthetic group records.
+
+Mobile requires a deliberate confirmation before releasing a
+waitlist offer. Reception QR lookup can now recover from a timeout;
+neither UI automatically repeats a write.
+
+### Overnight public hours versus appointment closures
+
+Local PostgreSQL verified that a Kolkata business-date closure hides an
+affected appointment even when UTC and the Los Angeles branch calendar
+still show the previous day. The branch preview and limit-one catalog
+show the next available visit without changing overnight published hours;
+reopening restores the original visit. No production code changed.
+
+### Public queue chronology after terminal actions
+
+Disposable PostgreSQL verified that stale or otherwise invalid staff
+actions after cancellation leave the cancelled ticket unchanged. A
+distinct ticket still progresses through Called, Serving and Completed.
+The public waiting-room snapshots contain only anonymous expected
+entries and do not expose terminal tickets.
+
+### Single-visit date closure and retry
+A move to a closed Kolkata business date rejects at the local midnight
+boundary even when UTC shows the previous date. Repeated attempts preserve
+the original booking. Reopening permits one deliberate same-key move,
+and repeating the committed request returns its exact replacement receipt.
+Disposable PostgreSQL verified this alongside the closure cases.
+
+A disposable continuity harness used two persisted confirmed visits
+and a synthetic paid term whose grace cutoff matched the second receipt
+exactly. Only the earlier visit stayed eligible for the limited staff
+read; both visits remained confirmed in their customer history and
+the ledger was unchanged. No production entitlement enforcement changed.
+
+### Authenticator recovery after expired setup
+
+A disposable PostgreSQL identity rehearsal confirmed that an expired
+replacement neither rotates the old authenticator nor ends existing
+sessions. A separately verified recovery with an unused backup code
+preserves sessions until explicit authenticator confirmation, then
+rotates the factor and requires a new sign-in. This does not enable
+production MFA, recovery or identity delivery.
+
+### Scoped gallery withdrawal and purge
+The local gallery rehearsal published two test photos. Withdrawing and
+confirming deletion of one removed it from the manifest and both public
+asset paths without changing the still-published sibling. The deleted
+photo could not be republished. Real antivirus scanning and production
+storage and deletion remain unverified.
+
+### Test-only scanner recovery and independent applications
+A local synthetic scanner outage leaves the failed upload private when
+the scanner adapter returns. A separately submitted fresh upload
+requires a new review. Neither original file is publicly served.
+This does not verify a real malware scanner.
+
+Two drafts from the same test owner stay independent. Completing one
+does not change the other draft. Separate activation in the test
+fixture closes only the activated application's draft; the other
+remains editable but cannot access operations. No real activation,
+payment or provider integration was exercised.
+
+### Queue-only cutover and moderated discovery evidence
+
+Switching an active service to queue-only still lets staff resolve a
+previously called ticket. The already waiting visitor stays ahead of a
+new arrival, and replay of a successful dispatch returns the same
+receipt. Verified on disposable PostgreSQL.
+
+A test reviewer hiding or restoring a rating updates only that
+business's public minimum-rating result. Edits while hidden do not
+count until restoration; the neighboring business remains visible.
+Verified through local HTTP and PostgreSQL, not production moderation.
+
+### Group move equipment recheck
+After a successful group-move preview, a new equipment failure on
+one destination blocks the entire move and preserves both original
+visits and their token counts. The unaffected target remains listed.
+Resolving the failure permits one deliberate atomic same-key move
+with exact replay. Verified on disposable PostgreSQL.
+
+Explicit unpublish of an approved test cover leaves it private and
+still approved; stale republish is refused and a current-version
+request can restore the sanitized cover. The separate gallery item,
+manifest and guest asset bytes remain unchanged. This does not
+verify production scanning, storage or publishing.
+
+### Renewal lease stays scoped when a business becomes inactive
+In the local reminder rehearsal, an inactive business could not
+complete a previously leased reminder. Its lease and completion
+state remained unchanged, while an active neighboring business
+could complete its own rehearsal. No notification was delivered.
+
+A paused lane still lets its assigned staff finish an already-serving
+walk-in. It blocks fresh dispatch and keeps its waiting ticket and
+neighboring counter unchanged, then resumes with the same ticket.
+Verified on disposable PostgreSQL; no production rule changed.
+
+### Verification directory states
+An explicit synthetic approval or rejection moves only the targeted
+business from Pending to Verified or Rejected in the authorized
+directory. Both owner-facing receipts match the decision, another
+application stays pending, and neither decision grants workspace
+access. Verified through disposable HTTP/PostgreSQL, not production.
+
+Confirmed test-only purge deletes a synthetic photo's private bytes
+without resetting that business's historical upload allowance; a
+different business still has its independent allowance. The tests
+verify disposable storage and database behavior, not production
+deletion or malware scanning.
+
+### Calendar, queue lifecycle and mobile category acceptance
+- A Day calendar interval keeps both actions together based on its available width.
+  Mobile Explore keeps its selected category actionable if results change, and
+  resetting it leaves the service and area filters unchanged. A keyboard ticket
+  recheck reveals the focus destination without moving focus on an untouched control.
+- Disposable PostgreSQL verifies that competing staff completions of one serving
+  visit finalize it once, leaving the counter available for the next FIFO ticket
+  and a separate confirmed appointment unchanged. A waitlist exit revokes its
+  hold; rejoining does not restore priority, and a later offer still requires
+  acceptance. These two scenarios are test coverage, not new production behavior.
+- Fresh disposable PostgreSQL passed schema upgrade, downgrade to base, upgrade
+  and drift checks. Fourteen focused UTC-wire contract checks passed across
+  New York and Kolkata database sessions. This is not an exhaustive timestamp,
+  actual deployment, native, or performance acceptance result.
+
+### Closure, media re-intake and read recovery
+- A disposable PostgreSQL scenario verifies that closing a Kolkata date
+  removes a previous-day option whose buffer crosses midnight, but not one
+  that ends exactly at midnight. It preserves the existing confirmation;
+  reopening requires the customer to retry explicitly.
+- A real Pillow decoder and two benign scanner fixtures verify independent
+  review and publication after a repeat photo intake. A withdrawn original
+  remains private. This is not production antivirus or storage verification.
+- Mobile push settings time out on a stalled status check and expose a
+  manual read-only retry. Native logic was unit tested; Expo Chromium
+  verified that browsers do not prompt or enroll. No delivery was tested.
+- Shared branch appointment links land after verified data without stealing
+  existing focus. Platform Admin leaves chart gaps for missing reported
+  dates without changing any metric values or access.
+
+### Waitlist and waiting-room recovery; business receipts
+- Waiting-room reconnect distinguishes checking from offline wait without
+  changing the public token projection or polling. Staff history ends a stalled
+  read without changing the page or mutating an offer. Expo web verifies
+  final-page focus stays with the entries only when its pagination control was
+  focused; native phone testing remains open.
+- Disposable two-database onboarding tests verify recovery from a stale save
+  preserves the other accepted change and sibling draft and still does not
+  grant workspace access. Synthetic ledger tests verify failed renewal
+  remains pending; exact retry records one ₹999 receipt, preserving the
+  previous and neighboring receipts. No payment or reminder was sent.

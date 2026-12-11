@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import type { FormEvent, MouseEvent } from "react";
 import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
+import styles from "./counter-workspace.module.css";
 
 type Ticket = {id:string;number:number;version:number};
 type Station = {
@@ -29,22 +30,35 @@ export function CounterWorkspace({session,tenant,onExpired}:{
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
   const [refreshing,setRefreshing]=useState(false);
+  const [unconfirmed,setUnconfirmed]=useState(false);
+  const unsettled=useRef(false);
+  const recoveryHeading=useRef<HTMLHeadingElement>(null);
+  const refreshButton=useRef<HTMLButtonElement>(null);
+  const pageHeading=useRef<HTMLHeadingElement>(null);
   const [asOf,setAsOf]=useState<number|null>(null);
+  const guidancePrefix=useId();
   const updating=useRef(false);
   const reading=useRef(false);
   const generation=useRef(0);
   const invalidate=useCallback(()=>{generation.current++;},[]);
   const key=useRef<{command:string;value:string}|null>(null);
-  const refresh=useCallback(async(signal?:AbortSignal)=>{
+  const refresh=useCallback(async(signal?:AbortSignal, recover=false)=>{
     const epoch=++generation.current;
     reading.current=true;
     setRefreshing(true);
     try{
       const rows=await request<Station[]>(apiBase,"/queue/my-counters",{sessionRef:session.session_id,tenant:tenant.id,signal});
       if(signal?.aborted||epoch!==generation.current)return;
+      if(!Array.isArray(rows))throw new Error("Counter status could not be verified.");
       setStations(rows);
       setChoices(review=>review?.data&&!rows.some(row=>matchesReview(review,row))?{...review,data:null}:review);
       setError("");setAsOf(Date.now());
+      if(recover&&unsettled.current){
+        unsettled.current=false;
+        if(document.activeElement===refreshButton.current||document.activeElement===document.body)pageHeading.current?.focus();
+        setUnconfirmed(false);
+        setNotice("Counter status refreshed. Review the current token before taking another action.");
+      }
     }catch(e){
       if(signal?.aborted||epoch!==generation.current)return;
       setStations(null);setChoices(null);setAsOf(null);
@@ -57,18 +71,27 @@ export function CounterWorkspace({session,tenant,onExpired}:{
   useEffect(()=>{
     const controller=new AbortController();
     const first=setTimeout(()=>void refresh(controller.signal),0);
-    const timer=setInterval(()=>{if(!updating.current)void refresh(controller.signal);},10000);
+    const timer=setInterval(()=>{if(!updating.current&&!unsettled.current)void refresh(controller.signal);},10000);
     return()=>{clearTimeout(first);clearInterval(timer);controller.abort();invalidate();};
   },[refresh,invalidate]);
 
+  useEffect(()=>{
+    if(unconfirmed)recoveryHeading.current?.focus();
+  },[unconfirmed]);
+
   async function perform(work:()=>Promise<string|void>, after:boolean){
-    if(updating.current)return;
+    if(updating.current||unsettled.current)return;
     updating.current=true;generation.current++;reading.current=false;setRefreshing(false);setBusy(true);setError("");setNotice("");
     try{
       const note=await work();
       if(after){setChoices(null);await refresh();}
       if(note)setNotice(note);
     }catch(e){
+      if(after&&(!(e instanceof ApiFailure)||e.status>=500)){
+        unsettled.current=true;
+        setUnconfirmed(true);setChoices(null);setStations(null);setAsOf(null);
+        return;
+      }
       const message=e instanceof Error?e.message:"The request could not be confirmed. Try again.";
       if(e instanceof ApiFailure){
         if(e.status===401)onExpired();
@@ -119,9 +142,17 @@ export function CounterWorkspace({session,tenant,onExpired}:{
       return tokenLabel(token.number)+" finish estimate updated. Later appointments were not moved.";
     },true);
   }
+  function advanceFromGuidance(event:MouseEvent<HTMLButtonElement>,row:Station,guidanceId:string,action:"resume_call"|"start"){
+    if(event.detail===0&&document.activeElement===event.currentTarget){
+      document.getElementById(guidanceId)?.focus({preventScroll:true});
+    }
+    advance(row,action);
+  }
   function advance(row:Station,action:"start"|"complete"|"cancel"|"skip"|"recall"|"hold_call"|"resume_call"|"transfer_call",destination?:Station){
     const token=row.active;
     if(!token||busy||reading.current)return;
+    if(action==="start"&&(token.status!=="checked_in"||token.call_held||asOf===null||
+      !Number.isFinite(Date.parse(token.starts_at))||Date.parse(token.starts_at)>asOf))return;
     if(action==="recall"&&(token.status!=="checked_in"||token.call_repeated||token.call_held))return;
     if(action==="transfer_call"&&(!token.call_held||!destination||destination.id===row.id||
       destination.active||destination.session_id!==row.session_id||destination.session_status!=="open"))return;
@@ -139,35 +170,67 @@ export function CounterWorkspace({session,tenant,onExpired}:{
     },true);
   }
   return <>
-    <div className="wf-command-head"><div><p className="sq-kicker">Staff / Assigned stations</p>
-      <h1>Counter workspace</h1><p>Call the next walk-in and manage service at your assigned counters.</p></div>
-      <button className="sq-outline" disabled={busy} onClick={()=>void refresh()}>Refresh counters</button>
+    <div className="wf-command-head"><div><p className="sq-kicker">Assigned stations</p>
+      <h1 ref={pageHeading} tabIndex={-1}>Your counters</h1><p>Call walk-ins and manage service.</p></div>
+      {!unconfirmed&&<button className="sq-outline" disabled={busy} onClick={()=>void refresh()}>Refresh counters</button>}
     </div>
+    {unconfirmed&&<section className={styles.recovery} aria-labelledby={guidancePrefix+"-refresh"}>
+      <h2 id={guidancePrefix+"-refresh"} ref={recoveryHeading} tabIndex={-1}>Counter action not confirmed</h2>
+      <p>The action may have gone through. Refresh to read the current counter status; nothing will be sent again.</p>
+      <button ref={refreshButton} type="button" className="sq-primary" aria-disabled={refreshing}
+        onClick={()=>{if(!reading.current)void refresh(undefined,true);}}>Refresh counters</button>
+    </section>}
     {error&&<p className="sq-error" role="alert">{error}</p>}
     {choices?.data===null&&<p role="status">The reviewed queue token or counter changed. Find walk-in reserves again before calling.</p>}
     {notice&&<p className="sq-positive" role="status">{notice}</p>}
-    {stations===null&&!error&&<p role="status">Loading your counters.</p>}
+    {stations===null&&!error&&!unconfirmed&&<p role="status">Loading your counters.</p>}
     {stations?.length===0&&<p role="status">No counters assigned to you for this business.</p>}
     {stations?.map(row=>{
       const active=row.active;
+      const startTime=active?Date.parse(active.starts_at):Number.NaN;
+      const canStart=asOf!==null&&Number.isFinite(startTime)&&startTime<=asOf;
+      const scheduledLabel=active&&Number.isFinite(startTime)?formatTime(active.starts_at,tenant.timezone):null;
+      const guidanceId=guidancePrefix+"-"+row.id;
+      const nextStep=active?.status==="serving"?{
+        title:"Complete when service ends",
+        detail:"If you need more time, update the finish estimate below.",
+      }:active?.call_held?{
+        title:"Resume the call first",
+        detail:"Resuming does not start service.",
+      }:active&&canStart?{
+        title:"Start when the customer is ready",
+        detail:"Only start service once the customer is at this counter.",
+      }:active?{
+        title:"Wait for the reserved time",
+        detail:scheduledLabel
+          ?"Start service is available at "+scheduledLabel+". Counter status refreshes automatically."
+          :"The start time is unavailable. Refresh counters before starting service.",
+      }:null;
       const destinations=stations.filter(candidate=>candidate.id!==row.id&&!candidate.active&&
         candidate.session_status==="open"&&candidate.session_id===row.session_id);
       const configured=choices&&matchesReview(choices,row)?choices.data:null;
-      return <section key={row.id} className="sq-panel sq-form" aria-label={row.name}>
+      return <section key={row.id} className={`sq-panel sq-form ${styles.station}`} aria-label={row.name}>
         <div><p className="sq-kicker">{row.service}</p><h2>{row.name}</h2>
           <p>{row.waiting} waiting · {row.session_status==="open"?"Queue open":row.session_status==="paused"?"Queue paused":"No open queue"}</p></div>
-        {active?<><p><strong>{tokenLabel(active.number)}</strong> · {active.status==="serving"?"In service":active.call_held?"On hold · service not started":(active.call_repeated?"Called again · ":"Called · ")+formatTime(active.starts_at,tenant.timezone)}</p>
-          <div className="sq-actions">
+        {active?<><p><strong>{tokenLabel(active.number)}</strong> · {active.status==="serving"?"In service":active.call_held?"On hold · service not started":(active.call_repeated?"Called again · ":"Called · ")+(scheduledLabel??"Time unavailable")}</p>
+          {nextStep&&<div id={guidanceId} className={styles.nextStep} tabIndex={-1}>
+            <p className="sq-kicker">Next step</p>
+            <p><strong>{nextStep.title}</strong></p>
+            <p>{nextStep.detail}</p>
+          </div>}
+          <div className={`sq-actions ${styles.recoveryActions}`}>
             {active.status==="checked_in"?<>
-              <button className="sq-primary" disabled={busy||refreshing||active.call_held||asOf===null||Date.parse(active.starts_at)>asOf}
-                onClick={()=>advance(row,"start")}>Start service</button>
+              {active.call_held&&<button className="sq-primary" disabled={busy||refreshing} aria-describedby={guidanceId}
+                onClick={event=>advanceFromGuidance(event,row,guidanceId,"resume_call")}>Resume call</button>}
+              <button className={active.call_held?"sq-outline":"sq-primary"} disabled={busy||refreshing||active.call_held||!canStart}
+                aria-describedby={active.call_held?undefined:guidanceId} onClick={event=>advanceFromGuidance(event,row,guidanceId,"start")}>Start service</button>
               {!active.call_held&&!active.call_repeated&&<button className="sq-outline" disabled={busy||refreshing}
                 onClick={()=>advance(row,"recall")}>Call again</button>}
-              <button className="sq-outline" disabled={busy||refreshing}
-                onClick={()=>advance(row,active.call_held?"resume_call":"hold_call")}>{active.call_held?"Resume call":"Put on hold"}</button>
+              {!active.call_held&&<button className="sq-outline" disabled={busy||refreshing}
+                onClick={()=>advance(row,"hold_call")}>Put on hold</button>}
               <button className="sq-outline" disabled={busy} onClick={()=>advance(row,"skip")}>Mark not present</button>
               <button className="sq-outline" disabled={busy} onClick={()=>advance(row,"cancel")}>Cancel call</button>
-            </>:<button className="sq-primary" disabled={busy} onClick={()=>advance(row,"complete")}>Complete service</button>}
+            </>:<button className="sq-primary" disabled={busy||refreshing} aria-describedby={guidanceId} onClick={()=>advance(row,"complete")}>Complete service</button>}
           </div>
           {active.status==="serving"&&<form className="sq-form" key={active.id+":"+active.version} onSubmit={event=>adjustEstimate(event,row)}>
             {active.expected_end&&<p>Current estimated finish: {formatTime(active.expected_end,tenant.timezone)}</p>}

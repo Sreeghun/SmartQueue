@@ -31,7 +31,7 @@ test('mobile Updates finds a new real proposal without moving the original visit
     const day=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
     const slot=hour=>create(owner,'/schedule/slots',{service_id:service.id,professional_id:professional.id,
       starts_at:day+'T'+hour+':00:00Z',allocation:'appointment',published:true},tenant.id);
-    const original=await slot('08'),replacement=await slot('10');
+    const original=await slot('08'),replacement=await slot('10'),alternate=await slot('12');
 
     await page.clock.install();
     let customer;
@@ -46,6 +46,7 @@ test('mobile Updates finds a new real proposal without moving the original visit
       const reply=await api.fetch(base+path+url.search,{
         method:req.method(),headers,data:req.postDataBuffer()??undefined,maxRedirects:0});
       if(path==='/auth/verify-otp'&&reply.ok())customer=authorization((await reply.json()).access_token);
+      if(path.endsWith('/decline')&&reply.ok())return route.abort();
       await route.fulfill({status:reply.status(),contentType:'application/json',body:await reply.body()});
     });
     await page.goto('/');
@@ -71,9 +72,16 @@ test('mobile Updates finds a new real proposal without moving the original visit
     await expect(page.getByRole('button',{name:alertName})).toBeVisible();
     await page.screenshot({path:info.outputPath('winterfell-mobile-proposal-update.png'),animations:'disabled'});
     await page.getByRole('button',{name:alertName}).click();
-    await page.getByRole('button',{name:'Review proposed time'}).click();
+    const review=page.getByRole('button',{name:'Review proposed time',exact:true});
+    const back=page.getByRole('button',{name:'Back without changing appointment',exact:true});
+    await review.press('Enter');
+    await expect(back).toBeFocused();
+    await back.press('Enter');
+    await expect(review).toBeFocused();
+    await expect(page.getByRole('button',{name:'Accept new time',exact:true})).toHaveCount(0);
     expect(writes).toEqual([]);
     expect((await bookings()).filter(x=>x.status==='confirmed').map(x=>x.slot.id)).toEqual([original.id]);
+    await review.press('Enter');
     await page.getByRole('button',{name:'Accept new time'}).click();
     await expect(page.getByText(/Appointment changed. Your new reference is/)).toBeVisible();
     expect(writes).toEqual(['POST']);
@@ -83,6 +91,18 @@ test('mobile Updates finds a new real proposal without moving the original visit
     await expect.poll(()=>proposalReads).toBeGreaterThan(readsBefore);
     await expect(page.getByRole('button',{name:alertName})).toHaveCount(0);
     expect((await call(endpoint,'GET',undefined,customer)).find(x=>x.id===proposal.id)?.status).toBe('accepted');
+    const [current]= (await bookings()).filter(x=>x.status==='confirmed');
+    const declineProposal=await create(owner,'/schedule/reception-bookings/'+current.id+'/proposals',
+      {slot_id:alternate.id,expected_version:current.version},tenant.id);
+    await page.getByRole('tab',{name:'My Token'}).click();
+    await page.getByRole('button',{name:'Decline and keep current appointment',exact:true}).click();
+    await expect(page.getByText(/Could not confirm the decline/)).toBeVisible();
+    expect(writes).toEqual(['POST','POST']);
+    await page.getByRole('button',{name:'Check proposal status',exact:true}).click();
+    await expect(page.getByText('Proposal declined. This decision did not move your appointment.')).toBeVisible();
+    expect((await call(endpoint,'GET',undefined,customer)).find(x=>x.id===declineProposal.id)?.status).toBe('declined');
+    expect((await bookings()).filter(x=>x.status==='confirmed').map(x=>x.slot.id)).toEqual([replacement.id]);
+    expect(writes).toEqual(['POST','POST']);
     await page.getByRole('tab',{name:'Home'}).click();
     const hiddenReads=proposalReads;
     await page.clock.fastForward(60_000);

@@ -39,9 +39,23 @@ function TravelPanel({tenant,session,onExpired}:Props){
   const [notice,setNotice]=useState("");
   const [saving,setSaving]=useState(false);
   const write=useRef<AbortController|null>(null);
+  const refreshButton=useRef<HTMLButtonElement>(null);
+  const reviewButton=useRef<HTMLButtonElement>(null);
+  const reviewPanel=useRef<HTMLDivElement>(null);
+  const resultNotice=useRef<HTMLParagraphElement>(null);
+  const pendingFocus=useRef<"review"|"refresh"|"result"|null>(null);
   const expire=useEffectEvent(()=>onExpired());
   const tenantId=tenant.id, sessionRef=session.session_id;
   useEffect(()=>()=>write.current?.abort(),[]);
+  useEffect(()=>{
+    if(!expanded||saving)return;
+    const next=pendingFocus.current;
+    pendingFocus.current=null;
+    if(check)reviewPanel.current?.focus();
+    else if(next==="review")reviewButton.current?.focus();
+    else if(next==="refresh")refreshButton.current?.focus();
+    else if(next==="result")resultNotice.current?.focus();
+  },[check,expanded,saving]);
 
   useEffect(()=>{
     if(!expanded)return;
@@ -121,10 +135,12 @@ function TravelPanel({tenant,session,onExpired}:Props){
       if(ctrl.signal.aborted)return;
       if(result.origin_branch_id!==from.id||result.destination_branch_id!==to.id||result.origin_branch_version!==from.version||result.destination_branch_version!==to.version)
         throw new Error("Unexpected version from server.");
+      if(document.activeElement===document.body||reviewPanel.current?.contains(document.activeElement))pendingFocus.current="result";
       setRoute(result);setDraft({minutes:String(result.minutes),enabled:result.enabled});setCheck(null);
       setNotice(result.enabled?"Travel direction confirmed. Existing bookings are unchanged.":"Travel direction disabled. Existing bookings are unchanged.");
     }catch(e){
       if(ctrl.signal.aborted)return;
+      if(document.activeElement===document.body||reviewPanel.current?.contains(document.activeElement))pendingFocus.current="refresh";
       resetDirection();setBranches(null);
       if(e instanceof ApiFailure&&e.status===401){onExpired();return;}
       setError(e instanceof ApiFailure&&e.status===409
@@ -138,14 +154,14 @@ function TravelPanel({tenant,session,onExpired}:Props){
 
   return <details className="sq-panel wf-config-card" onToggle={event=>{
     const next=event.currentTarget.open;
-    if(!next){write.current?.abort();setSaving(false);resetDirection();setBranches(null);}
+    if(!next){pendingFocus.current=null;write.current?.abort();setSaving(false);resetDirection();setBranches(null);}
     setExpanded(next);
   }}>
     <summary>Branch travel settings</summary>
     {expanded&&<section aria-labelledby={title}>
       <h3 id={title}>Directed branch travel</h3>
       <p>Configure one direction at a time. Saving A to B does not change B to A. Saving or disabling a direction does not move any existing bookings. Group booking checks the confirmed travel time between branches for each attendee.</p>
-      <button className="sq-outline" type="button" disabled={saving} onClick={refresh}>Refresh branch travel</button>
+      <button ref={refreshButton} className="sq-outline" type="button" disabled={saving} onClick={refresh}>Refresh branch travel</button>
       {!branches&&!error&&<p role="status">Checking branch inventory.</p>}
       {branches&&branches.length<2&&<p role="status">Add two branches in Locations before setting travel times.</p>}
       {branches&&branches.length>=2&&<form className="sq-form" onSubmit={e=>{
@@ -173,18 +189,18 @@ function TravelPanel({tenant,session,onExpired}:Props){
             onChange={e=>setDraft({...draft,minutes:e.target.value})}/></label>
           {route&&<label className="sq-check"><input type="checkbox" checked={draft.enabled} disabled={!editable||saving||Boolean(check)}
             onChange={e=>setDraft({...draft,enabled:e.target.checked})}/> Enable this direction</label>}
-          <button className="sq-outline" type="submit" disabled={!editable||!valid||!changed||saving||Boolean(check)}>
+          <button ref={reviewButton} className="sq-outline" type="submit" disabled={!editable||!valid||!changed||saving||Boolean(check)}>
             {route?.state==="needs_reconfirmation"&&draft.enabled?"Review reconfirmation":"Review travel change"}
           </button>
         </>}
       </form>}
-      {check&&from&&to&&<div className="sq-panel" role="group" aria-label="Confirm directed travel change">
-        <p>{check.enabled?`Confirm ${check.minutes} minutes from ${from.name} to ${to.name}?`:`Disable travel from ${from.name} to ${to.name}?`} Existing bookings will not move.</p>
+      {check&&from&&to&&<div ref={reviewPanel} tabIndex={-1} className="sq-panel" role="group" aria-label="Confirm directed travel change" aria-describedby={title+"-review"}>
+        <p id={title+"-review"}>{check.enabled?`Confirm ${check.minutes} minutes from ${from.name} to ${to.name}?`:`Disable travel from ${from.name} to ${to.name}?`} Existing bookings will not move.</p>
         <div className="sq-actions"><button type="button" className="sq-primary" disabled={saving||!editable} onClick={()=>void save()}>{saving?"Saving…":"Confirm travel change"}</button>
-          <button type="button" className="sq-outline" disabled={saving} onClick={()=>setCheck(null)}>Cancel travel change</button></div>
+          <button type="button" className="sq-outline" disabled={saving} onClick={()=>{pendingFocus.current="review";setCheck(null);}}>Cancel travel change</button></div>
       </div>}
       {error&&<p role="alert" className="sq-error">{error}</p>}
-      {notice&&<p role="status" className="sq-positive">{notice}</p>}
+      {notice&&<p ref={resultNotice} tabIndex={-1} role="status" className="sq-positive">{notice}</p>}
     </section>}
   </details>;
 }

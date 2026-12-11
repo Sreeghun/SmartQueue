@@ -39,7 +39,7 @@ for(const [width,height,scale] of [[320,790,200],[390,844,175],[768,900,200],[12
       if(path.endsWith("/auth/web/session"))return route.fulfill({json:session});
       if(path.endsWith("/auth/web/sessions"))return route.fulfill({json:[device]});
       if(path.endsWith("/account/dependents"))return route.fulfill({json:{items:[profile]}});
-      if(path.endsWith("/tenants"))return route.fulfill({json:{items:[]}});
+      if(path.endsWith("/tenants"))return route.fulfill({json:{items:[],next_cursor:null}});
       return route.fulfill({json:[]});
     });
     await page.goto("/account");
@@ -67,7 +67,7 @@ for(const [width,height,scale] of [[320,790,200],[390,844,175],[768,900,200],[12
     await page.keyboard.press("Enter");
     await expect(archive).toBeFocused();
     expect(await hitTarget(page.getByRole("button",{name:"Submit business application",exact:true}))).toEqual(reachable);
-    expect(await hitTarget(page.getByRole("button",{name:"Refresh sessions",exact:true}))).toEqual(reachable);
+    expect(await hitTarget(page.getByRole("button",{name:"Review active sessions",exact:true}))).toEqual(reachable);
     await expect(page.getByRole("link",{name:"Customer view",exact:true})).toBeVisible();
     await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

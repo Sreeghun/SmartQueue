@@ -1,6 +1,8 @@
+import {readBookingHistory} from "./history-response.ts";
 import type {Booking,Slot} from "../../../packages/schedule-client/index";
 
-export type Proposal={id:string;booking_id:string;current:Slot;replacement:Slot;expires_at:string;status:"pending"|"accepted"|"declined"|"expired"|"superseded"};
+export type ProposalSlot=Pick<Slot,"id"|"tenant_id"|"starts_at"|"upper_finish"|"timezone"|"service"|"business"|"professional"|"branch_name">;
+export type Proposal={id:string;booking_id:string;current:ProposalSlot;replacement:ProposalSlot;expires_at:string;status:"pending"|"accepted"|"declined"|"expired"|"superseded"};
 export const proposalPath="/schedule/reschedule-proposals";
 
 export const proposalPending=(proposal:Proposal,now:number)=>proposal.status==="pending"&&Date.parse(proposal.expires_at)>now;
@@ -37,4 +39,54 @@ export function readProposalExpiry(value:unknown,now:number):number|null|undefin
 
 export function latestProposalExpiry(value:unknown,now:number):number|null {
   return readProposalExpiry(value,now)??null;
+}
+
+
+const proposalId=(value:unknown):value is string=>typeof value==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(value);
+const displayText=(value:unknown):value is string=>typeof value==="string"&&value.length<=320&&!!value.trim();
+const dateTime=(value:unknown):value is string=>typeof value==="string"&&value.length<=40&&
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)&&Number.isFinite(Date.parse(value));
+
+function proposalSlot(value:unknown):value is ProposalSlot {
+  if(!value||typeof value!=="object")return false;
+  const slot=value as Record<string,unknown>;
+  if(!proposalId(slot.id)||!proposalId(slot.tenant_id)||!dateTime(slot.starts_at)||!dateTime(slot.upper_finish)||
+    !displayText(slot.timezone)||!displayText(slot.service)||!displayText(slot.business)||!displayText(slot.professional)||
+    (slot.branch_name!=null&&!displayText(slot.branch_name)))return false;
+  try{new Intl.DateTimeFormat("en-IN",{timeZone:slot.timezone});return true;}catch{return false;}
+}
+
+export function readCustomerProposals(value:unknown,now:number):Proposal[] {
+  if(!Array.isArray(value)||readProposalExpiry(value,now)===undefined)throw new Error("Invalid proposal list.");
+  return (value as Record<string,unknown>[]).map(row=>{
+    if(!proposalSlot(row.current)||!proposalSlot(row.replacement)||row.current.tenant_id!==row.replacement.tenant_id){
+      throw new Error("Invalid proposal appointment details.");
+    }
+    return row as unknown as Proposal;
+  });
+}
+
+export function proposalReviewKey(proposal:Proposal):string {
+  const slot=(row:ProposalSlot)=>[row.id,row.tenant_id,row.starts_at,row.upper_finish,row.timezone,
+    row.service,row.business,row.professional,row.branch_name??null];
+  return JSON.stringify([proposal.id,proposal.booking_id,proposal.expires_at,slot(proposal.current),slot(proposal.replacement)]);
+}
+
+// A decline changes the proposal status, not mutable display descriptions.
+export function sameProposalIdentity(expected:Proposal,observed:Proposal):boolean {
+  return expected.id===observed.id&&expected.booking_id===observed.booking_id&&
+    expected.current.id===observed.current.id&&expected.current.tenant_id===observed.current.tenant_id&&
+    expected.replacement.id===observed.replacement.id&&expected.replacement.tenant_id===observed.replacement.tenant_id&&
+    Date.parse(expected.expires_at)===Date.parse(observed.expires_at);
+}
+
+export function readProposalAcceptanceReceipt(value:unknown,proposal:Proposal):Booking {
+  const booking=readBookingHistory([value])?.[0];
+  const target=proposal.replacement;
+  if(!booking||booking.id===proposal.booking_id||booking.status!=="confirmed"||booking.source!=="self"||
+    booking.slot.allocation!=="appointment"||booking.slot.id!==target.id||
+    booking.slot.tenant_id!==target.tenant_id||booking.slot.timezone!==target.timezone||
+    !dateTime(booking.slot.starts_at)||Date.parse(booking.slot.starts_at)!==Date.parse(target.starts_at))
+    throw new Error("Unverified proposal acceptance receipt.");
+  return booking;
 }

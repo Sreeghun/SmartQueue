@@ -1,26 +1,28 @@
 import { useTheme } from "@react-navigation/native";
 import { useEffect, useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiFailure, calendarDays, formatTime, localDate, request, tokenLabel } from "../../packages/schedule-client/index";
 import type { Booking, GroupBookingReceipt, Slot } from "../../packages/schedule-client/index";
 import {
   groupMoveAttempt, groupMoveInput, groupMovePath, groupReplacementPath,
-  lookupInitialDay, matchesGroupPreview, replacementSlots,
+  lookupInitialDay, readGroupMovePreview, replacementSlots,
 } from "./lib/group-reschedule";
 import {latestDeadlineAnchor,localDeadline} from "./lib/local-deadline";
 import type { GroupMoveAttempt, GroupMovePreview, PickedSlots } from "./lib/group-reschedule";
 
-function Action({label,onPress,disabled=false,selected,primary=false}:{
-  label:string;onPress:()=>void;disabled?:boolean;selected?:boolean;primary?:boolean;
+function Action({label,onPress,disabled=false,selected,primary=false,busy=false,buttonRef}:{
+  label:string;onPress:()=>void;disabled?:boolean;selected?:boolean;primary?:boolean;busy?:boolean;buttonRef?:React.Ref<View>;
 }){
   const {colors}=useTheme();
-  return <Pressable accessibilityRole="button" accessibilityState={{disabled,selected}} disabled={disabled} onPress={onPress}
+  return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityState={{disabled:disabled||busy,selected}} aria-busy={busy||undefined} disabled={disabled} onPress={()=>{if(!busy)onPress();}}
     style={({pressed})=>[styles.button,{borderColor:selected?colors.primary:colors.border,
-      backgroundColor:primary?"#6846c4":colors.card,opacity:disabled?.45:pressed?.78:1}]}>
+      backgroundColor:primary?"#6846c4":colors.card,opacity:disabled||busy?.45:pressed?.78:1}]}>
     <Text style={{color:primary?"white":colors.text,fontWeight:"600"}}>{label}</Text>
   </Pressable>;
 }
+
+const replacementReadTimeoutMs=10_000;
 
 function GroupMemberChoice({member,base,index,disabled,selected,taken,choose}:{
   member:Booking;base:string;index:number;disabled:boolean;selected:Slot|undefined;
@@ -34,6 +36,7 @@ function GroupMemberChoice({member,base,index,disabled,selected,taken,choose}:{
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const [dateError,setDateError]=useState("");
+  const [retryVisible,setRetryVisible]=useState(false);
   const [reload,setReload]=useState(0);
   const today=localDate(new Date().toISOString(),original.timezone);
   const days=calendarDays(today,366);
@@ -41,11 +44,18 @@ function GroupMemberChoice({member,base,index,disabled,selected,taken,choose}:{
   const cursor=days.indexOf(day);
   useEffect(()=>{
     const abort=new AbortController();
+    const timer=setTimeout(()=>{
+      if(abort.signal.aborted)return;
+      abort.abort();
+      setOptions([]);
+      setError("Replacement times took too long to load. Your date is still selected.");
+      setLoading(false);
+    },replacementReadTimeoutMs);
     void request<Slot[]>(base,groupReplacementPath(original,day),{signal:abort.signal})
       .then(rows=>{if(!abort.signal.aborted)setOptions(replacementSlots(rows,original,day));})
       .catch(()=>{if(!abort.signal.aborted)setError("Could not load available times. Try again.");})
-      .finally(()=>{if(!abort.signal.aborted)setLoading(false);});
-    return ()=>abort.abort();
+      .finally(()=>{clearTimeout(timer);if(!abort.signal.aborted)setLoading(false);});
+    return ()=>{clearTimeout(timer);abort.abort();};
   },[base,day,original,reload]);
   function show(value:string){
     if(disabled)return;
@@ -53,7 +63,7 @@ function GroupMemberChoice({member,base,index,disabled,selected,taken,choose}:{
     setDateError("");
     setInput(value);
     if(value===day)return;
-    setOptions([]);setLoading(true);setError("");setDay(value);choose(undefined);
+    setOptions([]);setLoading(true);setError("");setRetryVisible(false);setDay(value);choose(undefined);
   }
   const name=member.dependent?.name??"Myself";
   const ink={color:colors.text};
@@ -72,11 +82,10 @@ function GroupMemberChoice({member,base,index,disabled,selected,taken,choose}:{
     </View>
     {dateError!==""&&<Text accessibilityRole="alert" style={ink}>{dateError}</Text>}
     <Text style={ink}>{day}</Text>
-    {loading?<Text accessibilityLiveRegion="polite" style={ink}>Loading replacement times.</Text>:error?<>
-      <Text accessibilityRole="alert" style={ink}>{error}</Text>
-      <Action label={`Retry availability for appointment ${index+1}`} disabled={disabled}
-        onPress={()=>{setError("");setLoading(true);setReload(n=>n+1);}}/>
-    </>:options.length?options.map(slot=><Action key={slot.id}
+    {error!==""&&<Text accessibilityRole="alert" style={ink}>{error}</Text>}
+    {(retryVisible||error!=="")&&<Action label={`Retry availability for appointment ${index+1}`} disabled={disabled} busy={loading}
+      onPress={()=>{setRetryVisible(true);setOptions([]);choose(undefined);setError("");setLoading(true);setReload(n=>n+1);}}/>}
+    {loading?<Text accessibilityLiveRegion="polite" style={ink}>Loading replacement times.</Text>:error?null:options.length?options.map(slot=><Action key={slot.id}
       label={`Appointment ${index+1}: ${formatTime(slot.starts_at,slot.timezone)} · ${slot.professional}${slot.branch_name?" · "+slot.branch_name:""}`}
       disabled={disabled||taken.has(slot.id)} selected={selected?.id===slot.id} onPress={()=>choose(slot)}/>)
       :<Text style={ink}>No matching replacement times on this date.</Text>}
@@ -100,10 +109,21 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
   const [error,setError]=useState("");
   const running=useRef<AbortController|null>(null);
   const replay=useRef<GroupMoveAttempt|null>(null);
+  const reviewButton=useRef<View>(null);
+  const reviewHeading=useRef<Text>(null);
+  const reviewFocus=useRef<Element|null>(null);
+  useEffect(()=>{
+    const from=reviewFocus.current;
+    if(Platform.OS!=="web"||!preview||!from)return;
+    reviewFocus.current=null;
+    if(document.activeElement===document.body||document.activeElement===from)reviewHeading.current?.focus();
+  },[preview]);
   useEffect(()=>()=>running.current?.abort(),[]);
   const ink={color:colors.text};
   const anchor=latestDeadlineAnchor(Object.values(picked).flatMap(slot=>slot?[slot]:[]));
-  const timezone=anchor?.timezone??group.items[0]?.slot.timezone??"UTC";
+  const originalAnchor=latestDeadlineAnchor(group.items.map(member=>member.slot));
+  const savedTimezone=originalAnchor?.timezone??"UTC";
+  const timezone=anchor?.timezone??savedTimezone;
   const chosen=deadlineMode==="edit"&&anchor&&/^\d{4}-\d{2}-\d{2}$/.test(deadlineDate)
     ?localDeadline(anchor.starts_at,timezone,{kind:"custom",clock:deadlineClock,date:deadlineDate,nextDay:false}):null;
   const validDeadline=deadlineMode!=="edit"||chosen?.ok===true;
@@ -122,7 +142,11 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
     const abort=new AbortController();
     running.current=abort;
     setBusy(true);
-    if(!submit)reset();
+    if(!submit){
+      reset();
+      reviewFocus.current=Platform.OS==="web"&&document.activeElement===(reviewButton.current as unknown as Element)
+        ?document.activeElement:null;
+    }
     setError("");
     try{
       if(submit){
@@ -133,14 +157,16 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
         });
         if(!abort.signal.aborted)onChanged(receipt);
       }else{
-        const value=await request<GroupMovePreview>(base,groupMovePath(group.id,true),{
+        const payload=await request<unknown>(base,groupMovePath(group.id,true),{
           method:"POST",body,token,signal:abort.signal,
         });
-        if(!matchesGroupPreview(value,body))throw new Error("The review did not match your selections. Try again.");
+        const value=readGroupMovePreview(payload,body,picked);
+        if(!value)throw new Error("Could not verify this group review against your selections. Review the same times again or choose different times.");
         if(!abort.signal.aborted)setPreview(value);
       }
     }catch(cause){
       if(abort.signal.aborted)return;
+      if(!submit)reviewFocus.current=null;
       if(cause instanceof ApiFailure&&cause.status===401){onExpired();onClose();return;}
       const definitive=cause instanceof ApiFailure&&cause.status<500&&![408,429].includes(cause.status);
       if(submit&&!definitive){
@@ -170,11 +196,16 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
           taken={new Set(Object.entries(picked).filter(([id])=>id!==member.id).flatMap(([,slot])=>slot?[slot.id]:[]))}
           choose={slot=>{
             if(running.current||uncertain)return;
-            setPicked(previous=>({...previous,[member.id]:slot}));reset();
+            const next={...picked,[member.id]:slot};
+            const nextAnchor=latestDeadlineAnchor(Object.values(next).flatMap(value=>value?[value]:[]));
+            if(nextAnchor?.timezone!==anchor?.timezone){
+              setDeadlineDate("");setDeadlineClock("");
+            }
+            setPicked(next);reset();
           }}/>)}
         <View style={[styles.card,{borderColor:colors.border}]}>
           <Text accessibilityRole="header" style={[styles.subheading,ink]}>Group finish-by time</Text>
-          <Text style={ink}>{group.deadline?"Current preference: "+formatTime(group.deadline,timezone)+" · "+timezone:"No finish-by time is set."}</Text>
+          <Text style={ink}>{group.deadline?"Current preference: "+formatTime(group.deadline,savedTimezone)+" · "+savedTimezone:"No finish-by time is set."}</Text>
           <View style={styles.row}>
             <Action label="Keep finish-by preference" selected={deadlineMode==="keep"} disabled={busy||uncertain}
               onPress={()=>{setDeadlineMode("keep");reset();}}/>
@@ -184,34 +215,38 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
               onPress={()=>{setDeadlineMode("clear");reset();}}/>
           </View>
           {deadlineMode==="edit"&&<>
-            <Text style={ink}>Use the business timezone: {timezone}.</Text>
+            <Text style={ink}>{anchor
+              ?`Enter the date and time in the latest replacement’s timezone: ${timezone}.`
+              :"Choose replacement times to establish the finish-by timezone."}</Text>
+            <Text style={ink}>Finish-by date (YYYY-MM-DD)</Text>
             <TextInput accessibilityLabel="New group finish-by date" placeholder="YYYY-MM-DD" maxLength={10}
-              value={deadlineDate} onChangeText={value=>{setDeadlineDate(value);reset();}} editable={!busy&&!uncertain}
+              value={deadlineDate} onChangeText={value=>{setDeadlineDate(value);reset();}} editable={!!anchor&&!busy&&!uncertain}
               style={[styles.button,ink,{borderColor:colors.border}]}/>
+            <Text style={ink}>Finish-by time (24-hour HH:MM)</Text>
             <TextInput accessibilityLabel="New group finish-by time" placeholder="HH:MM" maxLength={5}
-              value={deadlineClock} onChangeText={value=>{setDeadlineClock(value);reset();}} editable={!busy&&!uncertain}
+              value={deadlineClock} onChangeText={value=>{setDeadlineClock(value);reset();}} editable={!!anchor&&!busy&&!uncertain}
               style={[styles.button,ink,{borderColor:colors.border}]}/>
             {chosen&&!chosen.ok&&deadlineClock.length===5&&<Text accessibilityRole="alert" style={ink}>{chosen.message}</Text>}
           </>}
           {deadlineMode!=="keep"&&<Text style={ink}>This preference applies to all replacement appointments.</Text>}
         </View>
-        <Action label="Review replacement appointments" disabled={!complete||busy||uncertain} onPress={()=>void perform(false)}/>
+        <Action label="Review replacement appointments" buttonRef={reviewButton} busy={busy&&!preview} disabled={!complete||uncertain||(busy&&!!preview)} onPress={()=>void perform(false)}/>
         {preview&&<View style={[styles.card,{borderColor:colors.border}]}>
-          <Text accessibilityRole="header" style={[styles.subheading,ink]}>Review the whole group</Text>
+          <Text ref={reviewHeading} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})} style={[styles.subheading,ink]}>Review the whole group</Text>
           {group.items.map(member=>{
             const selected=preview.members.find(item=>item.booking_id===member.id);
             const slot=preview.slots.find(item=>item.id===selected?.slot_id);
             if(!slot||!selected)return null;
             return <View key={member.id} style={styles.details}>
               <Text style={ink}>{member.slot.service} for {member.dependent?.name??"Myself"}</Text>
-              <Text style={ink}>From {formatTime(member.slot.starts_at,member.slot.timezone)} · {member.slot.professional}{member.slot.branch_name?" · "+member.slot.branch_name:""}</Text>
-              <Text style={ink}>To {formatTime(slot.starts_at,slot.timezone)} · {slot.professional}{slot.branch_name?" · "+slot.branch_name:""}</Text>
-              {selected.deadline&&<Text style={ink}>Finish by {formatTime(selected.deadline,slot.timezone)} · {selected.risk.replaceAll("_"," ")}</Text>}
+              <Text style={ink}>From {formatTime(member.slot.starts_at,member.slot.timezone)} ({member.slot.timezone}) · {member.slot.professional}{member.slot.branch_name?" · "+member.slot.branch_name:""}</Text>
+              <Text style={ink}>To {formatTime(slot.starts_at,slot.timezone)} ({slot.timezone}) · {slot.professional}{slot.branch_name?" · "+slot.branch_name:""}</Text>
+              {selected.deadline&&<Text style={ink}>Finish by {formatTime(selected.deadline,slot.timezone)} ({slot.timezone}) · {selected.risk.replaceAll("_"," ")}</Text>}
             </View>;
           })}
-          <Text style={ink}>Estimated finish {formatTime(preview.estimated_finish,timezone)}</Text>
-          <Text style={ink}>With buffers {formatTime(preview.upper_finish,timezone)}</Text>
-          {preview.deadline&&<Text style={ink}>Group deadline {formatTime(preview.deadline,timezone)} · {preview.risk.replaceAll("_"," ")}</Text>}
+          <Text style={ink}>Estimated finish {formatTime(preview.estimated_finish,timezone)} ({timezone})</Text>
+          <Text style={ink}>With buffers {formatTime(preview.upper_finish,timezone)} ({timezone})</Text>
+          {preview.deadline&&<Text style={ink}>Group deadline {formatTime(preview.deadline,timezone)} ({timezone}) · {preview.risk.replaceAll("_"," ")}</Text>}
           {preview.requires_risk_acceptance&&<>
             <Text style={ink}>One or more appointments may finish after the finish-by time.</Text>
             <Action label="Accept estimated deadline risk" selected={riskAccepted} disabled={busy||uncertain}
@@ -232,5 +267,5 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
 const styles=StyleSheet.create({
   screen:{padding:18,gap:12},heading:{fontSize:26,fontWeight:"700"},subheading:{fontSize:16,fontWeight:"700"},
   card:{padding:14,gap:9,borderWidth:1,borderRadius:16},details:{gap:4,paddingVertical:4},row:{flexDirection:"row",flexWrap:"wrap",gap:7},
-  button:{minHeight:44,paddingVertical:10,paddingHorizontal:12,justifyContent:"center",borderWidth:1,borderRadius:14},
+  button:{maxWidth:"100%",minWidth:0,minHeight:44,paddingVertical:10,paddingHorizontal:12,justifyContent:"center",borderWidth:1,borderRadius:14},
 });

@@ -6,6 +6,7 @@ import {ApiFailure,calendarDays,catalogDayPath,formatTime,localDate,request,serv
 import type {Booking,Slot} from "../../packages/schedule-client/index";
 import {mobileRescheduleRequest} from "./lib/reschedule";
 import {localDeadline} from "./lib/local-deadline";
+import {readMobileCatalog} from "./lib/availability-response";
 
 type Props={booking:Booking;base:string;token:string;reduced:boolean;onClose:()=>void;onExpired:()=>void;onChanged:(next:Booking)=>void};
 
@@ -28,6 +29,7 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
   const [loadError,setLoadError]=useState("");
+  const [retryFocused,setRetryFocused]=useState(false);
   const [error,setError]=useState("");
   const [reload,setReload]=useState(0);
   const [deadlineChoice,setDeadlineChoice]=useState<"keep"|"clear"|{date:string;clock:string}>("keep");
@@ -37,13 +39,16 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
   useEffect(()=>()=>pending.current?.abort(),[]);
   useEffect(()=>{
     const ctrl=new AbortController();
-    void request<Slot[]>(base,catalogDayPath(original.tenant_id,day),{signal:ctrl.signal}).then(rows=>{
-      if(!ctrl.signal.aborted)setSlots(rows.filter(s=>s.id!==original.id&&s.tenant_id===original.tenant_id&&s.available&&serviceKey(s)===serviceKey(original)));
-    }).catch(()=>{if(!ctrl.signal.aborted)setLoadError("Could not load available times. Try again.");})
-      .finally(()=>{if(!ctrl.signal.aborted)setLoading(false);});
+    void request<unknown>(base,catalogDayPath(original.tenant_id,day),{signal:ctrl.signal}).then(payload=>{
+      if(ctrl.signal.aborted)return;
+      const rows=readMobileCatalog(payload,{business:original.tenant_id,day});
+      setSlots(rows.filter(s=>s.id!==original.id&&s.available&&Date.parse(s.starts_at)>Date.now()&&serviceKey(s)===serviceKey(original)));
+    }).catch(()=>{
+      if(!ctrl.signal.aborted){setSlots([]);setSlotId("");setLoadError("Could not load available times. Try again.");}
+    }).finally(()=>{if(!ctrl.signal.aborted)setLoading(false);});
     return ()=>ctrl.abort();
   },[day,reload,base,original]);
-  const selected=slots.find(s=>s.id===slotId);
+  const selected=!loadError?slots.find(s=>s.id===slotId):undefined;
   const timezone=selected?.timezone??original.timezone;
   const edited=selected&&typeof deadlineChoice==="object"
     ?localDeadline(selected.starts_at,timezone,{...deadlineChoice,kind:"custom",nextDay:false}):null;
@@ -57,8 +62,17 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
     if(busy||value===day)return;
     setDay(value);setSlots([]);setSlotId("");setLoadError("");chooseDeadline("keep");setLoading(true);
   }
+  function retryAvailability(){
+    if(busy||loading||!loadError)return;
+    setSlots([]);setSlotId("");setLoading(true);setLoadError("");setReload(n=>n+1);
+  }
+  function invalidateSelection(){
+    setSlots([]);setSlotId("");chooseDeadline("keep");
+    setLoadError("That time is no longer available. Your original appointment is still booked. Check for other times.");
+  }
   async function confirm(){
     if(!selected||busy||pending.current||loading||keptTooEarly||(edited&&!edited.ok))return;
+    if(Date.parse(selected.starts_at)<=Date.now()){invalidateSelection();return;}
     const {path,body}=mobileRescheduleRequest(booking,selected.id,deadlineValue,hasDeadline&&acceptRisk);
     const payload=JSON.stringify(body);
     if(replay.current?.payload!==payload)replay.current={payload,key:"move-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2)};
@@ -69,6 +83,7 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
     }catch(e){
       if(ctrl.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401){onExpired();onClose();return;}
+      if(e instanceof ApiFailure&&e.code==="SLOT_UNAVAILABLE"){invalidateSelection();return;}
       setError(e instanceof Error?e.message:"Could not confirm the change. You can retry with the same selection.");
     }finally{
       if(pending.current===ctrl)pending.current=null;
@@ -92,7 +107,12 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
         </View>
         <Text accessibilityLiveRegion="polite" style={text}>{day}</Text>
         {loading&&<Text accessibilityLiveRegion="polite" style={text}>Loading available times.</Text>}
-        {loadError!==""&&<><Text accessibilityRole="alert" style={text}>{loadError}</Text><Choice label="Retry availability" disabled={busy} onPress={()=>{setLoading(true);setLoadError("");setReload(n=>n+1);}}/></>}
+        {loadError!==""&&<Text accessibilityRole="alert" style={text}>{loadError}</Text>}
+        {(!!loadError||retryFocused)&&<Pressable accessibilityRole="button" aria-busy={loading}
+          onFocus={()=>setRetryFocused(true)} onBlur={()=>setRetryFocused(false)} onPress={retryAvailability}
+          style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>
+          <Text style={[text,{fontWeight:"600"}]}>Retry availability</Text>
+        </Pressable>}
         {!loading&&!loadError&&!slots.length&&<Text style={text}>No replacement times for this date. Choose another day.</Text>}
         {slots.map(s=><Choice key={s.id} label={formatTime(s.starts_at,s.timezone)+" · "+s.professional+(s.branch_name?" · "+s.branch_name:"")} disabled={busy} selected={slotId===s.id} onPress={()=>{if(s.id===slotId)return;setSlotId(s.id);chooseDeadline("keep");}}/>)}
         {selected&&<>
@@ -121,7 +141,7 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
             disabled={busy} onPress={()=>{setAcceptRisk(v=>!v);setError("");}}/>}
         </>}
         {error!==""&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
-        <Choice label={busy?"Confirming...":"Confirm new time"} disabled={!selected||busy||loading||keptTooEarly||!!(edited&&!edited.ok)} primary onPress={()=>void confirm()}/>
+        <Choice label={busy?"Confirming...":"Confirm new time"} disabled={!selected||busy||loading||!!loadError||keptTooEarly||!!(edited&&!edited.ok)} primary onPress={()=>void confirm()}/>
       </ScrollView>
     </SafeAreaView>
   </Modal>;

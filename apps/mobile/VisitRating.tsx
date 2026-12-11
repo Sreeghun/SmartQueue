@@ -35,7 +35,9 @@ function RatingEditor({base,token,bookingId}:Props){
   const active=useRef<AbortController|null>(null);
   const retry=useRef<View>(null);
   const save=useRef<View>(null);
-  const focusRetry=useRef(false);
+  const submittedWithFocus=useRef(false);
+  const confirmed=useRef<View>(null);
+  const choices=useRef<(View|null)[]>([]);
   const read=useCallback(async()=>{
     if(active.current)return;
     const controller=new AbortController();
@@ -62,15 +64,19 @@ function RatingEditor({base,token,bookingId}:Props){
   },[read]);
 
   useEffect(()=>{
-    if(Platform.OS==="web"&&result.kind==="failed"&&focusRetry.current&&document.activeElement===document.body)retry.current?.focus();
-    if(result.kind!=="saving")focusRetry.current=false;
+    if(Platform.OS==="web"&&submittedWithFocus.current&&
+      (document.activeElement===document.body||document.activeElement===save.current as unknown)){
+      if(result.kind==="failed")retry.current?.focus();
+      if(result.kind==="ready"&&result.notice)confirmed.current?.focus();
+    }
+    if(result.kind!=="saving")submittedWithFocus.current=false;
   },[result]);
 
   async function submit(){
     if(active.current||result.kind!=="ready"||draft===result.stars||!Number.isInteger(draft)||draft<1||draft>5)return;
     const controller=new AbortController();
     active.current=controller;
-    focusRetry.current=Platform.OS==="web"&&document.activeElement===save.current as unknown;
+    submittedWithFocus.current=Platform.OS==="web"&&document.activeElement===save.current as unknown;
     setResult({kind:"saving"});
     try{
       const stars=readVisitStars(await request<unknown>(base,url,{method:"POST",body:{stars:draft},token,signal:controller.signal}));
@@ -85,16 +91,24 @@ function RatingEditor({base,token,bookingId}:Props){
 
   const loading=result.kind==="loading",saving=result.kind==="saving";
   const editable=result.kind==="ready"||saving;
-  const saveDisabled=saving||draft===0||result.kind==="ready"&&draft===result.stars;
+  const saved=result.kind==="ready"?result.stars:null;
+  const hasDraft=result.kind==="ready"&&draft!==0&&draft!==saved;
+  const saveDisabled=saving||draft===0||draft===saved;
   const copy={color:colors.text};
   const control=[styles.control,{borderColor:colors.border,backgroundColor:colors.card}];
   return <View style={styles.stack}>
     {editable&&<>
-      <Text style={copy}>{draft?draft+" out of 5 stars":"Choose a rating from 1 to 5 stars."}</Text>
+      {saved!==null&&<Text style={copy}>{"Saved rating: "+saved+" out of 5 stars"}</Text>}
+      {(saved===null||hasDraft)&&<Text accessibilityLiveRegion="polite" style={copy}>
+        {draft?"Selected rating: "+draft+" out of 5 stars":"Choose a rating from 1 to 5 stars."}
+      </Text>}
       <View style={styles.choices}>
-        {[1,2,3,4,5].map(stars=><Pressable key={stars} accessibilityRole="button"
+        {[1,2,3,4,5].map(stars=><Pressable key={stars} ref={node=>{choices.current[stars-1]=node;}} accessibilityRole="button"
           accessibilityLabel={stars+" out of 5 stars"} accessibilityState={{selected:draft===stars,disabled:saving}}
-          aria-pressed={draft===stars} disabled={saving} onPress={()=>setDraft(stars)}
+          aria-pressed={draft===stars} disabled={saving} onPress={()=>{
+            setDraft(stars);
+            if(result.kind==="ready"&&result.notice)setResult({kind:"ready",stars:result.stars});
+          }}
           style={[...control,styles.star,draft===stars&&{backgroundColor:"#6846c4",borderColor:"#6846c4"}]}>
           <Text style={[styles.label,draft===stars?{color:"white"}:copy]}>{stars}</Text>
         </Pressable>)}
@@ -103,9 +117,19 @@ function RatingEditor({base,token,bookingId}:Props){
         disabled={saveDisabled&&!saving} onPress={()=>void submit()} style={[...control,saveDisabled&&{opacity:0.55}]}>
         <Text style={[styles.label,copy]}>{saving?"Saving rating…":"Save rating"}</Text>
       </Pressable>
+      {hasDraft&&<Pressable accessibilityRole="button" onPress={()=>{
+        if(active.current||result.kind!=="ready")return;
+        const restored=result.stars??0;
+        if(Platform.OS==="web")choices.current[(restored||1)-1]?.focus();
+        setDraft(restored);
+      }} style={control}>
+        <Text style={[styles.label,copy]}>Discard unsaved rating</Text>
+      </Pressable>}
     </>}
     {loading&&<Text accessibilityLiveRegion="polite" style={copy}>Checking rating…</Text>}
-    {result.kind==="ready"&&result.notice&&<Text accessibilityLiveRegion="polite" style={copy}>{result.notice}</Text>}
+    {result.kind==="ready"&&result.notice&&<View ref={confirmed} tabIndex={-1}>
+      <Text accessibilityLiveRegion="polite" style={copy}>{result.notice}</Text>
+    </View>}
     {result.kind==="failed"&&<Text accessibilityRole="alert" style={copy}>{result.message}</Text>}
     {(result.kind==="failed"||retryFocused)&&<Pressable ref={retry} accessibilityRole="button" aria-busy={loading||saving}
       onFocus={()=>setRetryFocused(true)} onBlur={()=>setRetryFocused(false)}

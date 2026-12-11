@@ -1,6 +1,7 @@
 """Public branch projection does not expose inventory or archived assignments."""
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 
@@ -131,3 +132,65 @@ def test_public_address_publish_clear_and_archive_require_explicit_authorized_ch
     assert reopened.status_code == 200 and c.get(public).json()[0]["public_address"] is None
     assert any(row["id"] == slot.json()["id"] and row["available"] for row in
                c.get("/api/v1/schedule/catalog", params={"tenant_id": owner["X-Tenant-ID"]}).json())
+
+
+def test_branch_overnight_hours_do_not_override_business_local_catalog_closure(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    business_zone = ZoneInfo("Asia/Kolkata")
+    branch_zone = ZoneInfo("America/Los_Angeles")
+    owner, ids = setup(c, timezone=business_zone.key)
+    tenant = owner["X-Tenant-ID"]
+    branch_name = "Synthetic overnight branch"
+    branch = c.post(BRANCHES, headers=owner, json={"name": branch_name, "timezone": branch_zone.key})
+    assert branch.status_code == 201, branch.text
+    branch_id = branch.json()["id"]
+    day = datetime.now(business_zone).date() + timedelta(days=3)
+    start = datetime.combine(day, time(0, 30), business_zone)
+    local_start = start.astimezone(branch_zone)
+    assert local_start.date() == start.astimezone(UTC).date() == day - timedelta(days=1)
+    hours = [{"weekday": local_start.weekday(), "opens_at": "22:00", "closes_at": "02:00"}]
+    saved = c.patch(f"{BRANCHES}/{branch_id}", headers=owner, json={
+        "expected_version": 1, "opening_hours": hours,
+    })
+    assert saved.status_code == 200, saved.text
+
+    def publish(offset: timedelta) -> str:
+        response = c.post("/api/v1/schedule/slots", headers=owner, json=ids | {
+            "starts_at": (start + offset).isoformat(), "published": True, "branch_id": branch_id,
+        })
+        assert response.status_code == 201, response.text
+        return str(response.json()["id"])
+
+    earliest = publish(timedelta())
+    following = publish(timedelta(days=1))
+    public = f"/api/v1/businesses/{tenant}/branches"
+
+    def preview(expected: datetime) -> None:
+        result = c.get(public, params={"name": branch_name})
+        assert result.status_code == 200, result.text
+        row, = result.json()
+        assert row["timezone"] == branch_zone.key
+        assert row["opening_hours"] == hours
+        assert datetime.fromisoformat(row["next_appointment"]) == expected
+
+    def catalog(**date_filter: str) -> list[str]:
+        result = c.get("/api/v1/schedule/catalog", params={
+            "tenant_id": tenant, "one_per_business": "true", "limit": 1, **date_filter,
+        })
+        assert result.status_code == 200, result.text
+        return [row["id"] for row in result.json()]
+
+    preview(start)
+    assert catalog(visit_day=day.isoformat()) == [earliest]
+    assert catalog(visit_day=local_start.date().isoformat()) == []
+    assert catalog(day=day.isoformat()) == [earliest]
+    closures = "/api/v1/schedule/appointment-closures"
+    assert c.put(closures, headers=owner, json={"day": day.isoformat()}).status_code == 200
+    preview(start + timedelta(days=1))
+    assert catalog(visit_day=day.isoformat()) == []
+    assert catalog() == [following]
+    assert c.delete(f"{closures}/{day}", headers=owner).status_code == 200
+    preview(start)
+    assert catalog(visit_day=day.isoformat()) == [earliest]

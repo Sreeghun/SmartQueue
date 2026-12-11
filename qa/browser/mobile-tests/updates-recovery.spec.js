@@ -97,3 +97,41 @@ test("390px Updates clears old action on rate limit and honors Retry-After while
   expect(reads).toHaveLength(3);
   expect(writes).toEqual([]);
 });
+
+for(const width of [320,390]){
+  test(`${width}px Updates announces the initial proposal read without replacing a verified result while polling`,async({page},info)=>{
+    await page.setViewportSize({width,height:790});
+    let finishInitial,finishPoll;
+    const initial=new Promise(resolve=>{finishInitial=resolve;});
+    const poll=new Promise(resolve=>{finishPoll=resolve;});
+    const {reads,writes}=await setup(page,n=>n===1?initial:poll);
+    const checking=page.getByText("Checking appointment changes.",{exact:true});
+    const empty=page.getByText("No pending appointment changes.",{exact:true});
+    const handsOff=page.getByRole("button",{name:"Review appointment change",exact:true});
+    try{
+      await expect.poll(()=>reads.length).toBe(1);
+      await expect(checking).toBeVisible();
+      await expect(checking).toHaveAttribute("aria-live","polite");
+      await expect(empty).toHaveCount(0);
+      await expect(handsOff).toHaveCount(0);
+      await page.addStyleTag({content:"html{zoom:1.25}"});
+      await checking.evaluate(node=>node.scrollIntoView({block:"center"}));
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+      if(width===390)await page.screenshot({path:info.outputPath("winterfell-initial-updates-check.png"),animations:"disabled"});
+    }finally{finishInitial({json:[]});}
+    await expect(empty).toBeVisible();
+    await expect(checking).toHaveCount(0);
+    await page.clock.fastForward(21_000);
+    try{
+      await expect.poll(()=>reads.length).toBe(2);
+      await expect(empty).toBeVisible();
+      await expect(checking).toHaveCount(0);
+      expect(writes).toEqual([]);
+    }finally{finishPoll({json:[proposal]});}
+    await expect(handsOff).toBeVisible();
+    await handsOff.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Your appointments",{exact:true})).toBeVisible();
+    expect(writes).toEqual([]);
+  });
+}

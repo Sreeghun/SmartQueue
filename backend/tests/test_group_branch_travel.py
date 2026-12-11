@@ -1,14 +1,17 @@
 """Opt-in group travel integration checks on disposable PostgreSQL."""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
+
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 
+from test_appointment_recovery import _slot
 from test_booking_groups import BOOKINGS, GROUPS, counts, dependent, items
 from test_branch_travel_api import TRAVEL, settings
-from test_customer_reschedule import key, slot
+from test_customer_reschedule import book, key, slot
 from test_group_reschedule import group, move
-from test_locations import BRANCHES, _branch
+from test_locations import BRANCHES, _branch, _resource
 from test_schedule_api import login, schedule_client as booking_fixture, setup
 from test_slot_assignments import professional
 
@@ -123,3 +126,154 @@ def test_travel_disable_racing_group_checkout_has_one_serial_effect(schedule_cli
     else:
         assert result.status_code == 409 and result.json()["code"] == "GROUP_BRANCH_CHANGE", result.text
         assert counts(c, owner) == (0, 0, 0)
+
+
+def test_changed_travel_rejects_risk_consent_without_moving_any_group_member(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    customer = login(c)
+    east, west = [_branch(c, owner, name)["id"] for name in ("East", "West")]
+    start = datetime.now(UTC) + timedelta(days=3)
+    slots = [
+        slot(c, owner, ids | {"branch_id": branch}, start + timedelta(hours=index))
+        for index, branch in enumerate((east, east, east, west))
+    ]
+    deadline = start + timedelta(hours=3, minutes=10)
+    original = group(c, customer, slots[:2], deadline=deadline.isoformat())
+    path = f"{GROUPS}/{original['id']}"
+    leg = f"{TRAVEL}/{east}/{west}"
+    assert c.put(leg, headers=owner, json=settings(minutes=20)).status_code == 200
+    payload = move(original, slots[2:])
+    estimate = c.post(f"{path}/reschedule/preview", headers=customer, json=payload)
+    assert estimate.status_code == 200, estimate.text
+    assert estimate.json()["requires_risk_acceptance"] is True
+
+    # A longer route still has current branch versions. Finish-by consent
+    # does not permit an infeasible itinerary even after a successful quote.
+    assert c.put(leg, headers=owner, json=settings(version=1, minutes=45)).status_code == 200
+    confirm_path = f"{path}/reschedule"
+    confirmation = key(customer)
+    refused = c.post(confirm_path, headers=confirmation, json=payload | {"accept_risk": True})
+    assert (refused.status_code, refused.json()["code"]) == (409, "GROUP_TRAVEL_TIME_CONFLICT")
+    assert c.get(path, headers=customer).json() == original
+    assert counts(c, owner) == (2, 1, 2)
+
+    assert c.put(leg, headers=owner, json=settings(version=2, minutes=20)).status_code == 200
+    no_consent = c.post(confirm_path, headers=key(customer), json=payload)
+    assert (no_consent.status_code, no_consent.json()["code"]) == (409, "DEADLINE_RISK")
+    assert c.get(path, headers=customer).json() == original
+    moved = c.post(confirm_path, headers=confirmation, json=payload | {"accept_risk": True})
+    assert moved.status_code == 201, moved.text
+    assert [member["slot"]["id"] for member in moved.json()["items"]] == slots[2:]
+    assert counts(c, owner) == (4, 1, 4)
+
+
+def test_local_day_finish_by_route_quote_does_not_hold_capacity(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="Asia/Kolkata")
+    customer, other = login(c), login(c)
+    east, west = [_branch(c, owner, name)["id"] for name in ("East", "West")]
+    local = ZoneInfo("Asia/Kolkata")
+    day = datetime.now(local).date() + timedelta(days=3)
+    east_at = datetime.combine(day, time(4, 50), local)
+    west_at = datetime.combine(day, time(5, 50), local)
+    deadline = datetime.combine(day, time(6, 30), local)
+    assert east_at.astimezone(UTC).date() < west_at.astimezone(UTC).date()
+    east_slot = str(_slot(c, owner, ids | {"branch_id": east}, east_at, buffer=10))
+    west_slot = str(_slot(c, owner, ids | {"branch_id": west}, west_at, buffer=10))
+    path = f"{TRAVEL}/{east}/{west}"
+    configured = c.put(path, headers=owner, json=settings(minutes=20))
+    assert configured.status_code == 200, configured.text
+
+    catalog = "/api/v1/schedule/catalog"
+    filters = {"tenant_id": owner["X-Tenant-ID"], "visit_day": day.isoformat(), "finish_by": "06:30"}
+    returned = c.get(catalog, params=filters)
+    assert returned.status_code == 200, returned.text
+    assert [row["id"] for row in returned.json()] == [east_slot, west_slot]
+    assert datetime.fromisoformat(returned.json()[-1]["upper_finish"]) == deadline
+    before_boundary = c.get(catalog, params=filters | {"finish_by": "06:29"})
+    assert [row["id"] for row in before_boundary.json()] == [east_slot]
+
+    payload = items(east_slot, west_slot) | {"deadline": deadline.isoformat()}
+    quote = c.post(GROUPS + "/preview", headers=customer, json=payload)
+    assert quote.status_code == 200, quote.text
+    assert quote.json()["risk"] == "on_track"
+    assert counts(c, owner) == (0, 0, 0)
+
+    reserved = book(c, other, west_slot)
+    assert [row["id"] for row in c.get(catalog, params=filters).json()] == [east_slot]
+    checkout = key(customer)
+    refused = c.post(GROUPS, headers=checkout, json=payload)
+    assert (refused.status_code, refused.json()["code"]) == (409, "SLOT_UNAVAILABLE")
+    assert counts(c, owner) == (1, 0, 1)
+    assert c.get(BOOKINGS, headers=customer).json() == []
+
+    cancelled = c.patch(f"{BOOKINGS}/{reserved['id']}", headers=other,
+                        json={"action": "cancel", "expected_version": reserved["version"]})
+    assert cancelled.status_code == 200, cancelled.text
+    saved = c.post(GROUPS, headers=checkout, json=payload)
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["risk"] == "on_track"
+    assert [row["slot"]["id"] for row in saved.json()["items"]] == [east_slot, west_slot]
+    assert counts(c, owner) == (3, 1, 3)
+
+
+def test_weekend_midnight_group_move_revalidates_only_travelling_attendee(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="Asia/Kolkata")
+    customer = login(c)
+    family = dependent(c, customer)
+    helper = ids | professional(c, owner, "Independent family provider")
+    east, west, north = [_branch(c, owner, name) for name in ("East", "West", "North")]
+    stations = {branch["id"]: _resource(c, owner, branch["id"], "Treatment station")["id"]
+                for branch in (east, west, north)}
+    local = ZoneInfo("Asia/Kolkata")
+    earliest = datetime.now(local).date() + timedelta(days=2)
+    saturday = earliest + timedelta(days=(5 - earliest.weekday()) % 7)
+    east_at = datetime.combine(saturday, time(23, 15), local)
+    after_midnight = east_at + timedelta(hours=1)
+    assert east_at.weekday() == 5 and after_midnight.weekday() == 6
+    assert east_at.astimezone(UTC).date() == after_midnight.astimezone(UTC).date()
+
+    def window(fields: dict, branch: dict, at: datetime, buffer: int = 0) -> str:
+        return str(_slot(c, owner, fields | {"branch_id": branch["id"], "resource_id": stations[branch["id"]]},
+                         at, buffer=buffer))
+
+    old_east = window(ids, east, east_at - timedelta(hours=4))
+    old_followup = window(ids, east, east_at - timedelta(hours=3))
+    old_family = window(helper, north, east_at - timedelta(hours=4))
+    initial = items(old_east, old_followup, old_family)
+    initial["items"][2]["dependent_id"] = family["id"]
+    confirmed = c.post(GROUPS, headers=key(customer), json=initial)
+    assert confirmed.status_code == 201, confirmed.text
+    original = confirmed.json()
+    new_east = window(ids, east, east_at, buffer=10)
+    new_west = window(ids, west, after_midnight)
+    new_family = window(helper, north, after_midnight)
+    route = f"{TRAVEL}/{east['id']}/{west['id']}"
+    assert c.put(route, headers=owner, json=settings(minutes=20)).status_code == 200
+    path = f"{GROUPS}/{original['id']}"
+    payload = move(original, [new_east, new_west, new_family])
+    quote = c.post(path + "/reschedule/preview", headers=customer, json=payload)
+    assert quote.status_code == 200, quote.text
+
+    # The dependent is already at North and needs no routing entry to West.
+    # Only the account attendee travels; increasing that leg by one minute
+    # invalidates the whole move, even the independently feasible family slot.
+    assert c.put(route, headers=owner, json=settings(version=1, minutes=21)).status_code == 200
+    attempt_key = key(customer)
+    rejected = c.post(path + "/reschedule", headers=attempt_key, json=payload)
+    assert rejected.status_code == 409 and rejected.json()["code"] == "GROUP_TRAVEL_TIME_CONFLICT", rejected.text
+    assert c.get(path, headers=customer).json() == original
+    assert counts(c, owner) == (3, 1, 3)
+    assert c.put(route, headers=owner, json=settings(version=2, minutes=20)).status_code == 200
+    assert c.get(path, headers=customer).json() == original
+    moved = c.post(path + "/reschedule", headers=attempt_key, json=payload)
+    assert moved.status_code == 201, moved.text
+    updated = moved.json()
+    assert [row["slot"]["id"] for row in updated["items"]] == [new_east, new_west, new_family]
+    assert updated["items"][2]["dependent"]["id"] == family["id"]
+    assert c.post(path + "/reschedule", headers=attempt_key, json=payload).json() == updated
+    assert counts(c, owner) == (6, 1, 6)

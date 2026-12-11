@@ -62,3 +62,48 @@
   .main :global(#dependents .sq-list article) { align-items: stretch; flex-direction: column; }
   .main :global(#dependents .sq-actions) { display: grid; grid-template-columns: minmax(0,1fr); }
 }
+
+/* Saved labels can be long, but actions keep a readable touch area on narrow screens. */
+.main :global(#saved-businesses .sq-list article > div) { min-inline-size: 0; }
+.main :global(#saved-businesses .sq-outline) {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+@media (max-width: 450px) {
+  .main :global(#saved-businesses .sq-list article) { align-items: stretch; flex-direction: column; }
+  .main :global(#saved-businesses .sq-actions) {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  .main :global(#saved-businesses .sq-actions .sq-outline) {
+    display: inline-grid;
+    place-items: center;
+    padding-inline: min(.75rem,3vw);
+    text-align: center;
+  }
+}
+
+.applicationActions { display: flex; flex-wrap: wrap; gap: .625rem; }
+.applicationActions button { max-inline-size: 100%; white-space: normal; }
+
+.preparation { display: grid; gap: .625rem; flex: 1 1 100%; min-inline-size: 0; }
+.preparation button { justify-self: start; min-block-size: 44px; max-inline-size: 100%; white-space: normal; }
+.preparation form { display: grid; gap: .625rem; margin-block: .75rem; }
+.preparation fieldset { display: grid; gap: .25rem; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.preparation legend { margin-block-end: .25rem; padding: 0; font-weight: 700; }
+.preparation label { display: flex; align-items: center; gap: .625rem; min-block-size: 44px; overflow-wrap: anywhere; }
+.preparation input { inline-size: 1.125rem; block-size: 1.125rem; flex: none; accent-color: var(--sq-plum, #8259bf); }
+.preparation button[aria-disabled="true"] { opacity: .65; cursor: default; }
+
+.activeSessions { display: grid; gap: .65rem; min-inline-size: 0; }
+.activeSessions > button { justify-self: start; }
+.activeSessions :global(.sq-list article) { flex-wrap: wrap; }
+.activeSessions button { min-block-size: 44px; min-inline-size: 44px; max-inline-size: 100%; white-space: normal; }
+.sessionReview { flex: 1 1 100%; min-inline-size: 0; display: grid; gap: .55rem; }
+@media (max-width: 450px) {
+  .activeSessions :global(.sq-list article) { align-items: stretch; flex-flow: column nowrap; }
+  .activeSessions :global(.sq-list article) button { padding-inline: min(.85rem, 4vw); }
+  .sessionReview { flex: none; }
+  .sessionReview :global(.sq-actions) { display: grid; grid-template-columns: minmax(0, 1fr); }
+}

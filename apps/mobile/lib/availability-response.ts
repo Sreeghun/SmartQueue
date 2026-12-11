@@ -2,6 +2,7 @@ import type {Slot} from "../../../packages/schedule-client/index";
 import type {DiscoveryBusiness} from "./saved-discovery";
 
 export class InvalidAvailability extends Error {}
+export class InvalidBudgetAvailability extends InvalidAvailability {}
 
 const fail=()=>{throw new InvalidAvailability("Invalid appointment availability.");};
 const bounded=(value:unknown,max:number):value is string=>
@@ -17,13 +18,13 @@ const formatter=(value:unknown):Intl.DateTimeFormat=>{
 };
 export const unreadableAvailability=(e:unknown)=>e instanceof InvalidAvailability||e instanceof SyntaxError;
 
-export function readMobileCatalog(payload:unknown,scope?:{business:string;day?:string;limit?:number}):Slot[] {
+export function readMobileCatalog(payload:unknown,scope?:{business?:string;day?:string;limit?:number;budget?:number|null}):Slot[] {
   if(!Array.isArray(payload)||payload.length>(scope?.limit??100))return fail();
   const seen=new Set<string>(),zones=new Map<string,Intl.DateTimeFormat>();
   for(const value of payload as unknown[]){
     if(!value||typeof value!=="object")return fail();
     const row=value as Partial<Slot>;
-    if(!id(row.id)||seen.has(row.id)||!id(row.tenant_id)||(scope&&row.tenant_id!==scope.business)||
+    if(!id(row.id)||seen.has(row.id)||!id(row.tenant_id)||(scope?.business!==undefined&&row.tenant_id!==scope.business)||
       (row.professional_id!==undefined&&!id(row.professional_id))||(row.service_id!==undefined&&!id(row.service_id))||
       !bounded(row.business,160)||!bounded(row.category,80)||!bounded(row.professional,160)||!bounded(row.service,160)||
       (row.specialty!==""&&!bounded(row.specialty,120))||
@@ -32,6 +33,9 @@ export function readMobileCatalog(payload:unknown,scope?:{business:string;day?:s
       !timestamp(row.starts_at)||!timestamp(row.ends_at)||!timestamp(row.estimated_start)||
       !timestamp(row.estimated_finish)||!timestamp(row.upper_finish)||!integer(row.duration_min,1)||!integer(row.buffer_min,0)||
       row.allocation!=="appointment"||row.published!==true||typeof row.available!=="boolean")return fail();
+    if(scope?.budget!=null&&(row.price_currency!=="INR"||!integer(row.price_minor,0)||
+      (row.price_minor as number)>scope.budget))
+      throw new InvalidBudgetAvailability("Could not verify these prices against your budget. Check again or clear the budget filter.");
     seen.add(row.id);
     let zone=zones.get(row.timezone);
     if(!zone){zone=formatter(row.timezone);zones.set(row.timezone,zone);}

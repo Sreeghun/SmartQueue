@@ -7,14 +7,19 @@ const baseOffer={id:"sample-offer",slot_id:"sample-slot",service_id:"sample-serv
 const endpoint="/api/v1/appointment-waitlist/offers";
 const session={access_token:"sample-offer-review-token",user_id:"fixture-account",expires_at:"2026-12-11T10:00:00Z"};
 
-async function setup(page,save){
-  await page.clock.setFixedTime(new Date("2026-12-10T10:00:00Z"));
+async function setup(page,save,list,advanceClock=false,decline){
+  const now=new Date("2026-12-10T10:00:00Z");
+  if(advanceClock)await page.clock.install({time:now});else await page.clock.setFixedTime(now);
   const changes=[];
   await page.route("**/api/v1/**",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"sample-challenge"}});
     if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:session});
-    if(path===endpoint)return route.fulfill({json:{items:[baseOffer]}});
+    if(path===endpoint)return route.fulfill(list?list():{json:{items:[baseOffer]}});
+    if(path===endpoint+"/"+baseOffer.id+"/decline"&&decline){
+      expect(req.headers().authorization).toBe("Bearer "+session.access_token);
+      return route.fulfill(await decline(req));
+    }
     if(path===endpoint+"/"+baseOffer.id+"/accept"){
       expect(req.headers().authorization).toBe("Bearer "+session.access_token);
       changes.push({body:req.postDataJSON(),key:req.headers()["idempotency-key"]});
@@ -97,4 +102,93 @@ test.describe("touch browser",()=>{
     expect(f.changes).toHaveLength(1);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
+});
+
+for(const width of [320,390]){
+  test(width+"px polling failure hides stale review and recovery is read-only",async({page})=>{
+    await page.setViewportSize({width,height:844});
+    let state="ready";
+    const f=await setup(page,undefined,()=>state==="unavailable"
+      ?{status:503,json:{message:"Synthetic unavailability"}}
+      :{json:{items:[{...baseOffer,version:state==="recovered"?2:1}]}},true);
+    await page.addStyleTag({content:'[role="button"] > * {font-size:26px !important}'});
+    await f.review.click();
+    const confirm=page.getByRole("button",{name:"Confirm appointment for "+service,exact:true});
+    await expect(confirm).toBeVisible();
+    state="unavailable"; await page.clock.runFor(20000);
+    await expect(page.getByText("Could not refresh your appointment offers. Try refreshing.",{exact:true})).toBeVisible();
+    await expect(confirm).toHaveCount(0);
+    state="recovered"; await page.clock.runFor(20000);
+    await expect(f.review).toBeVisible();
+    await expect(page.getByText("Could not refresh your appointment offers. Try refreshing.",{exact:true})).toHaveCount(0);
+    await expect(confirm).toHaveCount(0);
+    expect(f.changes).toEqual([]);
+  });
+}
+
+test("definitive acceptance conflict does not redisplay stale actions if refresh fails",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  let unavailable=false;
+  const f=await setup(page,()=>{unavailable=true;return {status:409,json:{code:"CUSTOMER_OVERLAP"}};},
+    ()=>unavailable?{status:503,json:{message:"Synthetic unavailability"}}:{json:{items:[baseOffer]}});
+  await f.review.click();
+  const confirm=page.getByRole("button",{name:"Confirm appointment for "+service,exact:true});
+  await confirm.click();
+  await expect(page.getByText("You already have an overlapping appointment.",{exact:true})).toBeVisible();
+  await expect(f.review).toHaveCount(0);
+  await expect(confirm).toHaveCount(0);
+  expect(f.changes).toHaveLength(1);
+});
+
+for(const width of [320,390])test("An unverified offer decline cannot apply stale actions at "+width,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  let release,rechecked=false,reads=0;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const declines=[];
+  const result={...baseOffer,version:2,status:"declined"};
+  const f=await setup(page,undefined,()=>{reads++;return {json:{items:[rechecked&&width===320?result:baseOffer]}};},false,req=>{
+    declines.push({method:req.method(),body:req.postDataJSON()});
+    return pending;
+  });
+  const decline=page.getByRole("button",{name:"Decline offer for "+service,exact:true});
+  const refresh=page.getByRole("button",{name:"Refresh appointment offers",exact:true});
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  await reachable(decline);
+  await decline.focus();
+  const before=reads;
+  try{
+    await page.keyboard.press("Enter");
+    const keep=page.getByRole("button",{name:"Keep offer",exact:true});
+    await expect(keep).toBeFocused();
+    expect(declines).toEqual([]);
+    if(width===390)await page.screenshot({path:test.info().outputPath("mobile-keep-offer.png")});
+    await page.keyboard.press("Enter");
+    await expect(decline).toBeFocused();
+    expect(declines).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect(keep).toBeFocused();
+    const confirm=page.getByRole("button",{name:"Confirm decline for "+service,exact:true});
+    await reachable(confirm);
+    await confirm.focus();
+    await page.keyboard.press("Enter");
+    await expect(confirm).toBeFocused();
+    await expect(confirm).toHaveAttribute("aria-busy","true");
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>declines.length).toBe(1);
+  }finally{release(width===320?{json:{...result,id:"wrong-offer"}}:{status:503,json:{}});}
+  await expect(page.getByText(/Could not confirm the decline/)).toBeVisible();
+  await expect(refresh).toBeFocused();
+  await expect(f.review).toHaveCount(0);
+  await expect(decline).toHaveCount(0);
+  await expect(page.getByText(/Offer declined\. No appointment/)).toHaveCount(0);
+  expect(reads).toBe(before);
+  rechecked=true;
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/Could not confirm the decline/)).toHaveCount(0);
+  await expect(refresh).toBeFocused();
+  if(width===320)await expect(page.getByText("Declined",{exact:true})).toBeVisible();
+  else await expect(f.review).toBeVisible();
+  expect(declines).toEqual([{method:"PATCH",body:{expected_version:1}}]);
+  expect(f.changes).toEqual([]);
+  expect(reads).toBe(before+1);
 });

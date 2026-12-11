@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Service, Session, Tenant } from "../../lib/schedule-api";
+import styles from "./counters.module.css";
 
 type Counter = { id:string; name:string; service_id:string; assigned_user_ids:string[] };
 type CounterStaff = { user_id:string; role:string };
@@ -25,6 +26,9 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
   const [error,setError]=useState("");
   const [approval,setApproval]=useState<Review|null>(null);
   const approvalInput=useRef<HTMLInputElement>(null);
+  const counterHeading=useRef<HTMLHeadingElement>(null);
+  const assignmentTrigger=useRef<HTMLButtonElement|null>(null);
+  const restoreAssignmentFocus=useRef(false);
   const command=useRef<AbortController|null>(null);
   const approvalSending=useRef(false);
   const [sendingAssignment,setSendingAssignment]=useState(false);
@@ -46,6 +50,20 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
     };
   },[cancel]);
   useEffect(()=>{if(approval)approvalInput.current?.focus();},[approval]);
+  useLayoutEffect(()=>{
+    if(approval||busy||!restoreAssignmentFocus.current)return;
+    restoreAssignmentFocus.current=false;
+    const trigger=assignmentTrigger.current;
+    if(trigger?.isConnected&&!trigger.disabled)trigger.focus();
+    else counterHeading.current?.focus();
+  },[approval,busy]);
+
+  function cancelReview(){
+    restoreAssignmentFocus.current=true;
+    cancel();
+    setError("");
+  }
+
   const revision=useRef(0);
   const invalidateRefresh=useCallback(()=>{revision.current++;},[]);
   const refresh=useCallback(async(signal?:AbortSignal)=>{
@@ -146,19 +164,19 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
       person?{counterId:counter.id,counterName:counter.name,member:person}:undefined);
   }
   return <section className="sq-section" id="service-counters">
-    <div className="sq-section-head"><div><p className="sq-kicker">Service floor</p><h2>Service counters</h2></div>
+    <div className={`sq-section-head ${styles.header}`}><div><p className="sq-kicker">Service floor</p><h2 ref={counterHeading} tabIndex={-1}>Service counters</h2></div>
       <button type="button" className="sq-outline" disabled={busy||Boolean(approval)} onClick={()=>void refresh()}>Refresh counters</button>
     </div>
     {error&&<p role="alert" className="sq-error">{error}</p>}
     {notice&&<p role="status" className="sq-positive">{notice}</p>}
     {approval&&<form className="sq-panel sq-form" aria-label="Approve counter assignment" onSubmit={approveAssignment}
-      onKeyDown={event=>{if(event.key==="Escape"&&!sendingAssignment){event.preventDefault();cancel();setError("");}}}>
+      onKeyDown={event=>{if(event.key==="Escape"&&!sendingAssignment){event.preventDefault();cancelReview();}}}>
       <h3>Confirm with your authenticator</h3>
       <p>{tenant.name} · {approval.counterName} · {staffLabel(approval.member)}</p>
       <label>Authenticator code<input ref={approvalInput} type="password" inputMode="numeric"
         pattern="[0-9]{6}" maxLength={6} autoComplete="off" required disabled={busy}/></label>
       <button className="sq-primary" disabled={busy}>{busy?"Verifying…":"Verify and assign staff"}</button>
-      <button type="button" className="sq-outline" disabled={sendingAssignment} onClick={()=>{cancel();setError("");}}>Cancel assignment</button>
+      <button type="button" className="sq-outline" disabled={sendingAssignment} onClick={()=>{cancelReview();}}>Cancel assignment</button>
     </form>}
     {!loaded?<p role="status">{error?"Counter data unavailable.":"Loading counters."}</p>:<>
       <div className="sq-panel"><form className="sq-form" onSubmit={create}>
@@ -184,6 +202,7 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
           <form className="sq-form" onSubmit={async event=>{
             event.preventDefault();
             const form=event.currentTarget;
+            assignmentTrigger.current=form.querySelector<HTMLButtonElement>('button[type="submit"]');
             const member=String(new FormData(form).get("member")??"");
             if(await assign(counter,member,true))form.reset();
           }}>
@@ -191,7 +210,7 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
               <option value="">Choose active staff</option>
               {candidates.map(member=><option key={member.user_id} value={member.user_id}>{staffLabel(member)}</option>)}
             </select></label>
-            <button className="sq-primary" disabled={busy||Boolean(approval)||!candidates.length}>Assign staff</button>
+            <button type="submit" className="sq-primary" disabled={busy||Boolean(approval)||!candidates.length}>Assign staff</button>
           </form>
         </article>;
       })}</div>

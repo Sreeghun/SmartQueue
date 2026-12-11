@@ -1,12 +1,15 @@
 import {randomUUID} from 'node:crypto';
 import {expect,test} from '@playwright/test';
 
-test('mobile waitlist keeps the current page on failure, retries older entries and resets after cancellation',async({page})=>{
+for(const width of [320,390])test(`mobile waitlist retries older entries and preserves focus at ${width}px`,async({page},info)=>{
+  await page.setViewportSize({width,height:700});
   const token='mobile-entry-pagination-token';
   const first={id:randomUUID(),service_id:randomUUID(),business:'First Business',service:'Consultation',day:'2027-01-02',status:'waiting',version:1};
   const older={...first,id:randomUUID(),business:'Earlier Business',status:'expired'};
   const calls=[];
   let cancelled=false;
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
   await page.route('**/api/v1/**',async route=>{
     const request=route.request();
     const {pathname,searchParams}=new URL(request.url());
@@ -21,6 +24,7 @@ test('mobile waitlist keeps the current page on failure, retries older entries a
       if(after){
         expect(after).toBe(first.id);
         if(calls.length===2)return route.fulfill({status:503,json:{detail:'Retry in fixture'}});
+        await held;
         return route.fulfill({json:{items:[first,older],next_after:null}});
       }
       return route.fulfill({json:cancelled
@@ -47,17 +51,29 @@ test('mobile waitlist keeps the current page on failure, retries older entries a
   await expect(page.getByRole('button',{name:'Sign out',exact:true})).toBeVisible();
   await page.getByRole('tab',{name:'Explore'}).click();
   await page.getByRole('button',{name:'Open appointment waitlist'}).click();
+  await page.addStyleTag({content:'html{font-size:150% !important}'});
   const load=page.getByRole('button',{name:'Load older waitlist entries'});
   const firstLabel=page.getByText('First Business / Consultation',{exact:true});
   const olderLabel=page.getByText('Earlier Business / Consultation',{exact:true});
   await load.click();
   await expect(page.getByText('Could not reach the waitlist. Try again.')).toBeVisible();
   await expect(firstLabel).toBeVisible();
-  await load.click();
+  const entries=page.getByRole('heading',{name:'Your waitlist entries'});
+  const toggle=page.getByRole('button',{name:'Hide appointment waitlist'});
+  await load.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(()=>calls).toEqual([null,first.id,first.id]);
+  if(width===390)await toggle.focus();
+  release();
   await expect(olderLabel).toBeVisible();
   await expect(firstLabel).toHaveCount(1);
   await expect(load).toHaveCount(0);
+  await expect(width===320?entries:toggle).toBeFocused();
+  await expect(width===320?entries:toggle).toBeInViewport();
+  if(width===320)await page.screenshot({path:info.outputPath('winterfell-waitlist-last-page-focus.png'),animations:'disabled'});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   await page.getByRole('button',{name:/Cancel waitlist entry for Consultation/}).click();
+  await page.getByRole('button',{name:'Confirm waitlist cancellation',exact:true}).click();
   await expect(page.getByText('Waitlist entry cancelled.')).toBeVisible();
   await expect(olderLabel).toHaveCount(0);
   await expect.poll(()=>calls).toEqual([null,first.id,first.id,null]);

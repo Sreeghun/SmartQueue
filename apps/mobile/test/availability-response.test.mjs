@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {InvalidAvailability,readMobileCatalog,readSavedBusiness} from "../lib/availability-response.ts";
+import {InvalidAvailability,InvalidBudgetAvailability,readMobileCatalog,readSavedBusiness} from "../lib/availability-response.ts";
 
 const starts="2026-12-10T19:00:00Z",ends="2026-12-10T19:45:00Z";
 const slot={id:"fixture-slot",tenant_id:"fixture-business",business:"Sample studio",category:"salon",professional:"Sample stylist",
@@ -30,4 +30,13 @@ test("opening a saved business validates only public identity and its limited ca
   assert.throws(()=>readSavedBusiness({id:"different",name,category,timezone},business),InvalidAvailability);
   assert.throws(()=>readSavedBusiness({id:business,name,category,timezone:"bad"},business),InvalidAvailability);
   assert.throws(()=>readMobileCatalog([slot,{...slot,id:"second"}],{business,limit:1}),InvalidAvailability);
+});
+
+test("zero is a listed rupee price, but missing or above-budget prices cannot satisfy budgeted availability",()=>{
+  const zero={...slot,price_currency:"INR",price_minor:0};
+  assert.deepEqual(readMobileCatalog([zero],{budget:0}),[zero]);
+  assert.deepEqual(readMobileCatalog([slot],{...scope,budget:null}),[slot]);
+  for(const invalid of [slot,{...zero,price_currency:null},{...zero,price_minor:1}]){
+    assert.throws(()=>readMobileCatalog([zero,{...invalid,id:"other"}],{...scope,budget:0}),InvalidBudgetAvailability);
+  }
 });

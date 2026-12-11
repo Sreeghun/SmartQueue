@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {expect,test} from '@playwright/test';
 
-const base='http://127.0.0.1:8188/api/v1';
+const base='http://127.0.0.1:'+Number(process.env.SMARTQUEUE_GROUP_API_PORT??8188)+'/api/v1';
 const origin={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 test('staff read completed and cancelled anonymous tickets without changing the queue',async({page,playwright})=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
@@ -74,6 +74,17 @@ test('staff read completed and cancelled anonymous tickets without changing the 
     await expect(history.getByRole('listitem').filter({hasText:label(first)})).toContainText('Completed');
     await expect(history.getByRole('listitem').filter({hasText:label(second)})).toContainText('Cancelled');
     await expect(history.getByText('Private front counter',{exact:true})).toHaveCount(0);
+    const outcome=history.getByRole('combobox',{name:'Ticket outcome'});
+    await outcome.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(outcome).toHaveValue('completed');
+    await expect(outcome).toBeFocused();
+    await expect(history.getByText(label(first),{exact:true})).toBeVisible();
+    await expect(history.getByText(label(second),{exact:true})).toHaveCount(0);
+    await page.keyboard.press('ArrowDown');
+    await expect(outcome).toHaveValue('cancelled');
+    await expect(history.getByText(label(first),{exact:true})).toHaveCount(0);
+    await expect(history.getByText(label(second),{exact:true})).toBeVisible();
     expect(reads).toHaveLength(1);
     expect(reads[0].items.map(row=>Object.keys(row).sort())).toEqual([
       ['closed_at','status','token_number'],['closed_at','status','token_number'],

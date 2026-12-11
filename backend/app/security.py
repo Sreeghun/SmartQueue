@@ -8,7 +8,11 @@ def response_security_headers(path: str, environment: str) -> dict[str, str]:
         "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     }
     if path.startswith("/api/"):
-        headers["Cache-Control"] = "no-store"
+        private_read = path in {
+            "/api/v1/platform/admin/overview", "/api/v1/platform/admin/businesses",
+            "/api/v1/platform/admin/subscription-status",
+        } or (path.startswith("/api/v1/business-applications/") and path.endswith("/preparation-draft"))
+        headers["Cache-Control"] = "private, no-store" if private_read else "no-store"
         headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
     if environment == "production":
         headers["Strict-Transport-Security"] = "max-age=31536000"

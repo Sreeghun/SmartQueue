@@ -1,0 +1,12 @@
+@media (max-width: 520px) {
+  .heading {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .heading > * {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}

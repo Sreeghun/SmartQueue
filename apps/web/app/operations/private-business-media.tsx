@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useEffectEvent,useId,useRef,useState,useSyncExternalStore} from "react";
+import {useEffect,useEffectEvent,useId,useLayoutEffect,useRef,useState,useSyncExternalStore} from "react";
 import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
 import {boundedPng} from "../../lib/media-response";
 import {TestCoverPublication} from "./test-cover-publication";
@@ -10,6 +10,7 @@ import styles from "./private-business-media.module.css";
 
 const endpoint="/business-media";
 const maxUpload=2*1024*1024;
+const reviewTimeoutMs=10_000;
 const photoId=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 type Purpose="gallery"|"cover";
 type Decision="approve"|"reject"|"revoke";
@@ -94,6 +95,7 @@ function PrivatePanel(props:WorkingProps&{role:string}){
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const input=useRef<HTMLInputElement|null>(null);
+  const reviewTrigger=useRef<HTMLButtonElement|null>(null);
   const upload=useRef<AbortController|null>(null);
   const expire=useEffectEvent(()=>onExpired());
   useEffect(()=>()=>upload.current?.abort(),[]);
@@ -188,7 +190,7 @@ function PrivatePanel(props:WorkingProps&{role:string}){
             <span><strong>{row.purpose==="cover"?"Cover photo":"Gallery photo"}</strong><br/>
             {labels[row.status]} · {Math.ceil(row.byte_count/1024)} KiB · <time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString()}</time></span>
             <button type="button" className="sq-outline" disabled={busy||row.status!=="quarantined"} aria-pressed={selected?.id===row.id}
-              aria-label={`Review ${row.purpose} photo ${index+1}`} onClick={()=>select(selected?.id===row.id?null:row)}>Review status</button>
+              aria-label={`Review ${row.purpose} photo ${index+1}`} onClick={event=>{reviewTrigger.current=event.currentTarget;select(selected?.id===row.id?null:row);}}>Review status</button>
 
             {withdrawEnabled&&row.status==="quarantined"&&<button type="button" className="sq-outline" disabled={busy}
               aria-label={`Withdraw ${row.purpose} photo ${index+1}`} onClick={()=>void withdraw(row)}>Withdraw photo</button>}
@@ -196,7 +198,7 @@ function PrivatePanel(props:WorkingProps&{role:string}){
           </li>)}
         </ul>}
       </div>
-      {selected&&<PhotoReview key={selected.id} id={selected.id} {...props} onClose={()=>select(null)} onChecked={setCheckedReview} onRevoked={()=>{if(selected.purpose==="gallery")setGalleryRefresh(n=>n+1);}}/>}
+      {selected&&<PhotoReview key={selected.id} id={selected.id} {...props} onClose={()=>{reviewTrigger.current?.focus();select(null);}} onChecked={setCheckedReview} onRevoked={()=>{if(selected.purpose==="gallery")setGalleryRefresh(n=>n+1);}}/>}
       <TestCoverPublication key={coverRefresh} {...props} candidate={selected?.purpose==="cover"&&checkedReview?.id===selected.id&&checkedReview.processing==="ready"&&checkedReview.review==="approved"&&checkedReview.revision===1?{id:selected.id,revision:1}:null}/>
       <TestGalleryPublication key={coverRefresh+":"+galleryRefresh} {...props} reviewBusy={busy}
         photoLabels={new Map(photos?.map((row,index)=>[row.id,`Gallery photo ${index+1}`]))}
@@ -210,6 +212,8 @@ function PrivatePanel(props:WorkingProps&{role:string}){
 function PhotoReview({id,onClose,onChecked,onRevoked,...props}:WorkingProps&{id:string;onClose:()=>void;onChecked:(row:Review|null)=>void;onRevoked:()=>void}){
   const {tenant,sessionRef,onExpired}=props;
   const title=useId();
+  const heading=useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(()=>{heading.current?.focus();},[]);
   const root=endpoint+"/"+id;
   const [review,setReview]=useState<Review|null>(null);
   const [reload,setReload]=useState(0);
@@ -225,6 +229,11 @@ function PhotoReview({id,onClose,onChecked,onRevoked,...props}:WorkingProps&{id:
   useEffect(()=>()=>{actionRef.current?.abort();if(previewRef.current)URL.revokeObjectURL(previewRef.current.url);},[]);
   useEffect(()=>{
     const ctrl=new AbortController();
+    const timer=window.setTimeout(()=>{
+      ctrl.abort();
+      setReview(null);onChecked(null);
+      setError("The scan status check timed out. Check again before reviewing this photo.");
+    },reviewTimeoutMs);
     void request<unknown>(apiBase,root+"/review",{tenant,sessionRef,signal:ctrl.signal}).then(value=>{
       if(ctrl.signal.aborted)return;
       const row=readReview(value,id);
@@ -234,8 +243,8 @@ function PhotoReview({id,onClose,onChecked,onRevoked,...props}:WorkingProps&{id:
       if(ctrl.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401){expire();return;}
       setError(e instanceof ApiFailure&&e.status===404?"Private photo review is disabled or this photo is unavailable.":failure(e,"Could not load scan status."));
-    });
-    return()=>ctrl.abort();
+    }).finally(()=>window.clearTimeout(timer));
+    return()=>{window.clearTimeout(timer);ctrl.abort();};
   },[tenant,sessionRef,id,root,reload,onChecked]);
 
   function discard(){
@@ -290,13 +299,14 @@ function PhotoReview({id,onClose,onChecked,onRevoked,...props}:WorkingProps&{id:
     }
   }
 
+  const checking=!review&&!error;
   return <section className={styles.review} aria-labelledby={title}>
     <div className={styles.actions}>
-      <h3 id={title}>Private scan and review</h3>
+      <h3 id={title} ref={heading} tabIndex={-1}>Private scan and review</h3>
       <button type="button" className="sq-outline" onClick={onClose}>Close review</button>
     </div>
-    <button type="button" className="sq-outline" disabled={busy} onClick={()=>{discard();setError("");setNote("");setReview(null);onChecked(null);setReload(n=>n+1);}}>Refresh scan status</button>
-    {!review&&!error&&<p role="status">Loading scan status.</p>}
+    <button type="button" className="sq-outline" aria-disabled={busy||checking} onClick={()=>{if(busy||checking)return;discard();setError("");setNote("");setReview(null);onChecked(null);setReload(n=>n+1);}}>Refresh scan status</button>
+    {checking&&<p role="status">Loading scan status.</p>}
     {review&&<>
       <p>{labels[review.processing]} · {labels[review.review]}</p>
       {review.processing==="ready"&&["pending","approved"].includes(review.review)&&

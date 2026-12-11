@@ -83,6 +83,7 @@ test.describe("touch browser",()=>{
   test("390px touch choices require a confirmed save; uncertain write never replays",async({page})=>{
     await page.setViewportSize({width:390,height:844});
     const f=await setup(page,n=>({json:{stars:n===1?2:4}}),n=>({json:{stars:n===1?3:5}}));
+    await page.addStyleTag({content:"html{zoom:1.25}"});
     await page.getByRole("button",{name:"Rate completed visit",exact:true}).tap();
     const pick=n=>page.getByRole("button",{name:n+" out of 5 stars",exact:true});
     const save=page.getByRole("button",{name:"Save rating",exact:true});
@@ -101,9 +102,69 @@ test.describe("touch browser",()=>{
     await save.tap();
     await expect(page.getByText("Verified rating saved.",{exact:true})).toBeVisible();
     expect(f.writes).toEqual([{method:"POST",body:{stars:4}},{method:"POST",body:{stars:5}}]);
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
     await page.getByRole("button",{name:"Hide visit rating",exact:true}).tap();
     await expect(save).toHaveCount(0);
     expect(f.reads).toHaveLength(2);
   });
+});
+
+test("320px keyboard save acknowledges the committed rating and editing clears the previous confirmation",async({page},info)=>{
+  await page.setViewportSize({width:320,height:790});
+  const fixture=await setup(page,()=>({json:{stars:2}}),()=>({json:{stars:4}}));
+  await page.addStyleTag({content:"html{zoom:1.25}"});
+  await page.getByRole("button",{name:"Rate completed visit",exact:true}).click();
+  await expect(page.getByText("Saved rating: 2 out of 5 stars",{exact:true})).toBeVisible();
+  const pick=n=>page.getByRole("button",{name:n+" out of 5 stars",exact:true});
+  const save=page.getByRole("button",{name:"Save rating",exact:true});
+  await pick(4).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Selected rating: 4 out of 5 stars",{exact:true})).toBeVisible();
+  expect(fixture.writes).toEqual([]);
+  await save.focus();
+  await page.keyboard.press("Enter");
+  const confirmed=page.getByText("Verified rating saved.",{exact:true});
+  await expect(confirmed.locator("..")).toBeFocused();
+  await expect(page.getByText("Saved rating: 4 out of 5 stars",{exact:true})).toBeVisible();
+  await expect(save).toBeDisabled();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+  await confirmed.evaluate(node=>node.scrollIntoView({block:"center"}));
+  await page.screenshot({path:info.outputPath("winterfell-mobile-rating-committed.png"),animations:"disabled"});
+  await pick(5).click();
+  await expect(confirmed).toHaveCount(0);
+  await expect(page.getByText("Selected rating: 5 out of 5 stars",{exact:true})).toBeVisible();
+  expect(fixture.writes).toEqual([{method:"POST",body:{stars:4}}]);
+});
+
+for(const width of [320,390])test(`${width}px discards an unsaved rating without reading or writing`,async({page},info)=>{
+  await page.setViewportSize({width,height:844});
+  const saved=width===320?null:2;
+  const fixture=await setup(page,()=>({json:{stars:saved}}));
+  await page.addStyleTag({content:"html{zoom:1.25}"});
+  await page.getByRole("button",{name:"Rate completed visit",exact:true}).click();
+  const pick=n=>page.getByRole("button",{name:n+" out of 5 stars",exact:true});
+  const save=page.getByRole("button",{name:"Save rating",exact:true});
+  await pick(4).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Selected rating: 4 out of 5 stars",{exact:true})).toBeVisible();
+  if(saved)await expect(page.getByText("Saved rating: 2 out of 5 stars",{exact:true})).toBeVisible();
+  const discard=page.getByRole("button",{name:"Discard unsaved rating",exact:true});
+  await expect(discard).toBeVisible();
+  await expect(discard).toBeEnabled();
+  expect((await discard.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await discard.focus();
+  if(saved){
+    await discard.evaluate(node=>node.scrollIntoView({block:"center"}));
+    await page.screenshot({path:info.outputPath("winterfell-mobile-rating-draft.png"),animations:"disabled"});
+  }
+  await page.keyboard.press("Enter");
+  await expect(pick(saved??1)).toBeFocused();
+  await expect(pick(4)).toHaveAttribute("aria-pressed","false");
+  await expect(discard).toHaveCount(0);
+  await expect(save).toBeDisabled();
+  if(saved)await expect(pick(saved)).toHaveAttribute("aria-pressed","true");
+  else await expect(page.getByText("Choose a rating from 1 to 5 stars.",{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+  expect(fixture.reads).toHaveLength(1);
+  expect(fixture.writes).toEqual([]);
 });

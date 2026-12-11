@@ -94,7 +94,7 @@
 
 /* Keep public branch actions legible and separate from their longer helper text. */
 .branchAddress :global(.sq-actions) { min-width: 0; align-items: center; }
-.branchAddress :global(.sq-outline), .branchPreview :global(.sq-primary) {
+.branchAddress :global(.sq-outline), .branchPreview :global(.sq-primary), .branchPreview :global(.sq-outline) {
   min-block-size: 44px;
   min-inline-size: 44px;
   max-inline-size: 100%;
@@ -109,7 +109,7 @@
   .main .panel:has(> h1) { padding-inline: min(1.35rem,6vw); }
   .branchAddress { padding-inline: min(1rem,4vw); }
   .branchAddress :global(.sq-actions) { display: grid; grid-template-columns: minmax(0,1fr); gap: .55rem; }
-  .branchAddress :global(.sq-outline), .branchPreview :global(.sq-primary) { padding-inline: min(.85rem,4vw); }
+  .branchAddress :global(.sq-outline), .branchPreview :global(.sq-primary), .branchPreview :global(.sq-outline) { padding-inline: min(.85rem,4vw); }
   .times li { padding-inline: min(.85rem,4vw); gap: min(.75rem,3vw); }
 }
 
@@ -125,4 +125,33 @@
     white-space: normal;
   }
   .shell :global(.sq-icon) { flex: none; margin-inline-start: auto; }
+}
+
+/* Keep the heading box and booking controls still; only the rendered title text moves. */
+.arrival > span { display: block; }
+@media (prefers-reduced-motion: no-preference) {
+  .arrival[data-profile-arrived="true"] > span { animation: profile-heading-arrival 480ms cubic-bezier(.2,.64,.3,1); }
+}
+@keyframes profile-heading-arrival {
+  from { opacity: .86; translate: 0 5px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+.ratingSummary {
+  display: grid;
+  gap: .45rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.ratingSummary button { justify-self: start; }
+
+.panel:focus-visible { outline: 2px solid var(--sq-accent); outline-offset: -2px; }
+
+.branchHoursAction { display: grid; justify-items: start; gap: .5rem; min-inline-size: 0; margin-block-start: .85rem; }
+.branchHoursAction a { display: inline-flex; align-items: center; max-inline-size: calc(100% - 8px); white-space: normal; }
+.branchPreview[id] { scroll-margin-block-start: 1.5rem; }
+.branchPreview[id]:focus-visible { outline: 2px solid var(--sq-accent); outline-offset: -2px; }
+@media (max-width: 520px) {
+  .branchHours { padding-inline: clamp(12px, 4vw, 22px); }
 }

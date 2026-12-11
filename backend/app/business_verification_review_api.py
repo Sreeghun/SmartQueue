@@ -108,11 +108,11 @@ def install_business_verification_review_routes(app: FastAPI) -> None:
         response.headers["Cache-Control"] = "no-store, private"
         requests = verification_requests.c
         grants = verification_reviewers.c
+        # A staff record remains a conflict even after access is revoked.
         affiliation = (
             sa.select(Membership.user_id)
             .where(
                 Membership.user_id == grants.user_id, Membership.tenant_id == requests.tenant_id,
-                Membership.status == "active",
             )
             .correlate(verification_reviewers, verification_requests)
             .exists()
@@ -168,7 +168,7 @@ def install_business_verification_review_routes(app: FastAPI) -> None:
         if db.scalar(sa.select(requests.tenant_id).where(
             requests.tenant_id == tenant_id, requests.requested_by != user_id,
         )) is None or db.scalar(sa.select(Membership.user_id).where(
-            Membership.tenant_id == tenant_id, Membership.user_id == user_id, Membership.status == "active",
+            Membership.tenant_id == tenant_id, Membership.user_id == user_id,
         )) is not None:
             raise unavailable
 
@@ -253,7 +253,6 @@ def install_business_verification_review_routes(app: FastAPI) -> None:
         evidence = verification_test_evidence.c
         affiliation = sa.select(Membership.user_id).where(
             Membership.tenant_id == requests.tenant_id, Membership.user_id == grants.user_id,
-            Membership.status == "active",
         ).correlate(verification_requests, verification_reviewers).exists()
         pending = (
             sa.select(requests.tenant_id, evidence.registry_reference, evidence.submitted_at)

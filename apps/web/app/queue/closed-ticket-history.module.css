@@ -21,3 +21,33 @@
 .history li time {
   display: block;
 }
+
+.filter {
+  display:grid;
+  min-inline-size:0;
+  gap:.25rem;
+  max-inline-size:22rem;
+  margin-block:.6rem;
+}
+.filter select {
+  min-inline-size:0;
+  min-block-size:44px;
+  max-inline-size:100%;
+}
+.filter select:focus-visible {
+  outline:2px solid currentColor;
+  outline-offset:3px;
+}
+
+.history section {
+  display:grid;
+  min-inline-size:0;
+  gap:.4rem;
+  padding-block:.35rem .65rem;
+}
+.history section button {
+  justify-self:start;
+  max-inline-size:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}

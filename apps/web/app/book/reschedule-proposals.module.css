@@ -1,0 +1,45 @@
+.heading {
+  flex-wrap:wrap;
+}
+.heading h2,.content {
+  min-inline-size:0;
+  overflow-wrap:anywhere;
+}
+.heading button,.actions button,.feedback button {
+  min-block-size:44px;
+  max-inline-size:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.list .row {
+  align-items:start;
+}
+.actions {
+  min-inline-size:0;
+  flex-wrap:wrap;
+}
+@media (max-width:760px) {
+  .list .row {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+  }
+}
+
+.feedback {
+  display:grid;
+  justify-items:start;
+  gap:.625rem;
+  margin-block:.75rem 1rem;
+  padding:.75rem;
+  border:1px solid var(--sq-line);
+  border-radius:12px;
+  min-inline-size:0;
+  overflow-wrap:anywhere;
+}
+.feedback p {
+  margin:0;
+}
+.feedback:focus {
+  outline:2px solid var(--sq-accent);
+  outline-offset:3px;
+}

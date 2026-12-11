@@ -2,8 +2,10 @@ import {expect,test} from '@playwright/test';
 
 test('public discovery combines service and locality and clears each independently',async({page},info)=>{
   const starts=new Date(Date.now()+3600000).toISOString();
+  const end=new Date(Date.parse(starts)+30*60000).toISOString();
   const business=(id,name)=>({id,tenant_id:id,business:name,category:'salon',service:'Haircut',
-    timezone:'Asia/Kolkata',available:true,starts_at:starts});
+    timezone:'Asia/Kolkata',professional:'Sample Stylist',specialty:'Styling',available:true,published:true,allocation:'appointment',
+  starts_at:starts,estimated_start:starts,ends_at:end,estimated_finish:end,upper_finish:end,duration_min:30,buffer_min:0});
   const local=business('demo-local','Sample Hanamkonda Studio');
   const elsewhere=business('demo-outside','Sample Kazipet Studio');
   const queries=[],writes=[];

@@ -588,3 +588,537 @@ Booking headline reflow and disruption inventory retry are implemented. Record e
 Self-reschedule uses separate, accessible finish-by fields; incomplete edits cannot submit, and the explicit Clear action restores focus. Staff retry keeps keyboard focus during repeated inventory failures. Device and cross-engine verification remain open.
 
 Managed business subscription direction: separate operational databases and branded booking sites, with platform-only billing. Isolated demo checks are documented in `docs/managed-business-data-isolation.md`; dedicated application routing, full native backups and production onboarding remain open.
+
+Two individually configured demo APIs now each verify a confirmed booking in their own database and private histories. Managed website routing, centralized entitlement and full backup recovery remain open. The discovery date/finish-by resets restore keyboard focus at all four checked widths.
+
+The demo site registry now maps only ready, explicitly configured keys to a live local catalog. Hosted CI on the last published commit found six web regressions. Repaired the relevant fixtures and the narrow reception layout in the cloud; results are tracked separately from the published commit.
+
+Customer proposed-time review supports keyboard Back without accepting or declining, and repeated kiosk status checks clearly distinguish pending from confirmed data. The fixed-demo rehearsal validates independent API outage and restart; hosted routing, backups and physical device gates remain open.
+
+Independent runs verified native-app proposal review on Expo web, narrow Counter Operator layout and ordinary booking at the unaffected demo during another API's outage. Still open: physical accessibility, production routing, and full backup recovery.
+
+Mobile Explore availability choices reflow without transferring old branch/service/time selections to a different date. Staff closure refresh is retryable by keyboard and does not permit writes from a stale list. PostgreSQL now tests the combined discovery filters and global cap in one journey.
+
+## Business onboarding and platform reporting
+
+Added preparation guidance and an explicit Account application handoff
+to all six Business preview steps. Added protected 7/30/90-day UTC
+registration chart filters. The separate opt-in PostgreSQL settlement
+ledger passed duplicate/concurrent capture and rollback checks. Live
+billing and entitlement enforcement are still open.
+
+Verification: 66 targeted PostgreSQL and subscription-policy tests,
+54 web and 96 mobile units, 21 web Chromium checks (including an actual
+loopback API/PostgreSQL relay), five Expo Chromium checks, and web/Expo
+build, lint and types passed. Mobile Explore empty/failed search recovery
+now retains search context. Production, provider and physical-device
+acceptance are unchanged.
+
+## Invoice preparation and recovery checks
+
+The separate test ledger issues the authorized ₹999 invoice once per
+term and does not grant access. Account safely rechecks an unconfirmed
+business application. Directory details expand without a read or write,
+and My Token prevents stale actions during history refresh. Verified
+with disposable PostgreSQL and web/Expo Chromium; provider billing and
+physical devices remain outside this run.
+
+## Subscription status and verified group moves
+
+Independent local billing totals and mobile group preview validation
+are implemented. Thirty-two targeted PostgreSQL/policy, 54 web and
+97 mobile unit checks passed. Fifteen distinct web Chromium cases passed
+across separate invocations, including both actual admin journeys.
+Two mobile Chromium fixtures and one real disposable PostgreSQL group
+move passed. Native-device and production rollout gates remain open.
+
+## Renewal workload, reminder claims and ambiguous offer recovery
+
+Added upcoming renewal counts in the protected test report, a durable
+opt-in reminder outbox with exclusive claims, and an unwired owner-only
+billing policy. No provider, production route, access change or messages.
+Reception handles unrelated QR frames without sending contents or checking
+in a customer. Mobile declines verify the exact receipt before showing
+success. Keep delivery, provider verification, native and rollout gates open.
+
+Verified: 91 backend policy and disposable PostgreSQL tests; Ruff and
+mypy (87 files); 54 web and 98 mobile units; Next build; 9 integrated
+Chromium cases plus 6 adjacent reception cases and 8 mobile Chromium
+cases in isolated checks. The latter include one real disposable
+PostgreSQL decline. Expo web export passed; native device not rerun.
+
+## Existing business application and exact receipts
+
+The public guide links to the private pending application, and the
+private test ledger exposes a read-only scoped receipt to server code.
+Reminder rehearsal completion is exclusive and does not send notifications.
+Mobile acceptance distinguishes an ambiguous reply from a confirmed visit.
+
+Verified: 99 backend policy/PostgreSQL, Ruff/mypy (88 sources), 54 web
+units, web lint/build and 14 Chromium (two disposable PostgreSQL).
+Mobile: 99 units, lint/types, Expo web, 14 Chromium (one disposable PG).
+Real checkout, staff entitlement, delivery, and native checks remain open.
+
+## Business preparation, independent review and private My Token
+
+Test-only preparation checklist saves are versioned and account-bound.
+Inactive staff memberships continue to bar reviewing that business.
+Admin Directory Find only filters the authorized page and stays local
+to the browser. Mobile My Token clears private QR display and pending
+issuance during browser page transitions. No production changes.
+
+Verified 14 backend tests with disposable PostgreSQL, Ruff/mypy (89);
+web lint, build, 54 unit and 10 Chromium (one disposable API/PG);
+mobile 99 units, lint/types, Expo web and 7 lifecycle/QR Chromium cases.
+Native device and true browser history-cache coverage remain open.
+
+## Private preparation snapshot and clearer next actions
+
+- Added a test-only, owner-scoped read of an existing checklist for the
+  exact pending Business application. No save endpoint or entitlement.
+- Account now distinguishes application, verification and subscription.
+  Admin directory pagination restores focus near the results.
+- A verified empty My Token history offers a direct path to Explore.
+- Remaining: test-only Account checklist resume/save integration, real
+  verification and billing, and physical native coverage.
+
+Verified: 4 PostgreSQL checks across disposable databases; Ruff and
+mypy (90 source files); Web production Webpack/types and 54 units,
+17 focused Account/directory Chromium checks plus the isolated real
+admin overview journey; mobile Expo web, lint/types, 99 units and five
+My Token Chromium checks. No production or device changes.
+
+## Opt-in setup view and conflict-safe draft saves
+
+Account can show an existing saved Business setup for an exact pending
+owner application in the test build only; the normal build shows no
+control or request. Test-only saves are revision checked: a concurrent
+same-revision pair gets one success and one conflict. Account does not
+offer editing yet. Mobile Explore respects the server's waitlist read
+cooldown after leaving and revisiting the panel.
+
+Verified PostgreSQL (4), Ruff/mypy (90), both web builds, lint and 54
+units, 7 opt-in integrated Chromium cases (two real API and disposable
+PostgreSQL), 3 default-disabled checks and 7 existing application
+regressions; Mobile lint/types, 99 units, Expo web and 15 Chromium.
+Live verification, subscriptions and native checks remain open.
+
+## Account setup edit, admin period comparison, and mobile session privacy
+
+Owners can explicitly save the four setup flags on an existing draft in
+the opt-in test Account build. Only an exact next-revision receipt
+confirms a save. A conflict or uncertain result requires an explicit
+reload before editing; neither checklist makes a business verified,
+paid, or active. The real disposable PostgreSQL browser scenario verified
+save, reopen, stale-version rejection and recovery.
+
+Platform Admin compares complete equal-length UTC registration windows
+from the allowed snapshot, showing actual zero or unavailable rather
+than guessing. Mobile Account prevents history transitions from
+restoring private device rows or a stale revocation review. Native-device,
+live verification, billing and entitlement checks remain open.
+
+## Subscription cutoff rehearsal, Business guide, and mobile booking receipt
+
+The disposable tenant and billing tests preserve existing confirmed visits
+before and after a verified renewal while another business keeps booking.
+The policy denies workspace access at the 72-hour cutoff, without
+running route enforcement. Choose and verify bounded continuity for
+already confirmed visits before production expiry can be enabled.
+
+The Business guide remembers open guidance until Restart. Mobile Explore
+recognizes only the exact confirmed appointment, retains the same key for
+a deliberate ambiguous-result retry, and opens My Token from its visible
+confirmation. Verified 41 backend PostgreSQL/policy cases and Ruff;
+web build/types/lint/54 units and 8 Chromium including real pending
+application handoff; mobile lint/types/101 units, Expo export and 5
+Chromium including a real disposable API/PG booking and reschedule.
+
+## Exact appointment continuity policy, subscription composition, media fallback
+
+Eligibility for a limited post-grace lookup is now modeled and rehearsed
+against an actual persisted synthetic appointment and verified test
+billing snapshot. It applies only to one exact eligible booking with
+ordinary reception authorization. It does not enable a lookup,
+operational access or check-in. Live enforcement and a complete
+reception continuity path remain open.
+
+Admin subscription composition shows active plus grace against all
+tracked test-ledger businesses and keeps measured zero distinct from
+an empty ledger. Missing bundled public business art uses a stable,
+localized fallback with booking controls still accessible.
+
+## Private continuity HTTP rehearsal and safer booking controls
+
+The TestClient-only exact continuity read verifies normal authentication,
+tenant scope and verified expired term without registering a runtime
+route or allowing any mutation. Production enforcement stays off.
+
+Reservations focuses a matching exact reference and keeps the Refresh
+button reachable at 320 px with enlarged text. Two real synthetic
+businesses using the same numeric reference returned only their own
+booking and sent no writes. Mobile My Token marks a decline unconfirmed
+until verified from its exact response or an explicit read without
+repeating it. Physical device and live continuity remain open.
+
+## Five parallel Phase 1 checks
+
+- Real PostgreSQL group checkout vs dependent archival preserves
+  all-or-none capacity and receipts.
+- Synthetic gallery withdrawal blocks conditional reads on both public
+  aliases while preserving the retained photo. Production scanning
+  and storage remain open.
+- Web customer declines use an exact read-only recovery; staff waitlist
+  counts validate the response and keep the same keyboard retry.
+- Mobile archive review identifies the dependent, chooses the safe
+  default, and closes when leaving the tab. It does not auto-archive.
+- The local verification and privileged MFA regression covered 22
+  cases. Real identity delivery and mandatory production recovery
+  remain separate acceptance gates.
+
+## Physical test preparation, queue capacity, and display recovery
+
+- Collected a repeatable physical-device checklist for future local
+  Android/iOS and camera verification. No device was accessed.
+- A standalone real decoder produced metadata-free PNG using an
+  available system Pillow. Integrated decoder storage and scanning
+  still need the compatible backend and production acceptance.
+- Seven PostgreSQL queue/scheduling checks include two professionals
+  sharing equipment and a confirmed appointment with buffer. The
+  competing reserve uses only safe capacity and one unpublished slot.
+- Customer booking shows the selected business-local availability date.
+  Waiting-room retry keeps stale tokens off screen. Mobile rating labels
+  saved vs unsaved changes and focuses the verified outcome.
+
+## Waitlist restart and local media lifecycle
+
+- A declined offer and an offer that expired while the service was stopped
+  each recovered one replacement across real Uvicorn processes and
+  disposable PostgreSQL. No booking was created before customer consent.
+- A real decoder converted a synthetic JPEG and stripped its metadata
+  in the local gallery intake/review/public-read/withdrawal lifecycle.
+  The ClamD peers were synthetic; production scanning remains open.
+- The 100-concurrent-reception booking acceptance test returned HTTP 503
+  `SERVER_BUSY` in both a broad run and a standalone UTC rerun. Keep the
+  burst and latency gates open. Admission, rate and connection limits
+  were not changed. The three timezone-wire tests and the isolated
+  subscription continuity test passed with a non-UTC database session.
+
+- Customers review the exact waitlist service/date before leaving; Keep
+  my place performs no write. Mobile receipts explain reception's
+  next action and staff-controlled checked-in/in-service states.
+- Assigned counters explain the next action while on hold, waiting for
+  a reserve, ready, and serving. Resume is not Start; mobile-width
+  operator controls use compact spacing and remain keyboard reachable.
+
+## Equipment restoration and expired native sessions
+
+- Tested overlapping equipment faults after staff proposes a new time:
+  partial restoration leaves the backup blocked. Full restoration is
+  not permission to move the existing booking; an explicit decline
+  preserves it and releases the now-eligible backup for another customer.
+- An expired native session cannot read the appointment or account
+  session list. Fresh OTP sign-in restores access to the same booking
+  without reactivating the old session. Physical-device cold restore is
+  a separate acceptance check.
+- Public branch profiles recover an exact-day preview when a business-wide
+  sample omits that branch. They show only matching published times in the
+  branch timezone, never select a slot or place a booking.
+- Signed-out mobile Updates points to Sign in and withholds private
+  information and notification configuration. No push permission prompt or
+  native delivery occurs on Expo web.
+- Closure and reopening now review the exact business date first.
+  Cancelling leaves status unchanged, and uncertain saves trigger a
+  read-only check. The Configuration header and neighboring fields no
+  longer push the page sideways at 320 px with enlarged text.
+
+## Finish-by bounds, kiosk cooldown, ratings and reminder rehearsal
+
+- A Kolkata visit spanning UTC midnight now has a regression for the
+  exact buffered finish-by boundary, route time and a competing booking.
+  A quote holds nothing; checkout must recheck and save both or neither.
+- Mobile group review labels old/replacement time zones and clears a
+  draft deadline when its clock changes rather than interpreting it anew.
+- The kiosk distinguishes a confirmed cooldown from uncertain issuance,
+  waits for the server delay, and keeps the same attempt for a deliberate
+  retry. The public business page offers a refresh when ratings are stale.
+- Final subscription reminder due/expiry, deduplication and inactive-hint
+  suppression passed with synthetic data. No real reminder was sent.
+  Admin aggregate tests now isolate their own fixtures, not shared data.
+
+## Rejoin cutoff and professional verification state
+
+- Duplicate staff rejoin attempts just before the allowed cutoff allocate
+  one fresh queue order only. The ticket keeps its number and goes behind
+  existing waiters in its service; the neighboring service is unchanged.
+- A revoked reviewer cannot change an existing decision. Changed
+  professional details hide stale verification evidence/results; archive
+  hides the test projection while preserving the historical decision.
+  This does not enable production verification or implement expiry.
+- On a competing booking, the customer sheet removes the rejected time
+  from that open sheet, clears its deadline and consent, and offers a
+  scoped availability read. A newly freed time can reappear after
+  reopening the sheet. An ambiguous response still keeps its retry key.
+- Calendar counts describe the loaded page, not its filtered subset.
+  Staff can clear a no-match filter or return from an unavailable later
+  page without losing the date or accidentally changing an appointment.
+- Mobile group cancellation compares the exact group, each cancelled
+  member and its next version before saying the whole group was
+  cancelled. Unknown outcome remains visible after close/reopen.
+
+## Branch disruption and expired staff recovery
+
+- Concurrent East branch closure and East checkout serialize: existing
+  visits stay booked, unavailable time never partially books, and an
+  independent West resource/counter can issue its own ticket only once.
+- An expired test-only MFA replacement request leaves the original
+  authenticator, active sessions and remaining backup code unchanged.
+  Verification used a disposable fixture, not production identity.
+- Pending or unconfirmed mobile group cancellation pauses change/check-in
+  controls for that group only. Separate appointments remain usable.
+  A partial or unchanged refresh cannot clear the hold.
+- Anonymous Ticket Status suppresses suspect/stale details if a refresh
+  does not match this ticket and local date. Reception distinguishes an
+  exact successful QR action from an unconfirmed outcome and offers a
+  read-only Reservations check instead of replaying the scan.
+
+## Business preparation and walk-in turnaround boundary
+
+- Completing all four test preparation steps saves the business draft
+  but does not grant Operations, Queue or service creation access.
+- A late counter start must fit the service and turnaround buffer before
+  the next published appointment. Exact fit passes; one microsecond later
+  must not start, invent an ETA or change the later confirmed visit.
+- Mobile discovery keeps branch, service and finish-by filters when
+  eligible professionals change. A withdrawn draft time is not
+  automatically restored. Any available changes only the professional.
+- The public setup guide separates new applications from checking a
+  pending one. No payment, verification or workspace access is started.
+- The local subscription dashboard distinguishes a verified empty
+  ledger from unavailable data and a populated ledger's measured zero.
+
+## Waitlist priority, private review roles and deadline navigation
+
+- Disposable PostgreSQL verifies normal cancellation restores waitlist
+  priority on a separate eligible opening without disrupting an existing
+  hold; customers still individually confirm their own offers.
+- Downgrading a manager to receptionist leaves the login usable but
+  removes private photo preview and approval access immediately. An owner
+  can still review the same synthetic photo.
+- Mobile Updates opens and focuses the exact active visit from its
+  deadline warning without making a booking change. This passed Expo-web
+  checks; native handset navigation remains to be verified.
+- Queue Command filters already loaded closed tickets by outcome and
+  explicitly labels the latest-50 limit. Narrow-screen navigation and
+  metrics wrap without changing the assigned-counter layout or queue rules.
+- Booking availability shows a focus-safe Clear filters action only when
+  the chosen filter is no longer listed. It keeps the business/date
+  and does not select or confirm a replacement time.
+
+## Appointment read recovery and post-grace cancellation
+
+- In the test-only post-grace billing rehearsal, a customer cancellation
+  immediately ends the limited staff lookup, keeps the original ID in
+  customer history and does not reopen the appointment after renewal.
+- Expo Home hides unverifiable active appointment details and offers a
+  read-only retry without affecting public discovery or fabricating an
+  estimate. Native handset use is not yet verified.
+- Keyboard focus remains on the comparison panel when its branch or
+  professional link expires, and Tab reaches the appropriate refresh.
+- Fixed a booking race with ordinary inventory changes: booking and
+  replacement reject an archived assignment while preserving existing
+  appointments. Restoring equipment requires explicit confirmation;
+  a previously successful receipt remains replayable.
+- Admin overview access rechecks now keep keyboard context and restore
+  the selected trend control only if focus has not moved and the new
+  snapshot is verified. No metrics or admin capabilities are added.
+
+## Verification lifecycle and focused recovery
+
+- Historical business approval remains on record after suspension but
+  does not grant access to Services, verification results or evidence.
+  A separate business retains its own access and decision record.
+- Archived equipment suppresses new waitlist holds and queued alerts.
+  After reactivation, repeated sweeps create exactly one replacement for
+  the next eligible customer, with no booking or actual notification.
+- Mobile Profile distinguishes confirmed and unconfirmed archives, keeps
+  other profiles visible, and moves keyboard focus to the outcome
+  without repeating the request. Expo web verified; native remains open.
+- Single web cancellation verifies exact booking, attendee, slot and next
+  version before updating history. An unconfirmed reply requires a fresh
+  read and an explicit action; it is not treated as a cancellation.
+- Staff Reservations recovers from a hung lookup in ten seconds without
+  clearing the reference or showing stale mutations. Retrying is an
+  explicit read scoped to the selected business.
+
+## Shift pause, renewal reads and guided recovery
+
+- Pausing one queue blocks new calls while preserving its earlier
+  receipt and allowing staff to cancel the existing call. The next
+  ticket remains first after resume; an independent queue keeps working.
+- A two-connection disposable test verifies a renewal stays pending
+  until settlement commits. The old paid receipt and exact retry do
+  not change. No provider or live purchase is involved.
+- Mobile routes directly to the appropriate waitlist or offers heading.
+  Arrival at an offer does not review or accept it automatically.
+- The anonymous waiting-room board now instructs Called/Called again
+  to approach, On hold to wait, and Serving that service is underway.
+- An owner can continue to the next incomplete item in the verified
+  test-only saved setup, without selecting or saving it automatically.
+  Completing the checklist does not change application or access status.
+
+## Previously booked visits and push consent
+
+- Closing a booking date after QR preview blocks new reservations and
+  preserves the existing appointment. A real receptionist test session
+  can check in once, start, and complete that original booking.
+- Opting out deletes pending push hints; re-enrollment does not replay
+  them. The original appointment remains unchanged, and only a fresh
+  proposal produces one local simulated send.
+- Staff Calendar’s Today action uses the business-local date when the
+  button is activated, even after an overnight session. It does not
+  change the selected date automatically.
+- Discovery can clear only the business-name search when that text hides
+  otherwise eligible results. Search focus, service, place, date and
+  finish-by filters are preserved; no appointment selection or request.
+- Mobile verifies the exact new appointment receipt before replacing the
+  original after a staff proposal. An unconfirmed reply preserves the
+  appointment and retains the same consent and request key for a
+  deliberate retry.
+
+## Cross-branch and private-workspace recovery
+
+- An interrupted private media finalization keeps its storage charge and
+  does not issue preview access. A restarted worker can process another
+  upload without reclaiming an uncertain job. Orphan recovery and live
+  scanner/storage acceptance remain open.
+- Weekend group rescheduling rechecks directed travel after a preview:
+  a one-minute increase preserves all original visits, and restoring the
+  route requires an explicit retry to move the whole group together.
+- Mobile budget discovery keeps unlisted prices distinct from a listed
+  zero amount. A budget-filtered read with unverifiable prices is not
+  displayed as either matching inventory or a verified empty result.
+  Checkout totals are unchanged.
+- Branch profiles distinguish the business's published hours from
+  appointment times and give a keyboard-friendly jump to the preview
+  without selecting a slot. The link works when hours are missing.
+- Unconfirmed staff removal requires a manual read-only roster refresh
+  before another deliberate action. An absent row in a bounded result
+  is not proof of removal. No authorization/step-up changes.
+
+## Kiosk lane closure and media readiness
+
+- Disposable PostgreSQL confirms a waiting kiosk token blocks its own
+  lane closure. After reception resolves the ticket, closure invalidates
+  its kiosk and ticket-status reads; the neighboring lane still returns
+  its own existing ticket without issuing a duplicate.
+- Recovered all five previously skipped real Pillow decoder checks
+  using the cached runtime in an isolated test. Real local ClamAV
+  remains unavailable; no production scanner claim.
+- Mobile makes the reception QR handoff explicit before any code is
+  requested. It explains who scans, what to do without a code, and the
+  verified validity window separately from check-in guidance.
+- Branch travel settings keep keyboard users in the review workflow.
+  After a stale write, focus returns to the manual refresh. A fresh
+  version still requires review and explicit confirmation.
+- A verified empty date offers a return to the calendar without
+  selecting another day or hiding the existing waitlist route.
+  Browsing filters are kept; a disappeared appointment and its risk
+  consent are not restored by a later poll.
+
+## Phase 1: Waitlist reopen and clearer recovery states
+- [x] Cover Kolkata-local closure/reopen and newer staff offer supersession without automatic booking.
+- [x] Show distinct upcoming renewal and in-grace workloads without claiming reminders were delivered.
+- [x] Show mobile past appointments in accessible batches and require a fresh counter read after an uncertain write.
+- [ ] Verify production reminder delivery, real antivirus scanning and remaining native/physical acceptance separately.
+- [x] Confirm browser sign-out of another session without risking the current session or repeating an uncertain request.
+
+## Phase 1: Expired selections, weekday navigation and renewal continuity
+- [x] Clear unavailable appointments from customer review without resetting browsing filters or carrying consent.
+- [x] Preserve the selected weekday across staff calendar navigation and expose mobile group receipt size and expanded state.
+- [x] Verify tenant-local reminder eligibility after failed and committed renewal against disposable PostgreSQL.
+- [x] Keep a prior-day paused lane from resuming; preserve old tickets and support staff cleanup and closure.
+
+## Phase 1: Reception, release confirmation and tenant recovery
+- [x] Recover a stalled QR preview without clearing the code or submitting a write.
+- [x] Keep public profile keyboard focus on expiry and confirm declined offers on mobile.
+- [x] Verify independent booking receipts after tenant restore and group move rollback after archival.
+
+## Phase 1: Directory, history and saved-property navigation
+- [x] Return to a previously visited verification page through a fresh scoped read.
+- [x] Keep keyboard focus during waitlist history pagination.
+- [x] Cancel a pending mobile availability lookup if its saved business is removed.
+- [x] Verify overnight branch hours do not override business-day appointment closures.
+- [x] Recover a stalled reschedule lookup without changing the selected date or existing appointment.
+
+## Phase 1: Return-visit history and business preparation recovery
+- [x] Verify terminal queue ticket isolation and anonymous board chronology.
+- [x] Reveal older web appointments in accessible batches without extra reads.
+- [x] Distinguish previewed onboarding guidance from completed application steps.
+- [x] Require a fresh inventory read after uncertain writes and fix narrow branch-select overflow.
+- [x] Bound mobile dependent-profile lookup with deliberate retry and no write.
+
+## Phase 1: Date closure and grace boundary acceptance
+- [x] Verify a single appointment move rejects a closed business-local date and succeeds once after reopening.
+- [x] Verify that a confirmed visit at a synthetic grace cutoff remains in customer history but is outside the limited staff read.
+- [x] Guide keyboard users to confirmed single-booking receipt and back to the selected counter after cancelling approval.
+- [x] Bound mobile filtered search without discarding filters or auto-retrying after timeout.
+
+## Phase 1: QR fit, identity rehearsal and gallery withdrawal
+- [x] Keep the mobile receipt QR inside its card at narrow enlarged widths.
+- [x] Require deliberate confirmation for web offer release.
+- [x] Verify fresh test authenticator recovery after an expired setup and preserve the other published gallery photo during a test purge.
+- [ ] Production identity, mandatory MFA, real scanner/deletion path and physical device acceptance remain open.
+- [x] Keep keyboard context through the test-only owner authenticator flow and describe the available test recovery accurately.
+
+## Phase 1: Waitlist recovery and setup/scan isolation
+- [x] Require deliberate entry refresh after an unconfirmed waitlist write.
+- [x] Preserve keyboard focus when changing draft hours ranges and announce first mobile Updates read.
+- [x] Verify independent same-owner test onboarding drafts and scan-outage privacy without enabling production.
+
+## Phase 1: Queue-only cutover, rating draft and private scan retry
+- [x] Verify queue-only mode preserves already admitted FIFO tickets and replays the original dispatch receipt.
+- [x] Verify local rating moderation refreshes filtered discovery only as appropriate.
+- [x] Separate the saved rating from a discardable draft on mobile.
+- [x] Bound private scan status reads and require deliberate verification before review.
+- [x] Reset just the chosen service without discarding valid branch or professional context.
+
+## Phase 1: Group operation recovery and explicit rolling review
+- [x] Confirm group reallocation is atomic when destination equipment fails after preview.
+- [x] Verify scoped republish does not change a separate gallery asset.
+- [x] Add a deliberate timeout retry to the web dependent-profile read.
+- [x] Allow staff to review Stop/Resume without blocking discovery of an updated rolling rule.
+- [x] Recover a stalled mobile group member independently and contain enlarged controls within the member card.
+
+## Phase 1: Account privacy and positive queue continuity
+- [x] Require a fresh service-mode read after an uncertain save without retrying the write.
+- [x] Preserve customer proposal recovery focus and allow mobile session details to be hidden without logout.
+- [x] Verify paused-lane completion for already-serving tickets and inactive-business reminder isolation.
+
+## Phase 1: Positive verification transitions and confirmed receipts
+- [x] Verify synthetic verification decisions are reflected only in the relevant business without granting access.
+- [x] Verify synthetic purge removes bytes but does not refill a tenant's historical allowance.
+- [x] Require exact receipt before announcing a proposal move; keep the recovery button visually separate.
+- [x] Restore the board when staff clear a reference and keep mobile QR recovery copy free of diagnostics.
+
+## Phase 1: Calendar actions, mobile categories and queue lifecycle
+- [x] Group same-interval reservation and replacement controls; exercise keyboard order and enlarged text from 320 to 1280 px.
+- [x] Keep a selected mobile Explore category actionable when a filtered result changes, without dropping other filters.
+- [x] Verify one successful concurrent counter completion and uninterrupted service for the next visit.
+- [x] Verify waitlist exit releases the held offer and rejoin falls behind an existing waiter.
+- [x] Keep the keyboard focus destination in sight after a public ticket recheck.
+- [x] Rehearse all local schema migrations in both directions and verify non-UTC session timestamp parity.
+
+## Phase 1: Midnight closures, recurring intake, and recovery
+- [x] Verify a previous-day appointment that needs time after business-local midnight cannot use a closed date.
+- [x] Verify a repeat photo intake after gallery withdrawal requires separate review and publication.
+- [x] Bound a pending mobile push settings read and make its retry explicit.
+- [x] Make admin chart gaps reflect dates with no report rather than zero registrations.
+- [x] Land shared public branch links on the appointment preview after the branch is verified, without stealing focus.
+
+## Phase 1: Waiting-room and waitlist recovery; business receipt continuity
+- [x] Separate an active waiting-room connection check from the offline retry wait.
+- [x] Bound staff offer-history reads and keep the same page on deliberate retry.
+- [x] Keep mobile keyboard focus inside waitlist entries after the last page loads.
+- [x] Verify deliberate onboarding draft conflict recovery without granting workspace access.
+- [x] Verify a local renewal rollback leaves its receipt pending until explicit successful settlement.

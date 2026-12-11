@@ -103,10 +103,28 @@ test('mobile Updates shows a real staff offer but reserves only after explicit a
     let current=(await call(waitlist,'GET',undefined,headers)).items.find(x=>x.day===joinDay);
     expect(current).toMatchObject({status:'waiting',service_id:service.id});
     await cancel.click();
+    await expect(page.getByText(/Existing appointments are not cancelled/)).toBeVisible();
+    expect((await call(waitlist,'GET',undefined,headers)).items.find(x=>x.day===joinDay)?.status).toBe('waiting');
+    await page.getByRole('button',{name:'Confirm waitlist cancellation',exact:true}).click();
+    await expect(page.getByText('Waitlist entry cancelled.',{exact:true})).toBeVisible();
     await expect(cancel).toHaveCount(0);
     current=(await call(waitlist,'GET',undefined,headers)).items.find(x=>x.day===joinDay);
     expect(current?.status).toBe('cancelled');
-    expect(await call('/schedule/bookings','GET',undefined,headers)).toHaveLength(1);
+    const declinedDay=new Date(Date.now()+5*86400000).toISOString().slice(0,10);
+    const declinedSlot=await create('/schedule/slots',{service_id:service.id,professional_id:professional.id,
+      starts_at:declinedDay+'T08:00:00Z',allocation:'appointment',published:true},tenant.id);
+    await call(waitlist,'POST',{service_id:service.id,day:declinedDay},headers,201);
+    const pendingDecline=await create(waitlist+'/staff/offers',{slot_id:declinedSlot.id},tenant.id);
+    await page.getByRole('button',{name:'Refresh appointment offers',exact:true}).click();
+    await page.getByRole('button',{name:'Decline offer for Consultation',exact:true}).click();
+    await page.getByRole('button',{name:'Confirm decline for Consultation',exact:true}).click();
+    await expect(page.getByText('Offer declined. No appointment was booked.',{exact:true})).toBeVisible();
+    expect((await call(waitlist+'/offers','GET',undefined,headers)).items).toEqual(expect.arrayContaining([
+      expect.objectContaining({id:pendingDecline.id,status:'declined',version:pendingDecline.version+1}),
+    ]));
+    expect(await call('/schedule/bookings','GET',undefined,headers)).toEqual([
+      expect.objectContaining({status:'confirmed',slot:expect.objectContaining({id:slot.id})}),
+    ]);
   }finally{
     await page.unrouteAll({behavior:'wait'});
     await api.dispose();

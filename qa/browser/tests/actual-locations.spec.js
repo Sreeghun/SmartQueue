@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 
-const backend='http://127.0.0.1:8188';
+const backend='http://127.0.0.1:'+(process.env.SMARTQUEUE_GROUP_API_PORT??'8188');
 const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 
 test('real owner publishes branch hours and archives resources before the branch',async({page,playwright,browser},testInfo)=>{
@@ -115,6 +115,11 @@ test('real owner publishes branch hours and archives resources before the branch
       await expect(hours.getByText('22:00–02:00 (next day)',{exact:true})).toBeVisible();
       await expect(guest.getByText('Inventory QA service',{exact:false}).first()).toBeVisible();
       await expect(hours.getByText(/Asia\/Kolkata/)).toBeVisible();
+      const availability=guest.locator('#branch-appointment-preview');
+      await hours.getByRole('link',{name:'See appointment times'}).press('Enter');
+      await expect(availability).toBeFocused();
+      await expect(availability.getByText('Inventory QA service',{exact:true})).toBeVisible();
+
       await hours.scrollIntoViewIfNeeded();
       await guest.screenshot({path:testInfo.outputPath('branch-public-hours.png'),animations:'disabled'});
       await expect(guest.getByText('Business-provided address',{exact:true})).toBeVisible();

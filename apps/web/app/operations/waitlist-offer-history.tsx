@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useEffectEvent,useState} from "react";
+import {useEffect,useEffectEvent,useRef,useState} from "react";
 import {apiBase,ApiFailure,formatTime,request} from "../../lib/schedule-api";
 import type {Session,Tenant} from "../../lib/schedule-api";
 
@@ -13,6 +13,7 @@ type OfferHistoryRow={offer_id:string;service:string;branch_name:string|null;sta
   status:Closed;replacement_status?:keyof typeof replacement|null};
 type ReceiptPage={items:OfferHistoryRow[];has_more:boolean};
 const pageSize=20;
+const historyTimeoutMs=10_000;
 const time=(value:unknown)=>typeof value==="string"&&/T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value)&&Number.isFinite(Date.parse(value));
 
 function parseHistory(raw:unknown):ReceiptPage{
@@ -37,12 +38,17 @@ export function WaitlistOfferHistory({tenant,session,onExpired}:{tenant:Tenant;s
   const [offset,setOffset]=useState(0);
   const [rev,setRev]=useState(0);
   const [snapshot,setSnapshot]=useState<{key:string;value:ReceiptPage|null}|null>(null);
+  const heading=useRef<HTMLHeadingElement>(null);
   const expire=useEffectEvent(()=>onExpired());
   const key=[tenant.id,session.session_id,offset,rev].join(":");
   const loaded=snapshot?.key===key?snapshot:null;
   useEffect(()=>{
     if(!open)return;
     const abort=new AbortController();
+    const timeout=setTimeout(()=>{
+      abort.abort();
+      setSnapshot({key,value:null});
+    },historyTimeoutMs);
     void request<unknown>(apiBase,
       `/appointment-waitlist/staff/offers/history?limit=${pageSize}&offset=${offset}`,
       {tenant:tenant.id,sessionRef:session.session_id,signal:abort.signal}).then(reply=>{
@@ -51,14 +57,19 @@ export function WaitlistOfferHistory({tenant,session,onExpired}:{tenant:Tenant;s
       if(abort.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401){expire();return;}
       setSnapshot({key,value:null});
-    });
-    return ()=>abort.abort();
+    }).finally(()=>clearTimeout(timeout));
+    return ()=>{clearTimeout(timeout);abort.abort();};
   },[key,offset,open,session.session_id,tenant.id]);
+  function movePage(next:number){
+    heading.current?.focus();
+    setOffset(next);
+  }
   return <>
     <button type="button" className="sq-outline" aria-expanded={open} onClick={()=>{
       setOpen(!open);setOffset(0);setSnapshot(null);
     }}>{open?"Hide offer history":"View offer history"}</button>
     {open&&<section aria-label="Closed waitlist offers" className="sq-form">
+      <h3 ref={heading} tabIndex={-1}>Offer history · page {offset/pageSize+1}</h3>
       <p>Closed offers and any direct automatic replacement. This list does not book or reissue an offer.</p>
       <button className="sq-outline" type="button" onClick={()=>setRev(v=>v+1)}>Refresh offer history</button>
       {!loaded&&<p role="status">Loading offer history.</p>}
@@ -70,8 +81,8 @@ export function WaitlistOfferHistory({tenant,session,onExpired}:{tenant:Tenant;s
         <p>Hold deadline: {formatTime(row.expires_at,tenant.timezone)}</p>
         {row.replacement_status&&<p>Automatic replacement: {replacement[row.replacement_status]}</p>}
       </li>)}</ul>}
-      {offset>0&&<button type="button" className="sq-outline" onClick={()=>setOffset(v=>v-pageSize)}>Previous offers</button>}
-      {loaded?.value?.has_more&&offset<1000&&<button type="button" className="sq-outline" onClick={()=>setOffset(v=>v+pageSize)}>More offers</button>}
+      {offset>0&&<button type="button" className="sq-outline" onClick={()=>movePage(offset-pageSize)}>Previous offers</button>}
+      {loaded?.value?.has_more&&offset<1000&&<button type="button" className="sq-outline" onClick={()=>movePage(offset+pageSize)}>More offers</button>}
     </section>}
   </>;
 }

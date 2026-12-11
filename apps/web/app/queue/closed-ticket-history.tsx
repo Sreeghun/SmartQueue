@@ -6,6 +6,7 @@ import type { Session, Tenant } from "../../lib/schedule-api";
 import styles from "./closed-ticket-history.module.css";
 
 type Ticket = {token_number:number;status:"cancelled"|"completed";closed_at:string};
+type Outcome = "all"|Ticket["status"];
 type History = {items:Ticket[]; capped:boolean};
 type State = {status:"idle"|"loading"|"failed"|"denied"}|{status:"ready"; history:History};
 const limit=50;
@@ -37,6 +38,7 @@ function HistoryPanel({session,tenant,laneId,businessDate,onExpired}:Props){
   const open=useRef(false);
   const running=useRef<AbortController|null>(null);
   const [state,setState]=useState<State>({status:"idle"});
+  const [outcome,setOutcome]=useState<Outcome>("all");
   useEffect(()=>()=>running.current?.abort(),[]);
 
   async function read(){
@@ -59,29 +61,45 @@ function HistoryPanel({session,tenant,laneId,businessDate,onExpired}:Props){
     }
   }
 
+  const history=state.status==="ready"?state.history:null;
+  const visible=history?.items.filter(row=>outcome==="all"||row.status===outcome)??[];
+  const range=history?.capped?"the latest 50 closed tickets":"today’s closed tickets";
+  const report=history&&(
+    history.items.length===0?"No closed tickets for this queue today.":
+    outcome==="all"?(history.capped?"Showing the latest 50 closed tickets. Earlier closures are not shown.":""):
+    visible.length===0?`No ${outcome} tickets in ${range}.`:
+    `Showing ${visible.length} ${outcome} ${visible.length===1?"ticket":"tickets"} in ${range}.`
+  );
+
   return <details className={styles.history} onToggle={event=>{
     open.current=event.currentTarget.open;
     if(open.current)void read();
     else{
       running.current?.abort();running.current=null;
-      setState({status:"idle"});
+      setState({status:"idle"});setOutcome("all");
     }
   }}>
     <summary id={title}>Recently closed tickets</summary>
     {state.status!=="idle"&&<section aria-labelledby={title}>
-      <p>Completed and cancelled walk-ins for this queue’s current business day.</p>
+      <p>Completed and cancelled walk-ins for this business day.</p>
       <button type="button" className="sq-outline" aria-disabled={state.status==="loading"}
         onClick={()=>void read()}>Refresh closed tickets</button>
       {state.status==="loading"&&<p role="status">Loading closed tickets.</p>}
       {state.status==="failed"&&<p role="alert" className="sq-error">Could not load closed tickets. Use Refresh closed tickets to try again.</p>}
       {state.status==="denied"&&<p role="alert" className="sq-error">Closed tickets are not available for this queue or account.</p>}
-      {state.status==="ready"&&(!state.history.items.length?<p role="status">No closed tickets for this queue today.</p>:<>
-        {state.history.capped&&<p role="status">Showing the latest 50 closed tickets. Earlier closures are not shown.</p>}
-        <ul>{state.history.items.map(row=><li key={row.token_number}>
-          <strong>{tokenLabel(row.token_number)}</strong> · {row.status==="completed"?"Completed":"Cancelled"}
-          <time dateTime={row.closed_at}>{formatTime(row.closed_at,tenant.timezone)}</time>
-        </li>)}</ul>
-      </>)}
+      {history&&history.items.length>0&&<label className={styles.filter}>Ticket outcome
+        <select value={outcome} onChange={event=>{
+          const value=event.target.value;
+          if(value==="all"||value==="completed"||value==="cancelled")setOutcome(value);
+        }}>
+          <option value="all">All outcomes</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option>
+        </select>
+      </label>}
+      {report&&<p role="status">{report}</p>}
+      {visible.length>0&&<ul>{visible.map(row=><li key={row.token_number}>
+        <strong>{tokenLabel(row.token_number)}</strong> · {row.status==="completed"?"Completed":"Cancelled"}
+        <time dateTime={row.closed_at}>{formatTime(row.closed_at,tenant.timezone)}</time>
+      </li>)}</ul>}
     </section>}
   </details>;
 }

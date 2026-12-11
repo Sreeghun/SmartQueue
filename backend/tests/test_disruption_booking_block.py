@@ -1,5 +1,7 @@
 """An explicit disruption block affects only new overlapping appointments."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, time, timedelta
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
@@ -9,6 +11,7 @@ from test_appointment_offers import OFFERS, _issue, _join, _slot
 from test_appointment_recovery import _booking, _branch, _resource
 from test_schedule_api import login, schedule_client as schedule_fixture, setup
 from test_schedule_disruptions import PATH, window
+from test_service_modes import _member
 
 schedule_client = schedule_fixture
 SCHEDULE = "/api/v1/schedule"
@@ -130,3 +133,89 @@ def test_group_checkout_is_atomic_when_one_member_becomes_blocked(schedule_clien
     confirmed = c.post(GROUPS, headers=headers, json=payload)
     assert confirmed.status_code == 201, confirmed.text
     assert counts(c, owner) == (2, 1, 2)
+
+
+def test_branch_closure_serializes_with_booking_without_stalling_other_counter(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    now = datetime.now(UTC).replace(second=0, microsecond=0)
+    zone = "UTC" if now.hour < 20 else "Pacific/Honolulu"
+    owner, ids = setup(c, timezone=zone)
+    customer, contender = login(c), login(c)
+    operator = _member(c, owner, "counter_staff")
+    east, west = [_branch(c, owner, name) for name in ("East clinic", "West clinic")]
+    east_station, west_station = [_resource(c, owner, branch["id"], "Treatment chair")
+                                  for branch in (east, west)]
+
+    def create(path: str, payload: dict) -> dict:
+        result = c.post(path, headers=owner | {"Idempotency-Key": uuid4().hex}, json=payload)
+        assert result.status_code == 201, result.text
+        return result.json()
+
+    backup = create(SCHEDULE + "/professionals", {"name": "West operator", "specialty": "Clinic"})
+    east_ids = ids | {"branch_id": east["id"], "resource_id": east_station["id"]}
+    west_ids = ids | {"branch_id": west["id"], "resource_id": west_station["id"],
+                      "professional_id": backup["id"]}
+    existing = _slot(c, owner, east_ids, now + timedelta(minutes=10))
+    target_time = now + timedelta(minutes=45)
+    target = _slot(c, owner, east_ids, target_time)
+    reserve = _slot(c, owner, west_ids, target_time, published=False, allocation="walk_in")
+    old_receipt = _booking(c, customer, existing)
+    bookings = SCHEDULE + "/bookings"
+    before = c.get(bookings, headers=customer).json()
+    assert before[0]["id"] == str(old_receipt) and before[0]["status"] == "confirmed"
+
+    root = "/api/v1/queue"
+    counter = create(root + "/counters", {"name": "West reception", "service_id": ids["service_id"]})
+    operator_id = next(row["user_id"] for row in c.get(root + "/counter-staff", headers=owner).json()
+                       if row["role"] == "counter_staff")
+    assignment = c.put(f"{root}/counters/{counter['id']}/assignments/{operator_id}", headers=owner,
+                       json={"assigned": True})
+    assert assignment.status_code == 200, assignment.text
+    lane = create(root + "/sessions", {"service_id": ids["service_id"]})
+    lane_path = f"{root}/sessions/{lane['id']}"
+    ticket = create(lane_path + "/tokens", {})
+    call = {"counter_id": counter["id"], "slot_id": reserve, "expected_token_id": ticket["id"],
+            "expected_version": ticket["version"]}
+    closure = f"{PATH}/{uuid4()}"
+    closing = window(now, now + timedelta(hours=2)) | {
+        "cause": "branch_closure", "branch_id": east["id"], "blocks_appointments": True,
+    }
+    booking_key = contender | {"Idempotency-Key": uuid4().hex}
+    call_key = operator | {"Idempotency-Key": uuid4().hex}
+    gate = Barrier(3, timeout=5)
+
+    def close_branch():
+        gate.wait()
+        return c.put(closure, headers=owner, json=closing)
+
+    def try_booking():
+        gate.wait()
+        return c.post(bookings, headers=booking_key, json={"slot_id": target})
+
+    def dispatch_other_branch():
+        gate.wait()
+        return c.post(lane_path + "/call-next", headers=call_key, json=call)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        pending = [pool.submit(operation) for operation in (close_branch, try_booking, dispatch_other_branch)]
+        closed, attempted, called = [job.result() for job in pending]
+    assert closed.status_code == 200, closed.text
+    assert called.status_code == 201, called.text
+    assert called.json()["token_number"] == ticket["token_number"]
+    assert called.json()["slot"]["id"] == reserve
+
+    retry = c.post(bookings, headers=booking_key, json={"slot_id": target})
+    if attempted.status_code == 201:  # Booking had the lock before the closure.
+        assert retry.status_code == 201 and attempted.json()["id"] == retry.json()["id"]
+        [new_booking] = c.get(bookings, headers=contender).json()
+        assert (new_booking["id"], new_booking["status"]) == (attempted.json()["id"], "confirmed")
+    else:  # Closure got the lock first.
+        for result in (attempted, retry):
+            assert (result.status_code, result.json()["code"]) == (409, "SLOT_UNAVAILABLE")
+        assert c.get(bookings, headers=contender).json() == []
+    assert c.get(bookings, headers=customer).json() == before
+    assert c.get(lane_path + "/tokens", headers=owner).json() == []
+    repeated_call = c.post(lane_path + "/call-next", headers=call_key, json=call)
+    assert repeated_call.status_code == 201 and repeated_call.json()["id"] == called.json()["id"]

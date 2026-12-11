@@ -85,7 +85,7 @@ test('real group checkout keeps parallel attendees private and tracks individual
     const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: tenant.name, exact: true }) });
     await card.getByRole('button', { name: 'Explore availability' }).click();
     const dialog = page.getByRole('dialog', { name: 'Book your visit' });
-    await dialog.getByRole('button', { name: 'Book multiple appointments' }).click();
+    await dialog.getByRole('button', { name: 'Book multiple visits' }).click();
     const add = dialog.getByRole('button', { name: 'Add selected appointment to group' });
     await dialog.getByRole('button', { name: /10:00.*Test Stylist · Group Haircut/ }).click();
     await add.click();

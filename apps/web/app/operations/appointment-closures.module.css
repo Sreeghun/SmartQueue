@@ -1,0 +1,80 @@
+.card, .review {
+  min-inline-size:0;
+  overflow-wrap:anywhere;
+}
+.card :is(button,input) {
+  min-inline-size:0;
+  max-inline-size:100%;
+}
+.card button {
+  min-block-size:44px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.review {
+  display:grid;
+  gap:.5rem;
+  margin-block:1rem;
+  padding:clamp(10px,3vw,16px);
+  border:1px solid var(--sq-line);
+  border-inline-start:3px solid var(--sq-accent);
+  border-radius:.75rem;
+}
+.review :is(h3,p) {
+  margin:0;
+}
+.actions, .days li {
+  display:flex;
+  flex-wrap:wrap;
+  gap:.5rem;
+  align-items:center;
+}
+.days {
+  display:grid;
+  gap:.5rem;
+  padding:0;
+  list-style:none;
+}
+.review h3:focus-visible {
+  outline:2px solid var(--sq-accent);
+  outline-offset:3px;
+}
+@media(max-width:480px) {
+  .card:global(.sq-panel) {
+    padding:clamp(12px,4vw,18px);
+  }
+  .actions button {width:100%}
+}
+
+/* Long local timezone labels and form fields must fit next to the closure card. */
+@media(max-width:480px) {
+  .configuration :global(.sq-section-head) {
+    flex-wrap:wrap;
+    align-items:flex-start;
+    overflow-wrap:anywhere;
+  }
+
+  .configuration :global(.sq-section-head > *) {
+    min-inline-size:0;
+    max-inline-size:100%;
+  }
+
+  .configuration :global(.wf-config-card .sq-form) {
+    min-inline-size:0;
+    grid-template-columns:minmax(0,1fr);
+  }
+
+  .configuration :global(.wf-config-card :is(label,input,select,textarea,button)) {
+    min-inline-size:0;
+    max-inline-size:100%;
+    overflow-wrap:anywhere;
+  }
+}
+
+.review .date {
+  display:grid;
+  gap:.15em;
+}
+.date time {
+  font-variant-numeric:tabular-nums;
+}

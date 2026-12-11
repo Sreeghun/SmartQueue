@@ -181,10 +181,12 @@ test('owner closes and reopens a date explicitly in Configuration',async({page})
   await page.getByText('Appointment closures',{exact:true}).click();
   await expect(page.getByText('Existing appointments stay booked.',{exact:false})).toBeVisible();
   await page.getByLabel(/Close appointment date/).fill(day);
-  await page.getByRole('button',{name:'Close date for new appointments'}).click();
+  await page.getByRole('button',{name:'Review date closure'}).click();
+  await page.getByRole('button',{name:'Confirm closure'}).click();
   await expect(page.getByText('Date closed for new appointments.',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Reopen 2099-01-01',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Reopen '+day,exact:true}).click();
+  await page.getByRole('button',{name:'Confirm reopening'}).click();
   await expect(page.getByText('Date reopened for new appointments.',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Reopen '+day,exact:true})).toHaveCount(0);
 });

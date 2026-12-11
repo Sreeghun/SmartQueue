@@ -6,6 +6,13 @@ import { apiBase, tokenLabel } from "../../lib/schedule-api";
 import { displayTokens, type DisplayToken } from "./display-data";
 type Board = {status:"loading"|"ready"|"closed"|"offline";tokens:DisplayToken[]};
 
+const nextStep:Record<DisplayToken["state"],string>={
+  Called:"Go to the counter shown.",
+  "Called again":"Go to the counter shown.",
+  "On hold":"Stay seated until called again.",
+  Serving:"Service is underway.",
+};
+
 export function WaitingRoom(){
   const [board,setBoard]=useState<Board>({status:"loading",tokens:[]});
   const [checking,setChecking]=useState(false);
@@ -89,7 +96,7 @@ export function WaitingRoom(){
     <header className="wf-display-head">
       <div><p className="sq-kicker wf-floor-brand">WINTERFELL / SERVICE FLOOR</p>
         <h1>Waiting room</h1>
-        <p>Go to the numbered counter when your token is called.</p>
+        <p>Go to the counter only when your token says Called or Called again.</p>
       </div>
       <div className="wf-display-status" data-state={board.status} role="status" ref={statusRef} tabIndex={-1}>
         <span className="wf-display-indicator" aria-hidden="true"/>{statusMessage}
@@ -106,6 +113,7 @@ export function WaitingRoom(){
           <span className="sq-kicker">{t.state}</span>
           <strong>{token}</strong>
           <span>{t.counter}</span>
+          <p className="wf-display-next-step">{nextStep[t.state]}</p>
         </article>;
       })}
     </section>

@@ -26,7 +26,7 @@ for(const [width,percentage] of [[320,200],[390,150],[768,200],[1920,150]]){
     await expect(status).toHaveText("Live queue display");
     await expect(main.getByText("Private fixture name")).toHaveCount(0);
     const snapshot=await card.evaluate((node,number)=>{
-      const parent=node.getBoundingClientRect(),token=node.querySelector("strong"),counter=node.querySelector("span:last-child");
+      const parent=node.getBoundingClientRect(),token=node.querySelector("strong"),counter=node.querySelector("span:nth-of-type(2)");
       function range(element,value){
         const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);
         const lines=new Set();

@@ -7,7 +7,7 @@ const tenant={id:'locations-receipt-fixture',name:'Sample Studio',role:'manager'
 const session={session_id:'inventory-fixture',user_id:'inventory-member',expires_at:'2099-01-01T00:00:00Z',can_use_operations:true};
 const room={id:resource,branch_id:branch,name:'Consultation room',kind:'Room',active:true,version:4};
 
-for(const width of [320,390])test(`resource saves require verified receipts and branch reads at ${width}px`,async({page})=>{
+for(const width of [320,390])test(`resource saves require verified receipts and branch reads at ${width}px`,async({page},info)=>{
   await page.setViewportSize({width,height:760});
   await page.emulateMedia({reducedMotion:'reduce'});
   const writes=[]; const reads=[];
@@ -70,7 +70,16 @@ for(const width of [320,390])test(`resource saves require verified receipts and 
   expect(reads).toEqual([branch,branch,branch]);
   expect(writes).toHaveLength(1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  const card=panel.getByRole('article').filter({has:panel.getByRole('heading',{name:'Consultation room'})});
+  await card.getByText('Edit resource',{exact:true}).click();
+  const name=card.getByLabel('Resource name');
+  await expect(name).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  const input=await name.boundingBox();
+  expect(input.x).toBeGreaterThanOrEqual(0);
+  expect(input.x+input.width).toBeLessThanOrEqual(width);
   await reactivate.focus();
+  if(width===320) await card.screenshot({path:info.outputPath('winterfell-resource-receipt-320.png'),animations:'disabled'});
   await page.keyboard.press('Enter');
   await expect(panel.getByText('Resource reactivated.',{exact:true})).toBeVisible();
   expect(writes).toEqual([{expected_version:4,active:false},{expected_version:5,active:true}]);

@@ -330,7 +330,7 @@ function Inventory({tenant, session, onExpired}: Props) {
 
   const branch = branches?.items.find(item => item.id === branchId);
   const inventoryLocked = busy || needsInventoryCheck;
-  return <details className="sq-panel" id="locations-inventory" onToggle={event => {
+  return <details className={`sq-panel ${styles.inventory}`} id="locations-inventory" onToggle={event => {
     if (event.currentTarget.open && !opened) {setOpened(true); void loadBranches();}
   }}>
     <summary>Branches and resources</summary>

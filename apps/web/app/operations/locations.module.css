@@ -10,3 +10,23 @@
   min-inline-size: 0;
   max-inline-size: 100%;
 }
+
+.inventory :global(.sq-list) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.inventory :global(.sq-list) > article,
+.inventory :global(.sq-list) > article > *,
+.inventory :global(.sq-form) > fieldset,
+.inventory :global(.sq-form) label {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.inventory button {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

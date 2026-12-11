@@ -28,6 +28,7 @@ function readReceipt(value:unknown,expectedToken:number,expectedState:Receipt["s
 }
 
 const endpoint="/schedule/appointment-check-in";
+const previewTimeoutMs=10_000;
 
 export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOpenReservations}:{
   tenant:string;sessionRef:string;onExpired:()=>void;onCheckedIn:()=>void;onOpenReservations:()=>void;
@@ -72,6 +73,14 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
     const reviewedToken=preview?.token_number;
     const controller=new AbortController();
     active.current=controller;
+    const timeout=action==="preview"?window.setTimeout(()=>{
+      if(active.current!==controller)return;
+      active.current=null;
+      controller.abort();
+      focusAfter.current="field";
+      setError("Appointment lookup timed out. Your code is still entered. Review it again.");
+      setBusy(false);
+    },previewTimeoutMs):null;
     setBusy(true);
     setError("");
     setCamera(false);setCameraNote("");setResult(null);
@@ -105,7 +114,8 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
       }
       setError(failure instanceof Error?failure.message:"Unable to update this appointment.");
     }finally{
-      active.current=null;
+      if(timeout!==null)window.clearTimeout(timeout);
+      if(active.current===controller)active.current=null;
       if(!controller.signal.aborted)setBusy(false);
     }
   }

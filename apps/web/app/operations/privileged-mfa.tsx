@@ -1,4 +1,5 @@
 "use client";
+import staffStyles from "./staff-access.module.css";
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -46,7 +47,7 @@ function failure(error: unknown, step: Step): string {
 
 export function PrivilegedMfaPanel({ tenant, sessionRef, onRecovered }: Scope) {
   return <section className="sq-panel" aria-label="Owner account protection">
-    <div className="sq-section-head"><div>
+    <div className={`sq-section-head ${staffStyles.heading}`}><div>
       <p className="sq-kicker">People / security</p>
       <h3>Owner account protection</h3>
     </div><span className="sq-kicker">{enabled ? "Test only" : "Unavailable"}</span></div>

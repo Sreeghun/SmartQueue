@@ -1,4 +1,5 @@
 "use client";
+import staffStyles from "./staff-access.module.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, formatTime, request } from "../../lib/schedule-api";
@@ -16,6 +17,12 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [checkingRemoval, setCheckingRemoval] = useState(false);
+  const [removalUnconfirmed, setRemovalUnconfirmed] = useState(false);
+  const recoveryButton = useRef<HTMLButtonElement>(null);
+  const mutationFocus = useRef<Element|null>(null);
+  const needsRemovalCheck = useRef(false);
+  const refreshRevision = useRef(0);
   const [approval, setApproval] = useState<Member|null>(null);
   const approvalRequest = useRef<AbortController|null>(null);
   const approvalInput = useRef<HTMLInputElement>(null);
@@ -42,7 +49,13 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
     };
   }, []);
   useEffect(() => { if (approval) approvalInput.current?.focus(); }, [approval]);
+  useEffect(() => {
+    if (removalUnconfirmed && (document.activeElement === document.body ||
+        document.activeElement === mutationFocus.current)) recoveryButton.current?.focus();
+    if (removalUnconfirmed) mutationFocus.current = null;
+  }, [removalUnconfirmed]);
   const refresh = useCallback(async (signal?: AbortSignal) => {
+    const revision = ++refreshRevision.current;
     try {
       const opts = { sessionRef: session.session_id, tenant: tenant.id, signal };
       const [m, i, h] = await Promise.all([
@@ -50,24 +63,46 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
         request<Invitation[]>(apiBase, "/staff/invitations", opts),
         request<Audit[]>(apiBase, "/staff/audit", opts),
       ]);
-      if (signal?.aborted) return;
-      setMembers(m); setInvites(i); setHistory(h); setLoaded(true); setError("");
+      if (!live.current || signal?.aborted || revision !== refreshRevision.current) return false;
+      setMembers(m); setInvites(i); setHistory(h); setLoaded(true); setError(""); return true;
     } catch (e) {
-      if (signal?.aborted) return;
+      if (!live.current || signal?.aborted || revision !== refreshRevision.current) return false;
       setMembers([]); setInvites([]); setHistory([]); setLoaded(false);
       setError(e instanceof Error ? e.message : "Staff access unavailable.");
+      return false;
     }
   }, [session.session_id, tenant.id]);
   useEffect(() => {
-    const c = new AbortController(); const timer = setTimeout(() => void refresh(c.signal), 0);
-    const poll = setInterval(() => void refresh(c.signal), 30000);
+    const c = new AbortController(); const timer = setTimeout(() => { if (!needsRemovalCheck.current) void refresh(c.signal); }, 0);
+    const poll = setInterval(() => { if (!needsRemovalCheck.current) void refresh(c.signal); }, 30000);
     return () => { clearTimeout(timer); clearInterval(poll); c.abort(); };
   }, [refresh]);
+  function requireRemovalCheck() {
+    if (!live.current) return;
+    refreshRevision.current++;
+    needsRemovalCheck.current = true;
+    setApproval(null);
+    setRemovalUnconfirmed(true);
+  }
+  async function reviewStaff() {
+    if (!removalUnconfirmed || checkingRemoval) return;
+    setCheckingRemoval(true);
+    if (await refresh()) {
+      setNotice("Staff list refreshed. Review the roster and recent audit before deciding what to do next.");
+      needsRemovalCheck.current = false;
+      setRemovalUnconfirmed(false);
+      if (document.activeElement === recoveryButton.current) staffHeading.current?.focus();
+    }
+    setCheckingRemoval(false);
+  }
+  const staffHeading = useRef<HTMLHeadingElement>(null);
   async function change(path: string, body?: unknown, target?: Member) {
-    if (busy || !loaded || approval) return false;
+    if (busy || !loaded || approval || removalUnconfirmed) return false;
+    if (target) mutationFocus.current = document.activeElement;
     setBusy(true); setError(""); setNotice("");
     try {
-      await request(apiBase, path, { sessionRef: session.session_id, tenant: tenant.id, method: "POST", body });
+      const receipt = await request<{status?:string}>(apiBase, path, { sessionRef: session.session_id, tenant: tenant.id, method: "POST", body });
+      if (target && receipt?.status !== "inactive") { requireRemovalCheck(); return false; }
       await refresh(); setNotice("Access change saved."); return true;
     } catch (e) {
       if (target && live.current && !document.hidden && e instanceof ApiFailure &&
@@ -75,13 +110,14 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
         setApproval(target);
         return false;
       }
+      if (target && (!(e instanceof ApiFailure) || e.status === 408 || e.status >= 500)) { requireRemovalCheck(); return false; }
       setError(e instanceof Error ? e.message : "Access change failed."); return false;
     }
     finally { setBusy(false); }
   }
   async function approveRevocation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!approval || !loaded || busy || approvalRequest.current || !approvalInput.current) return;
+    if (!approval || !loaded || busy || removalUnconfirmed || approvalRequest.current || !approvalInput.current) return;
     const code = approvalInput.current.value;
     approvalInput.current.value = "";
     if (!/^[0-9]{6}$/.test(code)) { setError("Enter a fresh six-digit authenticator code."); return; }
@@ -91,6 +127,7 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
     const options = { sessionRef: session.session_id, tenant: tenant.id, method: "POST", signal: controller.signal };
     const path = "/staff/members/" + encodeURIComponent(target);
     let sendingRemoval = false;
+    mutationFocus.current = document.activeElement;
     setBusy(true); setError(""); setNotice("");
     try {
       const proof = await request<{grant: string; expires_at: string}>(apiBase, path + "/revoke-step-up",
@@ -102,17 +139,16 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
         return;
       }
       sendingRemoval = true;
-      await request(apiBase, path + "/revoke", {...options, staffApproval: proof.grant});
+      const receipt = await request<{status?:string}>(apiBase, path + "/revoke", {...options, staffApproval: proof.grant});
       if (controller.signal.aborted) return;
+      if (receipt?.status !== "inactive") { requireRemovalCheck(); return; }
       setApproval(null);
       await refresh(controller.signal);
       if (!controller.signal.aborted) setNotice("Staff access removed.");
     } catch (e) {
       if (controller.signal.aborted) return;
       if (sendingRemoval) {
-        setApproval(null);
-        await refresh(controller.signal);
-        if (!controller.signal.aborted) setError("Removal could not be confirmed. Check Active staff before trying again.");
+        requireRemovalCheck();
       } else if (e instanceof ApiFailure && e.status === 401) {
         setApproval(null); setError("Your session ended. Sign in again before removing staff.");
       } else {
@@ -124,16 +160,21 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
       if (approvalRequest.current === controller) { approvalRequest.current = null; setBusy(false); }
     }
   }
-  return <section className="sq-section" id="staff-access"><div className="sq-section-head"><div><p className="sq-kicker">People / permissions</p><h2>Staff access</h2></div><button className="sq-outline" disabled={busy} onClick={() => void refresh()}>Refresh staff</button></div>
+  return <section className="sq-section" id="staff-access"><div className={`sq-section-head ${staffStyles.heading}`}><div><p className="sq-kicker">People / permissions</p><h2 tabIndex={-1} ref={staffHeading}>Staff access</h2></div><button className="sq-outline" disabled={busy||removalUnconfirmed} onClick={() => void refresh()}>Refresh staff</button></div>
+    {removalUnconfirmed&&<section className="sq-panel" aria-label="Removal outcome check">
+      <p role="alert">Removal could not be confirmed. Refresh the staff list to review access. WINTERFELL will not submit another removal.</p>
+      <button type="button" ref={recoveryButton} className="sq-outline" aria-disabled={checkingRemoval}
+        onClick={()=>void reviewStaff()}>{checkingRemoval?"Refreshing staff…":"Check staff access"}</button>
+    </section>}
     <div className="sq-ops-grid"><section className="sq-panel"><h3>Invite verified staff</h3><p>Invitations expire after seven days. The recipient must sign in with the exact invited email or phone and accept from Account. No external message is sent.</p>
       <form className="sq-form" onSubmit={async e => { e.preventDefault(); const form=e.currentTarget; const data=new FormData(form); if(await change("/staff/invitations", { channel:data.get("channel"), identifier:data.get("identifier"), role:data.get("role") })) form.reset(); }}>
         <label>Identity channel<select name="channel"><option value="email">Email</option><option value="sms">Phone</option></select></label>
         <label>Staff identity<input name="identifier" required maxLength={254} placeholder="Email or +91…" autoComplete="off"/></label>
         <label>Staff role<select name="role"><option value="receptionist">Receptionist</option><option value="counter_staff">Counter operator</option><option value="manager">Manager</option></select></label>
-        <button className="sq-primary" disabled={busy || !loaded || Boolean(approval)}>Create invitation</button>
+        <button className="sq-primary" disabled={busy || !loaded || removalUnconfirmed || Boolean(approval)}>Create invitation</button>
       </form>
       <p>Managers manage availability and services. Receptionists handle queues and bookings. Counter operators only see their assigned stations and must be assigned separately. Ownership cannot be delegated here.</p>
-    </section><section className="sq-panel"><h3>Active staff</h3><div className="sq-list">{members.map(m => <article key={m.user_id}><div><strong>{m.role} {m.user_id===session.user_id?"· You":""}</strong><p>Member {m.user_id.slice(0,8)}</p></div>{m.role!=="owner"&&<button className="sq-outline" disabled={busy||!loaded||Boolean(approval)} onClick={()=>{if(window.confirm("Remove "+m.role+" "+m.user_id.slice(0,8)+" from "+tenant.name+"?"))void change("/staff/members/"+encodeURIComponent(m.user_id)+"/revoke",undefined,m);}}>Revoke access</button>}</article>)}</div>
+    </section><section className="sq-panel"><h3>Active staff</h3><div className="sq-list">{members.map(m => <article key={m.user_id}><div><strong>{m.role} {m.user_id===session.user_id?"· You":""}</strong><p>Member {m.user_id.slice(0,8)}</p></div>{m.role!=="owner"&&<button className="sq-outline" disabled={busy||!loaded||removalUnconfirmed||Boolean(approval)} onClick={()=>{if(window.confirm("Remove "+m.role+" "+m.user_id.slice(0,8)+" from "+tenant.name+"?"))void change("/staff/members/"+encodeURIComponent(m.user_id)+"/revoke",undefined,m);}}>Revoke access</button>}</article>)}</div>
       {approval&&<form className="sq-panel sq-form" aria-label="Approve staff removal" onSubmit={approveRevocation}>
         <h4>Confirm staff removal with your authenticator</h4>
         <p>{tenant.name} / {approval.role} / Member {approval.user_id.slice(0,8)}</p>
@@ -145,7 +186,7 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
           setApproval(null); setError("");
         }}>Cancel removal</button>
       </form>}
-      <h3>Pending invitations</h3><div className="sq-list">{invites.map(i=><article key={i.id}><div><strong>{i.role}</strong><p>Ref {i.id.slice(0,8)} · Expires {formatTime(i.expires_at,tenant.timezone)}</p></div><button className="sq-outline" disabled={busy||!loaded} onClick={()=>{if(window.confirm("Revoke this invitation?"))void change(`/staff/invitations/${i.id}/revoke`);}}>Revoke</button></article>)}</div>{loaded&&!invites.length&&<p>No pending invitations.</p>}
+      <h3>Pending invitations</h3><div className="sq-list">{invites.map(i=><article key={i.id}><div><strong>{i.role}</strong><p>Ref {i.id.slice(0,8)} · Expires {formatTime(i.expires_at,tenant.timezone)}</p></div><button className="sq-outline" disabled={busy||!loaded||removalUnconfirmed} onClick={()=>{if(window.confirm("Revoke this invitation?"))void change(`/staff/invitations/${i.id}/revoke`);}}>Revoke</button></article>)}</div>{loaded&&!invites.length&&<p>No pending invitations.</p>}
     </section></div><details className="sq-panel wf-config-card"><summary>Recent access and schedule audit</summary><div className="sq-list">{history.map(h=><article key={h.id}><div><strong>{h.action.replaceAll("_"," ")}</strong><p>{formatTime(h.created_at,tenant.timezone)} · Actor {h.actor_id.slice(0,8)} · Ref {h.subject_id.slice(0,8)}</p></div></article>)}</div><small>Most recent 100 events; no raw identity information is displayed.</small></details>
     {error&&<p role="alert" className="sq-error">{error}</p>}{notice&&<p role="status">{notice}</p>}
   </section>;

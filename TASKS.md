@@ -1094,3 +1094,9 @@ repeating it. Physical device and live continuity remain open.
 - [x] Require a fresh service-mode read after an uncertain save without retrying the write.
 - [x] Preserve customer proposal recovery focus and allow mobile session details to be hidden without logout.
 - [x] Verify paused-lane completion for already-serving tickets and inactive-business reminder isolation.
+
+## Phase 1: Positive verification transitions and confirmed receipts
+- [x] Verify synthetic verification decisions are reflected only in the relevant business without granting access.
+- [x] Verify synthetic purge removes bytes but does not refill a tenant's historical allowance.
+- [x] Require exact receipt before announcing a proposal move; keep the recovery button visually separate.
+- [x] Restore the board when staff clear a reference and keep mobile QR recovery copy free of diagnostics.

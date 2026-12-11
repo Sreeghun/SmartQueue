@@ -1120,3 +1120,16 @@ A paused lane still lets its assigned staff finish an already-serving
 walk-in. It blocks fresh dispatch and keeps its waiting ticket and
 neighboring counter unchanged, then resumes with the same ticket.
 Verified on disposable PostgreSQL; no production rule changed.
+
+### Verification directory states
+An explicit synthetic approval or rejection moves only the targeted
+business from Pending to Verified or Rejected in the authorized
+directory. Both owner-facing receipts match the decision, another
+application stays pending, and neither decision grants workspace
+access. Verified through disposable HTTP/PostgreSQL, not production.
+
+Confirmed test-only purge deletes a synthetic photo's private bytes
+without resetting that business's historical upload allowance; a
+different business still has its independent allowance. The tests
+verify disposable storage and database behavior, not production
+deletion or malware scanning.

@@ -1190,3 +1190,9 @@ laptop, account setting, provider or database schema changed.
 - Restored verified `9e043c6`; integrated reminder isolation `f77cb09`, pause-lane acceptance `84f77a1`, service-mode write verification `fedb68c`, mobile session privacy `680c24b`, and proposal feedback `0392354`.
 - Canonical 19 reminder and 3 live queue PostgreSQL tests passed, with migration drift clean; isolated queue suite passed 12. Mobile Expo export/types/lint, 105 units and nine Chromium fixtures passed. No laptop/GitHub, real reminder, production or native activation.
 - Canonical Next webpack/TypeScript, 54 web units and 15 combined Chromium cases passed, including real disposable service-mode cutover and three proposal/reschedule workflows.
+
+### 2026-12-11 11:00 UTC scheduled cloud integration
+- Verified `17bde94` and integrated admin decisions `4c7aa3e`, scoped retained media quota `bee85af`, exact proposal receipts `385ad17`, staff reference reset `e799ab3` and QR privacy `8b30f10`.
+- Canonical disposable PostgreSQL: 3 directory and 6 media purge checks passed; no migration drift. Isolated media worker passed 10; production scanning/deletion and real verification were not exercised.
+- Canonical 105 mobile units, isolated Expo export/types/lint and 11 Chromium fixtures passed on clean output. Web workers built and validated narrow screenshot/focus evidence. No laptop/GitHub/production, native camera, real accounts or external provider changes.
+- Canonical Next webpack/TypeScript, 54 web units and 14 integrated Chromium checks passed, including three real disposable PostgreSQL consent/reschedule flows.

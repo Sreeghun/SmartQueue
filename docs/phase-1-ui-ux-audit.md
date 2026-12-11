@@ -957,3 +957,21 @@ On mobile, Hide session details clears shown devices and an unsubmitted
 revocation review without making a request or signing out. Reopening
 needs a fresh explicit check. Nine Expo Chromium fixtures and 105
 mobile units passed; native devices were not tested.
+
+### Proposal receipt, reservation board and mobile QR recovery
+Customer proposal acceptance does not display a move until the verified
+receipt matches the reviewed replacement and attendee. An uncertain
+response preserves the original and offers an explicit same-key retry.
+The outlined retry control has space before the next card at 320/390 px
+with 200%/175% text and reduced motion.
+
+Blanking or clearing a reservation reference cancels its pending read
+and restores the same-business board without a write. Invalid input
+focuses the reference field. Chromium checked 320px/200% and 390px/150%,
+plus adjacent scoped lookup and timeout behaviors.
+
+Mobile uses local actionable QR failure messages instead of exposing
+arbitrary server diagnostic text. Retry stays explicit and expired
+sessions retain their existing behavior. Eleven Expo Chromium fixtures
+at 320/390 px tested error, visibility and expiry behavior; real phones
+and native runtime remain unverified.

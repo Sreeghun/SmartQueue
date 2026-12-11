@@ -950,3 +950,19 @@ repeating it. Physical device and live continuity remain open.
 - Staff Reservations recovers from a hung lookup in ten seconds without
   clearing the reference or showing stale mutations. Retrying is an
   explicit read scoped to the selected business.
+
+## Shift pause, renewal reads and guided recovery
+
+- Pausing one queue blocks new calls while preserving its earlier
+  receipt and allowing staff to cancel the existing call. The next
+  ticket remains first after resume; an independent queue keeps working.
+- A two-connection disposable test verifies a renewal stays pending
+  until settlement commits. The old paid receipt and exact retry do
+  not change. No provider or live purchase is involved.
+- Mobile routes directly to the appropriate waitlist or offers heading.
+  Arrival at an offer does not review or accept it automatically.
+- The anonymous waiting-room board now instructs Called/Called again
+  to approach, On hold to wait, and Serving that service is underway.
+- An owner can continue to the next incomplete item in the verified
+  test-only saved setup, without selecting or saving it automatically.
+  Completing the checklist does not change application or access status.

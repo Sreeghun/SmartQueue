@@ -900,3 +900,17 @@ Single web cancellation now validates the exact receipt before changing
 history; mismatches require fresh data and are not automatically
 retried. Staff reference lookup has a bounded retryable read; no last-
 known service controls become active after a request times out.
+
+### Queue pause and renewal visibility
+
+Pausing a service queue preserves its called receipt and current
+cleanup actions while preventing a new dispatch; another service
+remains available and resuming retains FIFO. A separate test ledger
+proves a new renewal stays pending during an uncommitted settlement
+and does not modify the original paid receipt. Neither verifies live
+provider settlement or entitlement activation.
+
+The opt-in owner checklist resumes at the next unfinished saved
+step without writing or affecting workspaces. The anonymous display
+keeps call actions separate from hold/service status; mobile routing
+opens only the selected waitlist view, not an acceptance action.

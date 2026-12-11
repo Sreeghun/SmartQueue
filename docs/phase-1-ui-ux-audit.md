@@ -593,3 +593,31 @@ px and 200% text the header now wraps instead of spilling horizontally,
 with 44 px or larger lookup controls; 390 px and desktop also passed.
 Actual disposable API/PostgreSQL confirmed retry and identical
 references safely separated between two synthetic businesses.
+
+### Mobile Explore and Updates → waitlist handoff
+
+The manual disclosure announces expansion and focuses the entries
+heading. The Updates offer shortcut focuses the offers heading once and
+does not open a review or accept an offer. 320/390 px Expo Chromium at
+125% with reduced motion verified keyboard and touch, no overflow and
+zero writes from navigation. A real disposable mobile browser offer
+flow still requires explicit review and confirmation before booking.
+Native handset focus/scroll remains open.
+
+### Anonymous waiting room → actions for call states
+
+Called and Called again instruct the visitor to go to the numbered
+counter. On hold says to wait; Serving says service is underway. The
+board still publishes only anonymous tokens and counters. Chromium
+verified 320/390 enlarged and desktop layouts, keyboard reconnect,
+and a real disposable PostgreSQL hold/move/recall. No polling, queue
+rules, identifiers or motion were added.
+
+### Pending business → continue the saved setup checklist
+
+The test-only resume action focuses the next incomplete *saved* item.
+It does not select or save the checkbox. Completing the list does not
+change the application. Production-built Chromium checked 320/390 px
+at 175%, desktop at 150%, reduced motion, keyboard and containment.
+Real disposable application and preparation databases verified the
+same scoped path, unchanged workspace access and no request on jump.

@@ -184,3 +184,9 @@ and the customer/staff experience have been reviewed.
   businesses and staff; and an end-to-end test of the chosen continuity
   path. A policy or ledger test by itself does not prove reception can
   operate during a lock.
+
+The opt-in private checklist now offers Continue checklist after the
+owner's saved state is verified. It moves focus to the next incomplete
+saved preparation step without selecting or submitting it. A completed
+checklist is preparation only; verification, subscription, workspace
+activation and customer payment details are separate.

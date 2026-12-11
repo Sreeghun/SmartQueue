@@ -1007,3 +1007,29 @@ Chromium cases passed together, including the real dependent
 cancellation and exact staff lookup against a disposable API/PostgreSQL
 database. No customer data, providers, schema, deployment, or live access
 changes were involved.
+
+### 2026-12-11 IST: Queue pause, renewal and guided recovery
+
+Verified the unchanged clean 607b51c cloud checkout and its cumulative
+backup, then assigned five file-disjoint worktrees. Integrated 27 local
+PostgreSQL dispatch, fairness, recovery and platform settlement/receipt
+tests passed with scoped Ruff. Worker runs additionally confirmed 11
+queue cases and 15 receipt cases; the receipt test paused a normal
+synthetic settlement transaction before commit. No payment was made.
+
+The mobile Expo build/lint/types, 103 units and 14 fixture browser cases
+passed. A separate real disposable FastAPI/PostgreSQL mobile offer flow
+passed and still requires explicit confirmation. The waiting room
+passed 11 Chromium checks, including actual local hold/move/recall.
+The test-only preparation workstream passed its opt-in build, scoped
+lint and ten Chromium checks, including actual separate disposable app
+and preparation databases. An initial actual fixture run lacked backend
+PYTHONPATH, fixed in the temporary runner and rerun before integration.
+No device, live settlement, entitlement changes or deployment.
+
+Integrated opt-in production Webpack/TypeScript, 54 web unit tests and
+17 Chromium cases passed. Actual disposable PostgreSQL exercised
+the anonymous waiting-room hold/move/recall. The browser fixtures
+checked 320/390/768/1280/1920 widths as applicable, larger text,
+reduced motion, focus, and stale state. The opt-in preparation UI did
+not enable server billing or activation.

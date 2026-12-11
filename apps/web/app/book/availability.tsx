@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CalendarDays, Check, Clock3, Users } from "lucide-react";
 import { availableLocations, slotsAtLocation, choices, professionalKey, serviceKey, formatTime } from "../../lib/schedule-api";
 import { initials } from "../../../../packages/premium-ui/index";
@@ -11,19 +11,32 @@ export function Availability({slots,selected,onSelect,disabled,profileContext=fa
   const [service,setService]=useState("");
   const [professional,setProfessional]=useState("");
   const [location,setLocation]=useState("");
+  const serviceHeading=useRef<HTMLHeadingElement>(null);
   const locations=availableLocations(slots);
   const localSlots=slotsAtLocation(slots,location);
   const services=[...new Map(localSlots.map(s=>[serviceKey(s),s])).entries()];
   const eligible=choices(localSlots,service,"","");
   const professionals=[...new Map(eligible.map(s=>[professionalKey(s),s])).entries()];
+  const selectionNoLongerListed=Boolean((location&&!locations.some(item=>item.value===location))||
+    (service&&!services.some(([id])=>id===service))||
+    (professional&&!professionals.some(([id])=>id===professional)));
   const times=choices(eligible,"",professional,"");
+  function clearPreferences(){
+    setLocation("");setService("");setProfessional("");onSelect(null);
+    serviceHeading.current?.focus();
+  }
   const visible=finishCutoff===undefined?times:times.filter(s=>finishCutoff!==null&&fitsEstimatedFinish(s,finishCutoff));
   return <div className="wf-availability">
+    {selectionNoLongerListed&&<div className="sq-form">
+      <p role="status">Your previous selection is no longer listed. Clear the filters to see current times for this date.</p>
+      <button type="button" className="sq-outline" style={{minHeight:44}} disabled={disabled}
+        onClick={clearPreferences}>Clear availability filters</button>
+    </div>}
     {(locations.length>1||location)&&<div className="wf-options" role="group" aria-label="Appointment location">
       <button type="button" className="wf-option" aria-pressed={!location} disabled={disabled} onClick={()=>{setLocation("");setService("");setProfessional("");onSelect(null);}}>All locations</button>
       {locations.map(option=><button key={option.value} type="button" className="wf-option" aria-pressed={location===option.value} disabled={disabled} onClick={()=>{setLocation(option.value);setService("");setProfessional("");onSelect(null);}}>{option.label}</button>)}
     </div>}
-    <div className="wf-step"><span>01</span><div><h3>Choose your service</h3><small>Pick what suits your visit</small></div></div>
+    <div className="wf-step"><span>01</span><div><h3 ref={serviceHeading} tabIndex={-1}>Choose your service</h3><small>Pick what suits your visit</small></div></div>
     <div className="wf-options">{services.map(([id,s])=><button type="button" key={id} className="wf-option" aria-pressed={service===id} disabled={disabled} onClick={()=>{setService(id);setProfessional("");onSelect(null);}}><strong>{s.service}</strong><small>{s.duration_min} min</small>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<small>Listed price {listedPrice(s.price_minor)}</small>}</button>)}</div>
     <div className="wf-step"><span>02</span><div><h3>Your professional</h3><small>Choose a specialist or see everyone</small></div></div>
     <div className="wf-options wf-professionals"><button type="button" className="wf-option" aria-pressed={!professional} disabled={disabled} onClick={()=>{setProfessional("");onSelect(null);}}><span className="wf-avatar"><Users size={20}/></span><strong>{profileContext?"Any matching":"Any available"}</strong><small>All matching specialists</small></button>{professionals.map(([id,s])=><button type="button" key={id} className="wf-option" aria-pressed={professional===id} disabled={disabled} onClick={()=>{setProfessional(id);onSelect(null);}}><span className="wf-avatar" aria-hidden="true">{initials(s.professional)}</span><strong>{s.professional}</strong><small>{s.specialty}</small></button>)}</div>

@@ -83,3 +83,6 @@
     text-align: center;
   }
 }
+
+.applicationActions { display: flex; flex-wrap: wrap; gap: .625rem; }
+.applicationActions button { max-inline-size: 100%; white-space: normal; }

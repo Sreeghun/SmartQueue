@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent} from "react";
 import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
+import styles from "./account.module.css";
 
 type Draft={name:string;slug:string;category:string;timezone:string};
 type Entry=Draft&{id:string;role:string;status:"pending"|"active"|"suspended"};
@@ -164,9 +165,9 @@ export function BusinessApplication({sessionRef,onExpired}:{sessionRef:string;on
       <h3 ref={pendingHeading} tabIndex={-1}>Pending business applications</h3>
       {items?.map(item=><article key={item.id}><div><strong>{item.name}</strong><p>Pending verification</p></div></article>)}
       <p>No need to submit again for a business listed here.</p>
-      {!newApplication&&!uncertain&&<div>
+      {!newApplication&&!uncertain&&<div className={styles.applicationActions}>
         <button type="button" className="sq-outline" aria-disabled={busy!==null} onClick={()=>void reload()}>Refresh applications</button>
-        {" "}<button type="button" className="sq-outline" onClick={()=>{focusDraft.current=true;setNewApplication(true);}}>Apply for a different business</button>
+        <button type="button" className="sq-outline" onClick={()=>{focusDraft.current=true;setNewApplication(true);}}>Apply for a different business</button>
       </div>}
     </div>}
     {listError&&!uncertain&&<div>

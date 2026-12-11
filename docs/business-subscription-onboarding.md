@@ -113,3 +113,24 @@ terms end in the next seven elapsed days. This is a subset of active, not
 another subscription status, a predicted payment, or a revenue metric.
 The database uses one snapshot for all counts, with an inclusive upper
 cutoff. It exposes no business identity or recipient details.
+
+### Existing-application handoff and private billing rehearsals
+
+The public setup guide now points to the application section of Account
+from Business details and Review. A signed-out visitor lands on contextual
+sign-in; a signed-in owner sees existing pending applications and can
+refresh. A different business explicitly opens a new form. This does not
+persist the public setup steps, publish a business, or unlock staff access.
+
+The separate test ledger can return a minimal receipt to a same-business
+owner with verified billing-purpose authentication facts. An issued
+invoice is not proof of payment. A settled receipt requires its matching
+capture and audit term, exposes no provider references, and preserves the
+original paid-through after subsequent renewal. Missing and out-of-scope
+invoices are indistinguishable. The reader runs a read-only transaction
+and is not published as an endpoint.
+
+A reminder worker can finish a rehearsal only with the exact live lease
+and still-eligible audited period. Completion prevents re-claim and retry
+completion. This does not represent notification delivery; sender,
+recipient selection, and provider receipt integration remain open.

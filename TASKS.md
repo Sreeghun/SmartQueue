@@ -613,3 +613,12 @@ loopback API/PostgreSQL relay), five Expo Chromium checks, and web/Expo
 build, lint and types passed. Mobile Explore empty/failed search recovery
 now retains search context. Production, provider and physical-device
 acceptance are unchanged.
+
+## Invoice preparation and recovery checks
+
+The separate test ledger issues the authorized ₹999 invoice once per
+term and does not grant access. Account safely rechecks an unconfirmed
+business application. Directory details expand without a read or write,
+and My Token prevents stale actions during history refresh. Verified
+with disposable PostgreSQL and web/Expo Chromium; provider billing and
+physical devices remain outside this run.

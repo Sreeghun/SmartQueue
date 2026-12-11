@@ -579,3 +579,11 @@ reporting.
 Mobile Explore retains search context during an empty or failed search
 recheck. Clearing only advanced filters preserves name search and sorting.
 Verified in Expo Chromium, not on a native device.
+
+The separate test ledger now issues fixed ₹999 INR invoices without
+granting access. Immutable replay and one invoice per expected term
+were verified in disposable PostgreSQL. Account rechecks an unreadable
+business application receipt without sending another request to create
+the business. Platform directory details use the existing authorized
+read only, and My Token suspends stale actions during history refresh.
+Production billing and native-device acceptance remain open.

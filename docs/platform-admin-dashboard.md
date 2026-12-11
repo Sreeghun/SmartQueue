@@ -136,3 +136,10 @@ Verified with production Chromium fixtures at 320/390 px with 150% text
 and at 1280 px, including keyboard focus and narrow touch targets. The
 disposable PostgreSQL/browser relay also displayed the seven-day filter
 from an authorized database result and denied the tenant owner.
+
+The verification directory row can be expanded by keyboard or pointer.
+Collapsed rows show name and status; details show only the category and
+UTC registration date already present in the authorized result. Opening
+or closing a row makes no additional request. Session/visibility recovery
+still clears the rows. No contact details, verification evidence, IDs, or
+actions were added. Verified at 320/390 px with 150% text and at 1280 px.

@@ -60,3 +60,23 @@ changes roll back. Tests use synthetic values and a separate test schema;
 the application does not initialize it. Provider authentication/checkout,
 invoice issuance and billing-calendar policy, refunds, production grants,
 revenue reporting and notification delivery remain unconnected.
+
+### Invoice issuance and application recovery
+
+The disposable platform ledger can now prepare an immutable ₹999 INR
+invoice from authorized server terms. No client supplies amount or
+currency. A same-invoice retry returns the existing record; a different
+invoice cannot reuse the provider order or issue a second invoice for
+the same expected paid-through term. Issuing the invoice grants no
+entitlement. Only the separately verified settlement can update it.
+Billing-calendar rules, provider verification, taxes and production
+activation are not part of this test repository.
+
+Account validates that a submitted application receipt matches the draft
+and is pending. An unreadable or missing receipt leaves the original
+draft in review, not available for blind resubmission. A deliberate
+same-session read can find the matching application; an incomplete
+page or mismatched identifier does not resolve it. Recovery sends no
+additional application. A disposable browser/API/PostgreSQL test lost
+the original response after the committed insert and verified one pending
+application with neither workspace nor queue access.

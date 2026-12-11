@@ -160,3 +160,19 @@ and ordering. Clearing a filter returns focus to its field and clearing
 the date clears its dependent finish time. Expo web lint, types, export,
 96 mobile units and five Chromium cases passed; the new scenarios
 exercised 320/390 px with 26 px labels. No physical/native test ran.
+
+### Account application and My Token recovery
+
+The Account application recovers an unconfirmed result with a deliberate
+recheck, holding the draft and keeping keyboard focus on the recovery
+control. A matching server result can confirm the exact pending
+application without resubmission. 320/390 px at 150% text and the actual
+disposable PostgreSQL journey passed; no new permission, billing or
+publication resulted.
+
+My Token suspends stale QR, move and cancel controls during appointment
+history refresh. Cancellation review puts keyboard focus on Keep.
+If a cancellation result is unconfirmed, keyboard focus returns to
+Refresh rather than a stale write. Ten Expo Chromium fixtures and one
+real disposable API/PostgreSQL cancellation passed, including 320/390 px
+with enlarged labels. Native/device behavior was not tested.

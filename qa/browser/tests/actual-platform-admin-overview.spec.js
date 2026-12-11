@@ -120,6 +120,11 @@ test('local Platform Admin filters and pages actual registrations only for confi
     await visibleDirectory.getByRole('button', {name:'Awaiting verification'}).click();
     expect((await filteredRead).status()).toBe(200);
     await expect(visibleDirectory.getByText('Synthetic Pending Review Business')).toBeVisible();
+    const row = visibleDirectory.locator('summary').filter({hasText:'Synthetic Pending Review Business'});
+    await expect(visibleDirectory.getByText('Registered (UTC)')).toBeHidden();
+    await row.press('Space');
+    await expect(visibleDirectory.getByText('Registered (UTC)')).toBeVisible();
+    await expect(visibleDirectory.getByText('salon',{exact:true})).toBeVisible();
     await expect(visibleDirectory.getByText('Synthetic Not Submitted Business')).toHaveCount(0);
     await visibleDirectory.screenshot({path:testInfo.outputPath('platform-admin-verification-directory.png'),animations:'disabled'});
 

@@ -67,7 +67,7 @@ for(const width of [320,390])test(`uncertain application only rechecks the same 
 });
 
 test('actual pending application recovers after a lost receipt without granting staff access',async({page,playwright})=>{
-  test.skip(process.env.SMARTQUEUE_ACTUAL_PLATFORM_ADMIN!=='1','Requires disposable PostgreSQL and the loopback test API.');
+  test.skip(process.env.SMARTQUEUE_ACTUAL_BUSINESS_APPLICATION!=='1','Requires disposable PostgreSQL and the loopback test API.');
   const {randomUUID}=await import('node:crypto');
   const origin='https://winterfell.test';
   const api=await playwright.request.newContext({baseURL:`http://127.0.0.1:${Number(process.env.SMARTQUEUE_GROUP_API_PORT??8188)}/api/v1/`});

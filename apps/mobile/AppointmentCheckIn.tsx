@@ -96,14 +96,22 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
     }
   }
   return <View style={styles.container}>
+    {!qr&&<Text style={[styles.guidance,{color:colors.text}]}>
+      Reception scans your appointment QR. You don’t need to scan anything yourself. If you can’t show the code, ask reception for help.
+    </Text>}
     {qr&&<View accessibilityRole="image" accessibilityLabel="Appointment check-in QR code"
       style={[styles.code,{width:qr.size*cell,height:qr.size*cell}]}>
       {qr.runs.map(run=><View key={run.row*qr.size+run.column} accessible={false} pointerEvents="none"
         style={[styles.ink,{left:run.column*cell,top:run.row*cell,width:run.length*cell,height:cell}]}/>)}
     </View>}
-    {fresh&&qr&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{mode==="appointment-day"
-      ?`Show this one-time code at reception on your appointment day. Staff will confirm your arrival. Valid from ${safeAppointmentTime(fresh.valid_from,timezone)} until ${safeAppointmentTime(fresh.expires_at,timezone)} (${timezone}). Getting another code replaces this one.`
-      :`Show reception this one-time code. Staff will confirm your arrival. Expires at ${safeAppointmentTime(fresh.expires_at,timezone)} (${timezone}).`}</Text>}
+    {fresh&&qr&&<View accessibilityLiveRegion="polite" style={styles.container}>
+      <Text style={[styles.guidance,{color:colors.text}]}>{mode==="appointment-day"
+        ?"Show this one-time code at reception on your appointment day."
+        :"Show this one-time code to reception."} Staff will confirm your arrival.</Text>
+      <Text style={[styles.guidance,{color:colors.text}]}>{mode==="appointment-day"
+        ?`Valid from ${safeAppointmentTime(fresh.valid_from,timezone)} until ${safeAppointmentTime(fresh.expires_at,timezone)} (${timezone}). A new code replaces this one.`
+        :`Expires at ${safeAppointmentTime(fresh.expires_at,timezone)} (${timezone}).`}</Text>
+    </View>}
     <Pressable accessibilityRole="button" accessibilityState={{disabled:busy,busy}} aria-busy={busy} aria-disabled={busy}
       onPress={()=>{if(!busy){if(qr)setCredential(null);else void issue();}}} style={[styles.button,{borderColor:colors.border,opacity:busy?.55:1}]}>
       <Text style={{color:colors.text,fontWeight:"600"}}>{qr?"Hide check-in QR":busy?"Generating code…":mode==="appointment-day"?"Get QR for appointment day":"Show check-in QR"}</Text>
@@ -113,6 +121,7 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
 }
 const styles=StyleSheet.create({
   container:{gap:10},
+  guidance:{fontSize:14,lineHeight:21},
   code:{position:"relative",backgroundColor:"#fff",alignSelf:"center"},
   ink:{position:"absolute",backgroundColor:"#000"},
   button:{borderWidth:1,borderRadius:14,paddingHorizontal:14,paddingVertical:12,alignItems:"center",minHeight:44},

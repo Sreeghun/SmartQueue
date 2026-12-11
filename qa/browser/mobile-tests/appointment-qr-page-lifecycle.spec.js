@@ -58,14 +58,27 @@ async function reachable(control,width){
 }
 
 for(const width of [320,390]){
-  test(`${width}px history restoration never restores a displayed or in-flight private QR`,async({page})=>{
+  test(`${width}px history restoration never restores a displayed or in-flight private QR`,async({page},info)=>{
     const fixture=await setup(page,width);
     const request=page.getByRole("button",{name:"Get QR for appointment day",exact:true});
     const hide=page.getByRole("button",{name:"Hide check-in QR",exact:true});
     const code=page.getByLabel("Appointment check-in QR code",{exact:true});
     const event=type=>page.evaluate(kind=>window.dispatchEvent(new PageTransitionEvent(kind,{persisted:true})),type);
     await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px !important;line-height:1.4 !important}'});
+    const guidance=page.getByText("Reception scans your appointment QR.",{exact:false});
+    await expect(guidance).toContainText("If you can’t show the code, ask reception for help.");
+    await guidance.evaluate(node=>{node.style.fontSize="26px";node.style.lineHeight="1.4";});
+    await expect(guidance).toHaveCSS("font-size","26px");
     await reachable(request,width);
+    const instructions=await guidance.boundingBox(),button=await request.boundingBox();
+    expect(instructions.x).toBeGreaterThanOrEqual(0);
+    expect(instructions.x+instructions.width).toBeLessThanOrEqual(width+1);
+    expect(instructions.y+instructions.height).toBeLessThanOrEqual(button.y);
+    expect(fixture.writes).toHaveLength(0);
+    if(width===390){
+      await guidance.scrollIntoViewIfNeeded();
+      await page.screenshot({path:info.outputPath("mobile-reception-qr-guidance.png"),animations:"disabled"});
+    }
     await request.focus();
     await page.keyboard.press("Enter");
     await expect.poll(()=>fixture.writes.length).toBe(1);
@@ -81,6 +94,9 @@ for(const width of [320,390]){
     await expect(request).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(code).toBeVisible();
+    await expect(page.getByText("Staff will confirm your arrival.",{exact:false})).toBeVisible();
+    await expect(page.getByText("A new code replaces this one.",{exact:false})).toBeVisible();
+    await expect(guidance).toHaveCount(0);
     await expect(hide).toBeFocused();
     await reachable(hide,width);
     await event("pagehide");

@@ -148,13 +148,19 @@ def install_test_purge_route(app: FastAPI) -> None:
         guard(db)
         if service_role(db, tenant_id, user_id) != "owner":
             raise ApiError(403, "PERMISSION_DENIED", "Only a business owner can view test purge status.")
-        row = db.scalar(select(BusinessMedia.status).where(
-            BusinessMedia.id == media_id, BusinessMedia.tenant_id == tenant_id,
-        ))
+        row = db.execute(select(BusinessMedia.status, BusinessMediaProcessing.state)
+                         .outerjoin(BusinessMediaProcessing, (
+                             (BusinessMediaProcessing.tenant_id == BusinessMedia.tenant_id)
+                             & (BusinessMediaProcessing.media_id == BusinessMedia.id)
+                         )).where(
+                             BusinessMedia.id == media_id, BusinessMedia.tenant_id == tenant_id,
+                         )).one_or_none()
         if row is None:
             raise ApiError(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
-        if row != "withdrawn":
+        if row.status != "withdrawn":
             raise ApiError(409, "MEDIA_PURGE_CONFLICT", "Withdraw the photo before purging it.")
+        if row.state == "processing":
+            raise ApiError(409, "MEDIA_PURGE_CONFLICT", "Wait for private processing to finish before purging.")
         receipt = db.get(BusinessTestMediaPurge, (tenant_id, media_id))
         response.headers["Cache-Control"] = "private, no-store"
         if receipt is None:

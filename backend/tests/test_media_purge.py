@@ -180,8 +180,15 @@ def test_purge_waits_for_claimed_work_and_handles_no_derivative(
     assert claim and claim.media_id == mid
     _withdraw(c, owner, mid)
     endpoint = _path(mid) + "/test-purge"
+    still_processing = c.get(endpoint, headers=owner)
+    assert still_processing.status_code == 409
+    assert still_processing.json()["code"] == "MEDIA_PURGE_CONFLICT"
     assert c.post(endpoint, headers=owner, json={"confirmed": True}).status_code == 409
-    assert worker._finish(claim, "source_integrity") == "failed"
+    assert len(list(purge_stores[0].iterdir())) == 1 and not list(purge_stores[1].iterdir())
+    # Simulate an already sanitized private result arriving after withdrawal.
+    result = _encode_png(Raster("png", 1, 1, b"\x14\x50\x8c\xff"), "png")
+    assert worker._finish(claim, result) == "failed"
+    assert c.get(endpoint, headers=owner).json() == {"status": "ready", "completed_at": None}
     assert c.post(endpoint, headers=owner, json={"confirmed": True}).status_code == 200
     assert not list(purge_stores[0].iterdir()) and not list(purge_stores[1].iterdir())
 

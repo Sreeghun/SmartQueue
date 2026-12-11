@@ -831,3 +831,17 @@ repeating it. Physical device and live continuity remain open.
   Cancelling leaves status unchanged, and uncertain saves trigger a
   read-only check. The Configuration header and neighboring fields no
   longer push the page sideways at 320 px with enlarged text.
+
+## Finish-by bounds, kiosk cooldown, ratings and reminder rehearsal
+
+- A Kolkata visit spanning UTC midnight now has a regression for the
+  exact buffered finish-by boundary, route time and a competing booking.
+  A quote holds nothing; checkout must recheck and save both or neither.
+- Mobile group review labels old/replacement time zones and clears a
+  draft deadline when its clock changes rather than interpreting it anew.
+- The kiosk distinguishes a confirmed cooldown from uncertain issuance,
+  waits for the server delay, and keeps the same attempt for a deliberate
+  retry. The public business page offers a refresh when ratings are stale.
+- Final subscription reminder due/expiry, deduplication and inactive-hint
+  suppression passed with synthetic data. No real reminder was sent.
+  Admin aggregate tests now isolate their own fixtures, not shared data.

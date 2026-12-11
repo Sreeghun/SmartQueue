@@ -813,3 +813,33 @@ viewport width, control size, no collision and adjacent navigation
 checks. There were no database migrations required by these changes.
 Mobile Expo web export, lint/types, 101 units and four phone-sized
 Chromium cases passed; native and real push remain unverified.
+
+### 2026-12-11 IST: Booking deadline, kiosk cooldown and reminder rehearsal
+
+Verified clean cloud baseline 124ea8b before five parallel workspaces.
+Disposable non-UTC PostgreSQL combined branch-travel/finish discovery,
+reminder dispatch/outbox/settlement and admin aggregates: 33 passed,
+Ruff passed. An initial broader billing command passed 22 and failed two
+aggregate tests because they counted other test modules' fixture rows.
+Isolated the aggregate fixtures in randomized schemas, preserving the
+real read-only PostgreSQL connection, route, role checks and counting
+SQL. The 24 billing tests then all passed in the same execution order.
+No runtime billing policy changed, and no delivery was sent.
+
+Local OpenAPI draft check verified 22 operations and references; five
+contract unit checks and a strict TypeScript check of the shared types
+passed. The cached backend interpreter lacked jsonschema; used the
+already installed system Python package for the check. No install or
+hosted CI claim.
+
+Exact worker web builds, 54 units each, and Chromium passed: rating
+freshness eight including a real completed test visit/rating and guest
+read; kiosk eight including real 429, no new ticket during cooldown,
+deliberate same-key 201, original issue replay and revocation. Mobile
+lint, types, 101 units, Expo web export and two group review/clock
+fixtures passed. No physical-device, native push or production changes.
+The integrated web production Webpack/TypeScript build and all 19
+scoped Chromium cases passed, including actual local lost-response
+kiosk and rating recovery without repeat issuance or writes. The
+previous 100-booking burst and production timing gates remain open;
+no admission or pool defaults were changed.

@@ -428,3 +428,23 @@ Chromium checked 320 px at 200% text, 390 px at 150%, desktop, keyboard
 review and adjacent navigation; the review controls stay at least 44 px.
 Separate disposable PostgreSQL API checks verified closure behavior,
 including a closure added after a reschedule proposal.
+
+### Kiosk cooldown, rating refresh and mobile finish-by clock
+
+A server-confirmed kiosk cooldown tells the visitor that no ticket was
+issued and preserves keyboard orientation. A held key does not auto-retry;
+after the wait only an explicit action with the same key can issue. Browser
+checks at 320/390 px with enlarged text and desktop covered replacement and
+revoked links; real loopback API verified cooldown and same-ticket recovery.
+
+The public business profile hides old rating counts when stale while
+keeping business details usable. A guest can retry its exact scoped read
+without seeing old numbers or a false empty state. Verified at phone
+and desktop widths with enlarged text and an anonymous profile read
+against the real scheduling API and disposable PostgreSQL.
+
+Mobile group rescheduling shows the applicable time zones on dates and
+finish estimates. A new replacement zone requires entering an edited
+deadline again; no implicit conversion of typed local time occurs.
+Expo browser tests used synthetic data at 320/390 px. Physical/native
+operation remains unverified.

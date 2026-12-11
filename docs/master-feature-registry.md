@@ -794,3 +794,19 @@ business-wide preview misses the branch. Mobile Updates gives a clear
 sign-in path without exposing private content or asking for push
 permission. Configuration reviews closure changes and trusts only an
 exact save receipt. No production delivery or data changed.
+
+### Exact deadlines, public rating freshness and retry boundaries
+
+Non-UTC PostgreSQL verification covers a Kolkata-local visit day crossing
+UTC midnight, including an exact fit after travel and buffers, then a
+conflicting reservation and an atomic same-key retry after release. Mobile
+review explicitly uses the selected replacement clock for deadline edits.
+The kiosk recognizes a confirmed cooldown, waits for the server and
+never issues automatically. Expired public rating summaries are hidden
+until a verified read; unrelated profile content stays visible.
+
+Reminder rehearsal tests confirm the final UTC due/expiry boundaries
+and suppression for inactive input; live dispatch, recipient/cancellation
+persistence and delivery remain open. The aggregate status suite's
+temporary schema prevents it from counting other synthetic test rows
+without modifying the underlying admin query or authorization.

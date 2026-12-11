@@ -5,7 +5,7 @@ import {ApiFailure, request} from "../../packages/schedule-client/index";
 import type {Booking} from "../../packages/schedule-client/index";
 import {readDeclinedOffer,readOfferAcceptanceReceipt,readOfferList,type Offer,type Status} from "./lib/offer-display";
 
-type Props = {base: string; token: string; expanded: boolean; onOpen: () => void; onBooked?: (booking: Booking) => void};
+type Props = {base: string; token: string; expanded: boolean; onOpen: (focusHeading:boolean) => void; headingRef?:React.Ref<Text>; onBooked?: (booking: Booking) => void};
 type Review = {id: string; version: number};
 const endpoint = "/appointment-waitlist/offers";
 const POLL_MS = 20_000;
@@ -56,7 +56,7 @@ function OfferButton({label, accessibleLabel, buttonRef, onPress, disabled = fal
   </View>;
 }
 
-export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Props) {
+export function AppointmentOffers({base, token, expanded, onOpen, headingRef, onBooked}: Props) {
   const {colors} = useTheme();
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -322,14 +322,14 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
       <Text accessibilityLiveRegion="polite" style={[copy,styles.label]}>{active.length===1
         ? "You have an appointment offer." : `You have ${active.length} appointment offers.`}</Text>
       <Text style={copy}>Nothing is booked until you confirm.</Text>
-      <OfferButton label="See appointment offers" onPress={onOpen}/>
+      <OfferButton label="See appointment offers" onPress={()=>onOpen(true)}/>
     </View>}
     {uncertain&&<View style={[styles.card,{borderColor:colors.border}]}>
       <Text style={copy}>The acceptance for {uncertain.service} still needs verification.</Text>
-      <OfferButton label="Check acceptance" primary buttonRef={checkAcceptance} busy={busy} onPress={()=>{onOpen();accept(uncertain);}}/>
+      <OfferButton label="Check acceptance" primary buttonRef={checkAcceptance} busy={busy} onPress={()=>{onOpen(false);accept(uncertain);}}/>
     </View>}
     {expanded&&<>
-    <Text accessibilityRole="header" style={[copy, styles.heading]}>Appointment slot offers</Text>
+    <Text ref={headingRef} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})} style={[copy, styles.heading]}>Appointment slot offers</Text>
     <Text style={copy}>If a slot is offered to you, review the exact time and deadline. No appointment is booked until you confirm acceptance.</Text>
     {readError ? <Text accessibilityRole="alert" style={copy}>{readError}</Text> : null}
     {error ? <Text accessibilityRole="alert" style={copy}>{error}</Text> : null}

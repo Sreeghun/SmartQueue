@@ -279,7 +279,7 @@ function Store({children}:{children:ReactNode}){
   return <Context.Provider value={{session,setSession,signOut,restoreState,restoreSession,sessionNotice,slots,catalogReady,catalogFailure,bookings,historyReady:!!history&&history.session===session&&history.ready,historyFailed:!!history&&history.session===session&&history.failed,historyRefreshing:!!session&&manualHistory===session,refreshHistory,refresh,loading,error,setError,reduced,book,cancel,moved,expire}}>{children}</Context.Provider>;
 }
 function Copy({children,muted=false,size=15,weight="400"}:{children:ReactNode;muted?:boolean;size?:number;weight?:"400"|"600"|"700"}){const {colors}=useTheme();return <Text style={{color:muted?colors.border===paletteDark.border?paletteDark.muted:paletteLight.muted:colors.text,fontSize:size,fontWeight:weight,lineHeight:size*1.38}}>{children}</Text>}
-function Button({children,onPress,disabled=false,secondary=false,busy=false,buttonRef}:{children:ReactNode;onPress:()=>void;disabled?:boolean;secondary?:boolean;busy?:boolean;buttonRef?:React.Ref<View>}){const {colors}=useTheme();const {reduced}=useApp();const tone=useEditorialPalette();return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityState={{disabled:disabled||busy}} aria-busy={busy||undefined} disabled={disabled} onPress={()=>{if(!busy)onPress();}} style={({pressed})=>[styles.button,{backgroundColor:secondary?(pressed?tone.tint:colors.card):(pressed?"#503293":"#5E3BAB"),borderColor:secondary?tone.edge:(pressed?"#503293":"#5E3BAB"),opacity:disabled||busy?.45:1,transform:[{scale:pressed && !reduced ? .98 : 1}]}]}><Text style={{color:secondary?colors.text:"white",fontWeight:"600",textAlign:"center"}}>{children}</Text></Pressable>}
+function Button({children,onPress,disabled=false,secondary=false,busy=false,buttonRef,expanded}:{children:ReactNode;onPress:()=>void;disabled?:boolean;secondary?:boolean;busy?:boolean;buttonRef?:React.Ref<View>;expanded?:boolean}){const {colors}=useTheme();const {reduced}=useApp();const tone=useEditorialPalette();return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityState={{disabled:disabled||busy,expanded}} aria-expanded={expanded} aria-busy={busy||undefined} disabled={disabled} onPress={()=>{if(!busy)onPress();}} style={({pressed})=>[styles.button,{backgroundColor:secondary?(pressed?tone.tint:colors.card):(pressed?"#503293":"#5E3BAB"),borderColor:secondary?tone.edge:(pressed?"#503293":"#5E3BAB"),opacity:disabled||busy?.45:1,transform:[{scale:pressed && !reduced ? .98 : 1}]}]}><Text style={{color:secondary?colors.text:"white",fontWeight:"600",textAlign:"center"}}>{children}</Text></Pressable>}
 function Field({label,value,onChange,placeholder,keyboardType="default",maxLength,onSubmit,inputRef}:{label:string;value:string;onChange:(s:string)=>void;placeholder?:string;keyboardType?:"default"|"email-address"|"number-pad"|"decimal-pad";maxLength?:number;onSubmit?:()=>void;inputRef?:React.Ref<TextInput>}){const {colors}=useTheme();return <View style={styles.stack}><Copy muted size={13}>{label}</Copy><TextInput ref={inputRef} accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} keyboardType={keyboardType} maxLength={maxLength} onSubmitEditing={onSubmit} returnKeyType={onSubmit?"search":undefined} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor="#88839a" style={[styles.input,{color:colors.text,backgroundColor:colors.background,borderColor:colors.border}]}/></View>}
 function Panel({children}:{children:ReactNode}){const {colors}=useTheme();return <View style={[styles.panel,{backgroundColor:colors.card,borderColor:colors.border}]}>{children}</View>}
 function Screen({heading,kicker,detail,children,refreshExtra,masthead,scrollRef,privateHistory=false}:{scrollRef?:React.Ref<ScrollView>;privateHistory?:boolean;heading?:string;kicker?:string;detail?:string;children:ReactNode;refreshExtra?:()=>void;masthead?:ReactNode}){const {colors}=useTheme();const a=useApp();return <SafeAreaView edges={["top"]} style={{flex:1,backgroundColor:colors.background}}><ScrollView ref={scrollRef} refreshControl={<RefreshControl refreshing={privateHistory?a.historyRefreshing:a.loading} onRefresh={()=>{if(privateHistory)void a.refreshHistory();else void a.refresh();refreshExtra?.();}}/>} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.screen}>{masthead??(heading&&kicker?<PremiumHeading eyebrow={kicker} title={heading} detail={detail}/>:null)}{!privateHistory&&a.error!==""&&<Copy muted>Connection: {a.error}. Last fetched data may be stale.</Copy>}{children}</ScrollView></SafeAreaView>}
@@ -326,12 +326,16 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const dateField=useRef<TextInput>(null),finishField=useRef<TextInput>(null);
   const [retryFocused,setRetryFocused]=useState(false);
   const [waitlistOpen,setWaitlistOpen]=useState(false);
+  const [waitlistFocus,setWaitlistFocus]=useState<"offers"|"entries"|null>(null);
+  const offersHeading=useRef<Text>(null);
+  const waitlistHeading=useRef<Text>(null);
+  const exploreFocused=useIsFocused();
   const requestedOffers=route.params?.openOffers;
   const signedIn=!!a.session;
   useEffect(()=>{
     if(!requestedOffers)return;
     navigation.setParams({openOffers:false});
-    if(signedIn)setWaitlistOpen(true);
+    if(signedIn){setWaitlistOpen(true);setWaitlistFocus("offers");}
   },[navigation,requestedOffers,signedIn]);
   const [offerBookingRevision,setOfferBookingRevision]=useState(0);
   const [serviceDraft,setServiceDraft]=useState("");
@@ -396,6 +400,22 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   useEffect(()=>{if(incomingQuery===undefined)return;const timer=setTimeout(()=>{setQuery(incomingQuery);setCategory("All");clearFilters();},0);return()=>clearTimeout(timer);},[incomingQuery,incomingRequest,clearFilters]);
   const sheetScroll=useRef<ScrollView>(null);
   const exploreScroll=useRef<ScrollView>(null);
+  useEffect(()=>{
+    if(!waitlistFocus||!waitlistOpen||!exploreFocused)return;
+    const target=(waitlistFocus==="offers"?offersHeading:waitlistHeading).current;
+    if(!target){setWaitlistFocus(null);return;}
+    if(Platform.OS==="web"){
+      const element=target as unknown as HTMLElement;
+      element.focus({preventScroll:true});element.scrollIntoView({block:"start"});
+    }else{
+      const scroll=exploreScroll.current;
+      const inner=scroll?.getInnerViewNode();
+      if(inner)target.measureLayout(inner,(_x,y)=>scroll?.scrollTo({y:Math.max(0,y-12),animated:!a.reduced}));
+      const handle=findNodeHandle(target);
+      if(handle!=null)AccessibilityInfo.setAccessibilityFocus(handle);
+    }
+    setWaitlistFocus(null);
+  },[a.reduced,exploreFocused,waitlistFocus,waitlistOpen]);
   const bookingNotice=useRef<Text>(null);
   const timesHeading=useRef<Text>(null);
   const timesOffset=useRef<number|null>(null);
@@ -604,7 +624,12 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     <Text ref={bookingNotice} onLayout={revealBookingNotice} {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})} accessibilityLiveRegion="polite" style={{color:colors.text}}>Appointment confirmed. See My Token for details.</Text>
     <Button onPress={()=>{setConfirmed(null);navigation.navigate("My Token");}}>View My Token</Button>
   </Panel>}{!business&&recoveryPanel}<Field label="Search" value={query} onChange={setQuery} placeholder="Businesses and categories"/><Panel>{token&&base&&<AppointmentOffers key={token} base={base} token={token} expanded={waitlistOpen}
-      onOpen={()=>setWaitlistOpen(true)} onBooked={()=>{setOfferBookingRevision(n=>n+1);void a.refresh();}}/>}<Button secondary onPress={()=>setWaitlistOpen(open=>!open)}>{waitlistOpen?"Hide appointment waitlist":"Open appointment waitlist"}</Button>{waitlistOpen&&(a.session&&base?<AppointmentWaitlist key={account+":"+offerBookingRevision} base={base} token={a.session.access_token}/>:<><Copy muted>Sign in to join or manage the appointment waitlist.</Copy><SignIn/></>)}</Panel><Panel><Copy size={20} weight="700">Search filters</Copy><Field inputRef={serviceField} label="Search by service" value={serviceDraft} onChange={setServiceDraft} placeholder="e.g. haircut" maxLength={SERVICE_SEARCH_MAX_LENGTH} onSubmit={applyService}/><Button onPress={applyService}>Find service</Button>{serviceQuery!==""&&<Button secondary onPress={()=>{setServiceDraft("");setServiceQuery("");setRefreshSequence(n=>n+1);serviceField.current?.focus();}}>Clear service filter</Button>}
+      headingRef={offersHeading} onOpen={focusHeading=>{setWaitlistOpen(true);if(focusHeading)setWaitlistFocus("offers");}}
+      onBooked={()=>{setOfferBookingRevision(n=>n+1);void a.refresh();}}/>}
+      <Button secondary expanded={waitlistOpen} onPress={()=>{setWaitlistOpen(!waitlistOpen);setWaitlistFocus(waitlistOpen?null:"entries");}}>{waitlistOpen?"Hide appointment waitlist":"Open appointment waitlist"}</Button>
+      {waitlistOpen&&(a.session&&base?<AppointmentWaitlist key={account+":"+offerBookingRevision} base={base} token={a.session.access_token} headingRef={waitlistHeading}/>:
+        <><Text ref={waitlistHeading} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})} style={{color:colors.text,fontSize:20,fontWeight:"700"}}>Appointment waitlist</Text>
+          <Copy muted>Sign in to join or manage the appointment waitlist.</Copy><SignIn/></>)}</Panel><Panel><Copy size={20} weight="700">Search filters</Copy><Field inputRef={serviceField} label="Search by service" value={serviceDraft} onChange={setServiceDraft} placeholder="e.g. haircut" maxLength={SERVICE_SEARCH_MAX_LENGTH} onSubmit={applyService}/><Button onPress={applyService}>Find service</Button>{serviceQuery!==""&&<Button secondary onPress={()=>{setServiceDraft("");setServiceQuery("");setRefreshSequence(n=>n+1);serviceField.current?.focus();}}>Clear service filter</Button>}
     <Field inputRef={areaField} label="Search by area or city" value={localityDraft} onChange={setLocalityDraft}
       placeholder="e.g. Hanamkonda" maxLength={LOCALITY_SEARCH_MAX_LENGTH} onSubmit={applyLocality}/>
     <Button onPress={applyLocality}>Find area</Button>{localityQuery!==""&&<Button secondary onPress={()=>{

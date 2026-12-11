@@ -4,7 +4,7 @@ import {Platform, Pressable, ScrollView, StyleSheet, Text, View} from "react-nat
 import {ApiFailure, request} from "../../packages/schedule-client/index";
 import {waitlistPath, waitlistPageSize, waitlistOptionsPath, waitlistCancelPath, waitlistDays, waitlistEntriesPath, waitlistEntryCursor, appendWaitlistEntries, readWaitlistOptions, readWaitlistEntries, readWaitlistEntry, type WaitlistOption as Option, type WaitlistEntry as Entry, type WaitlistEntriesPage} from "./lib/appointment-waitlist";
 
-type Props = {base: string; token: string};
+type Props = {base: string; token: string; headingRef?:React.Ref<Text>};
 
 const dateLabel = (day: string) => new Date(day + "T12:00:00Z").toLocaleDateString("en-IN", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
@@ -26,7 +26,7 @@ export function AppointmentWaitlist(props: Props) {
   return <ScopedWaitlist key={JSON.stringify([props.base, props.token])} {...props}/>;
 }
 
-function ScopedWaitlist({base, token}: Props) {
+function ScopedWaitlist({base, token, headingRef}: Props) {
   const {colors} = useTheme();
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -179,7 +179,7 @@ function ScopedWaitlist({base, token}: Props) {
 
   const copy = {color:colors.text};
   return <View style={styles.section}>
-    <Text accessibilityRole="header" style={[copy,styles.heading]}>Appointment waitlist</Text>
+    <Text ref={headingRef} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})} style={[copy,styles.heading]}>Appointment waitlist</Text>
     <Text style={copy}>Join even when a service is sold out. The waitlist does not hold or book an appointment. If staff offer a slot, you can review it here. No external notification is sent.</Text>
     {error && <Text accessibilityRole="alert" style={copy}>{error}</Text>}
     {note && <Text accessibilityLiveRegion="polite" style={copy}>{note}</Text>}

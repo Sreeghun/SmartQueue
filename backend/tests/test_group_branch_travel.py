@@ -11,7 +11,7 @@ from test_booking_groups import BOOKINGS, GROUPS, counts, dependent, items
 from test_branch_travel_api import TRAVEL, settings
 from test_customer_reschedule import book, key, slot
 from test_group_reschedule import group, move
-from test_locations import BRANCHES, _branch
+from test_locations import BRANCHES, _branch, _resource
 from test_schedule_api import login, schedule_client as booking_fixture, setup
 from test_slot_assignments import professional
 
@@ -216,3 +216,64 @@ def test_local_day_finish_by_route_quote_does_not_hold_capacity(schedule_client:
     assert saved.json()["risk"] == "on_track"
     assert [row["slot"]["id"] for row in saved.json()["items"]] == [east_slot, west_slot]
     assert counts(c, owner) == (3, 1, 3)
+
+
+def test_weekend_midnight_group_move_revalidates_only_travelling_attendee(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="Asia/Kolkata")
+    customer = login(c)
+    family = dependent(c, customer)
+    helper = ids | professional(c, owner, "Independent family provider")
+    east, west, north = [_branch(c, owner, name) for name in ("East", "West", "North")]
+    stations = {branch["id"]: _resource(c, owner, branch["id"], "Treatment station")["id"]
+                for branch in (east, west, north)}
+    local = ZoneInfo("Asia/Kolkata")
+    earliest = datetime.now(local).date() + timedelta(days=2)
+    saturday = earliest + timedelta(days=(5 - earliest.weekday()) % 7)
+    east_at = datetime.combine(saturday, time(23, 15), local)
+    after_midnight = east_at + timedelta(hours=1)
+    assert east_at.weekday() == 5 and after_midnight.weekday() == 6
+    assert east_at.astimezone(UTC).date() == after_midnight.astimezone(UTC).date()
+
+    def window(fields: dict, branch: dict, at: datetime, buffer: int = 0) -> str:
+        return str(_slot(c, owner, fields | {"branch_id": branch["id"], "resource_id": stations[branch["id"]]},
+                         at, buffer=buffer))
+
+    old_east = window(ids, east, east_at - timedelta(hours=4))
+    old_followup = window(ids, east, east_at - timedelta(hours=3))
+    old_family = window(helper, north, east_at - timedelta(hours=4))
+    initial = items(old_east, old_followup, old_family)
+    initial["items"][2]["dependent_id"] = family["id"]
+    confirmed = c.post(GROUPS, headers=key(customer), json=initial)
+    assert confirmed.status_code == 201, confirmed.text
+    original = confirmed.json()
+    new_east = window(ids, east, east_at, buffer=10)
+    new_west = window(ids, west, after_midnight)
+    new_family = window(helper, north, after_midnight)
+    route = f"{TRAVEL}/{east['id']}/{west['id']}"
+    assert c.put(route, headers=owner, json=settings(minutes=20)).status_code == 200
+    path = f"{GROUPS}/{original['id']}"
+    payload = move(original, [new_east, new_west, new_family])
+    quote = c.post(path + "/reschedule/preview", headers=customer, json=payload)
+    assert quote.status_code == 200, quote.text
+
+    # The dependent is already at North and needs no routing entry to West.
+    # Only the account attendee travels; increasing that leg by one minute
+    # invalidates the whole move, even the independently feasible family slot.
+    assert c.put(route, headers=owner, json=settings(version=1, minutes=21)).status_code == 200
+    attempt_key = key(customer)
+    rejected = c.post(path + "/reschedule", headers=attempt_key, json=payload)
+    assert rejected.status_code == 409 and rejected.json()["code"] == "GROUP_TRAVEL_TIME_CONFLICT", rejected.text
+    assert c.get(path, headers=customer).json() == original
+    assert counts(c, owner) == (3, 1, 3)
+    assert c.put(route, headers=owner, json=settings(version=2, minutes=20)).status_code == 200
+    assert c.get(path, headers=customer).json() == original
+    moved = c.post(path + "/reschedule", headers=attempt_key, json=payload)
+    assert moved.status_code == 201, moved.text
+    updated = moved.json()
+    assert [row["slot"]["id"] for row in updated["items"]] == [new_east, new_west, new_family]
+    assert updated["items"][2]["dependent"]["id"] == family["id"]
+    assert c.post(path + "/reschedule", headers=attempt_key, json=payload).json() == updated
+    assert counts(c, owner) == (6, 1, 6)

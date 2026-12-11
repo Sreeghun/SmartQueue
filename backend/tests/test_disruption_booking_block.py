@@ -278,3 +278,70 @@ def test_staff_return_reopens_only_branches_without_an_independent_closure(
     replay = c.post(bookings, headers=key, json=payload)
     assert replay.status_code == 201 and replay.json()["id"] == accepted.json()["id"]
     assert c.get(bookings, headers=retained).json() == existing
+
+
+@pytest.mark.parametrize("overlap_us", [0, 1])
+def test_equipment_outage_respects_buffer_end_and_independent_backup(
+    schedule_client: TestClient, overlap_us: int,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    original_customer, primary_customer, backup_customer = (login(c) for _ in range(3))
+    branch = _branch(c, owner, "Treatment clinic")
+    primary = _resource(c, owner, branch["id"], "Primary treatment chair")
+    backup = _resource(c, owner, branch["id"], "Backup treatment chair")
+    professional = c.post(SCHEDULE + "/professionals", headers=owner, json={
+        "name": "Backup professional", "specialty": "Synthetic appointment",
+    })
+    assert professional.status_code == 201, professional.text
+    start = datetime.combine(datetime.now(UTC).date() + timedelta(days=2), time(10), UTC)
+    target_ids = ids | {"branch_id": branch["id"], "resource_id": primary["id"]}
+    prior = _slot(c, owner, target_ids, start - timedelta(hours=1))
+    _booking(c, original_customer, prior)
+    path = SCHEDULE + "/bookings"
+    original = c.get(path, headers=original_customer).json()
+    response = c.post(SCHEDULE + "/slots", headers=owner, json=target_ids | {
+        "starts_at": start.isoformat(), "allocation": "appointment", "published": True, "buffer_min": 10,
+    })
+    assert response.status_code == 201, response.text
+    target = response.json()["id"]
+    alternate = _slot(c, owner, target_ids | {
+        "resource_id": backup["id"], "professional_id": professional.json()["id"],
+    }, start)
+    end = start + timedelta(minutes=40)
+    incident = f"{PATH}/{uuid4()}"
+    closed = c.put(incident, headers=owner, json={
+        "cause": "equipment_failure", "branch_id": branch["id"], "resource_id": primary["id"],
+        "blocks_appointments": True,
+    } | window(end - timedelta(microseconds=overlap_us), end + timedelta(hours=1)))
+    assert closed.status_code == 200, closed.text
+
+    catalog = c.get(SCHEDULE + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": start.date()})
+    assert catalog.status_code == 200, catalog.text
+    listed = {row["id"] for row in catalog.json()}
+    assert alternate in listed and (target in listed) == (overlap_us == 0)
+
+    headers = primary_customer | {"Idempotency-Key": uuid4().hex}
+    payload = {"slot_id": target}
+    attempted = c.post(path, headers=headers, json=payload)
+    if overlap_us:
+        assert (attempted.status_code, attempted.json()["code"]) == (409, "SLOT_UNAVAILABLE")
+        assert c.get(path, headers=primary_customer).json() == []
+    else:
+        assert attempted.status_code == 201, attempted.text
+        assert attempted.json()["slot"]["id"] == target
+    backup_receipt = _booking(c, backup_customer, alternate)
+    assert c.put(incident + "/resolve", headers=owner).status_code == 200
+    if overlap_us:
+        assert c.get(path, headers=primary_customer).json() == []
+    retried = c.post(path, headers=headers, json=payload)
+    assert retried.status_code == 201, retried.text
+    if not overlap_us:
+        assert retried.json()["id"] == attempted.json()["id"]
+    assert retried.json()["slot"]["id"] == target
+    assert [row["id"] for row in c.get(path, headers=primary_customer).json()] == [retried.json()["id"]]
+    assert c.get(path, headers=original_customer).json() == original
+    [restored_backup] = c.get(path, headers=backup_customer).json()
+    assert (restored_backup["id"], restored_backup["status"], restored_backup["slot"]["id"]) == (
+        str(backup_receipt), "confirmed", alternate,
+    )

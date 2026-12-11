@@ -531,6 +531,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const professionals=[...new Map(professionalSlots.map(s=>[professionalKey(s),s])).entries()];
   const visible=choices(professionalSlots,"",professional,"");
   const availabilityReady=!!detailFreshness&&detailFreshness.path===detailPath&&!detailError;
+  const serviceUnavailable=availabilityReady&&!!service&&!services.some(([id])=>id===service);
   const professionalUnavailable=availabilityReady&&!!professional&&!professionals.some(([id])=>id===professional);
 
   const selected=visible.find(s=>s.id===selectedId)??null;
@@ -778,13 +779,15 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   </>}
   {finishError&&<Text accessibilityRole="alert" style={{color:colors.text}}>{finishError}</Text>}
   {finishClock&&!detailError&&!matchingDetail.length&&<Copy muted>No loaded times meet this finish estimate.</Copy>}
-  {(locations.length>1||location)&&<><Copy weight="700">Appointment location</Copy><View style={styles.visitChoices}>{pill("All locations",!location,()=>{setLocation("");setService("");setProfessional("");clearChoice();},"all-locations",true)}{locations.map(option=>pill(option.label,location===option.value,()=>{setLocation(option.value);setService("");setProfessional("");clearChoice();},option.value,true))}</View></>}
+  {(locations.length>1||location)&&<><Copy weight="700">Appointment location</Copy><View style={styles.visitChoices}>{pill("All locations",!location,()=>{if(!location)return;setLocation("");clearChoice();},"all-locations",true)}{locations.map(option=>pill(option.label,location===option.value,()=>{if(location===option.value)return;setLocation(option.value);clearChoice();},option.value,true))}</View></>}
   {business&&hoursBranch&&<BusinessOpeningHours key={JSON.stringify([business,hoursBranch])} base={base} businessId={business} branchName={hoursBranch}
     onSeeTimes={!busy&&!detailError&&visible.length>0?showAvailableTimes:undefined}/>}
-  <Copy weight="700">01 / Choose a service</Copy><View style={styles.visitChoices}>{services.map(([id,s])=>{
+  <Copy weight="700">01 / Choose a service</Copy><View style={styles.visitChoices}>{(services.length>0||!!service)&&
+    pill("Any service",!service,()=>{if(!service)return;setService("");clearChoice();},"any-service",true)}{services.map(([id,s])=>{
     const price=s.price_currency==="INR"?listedPrice(s.price_minor):null;
     return pill(`${s.service} · ${s.duration_min} min`+(price?" · Listed price "+price:" · Price not listed"),service===id,()=>{setService(id);setProfessional("");clearChoice();},id,true);
   })}</View>
+  {serviceUnavailable&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Your selected service has no available times at this location. Choose another location or select Any service.</Text>}
   {business&&businessInfo&&<ProfessionalDiscovery key={JSON.stringify([business,browseDay,detailPath,location,service,finishClock])}
     rows={professionalSlots}
     tenant={business} timezone={businessInfo.timezone} day={browseDay} disabled={busy||!!detailError||detailFreshness?.path!==detailPath}
@@ -796,11 +799,11 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       setProfessional(id);clearChoice();return true;
     }}/>}
   <Copy weight="700">02 / Choose a professional</Copy>
-  {professionalUnavailable&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Your selected professional has no matching times. Choose Any available or another professional to see other times.</Text>}
+  {!serviceUnavailable&&professionalUnavailable&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Your selected professional has no matching times. Choose Any available or another professional to see other times.</Text>}
   <ScrollView horizontal contentContainerStyle={{gap:8}}>{pill("Any available",!professional,()=>{setProfessional("");clearChoice();},"any")}{professionals.map(([id,s])=><Pressable key={id} disabled={busy} accessibilityRole="button" accessibilityState={{selected:professional===id,disabled:busy}} onPress={()=>{setProfessional(id);clearChoice();}} style={[styles.professional,{borderColor:professional===id?colors.primary:colors.border,backgroundColor:colors.card}]}><View style={styles.avatar}><Text style={{color:"#fff",fontWeight:"700"}}>{initials(s.professional)}</Text></View><Copy weight="600">{s.professional}</Copy><Copy muted size={12}>{s.specialty}</Copy></Pressable>)}</ScrollView>
   <Text ref={timesHeading} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
     onLayout={event=>{timesOffset.current=event.nativeEvent.layout.y;}}
-    style={{color:colors.text,fontSize:15,fontWeight:"700",lineHeight:21}}>03 / Choose your time</Text><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{visible.map(s=>pill(`${new Date(s.starts_at).toLocaleTimeString("en-IN",{timeZone:s.timezone,hour:"numeric",minute:"2-digit"})} · ${s.professional} · ${s.service}${s.branch_name ? " · " + s.branch_name : ""}${finishClock ? " · Estimated finish by " + formatTime(s.upper_finish,s.timezone) : ""}`,selectedId===s.id,()=>{clearChoice();setSelectedId(s.id);},s.id,true))}</View>{!detailError&&!visible.length&&!professionalUnavailable&&<Copy muted>No matching available time. Try another selection.</Copy>}
+    style={{color:colors.text,fontSize:15,fontWeight:"700",lineHeight:21}}>03 / Choose your time</Text><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{visible.map(s=>pill(`${new Date(s.starts_at).toLocaleTimeString("en-IN",{timeZone:s.timezone,hour:"numeric",minute:"2-digit"})} · ${s.professional} · ${s.service}${s.branch_name ? " · " + s.branch_name : ""}${finishClock ? " · Estimated finish by " + formatTime(s.upper_finish,s.timezone) : ""}`,selectedId===s.id,()=>{clearChoice();setSelectedId(s.id);},s.id,true))}</View>{!detailError&&!visible.length&&!professionalUnavailable&&!serviceUnavailable&&<Copy muted>No matching available time. Try another selection.</Copy>}
   {availabilityReady&&timeWithdrawn&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Your selected time is no longer available. Select a new time to continue.</Text>}
   {base&&token&&!groupOpen&&!recovery&&<Button secondary disabled={busy} onPress={()=>setGroupOwner(token)}>Start group booking</Button>}
   {!recovery&&selected&&<Panel><Copy weight="700" size={21}>{groupOpen?"Selected appointment":"Your reservation"}</Copy><Copy>{selected.service} · {selected.professional}</Copy>{selected.branch_name&&<Copy>{selected.branch_name}</Copy>}<Copy>Start {formatTime(selected.starts_at,selected.timezone)}</Copy><Copy>Estimated finish {formatTime(selected.estimated_finish,selected.timezone)}</Copy>{token&&<View style={styles.stack}><Copy weight="700">Who is this appointment for?</Copy>

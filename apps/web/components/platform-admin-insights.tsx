@@ -83,19 +83,25 @@ function RegistrationComparison({points,range}:{points:PlatformAdminOverview["re
   };
   const previousEnd=end-range*utcDayMs;
   const recent=sum(end), prior=sum(previousEnd);
-  const period=(through:number)=>`${shortDate.format(through-(range-1)*utcDayMs)}–${exactDate.format(through)}`;
+  const period=(through:number)=>{
+    const from=through-(range-1)*utcDayMs;
+    const sameYear=new Date(from).getUTCFullYear()===new Date(through).getUTCFullYear();
+    return `${(sameYear?shortDate:exactDate).format(from)} to ${exactDate.format(through)}`;
+  };
   const delta=recent===null||prior===null?null:recent-prior;
   return <div className={styles.comparison} aria-live="polite" aria-atomic="true">
     <p className={styles.kicker}>Period comparison</p>
     <p className={styles.period}>UTC. Excludes the latest reported day, which may be partial.</p>
-    {recent===null||prior===null||delta===null
-      ?<p className={styles.muted}>Not enough daily data to compare two complete {range}-day periods.</p>
+    {range===90
+      ?<p className={styles.muted}>This overview reports up to 90 days. Choose 7 or 30 days to compare two complete periods when data is available.</p>
       :<>
-        <dl>
-          <div><dt>Most recent full period <small>{period(end)}</small></dt><dd>{number.format(recent)}</dd></div>
-          <div><dt>Previous full period <small>{period(previousEnd)}</small></dt><dd>{number.format(prior)}</dd></div>
-        </dl>
-        <p className={styles.muted}>{delta===0?"No change in registrations.":`${number.format(Math.abs(delta))} ${delta>0?"more":"fewer"} ${Math.abs(delta)===1?"registration":"registrations"} than the previous period.`}</p>
+        {(recent!==null||prior!==null)&&<dl>
+          <div><dt>Most recent full period <small>{period(end)}</small></dt><dd>{recent===null?"Incomplete":number.format(recent)}</dd></div>
+          <div><dt>Previous full period <small>{period(previousEnd)}</small></dt><dd>{prior===null?"Incomplete":number.format(prior)}</dd></div>
+        </dl>}
+        <p className={styles.muted}>{delta===null
+          ?`Not enough daily data to compare two complete ${range}-day periods.`
+          :delta===0?"No change in registrations.":`${number.format(Math.abs(delta))} ${delta>0?"more":"fewer"} ${Math.abs(delta)===1?"registration":"registrations"} than the previous period.`}</p>
       </>}
   </div>;
 }

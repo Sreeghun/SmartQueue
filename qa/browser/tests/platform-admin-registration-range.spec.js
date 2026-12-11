@@ -88,7 +88,7 @@ for(const width of [320,390,1280])test(`equal full UTC periods exclude latest da
   });
   await page.goto('/platform-admin');
   const chart=page.getByRole('region',{name:'Registration trend'});
-  await expect(chart.getByText('Not enough daily data to compare two complete 90-day periods.')).toBeVisible();
+  await expect(chart.getByText('This overview reports up to 90 days. Choose 7 or 30 days to compare two complete periods when data is available.')).toBeVisible();
   const week=chart.getByRole('button',{name:'Last 7 days',exact:true});
   await week.press('Enter');
   await expect(week).toBeFocused();
@@ -99,4 +99,50 @@ for(const width of [320,390,1280])test(`equal full UTC periods exclude latest da
   expect(reads).toBe(1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   if(width===390)await chart.screenshot({path:info.outputPath('registration-comparison-synthetic.png'),animations:'disabled'});
+});
+
+for(const width of [320,390,1280])test(`one verified period is shown without guessing the missing comparison at ${width}px`,async({page},info)=>{
+  await page.setViewportSize({width,height:950});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const days=Array.from({length:15},(_,i)=>({
+    day:new Date(Date.UTC(2029,11,22+i)).toISOString().slice(0,10),
+    count:i===14?9:i>=7?0:1,
+  }));
+  let missingDay=4;
+  let reads=0;
+  const methods=[];
+  await page.route('**/api/v1/**',route=>{
+    const req=route.request();
+    methods.push(req.method());
+    const path=new URL(req.url()).pathname;
+    if(path==='/api/v1/auth/web/session')return route.fulfill({json:session});
+    if(path==='/api/v1/platform/admin/overview'){
+      reads++;
+      return route.fulfill({json:{...overview,registrationTrend:days.filter((_,i)=>i!==missingDay)}});
+    }
+    return route.fulfill({status:404,json:{}});
+  });
+  await page.goto('/platform-admin');
+  await page.addStyleTag({content:`html{font-size:${width<400?150:100}% !important;}`});
+  const chart=page.getByRole('region',{name:'Registration trend'});
+  await expect(chart.getByText(/This overview reports up to 90 days/)).toBeVisible();
+  const week=chart.getByRole('button',{name:'Last 7 days',exact:true});
+  await week.press('Enter');
+  await expect(week).toBeFocused();
+  const comparison=chart.locator('[aria-atomic=true]');
+  await expect(comparison.locator('dd')).toHaveText(['0','Incomplete']);
+  await expect(comparison.getByText('29 December 2029 to 4 January 2030',{exact:true})).toBeVisible();
+  await expect(comparison.getByText('Not enough daily data to compare two complete 7-day periods.')).toBeVisible();
+  await expect(comparison.getByText(/No change in registrations|more registrations|fewer registrations/)).toHaveCount(0);
+  expect(reads).toBe(1);
+  expect(methods.every(method=>method==='GET')).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  if(width===390)await comparison.screenshot({path:info.outputPath('partial-period-synthetic.png'),animations:'disabled'});
+  missingDay=10;
+  await page.getByRole('button',{name:'Refresh overview',exact:true}).click();
+  await expect(week).toHaveAttribute('aria-pressed','true');
+  await expect(comparison.locator('dd')).toHaveText(['Incomplete','7']);
+  await expect(comparison.getByText('Not enough daily data to compare two complete 7-day periods.')).toBeVisible();
+  expect(reads).toBe(2);
+  expect(methods.every(method=>method==='GET')).toBe(true);
 });

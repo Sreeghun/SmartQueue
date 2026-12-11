@@ -1,10 +1,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from threading import Event, get_ident
+from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, event, func, select
+from sqlalchemy import create_engine, event, func, select, text
 
 from app.subscription_reconciliation import SettlementDecision
 from app.subscription_reminder_dispatch import VerifiedRenewal
@@ -251,3 +253,85 @@ def test_inactive_tenant_cannot_complete_an_acquired_reminder_lease(outbox):
     assert first_row["completion_kind"] is None
     assert second_row["rehearsal_completed_at"] == now
     assert second_row["completion_kind"] == "rehearsal_only"
+
+
+def test_completion_waits_for_committing_renewal_and_does_not_touch_neighbor(outbox):
+    engine, repository, outbox = outbox
+    first, neighbor = seed(engine), seed(engine)
+    for payment in (first, neighbor):
+        assert repository.settle(payment) is SettlementDecision.ACCEPT
+    current = VerifiedRenewal(first.tenant_id, True, True, END)
+    independent = replace(current, tenant_id=neighbor.tenant_id)
+    due = END - timedelta(days=1)
+    old_job = outbox.enqueue(current, due)
+    neighbor_job = outbox.enqueue(independent, due)
+    assert old_job is not None and neighbor_job is not None
+    old_claim = outbox.claim(old_job, current, due)
+    neighbor_claim = outbox.claim(neighbor_job, independent, due)
+    assert old_claim is not None and neighbor_claim is not None
+
+    next_end = END + timedelta(days=30)
+    renewed = replace(current, paid_through=next_end)
+    new_receipt = seed(engine, first.tenant_id, expected=END, next_term=next_end)
+    renewal_locked = Event()
+    completion_started = Event()
+    release_renewal = Event()
+    pids = {}
+    completion_thread = None
+
+    def pause_before_audit(connection, _, statement, *args):
+        if statement.startswith("INSERT INTO platform_settlement_audit "):
+            pids["renewal"] = connection.connection.driver_connection.info.backend_pid
+            renewal_locked.set()
+            assert release_renewal.wait(10), "Timed out waiting to release synthetic renewal"
+        elif get_ident() == completion_thread and "FROM platform_entitlements" in statement and "FOR UPDATE" in statement:
+            pids["completion"] = connection.connection.driver_connection.info.backend_pid
+            completion_started.set()
+
+    def complete_old():
+        nonlocal completion_thread
+        completion_thread = get_ident()
+        return outbox.complete_rehearsal(old_job, old_claim.token, current, due)
+
+    event.listen(engine, "before_cursor_execute", pause_before_audit)
+    try:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            settling = pool.submit(repository.settle, new_receipt)
+            try:
+                assert renewal_locked.wait(5)
+                completing = pool.submit(complete_old)
+                assert completion_started.wait(5)
+                with engine.connect() as observer:
+                    until = monotonic() + 3
+                    while monotonic() < until:
+                        blockers = observer.scalar(text("SELECT pg_blocking_pids(:pid)"), {"pid": pids["completion"]})
+                        if pids["renewal"] in blockers:
+                            break
+                        sleep(0.02)
+                    else:
+                        pytest.fail("Reminder completion did not wait for the renewal entitlement lock")
+                assert not completing.done()
+                other = pool.submit(outbox.complete_rehearsal, neighbor_job, neighbor_claim.token, independent, due)
+                assert other.result(timeout=3)
+            finally:
+                release_renewal.set()
+            assert settling.result(timeout=5) is SettlementDecision.ACCEPT
+            assert not completing.result(timeout=5)
+    finally:
+        event.remove(engine, "before_cursor_execute", pause_before_audit)
+
+    assert repository.settle(new_receipt) is SettlementDecision.ALREADY_RECORDED
+    assert outbox.claim(old_job, current, due) is None
+    next_due = next_end - timedelta(days=1)
+    replacement = outbox.enqueue(renewed, next_due)
+    assert replacement is not None and replacement not in {old_job, neighbor_job}
+    assert outbox.enqueue(renewed, next_due) is None
+    with engine.connect() as db:
+        rows = db.execute(select(jobs.c.job_id, jobs.c.claim_token, jobs.c.completion_kind).where(
+            jobs.c.job_id.in_([old_job, neighbor_job, replacement]),
+        )).all()
+    assert set(rows) == {
+        (old_job, old_claim.token, None),
+        (neighbor_job, None, "rehearsal_only"),
+        (replacement, None, None),
+    }

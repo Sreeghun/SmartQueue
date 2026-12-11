@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, func, select
@@ -83,3 +84,56 @@ def test_outbox_rejects_unsettled_term_and_disallows_nonlocal_or_non_test(outbox
     monkeypatch.setenv("SMARTQUEUE_ENV", "production")
     with pytest.raises(ValueError, match="separate loopback"):
         DisposableReminderOutbox(engine)
+
+
+def test_rehearsal_completion_is_terminal_and_only_exact_claim_can_complete(outbox):
+    engine, repository, outbox = outbox
+    payment = seed(engine)
+    other = seed(engine)
+    for fixture in (payment, other):
+        assert repository.settle(fixture) is SettlementDecision.ACCEPT
+    renewal = VerifiedRenewal(payment.tenant_id, True, True, END)
+    due = END - timedelta(days=7)
+    job = outbox.enqueue(renewal, due)
+    assert job is not None
+    claim = outbox.claim(job, renewal, due)
+    assert claim is not None
+    assert not outbox.complete_rehearsal(job, uuid4(), renewal, due)
+    assert not outbox.complete_rehearsal(job, claim.token, replace(renewal, tenant_id=other.tenant_id), due)
+    assert not outbox.complete_rehearsal(job, claim.token, renewal, due - timedelta(microseconds=1))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        completed = list(pool.map(lambda _: outbox.complete_rehearsal(job, claim.token, renewal, due), range(4)))
+    assert completed.count(True) == 1
+    reopened = DisposableReminderOutbox(engine)
+    assert not reopened.complete_rehearsal(job, claim.token, renewal, due)
+    assert reopened.claim(job, renewal, claim.expires_at) is None
+    assert reopened.enqueue(renewal, due) is None
+    with engine.connect() as db:
+        row = db.execute(select(jobs).where(jobs.c.job_id == job)).mappings().one()
+        assert (row["completion_kind"], row["rehearsal_completed_at"], row["claim_token"]) == (
+            "rehearsal_only", due, None,
+        )
+
+
+def test_rehearsal_completion_rechecks_expiry_and_renewal_under_lock(outbox):
+    engine, repository, outbox = outbox
+    payment = seed(engine)
+    assert repository.settle(payment) is SettlementDecision.ACCEPT
+    renewal = VerifiedRenewal(payment.tenant_id, True, True, END)
+    before_threshold = END - timedelta(days=3, microseconds=1)
+    job = outbox.enqueue(renewal, before_threshold)
+    assert job is not None
+    lease = outbox.claim(job, renewal, before_threshold)
+    assert lease is not None
+    assert not outbox.complete_rehearsal(job, lease.token, renewal, lease.expires_at)
+    new_job = outbox.enqueue(renewal, lease.expires_at)
+    assert new_job is not None
+    next_claim = outbox.claim(new_job, renewal, lease.expires_at)
+    assert next_claim is not None
+    newer_receipt = seed(engine, payment.tenant_id, expected=END, next_term=END + timedelta(days=30))
+    assert repository.settle(newer_receipt) is SettlementDecision.ACCEPT
+    assert not outbox.complete_rehearsal(new_job, next_claim.token, renewal, lease.expires_at)
+    with engine.connect() as db:
+        assert db.scalar(select(func.count()).select_from(jobs).where(
+            jobs.c.tenant_id == payment.tenant_id, jobs.c.rehearsal_completed_at.is_not(None),
+        )) == 0

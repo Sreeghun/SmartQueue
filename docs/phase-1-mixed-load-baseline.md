@@ -106,3 +106,22 @@ maximum, holding eight rather than five connections in the pool. Read p95
 was 736.4 / 607.9 ms and booking p95 was 1028.9 / 912.6 ms; zero errors
 and 20 unique bookings each. The results were mixed against the comparable
 baseline, so the connection settings also remain unchanged.
+
+### Integrated checkpoint `f7090d8`: acceptance rerun
+
+The unchanged 100-request harness ran once with Node 24.24.0 against a fresh
+loopback test API and disposable PostgreSQL migrated through
+`0070_public_branch_address`. Readiness passed, and Alembic found no schema
+drift. The run produced zero unexpected responses and 20 confirmed bookings
+with zero duplicate tokens. No admission, pool, rate-limit or security setting
+was changed.
+
+| Elapsed | Catalog p95 | Staff queue p95 | All reads p95 | Booking p95 |
+|---:|---:|---:|---:|---:|
+| 1771 ms | 1127.4 ms | 1232.6 ms | 1198.6 ms | 1721.1 ms |
+
+This cloud development machine was also used by independent test workers during
+the batch. Both latency acceptance targets remain unmet (500 ms reads and
+1000 ms bookings). This single synthetic run does not establish a regression,
+production throughput, or a long-run error guarantee; repeat on an otherwise
+idle, representative host before interpreting changes across revisions.

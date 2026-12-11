@@ -12,3 +12,13 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+
+.removalReview {
+  margin-block: .75rem;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.removalReview button {
+  min-height: 44px;
+  max-width: 100%;
+}

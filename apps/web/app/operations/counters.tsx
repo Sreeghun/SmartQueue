@@ -26,6 +26,12 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
   const [awaitingRoster,setAwaitingRoster]=useState(false);
   const [error,setError]=useState("");
   const [approval,setApproval]=useState<Review|null>(null);
+  const [removal,setRemoval]=useState<{counterId:string;memberId:string}|null>(null);
+  const removalKeep=useRef<HTMLButtonElement>(null);
+  const removalTrigger=useRef<HTMLButtonElement|null>(null);
+  const restoreRemovalFocus=useRef(false);
+  const removalVersion=useRef(0);
+  const removalSending=useRef(false);
   const approvalInput=useRef<HTMLInputElement>(null);
   const counterHeading=useRef<HTMLHeadingElement>(null);
   const assignmentTrigger=useRef<HTMLButtonElement|null>(null);
@@ -33,23 +39,31 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
   const command=useRef<AbortController|null>(null);
   const approvalSending=useRef(false);
   const [sendingAssignment,setSendingAssignment]=useState(false);
+  const invalidateRemoval=useCallback(()=>{
+    removalVersion.current++;restoreRemovalFocus.current=false;
+  },[]);
   const cancel=useCallback(()=>{
+    invalidateRemoval();
     if(approvalInput.current)approvalInput.current.value="";
     command.current?.abort();command.current=null;
+    if(removalSending.current){
+      removalSending.current=false;setLoaded(false);
+      setError("Removal could not be confirmed. Refresh counters before trying again.");
+    }
     if(approvalSending.current)setError("Assignment could not be confirmed. Refresh counters before trying again.");
     approvalSending.current=false;
-    setApproval(null);setBusy(false);setSendingAssignment(false);
-  },[]);
+    setApproval(null);setRemoval(null);setBusy(false);setSendingAssignment(false);
+  },[invalidateRemoval]);
   useEffect(()=>{
     const hide=()=>{if(document.hidden)cancel();};
     document.addEventListener("visibilitychange",hide);
     window.addEventListener("pagehide",cancel);
     return ()=>{
-      command.current?.abort();
+      command.current?.abort();invalidateRemoval();
       document.removeEventListener("visibilitychange",hide);
       window.removeEventListener("pagehide",cancel);
     };
-  },[cancel]);
+  },[cancel,invalidateRemoval]);
   useEffect(()=>{if(approval)approvalInput.current?.focus();},[approval]);
   useLayoutEffect(()=>{
     if(approval||busy||!restoreAssignmentFocus.current)return;
@@ -58,6 +72,21 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
     if(trigger?.isConnected&&!trigger.disabled)trigger.focus();
     else counterHeading.current?.focus();
   },[approval,busy]);
+
+  useLayoutEffect(()=>{
+    if(removal){removalKeep.current?.focus();return;}
+    if(!restoreRemovalFocus.current)return;
+    restoreRemovalFocus.current=false;
+    if(document.hidden)return;
+    const trigger=removalTrigger.current;
+    if(trigger?.isConnected&&!trigger.disabled)trigger.focus();
+    else counterHeading.current?.focus();
+  },[removal]);
+
+  function closeRemoval(){
+    restoreRemovalFocus.current=true;
+    setRemoval(null);
+  }
 
   function cancelReview(){
     restoreAssignmentFocus.current=true;
@@ -174,7 +203,7 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
   }
   return <section className="sq-section" id="service-counters">
     <div className={`sq-section-head ${styles.header}`}><div><p className="sq-kicker">Service floor</p><h2 ref={counterHeading} tabIndex={-1}>Service counters</h2></div>
-      <button type="button" className="sq-outline" disabled={busy||Boolean(approval)} onClick={()=>void refresh()}>Refresh counters</button>
+      <button type="button" className="sq-outline" disabled={busy||Boolean(approval)||Boolean(removal)} onClick={()=>void refresh()}>Refresh counters</button>
     </div>
     {error&&<p role="alert" className="sq-error">{error}</p>}
     {notice&&<p role="status" className="sq-positive">{notice}</p>}
@@ -190,11 +219,11 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
     {!loaded?<p role="status">{awaitingRoster?"The change was accepted, but the current counter list could not be loaded. Refresh counters to confirm it.":error?"Counter data unavailable.":"Loading counters."}</p>:<>
       <div className="sq-panel"><form className="sq-form" onSubmit={create}>
         <h3>Create a counter</h3>
-        <label>Counter name<input name="name" required maxLength={60} disabled={busy||Boolean(approval)}/></label>
-        <label>Counter service<select name="service" required disabled={busy||Boolean(approval)}><option value="">Choose service</option>
+        <label>Counter name<input name="name" required maxLength={60} disabled={busy||Boolean(approval)||Boolean(removal)}/></label>
+        <label>Counter service<select name="service" required disabled={busy||Boolean(approval)||Boolean(removal)}><option value="">Choose service</option>
           {services.filter(service=>service.active).map(service=><option key={service.id} value={service.id}>{service.name}</option>)}
         </select></label>
-        <button className="sq-primary" disabled={busy||Boolean(approval)||!services.some(service=>service.active)}>Create counter</button>
+        <button className="sq-primary" disabled={busy||Boolean(approval)||Boolean(removal)||!services.some(service=>service.active)}>Create counter</button>
       </form></div>
       {!counters.length&&<p>No service counters have been created.</p>}
       <div className="sq-list">{counters.map(counter=>{
@@ -204,8 +233,28 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
           {counter.assigned_user_ids.length===0?<p>No assigned staff.</p>:<ul>{counter.assigned_user_ids.map(id=>{
             const member=staff.find(candidate=>candidate.user_id===id);
             return <li key={id}>{member?staffLabel(member):id.slice(0,8)}{" "}
-              <button type="button" className="sq-outline" disabled={busy||Boolean(approval)} aria-label={`Remove ${id.slice(0,8)} from ${counter.name}`}
-                onClick={()=>{if(window.confirm(`Remove this assignment from ${counter.name}?`))void assign(counter,id,false);}}>Remove</button>
+              <button type="button" className="sq-outline" disabled={busy||Boolean(approval)||Boolean(removal)} aria-label={`Remove ${id.slice(0,8)} from ${counter.name}`}
+                onClick={event=>{removalTrigger.current=event.currentTarget;setRemoval({counterId:counter.id,memberId:id});}}>Remove</button>
+              {removal?.counterId===counter.id&&removal.memberId===id&&<div className={styles.removalReview} role="group" aria-label="Review counter assignment removal"
+                onKeyDown={event=>{if(event.key==="Escape"&&!busy){event.preventDefault();closeRemoval();}}}>
+                <p>Remove {member?staffLabel(member):id.slice(0,8)} from {counter.name}? Their business role stays the same.</p>
+                <div className="sq-actions">
+                  <button ref={removalKeep} type="button" className="sq-outline" disabled={busy} onClick={closeRemoval}>Keep assignment</button>
+                  <button type="button" className="sq-outline" aria-disabled={busy} onClick={async event=>{
+                    if(command.current||document.hidden)return;
+                    const version=removalVersion.current;
+                    const trigger=event.currentTarget;
+                    removalSending.current=true;
+                    const settled=await assign(counter,id,false);
+                    if(version!==removalVersion.current||document.hidden)return;
+                    removalSending.current=false;
+                    if(!settled)setLoaded(false);
+                    const focused=document.activeElement;
+                    if(focused===trigger||focused===document.body)closeRemoval();
+                    else setRemoval(null);
+                  }}>Confirm removal</button>
+                </div>
+              </div>}
             </li>;
           })}</ul>}</div>
           <form className="sq-form" onSubmit={async event=>{
@@ -215,11 +264,11 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
             const member=String(new FormData(form).get("member")??"");
             if(await assign(counter,member,true))form.reset();
           }}>
-            <label>Staff for {counter.name}<select name="member" required disabled={busy||Boolean(approval)||!candidates.length}>
+            <label>Staff for {counter.name}<select name="member" required disabled={busy||Boolean(approval)||Boolean(removal)||!candidates.length}>
               <option value="">Choose active staff</option>
               {candidates.map(member=><option key={member.user_id} value={member.user_id}>{staffLabel(member)}</option>)}
             </select></label>
-            <button type="submit" className="sq-primary" disabled={busy||Boolean(approval)||!candidates.length}>Assign staff</button>
+            <button type="submit" className="sq-primary" disabled={busy||Boolean(approval)||Boolean(removal)||!candidates.length}>Assign staff</button>
           </form>
         </article>;
       })}</div>

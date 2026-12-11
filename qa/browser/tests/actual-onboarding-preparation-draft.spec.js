@@ -83,6 +83,21 @@ test('pending business owner reads and explicitly saves setup without activating
       application_id:application.id,revision:3,completed_steps:['business_basics','services'],
     }});
     expect(writes).toHaveLength(1);
+    const updatedElsewhere=await api.put(draftPath,{headers,data:{expected_revision:3,completed_steps:['staff_setup']}});
+    expect(updatedElsewhere.status()).toBe(200);
+    await panel.getByRole('checkbox',{name:'Services'}).uncheck();
+    await panel.getByRole('button',{name:'Save setup checklist'}).click();
+    const reload=panel.getByRole('button',{name:'Reload saved setup'});
+    await expect(reload).toBeVisible();
+    await expect(panel.getByRole('checkbox',{name:'Business basics'})).toHaveCount(0);
+    expect(writes).toHaveLength(2);
+    expect(writes[1].body.expected_revision).toBe(3);
+    await reload.click();
+    await expect(panel.getByRole('checkbox',{name:'Staff setup'})).toBeChecked();
+    await expect(panel.getByRole('checkbox',{name:'Business basics'})).not.toBeChecked();
+    await expect.poll(()=>privateReads.length).toBe(3);
+    expect(privateReads[2].body).toEqual({application_id:application.id,revision:4,completed_steps:['staff_setup']});
+    expect(writes).toHaveLength(2);
     expect(await (await api.get('auth/web/session',{headers})).json()).toMatchObject({
       can_use_operations:false,can_use_queue:false,
     });

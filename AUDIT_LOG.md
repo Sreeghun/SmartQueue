@@ -1371,3 +1371,27 @@ laptop, account setting, provider or database schema changed.
   web export and four browser checks. Device/production acceptance and
   portable restore stay open. No schema changes, laptop sync, pushes,
   delivery services or production activation. Contract checker: 22 operations.
+
+### 2026-12-11 16:40 UTC extra five-worker Phase 1 integration
+
+- Integrated from `9e14b7a`: narrow ticket live region `3d4be332`,
+  offline MFA rotation rehearsal `fa38ef40`, test admin renewal cutoff
+  `ec55eeaa`, mobile latest proposal expiry `e0ac9c15` and waitlist
+  reoffer/move regression `29f6f317`.
+- Final production Next webpack/TypeScript, scoped ESLint and 54 units
+  passed. 27 Chromium tests passed in the combined run, including real
+  loopback ticket privacy and cancellation; the actual Admin total was
+  three instead of two because the ticket test created another business
+  in the shared test database. Unchanged Admin assertion passed on its
+  own fresh database, for 28 verified unique cases. Renewal labels use
+  fixture ledger data; no live billing or delivery.
+- 22 disposable PostgreSQL offer tests passed, with a passing isolated
+  rerun of the strengthened final regression. Historical cancelled
+  ticket's embedded slot availability changes when another customer
+  books the slot, while the durable history and full moved receipt
+  remain unchanged. 36 focused MFA adapter/backup/enrollment and local
+  PostgreSQL checks passed. No backend runtime or schema change.
+- Identical mobile tree passed 110 units, lint/types, Expo web export
+  and eight browser checks. Contract checker validated 22 operations.
+  No native runtime, physical screen reader, production activation,
+  external provider, laptop update or remote push.

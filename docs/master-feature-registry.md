@@ -1435,3 +1435,21 @@ refresh publishes nothing for the stopped rule. The private media
 worker checks both storage directories before each claim. An outage
 between items leaves the next upload unclaimed; restored storage
 requires a fresh worker. Neither behavior certifies a production rollout.
+
+### Ticket announcements, verified deadlines and local workflow ordering
+
+The public ticket page limits its live announcement to the current state
+and instruction, leaving ticket number, date and Retry outside it.
+The test admin dashboard shows the inclusive seven-day UTC cutoff from
+the verified snapshot, not the clock of the viewing device or a record
+of reminder delivery. Mobile Updates labels the latest verified pending
+proposal expiry in device-local time with an offset; individual proposals
+may expire sooner. None of these views makes a booking or changes data.
+
+Disposable PostgreSQL verifies the opted-in waitlist replacement waits
+while the source slot is booked, then offers it to the oldest eligible
+waiter only after the customer moves. Acceptance remains explicit, and
+the confirmed moved receipt remains unchanged. A synthetic MFA key
+rotation rehearsal preserves the exact factor state and existing grant
+while permitting the next fresh code with only the new key. That
+rehearsal does not implement a production rotation service.

@@ -1247,3 +1247,16 @@ including focus, no horizontal overflow and no booking writes.
   Expo Chromium at 320/390 px with 25 px text and reduced motion checks
   page scrolling, touch targets, and Tab/Enter into the intended
   Explore result without choosing a time or writing.
+
+### Public ticket live region and verified deadline context
+
+- Hindi and Telugu ticket status at 320/390 px and 175% text: the
+  live region contains state/instruction only, not static references
+  or the Retry button; keyboard retry and language changes remain
+  reachable. Chromium checked ARIA structure, not a physical screen reader.
+- Test-only subscription dashboard: 320/390/1280 px checked an inclusive
+  UTC cutoff derived only from the verified snapshot, including month
+  rollover. Empty or unavailable data does not show a cutoff.
+- Mobile Updates: 320/390 px Expo Chromium verified local time with offset
+  and copy that differentiates latest expiry from all proposal expiries.
+  Review navigation remains explicit and makes no writes.

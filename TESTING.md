@@ -82,3 +82,9 @@ Use [the physical-device checklist](docs/phase-1-physical-device-checklist.md)
 when the laptop and test phone are available. Record separate results
 for actual camera, mobile browser and native Android/iOS; cloud browser
 coverage is not a substitute.
+
+The opt-in actual Platform Admin overview counts all registrations on its
+test stack. Run `actual-platform-admin-overview.spec.js` against its own
+fresh disposable PostgreSQL instance rather than sharing a database with
+concurrent ticket or booking journeys that create businesses. The scoped
+dashboard fixture tests can run independently of that database.

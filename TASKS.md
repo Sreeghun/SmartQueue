@@ -1262,3 +1262,14 @@ repeating it. Physical device and live continuity remain open.
 - [x] Check private media directories before claiming a new upload.
 - [x] Verify in PostgreSQL that Stop waits for an in-flight refresh
   and prevents future publication without removing confirmed bookings.
+
+### Dec 11 extra batch: clearer status changes and guarded deadlines
+
+- [x] Limit ticket-status announcements to the current state and guidance.
+- [x] Label the inclusive seven-day renewal cutoff in the test dashboard.
+- [x] Show the latest verified pending proposal expiry in mobile Updates
+  and tell users that individual proposals may expire sooner.
+- [x] Verify an opted-in waitlist reoffer waits for released capacity and
+  still needs explicit acceptance.
+- [x] Rehearse MFA seed-key rotation safely in disposable PostgreSQL
+  without changing factor/proof state or wiring production.

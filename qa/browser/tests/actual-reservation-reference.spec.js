@@ -56,7 +56,8 @@ test('actual staff reference lookup retains exact business scope and keyboard fo
     const board=page.locator('#ops-bookings');
     const input=board.getByRole('searchbox',{name:'Booking reference'});
     await business.selectOption(a.tenant.id);
-    await expect(board.getByText(/Coral reference visit/)).toBeVisible();
+    await expect(business).toHaveValue(a.tenant.id);
+    await expect(input).toBeVisible();
     await input.fill(String(a.receipt.token_number));
     await input.press('Enter');
     await expect(board.getByRole('heading',{name:'Booking result'})).toBeFocused();

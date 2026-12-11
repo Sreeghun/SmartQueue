@@ -95,10 +95,16 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
     if (selectedDate !== today) selectDay(today);
     else if (offset !== 0) { setRetrying(false); onPageChange(0); }
   }
+  function moveAdjacentDay(days: number) {
+    const day = shiftCalendarDay(selectedDate, days);
+    if (day < firstDate) setFirstDate(shiftCalendarDay(firstDate, -7));
+    else if (day > dates[6]) setFirstDate(shiftCalendarDay(firstDate, 7));
+    selectDay(day);
+  }
   function moveWeek(days: number) {
     const next = shiftCalendarDay(firstDate, days);
     setFirstDate(next);
-    selectDay(next);
+    selectDay(shiftCalendarDay(selectedDate, days));
   }
 
   return <section className={`sq-section ${styles.calendar}`} aria-labelledby="schedule-calendar-heading">
@@ -137,8 +143,8 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
         <small>{date!==selectedDate?"Not loaded":loaded?`${loadedDaySlots.length} loaded`:loadStatus==="unavailable"?"Unavailable":"Loading"}</small>
       </button>)}
     </div>:<div className={styles.navigation} role="group" aria-label="Choose adjacent business date">
-      <button type="button" className="sq-outline" onClick={()=>{const day=shiftCalendarDay(selectedDate,-1);setFirstDate(day);selectDay(day);}}>Previous day</button>
-      <button type="button" className="sq-outline" onClick={()=>{const day=shiftCalendarDay(selectedDate,1);setFirstDate(day);selectDay(day);}}>Next day</button>
+      <button type="button" className="sq-outline" onClick={()=>moveAdjacentDay(-1)}>Previous day</button>
+      <button type="button" className="sq-outline" onClick={()=>moveAdjacentDay(1)}>Next day</button>
     </div>}
     <div className={styles.header}>
       <p ref={selectedContext} tabIndex={-1} aria-live="polite">{label(selectedDate, { day: "numeric", month: "long", year: "numeric" })} · {timezone}</p>

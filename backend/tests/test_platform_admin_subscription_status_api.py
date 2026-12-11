@@ -4,7 +4,10 @@ from datetime import UTC, datetime, timedelta
 from socket import AF_INET, SOCK_STREAM, socket
 from uuid import uuid4
 
+import pytest
+from sqlalchemy import MetaData
 from sqlalchemy.engine import make_url
+from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app import platform_admin_subscription_status_api as status_api
 from app.subscription_settlement_ledger import entitlements
@@ -18,9 +21,29 @@ FLAG = "SMARTQUEUE_ENABLE_PLATFORM_SUBSCRIPTION_STATUS_TEST"
 ACCOUNT = "SMARTQUEUE_PLATFORM_SUBSCRIPTION_STATUS_TEST_ACCOUNT_ID"
 
 
-def test_uses_separate_authority_and_distinguishes_unavailable_from_zero(schedule_client, ledger, monkeypatch):
-    c = schedule_client
+@pytest.fixture
+def isolated_status_ledger(ledger, monkeypatch):
+    # These endpoints intentionally count the whole ledger. Give each aggregate
+    # test its own schema while keeping the real URL, role, read-only connection,
+    # counting SQL and authorization exercised. Never clear the shared fixture's
+    # public ledger; other tests may have already populated it.
     engine, _ = ledger
+    schema = "status_" + uuid4().hex
+    table = entitlements.to_metadata(MetaData(), schema=schema)
+    with engine.begin() as db:
+        db.execute(CreateSchema(schema))
+        table.create(db)
+    monkeypatch.setattr(status_api, "entitlements", table)
+    try:
+        yield engine, table
+    finally:
+        with engine.begin() as db:
+            db.execute(DropSchema(schema, cascade=True))
+
+
+def test_uses_separate_authority_and_distinguishes_unavailable_from_zero(schedule_client, isolated_status_ledger, monkeypatch):
+    c = schedule_client
+    engine, _ = isolated_status_ledger
     admin = login(c)
     owner, _ = setup(c)
     directory = login(c)
@@ -55,9 +78,9 @@ def test_uses_separate_authority_and_distinguishes_unavailable_from_zero(schedul
     assert c.get(status_api.PATH, headers=admin).status_code == 404
 
 
-def test_paid_through_and_exact_elapsed_grace_boundaries_in_real_ledger(schedule_client, ledger, monkeypatch):
+def test_paid_through_and_exact_elapsed_grace_boundaries_in_real_ledger(schedule_client, isolated_status_ledger, monkeypatch):
     c = schedule_client
-    engine, _ = ledger
+    engine, table = isolated_status_ledger
     admin = login(c)
     monkeypatch.setenv(FLAG, "true")
     monkeypatch.setenv(ACCOUNT, str(account_id(c, admin)))
@@ -75,7 +98,7 @@ def test_paid_through_and_exact_elapsed_grace_boundaries_in_real_ledger(schedule
 
     monkeypatch.setattr(status_api, "datetime", FixedClock)
     with engine.begin() as db:
-        db.execute(entitlements.insert(), [
+        db.execute(table.insert(), [
             {"tenant_id": uuid4(), "paid_through": term}
             for term in (now + tick, seven_days, seven_days + tick, now,
                          boundary + tick, boundary, boundary - tick, None)

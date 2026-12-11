@@ -118,6 +118,7 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
   async function decide(proposal:Proposal,action:"accept"|"decline",replay?:Attempt){
     if(active.current)return;
     const requireRisk=riskRequired===proposal.id||deadlineRisk(proposal,bookings);
+      const declineUnconfirmed=uncertainDecline?.id===proposal.id;
     if(!replay&&(checking||loadError||uncertain||uncertainDecline||!proposalPending(proposal,Date.now())||(action==="accept"&&(review!==proposalReviewKey(proposal)||(requireRisk&&!risk)))))return;
     if(replay&&replay.proposal.id!==proposal.id)return;
     const attempt=action==="accept"?(replay??{proposal,key:"staff-move-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2),risk}):null;
@@ -176,8 +177,9 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
       const pending=proposalPending(proposal,now);
       const status=proposal.status==="pending"&&!pending?"expired":proposal.status;
       const requireRisk=riskRequired===proposal.id||deadlineRisk(proposal,bookings);
+      const declineUnconfirmed=uncertainDecline?.id===proposal.id;
       return <View key={proposal.id} style={[styles.card,{backgroundColor:colors.card,borderColor:colors.border}]}>
-        <Text style={text}>{labels[status]}</Text>
+        <Text style={text}>{declineUnconfirmed?"Decision unconfirmed":labels[status]}</Text>
         <Text style={[text,styles.title]}>{proposal.current.service} · {proposal.current.business}</Text>
         <Text style={text}>Current: {slotTime(proposal.current)}</Text>
         <Text style={text}>Proposed: {slotTime(proposal.replacement)}</Text>

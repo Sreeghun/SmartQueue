@@ -219,6 +219,8 @@ for(const width of [320,390])test("An unverified decline requires a read-only ch
   const check=page.getByRole("button",{name:"Check proposal status",exact:true});
   await expect(check).toBeVisible();
   await expect(decline).toBeDisabled();
+  await expect(page.getByText("Decision unconfirmed",{exact:true})).toBeVisible();
+  await expect(page.getByText("Awaiting your decision",{exact:true})).toHaveCount(0);
   await expect(page.getByText(/^Proposal declined\./)).toHaveCount(0);
   await expect(page.getByText(/Original appointment .*10:00 am/i)).toBeVisible();
   await page.addStyleTag({content:'[aria-label="Check proposal status"] > [dir]{font-size:26px!important;line-height:1.4!important}'});
@@ -230,5 +232,6 @@ for(const width of [320,390])test("An unverified decline requires a read-only ch
   await page.keyboard.press("Enter");
   await expect(page.getByText("Proposal declined. This decision did not move your appointment.")).toBeVisible();
   await expect(check).toHaveCount(0);
+  await expect(page.getByText("Decision unconfirmed",{exact:true})).toHaveCount(0);
   expect(writes).toBe(1);
 });

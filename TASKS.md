@@ -1164,3 +1164,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Record current local mixed-load results without changing admission or pool limits.
 - [ ] Meet the representative mixed-load read and booking latency targets, perform the physical-device checks, and finish the production identity, media, and managed data requirements in the acceptance status document.
 - [x] Verify offline Android and iOS Expo JavaScript/Hermes packaging and manifest assets; physical runtime stays open.
+
+## Phase 1: Booking cutoff, handoff and local recovery checks
+- [x] Verify that a new branch-local closure blocks the whole group checkout if a buffered appointment crosses midnight, and that reopening requires an explicit same-key retry.
+- [x] Verify that automatic waitlist reoffer stops at the authorization cutoff after taking the customer lock, without affecting another business.
+- [x] Verify that a pending test onboarding draft stays unchanged after a write timeout and can be saved once after an explicit retry.
+- [x] Clear private appointment QR data when Android loses focus without a general background event; require an explicit reload after focus returns.
+- [x] Distinguish a professional-specific booking handoff from browsing all times when eligibility is uncertain; preserve focus on expiry.

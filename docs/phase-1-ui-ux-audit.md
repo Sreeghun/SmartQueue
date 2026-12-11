@@ -1092,3 +1092,13 @@ values. Browser lifecycle events were simulated.
   and at least 44 px touch targets. Expo web Chromium at 320/390 px with 125%
   zoom and reduced motion checks keyboard and touch interaction and no
   overflow or writes. Native and physical-device behavior remain unverified.
+
+### Professional profile booking and credentials
+A professional-specific booking action is shown only when the current
+verified availability supports a scoped handoff. Otherwise the action
+clearly browses general times and the profile describes specialty as
+business-listed rather than verified credentials. Expiring data clears
+the old action without losing keyboard context; a deliberate fresh
+read can restore the correct professional, business and day. Production
+Chromium fixtures verified 320/390 px at 150% text and reduced motion,
+including focus, no horizontal overflow and no booking writes.

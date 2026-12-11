@@ -1244,3 +1244,24 @@ ticket rejoin are serialized, retaining the ticket number and FIFO tail when
 rejoin succeeds. A privileged test grant works immediately before expiry, has
 no effect at or after expiry, and requires fresh proof for a new one-use grant.
 These checks enable no production MFA, payment, database or provider behavior.
+
+### Booking cutoffs and private mobile foreground handling
+Disposable PostgreSQL verifies a changed branch-local closure blocks all
+group appointments when one buffered visit crosses midnight; reopening only
+permits an explicit same-key retry and leaves existing appointments intact.
+Automatic waitlist reoffer respects the exact exclusive authorization cutoff
+even after obtaining the customer lock, leaves the existing offer unchanged
+at or after expiry, and does not book without the customer's explicit accept.
+A local onboarding draft lock timeout retains the last accepted version and
+does not block the neighboring draft from being read.
+
+Mobile appointment check-in now clears private QR data and cancels pending
+reads on Android focus loss, including the lifecycle event used by the
+notification shade. Returning focus does not restore or reissue a code.
+Simulated focus events, offline Android packaging and Expo Chromium passed;
+physical shade/runtime acceptance is still open.
+
+On public professional profiles, a generic browse action is distinct
+from selecting this specific professional. Changed or expired data
+cannot imply a verified reservation or credential. Current verified
+availability can restore only the exact scoped handoff after recheck.

@@ -807,3 +807,29 @@ the explicit retry, and late results cannot replace a newer review.
 No appointment changes until explicit confirmation. Production-build
 Chromium exercised 320/390 px at 200%/175%, reduced motion and
 adjacent tablet and desktop layouts.
+
+### Web past appointments
+My bookings now shows the five newest past appointments first. The
+customer can reveal more in batches or return to five. Keyboard focus
+remains reachable when the reveal action disappears. Production
+Chromium at 320/390 px and 150% text with reduced motion verified
+the list boundaries, no overflow and no added reads or writes.
+
+### Business preparation review
+The final review shows how many guidance sections the user opened
+and links to unopened sections with keyboard navigation. This count
+is session-local and is explicitly not readiness, application filing
+or publication. Chromium checked 320/390 px at 175% text, reduced
+motion, restart and zero writes.
+
+### Branch inventory and mobile dependent retry
+An uncertain inventory write or stale version requires a fresh,
+tenant-scoped read before staff can edit again. Reads retain the selected
+resource branch and do not replay the original change. At 320 px and
+150% text a long archived branch label no longer overflows the selector.
+Chromium also checked 390 px, reduced motion and a failed first refresh.
+
+Mobile dependent-profile loading times out after ten seconds. Late
+results are ignored; existing retry is keyboard reachable and read-only.
+Ten Expo Chromium fixtures, including 320/390 px at 125% text and
+reduced motion, passed. Native devices were not tested.

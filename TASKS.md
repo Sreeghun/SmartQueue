@@ -1050,3 +1050,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Cancel a pending mobile availability lookup if its saved business is removed.
 - [x] Verify overnight branch hours do not override business-day appointment closures.
 - [x] Recover a stalled reschedule lookup without changing the selected date or existing appointment.
+
+## Phase 1: Return-visit history and business preparation recovery
+- [x] Verify terminal queue ticket isolation and anonymous board chronology.
+- [x] Reveal older web appointments in accessible batches without extra reads.
+- [x] Distinguish previewed onboarding guidance from completed application steps.
+- [x] Require a fresh inventory read after uncertain writes and fix narrow branch-select overflow.
+- [x] Bound mobile dependent-profile lookup with deliberate retry and no write.

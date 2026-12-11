@@ -1035,3 +1035,11 @@ affected appointment even when UTC and the Los Angeles branch calendar
 still show the previous day. The branch preview and limit-one catalog
 show the next available visit without changing overnight published hours;
 reopening restores the original visit. No production code changed.
+
+### Public queue chronology after terminal actions
+
+Disposable PostgreSQL verified that stale or otherwise invalid staff
+actions after cancellation leave the cancelled ticket unchanged. A
+distinct ticket still progresses through Called, Serving and Completed.
+The public waiting-room snapshots contain only anonymous expected
+entries and do not expose terminal tickets.

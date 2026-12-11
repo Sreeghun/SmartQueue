@@ -38,3 +38,12 @@ def test_synthetic_configuration_rejects_other_storage(url: str) -> None:
         _settings(make_url(url))
     assert denied.value.status_code == 404
     assert denied.value.headers == {"Cache-Control": "no-store, private", "Pragma": "no-cache"}
+
+
+def test_production_does_not_activate_synthetic_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SMARTQUEUE_ENV", "production")
+    with pytest.raises(HTTPException) as denied:
+        _settings(make_url("postgresql+psycopg://127.0.0.1/smartqueue_test"))
+    assert denied.value.status_code == 404

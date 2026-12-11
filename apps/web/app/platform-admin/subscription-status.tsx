@@ -42,6 +42,17 @@ function LedgerComposition({snapshot}:{snapshot:Snapshot}){
   </div>;
 }
 
+function RenewalWorkload({snapshot}:{snapshot:Snapshot}){
+  return <div className={styles.renewalWorkload}>
+    <h3>Renewal workload</h3>
+    <p>{snapshot.active===0?"No active subscriptions to check for expiry.":<>
+      Expiring in the next 7 days: <strong>{number.format(snapshot.activeExpiringWithinSevenDays)}</strong> of {number.format(snapshot.active)} active subscriptions.
+    </>}</p>
+    <p>Already in grace: <strong>{number.format(snapshot.grace)}</strong>. These are not included in the upcoming expiry count.</p>
+    <p className={styles.renewalBoundary}>This snapshot does not show whether renewal reminders were sent.</p>
+  </div>;
+}
+
 export function SubscriptionStatus({sessionRef,onExpired}:{sessionRef:string;onExpired:(reference:string)=>void}){
   const id=useId();
   const [view,setView]=useState<View>({phase:"idle"});
@@ -108,9 +119,7 @@ export function SubscriptionStatus({sessionRef,onExpired}:{sessionRef:string;onE
       {fields.map(([key,label])=><div key={key}><dt>{label}</dt><dd>{number.format(ready[key])}</dd></div>)}
     </dl>
     <LedgerComposition snapshot={ready}/>
-    <p className={styles.renewalNote}>{ready.active===0?"No active subscriptions to check for expiry.":<>
-      Expiring in the next 7 days: <strong>{number.format(ready.activeExpiringWithinSevenDays)}</strong> of {number.format(ready.active)} active subscriptions.
-    </>}</p>
+    <RenewalWorkload snapshot={ready}/>
     </>}
   </section>;
 }

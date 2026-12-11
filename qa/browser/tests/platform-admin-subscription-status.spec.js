@@ -33,12 +33,18 @@ for(const width of [320,390,1280])test(`manual subscription status is independen
   await expect(card.locator('time')).toHaveAttribute('datetime',payload.asOf);
   await expect(card.getByText('Expiring in the next 7 days: 2 of 4 active subscriptions.')).toBeVisible();
   await expect(card.locator('dd')).toHaveText(['4','0','8','2']);
+  await expect(card.getByRole('heading',{name:'Renewal workload'})).toBeVisible();
+  await expect(card.getByText('Already in grace: 0.')).toBeVisible();
+  await expect(card.getByText('This snapshot does not show whether renewal reminders were sent.')).toBeVisible();
   await expect(card.getByText('28.6% active or in grace')).toBeVisible();
   await expect(card.getByText('4 of 14 businesses tracked in the test ledger at the time above.')).toBeVisible();
   const refresh=card.getByRole('button',{name:'Refresh subscription status'});
   await expect(refresh).toBeFocused();
   await expect(card.getByText('Do not show')).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  const panelBox=await card.boundingBox();
+  const workloadBox=await card.getByRole('heading',{name:'Renewal workload'}).boundingBox();
+  expect(workloadBox.x+workloadBox.width).toBeLessThanOrEqual(panelBox.x+panelBox.width);
   expect((await refresh.boundingBox()).height).toBeGreaterThanOrEqual(44);
   if(width===390){
     await page.addStyleTag({content:'body::before{content:"Synthetic fixture — no live business data";display:block;color:white;background:#201829;padding:.5rem 4vw}'});
@@ -48,6 +54,7 @@ for(const width of [320,390,1280])test(`manual subscription status is independen
   await expect(card.getByRole('alert')).toHaveText('This account cannot view subscription status.');
   await expect(card.locator('dd')).toHaveCount(0);
   await expect(card.getByText('28.6% active or in grace')).toHaveCount(0);
+  await expect(card.getByRole('heading',{name:'Renewal workload'})).toHaveCount(0);
   expect(methods).toEqual(['GET','GET']);
 });
 test('malformed and failing reports show no numbers, retries can recover and hidden summaries clear',async({page})=>{
@@ -90,12 +97,16 @@ test('subscription composition includes grace and distinguishes measured zero fr
   await card.getByRole('button',{name:'Show subscription status'}).click();
   const refresh=card.getByRole('button',{name:'Refresh subscription status'});
   await expect(card.getByText('40% active or in grace')).toBeVisible();
+  await expect(card.getByText('Expiring in the next 7 days: 1 of 3 active subscriptions.')).toBeVisible();
+  await expect(card.getByText('Already in grace: 1.')).toBeVisible();
   await expect(card.getByText('4 of 10 businesses tracked in the test ledger at the time above.')).toBeVisible();
   await refresh.click();
   await expect(card.getByText('0% active or in grace',{exact:true})).toBeVisible();
   await expect(card.getByText('0 of 10 businesses tracked in the test ledger at the time above.')).toBeVisible();
+  await expect(card.getByText('No active subscriptions to check for expiry.')).toBeVisible();
   await refresh.click();
   await expect(card.getByText('No businesses are tracked in the test ledger at this snapshot.')).toBeVisible();
   await expect(card.getByText('0% active or in grace',{exact:true})).toHaveCount(0);
+  await expect(card.getByRole('heading',{name:'Renewal workload'})).toHaveCount(0);
   expect(methods).toEqual(['GET','GET','GET']);
 });

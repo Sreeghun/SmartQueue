@@ -52,8 +52,13 @@
 .subscriptionMetrics dt { color: var(--admin-muted); font-size: .86em; }
 .subscriptionMetrics dd { margin: 0; color: var(--admin-gold); font-size: 1.4em; font-variant-numeric: tabular-nums; }
 
-.renewalNote { border-inline-start: 2px solid var(--admin-gold); padding-inline-start: .65rem; }
-.renewalNote strong { color: var(--admin-gold); font-variant-numeric: tabular-nums; }
+.renewalWorkload {
+  min-inline-size: 0; display: grid; gap: .3rem;
+  border-inline-start: 2px solid var(--admin-gold); padding-inline-start: .65rem;
+}
+.renewalWorkload h3 { font-size: 1em; font-weight: 650; }
+.renewalWorkload strong { color: var(--admin-gold); font-variant-numeric: tabular-nums; }
+.renewalBoundary { font-size: .875em; }
 
 .ledgerComposition {
   display: grid; gap: .35rem; min-inline-size: 0;

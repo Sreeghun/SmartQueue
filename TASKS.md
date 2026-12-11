@@ -845,3 +845,23 @@ repeating it. Physical device and live continuity remain open.
 - Final subscription reminder due/expiry, deduplication and inactive-hint
   suppression passed with synthetic data. No real reminder was sent.
   Admin aggregate tests now isolate their own fixtures, not shared data.
+
+## Rejoin cutoff and professional verification state
+
+- Duplicate staff rejoin attempts just before the allowed cutoff allocate
+  one fresh queue order only. The ticket keeps its number and goes behind
+  existing waiters in its service; the neighboring service is unchanged.
+- A revoked reviewer cannot change an existing decision. Changed
+  professional details hide stale verification evidence/results; archive
+  hides the test projection while preserving the historical decision.
+  This does not enable production verification or implement expiry.
+- On a competing booking, the customer sheet removes the rejected time
+  from that open sheet, clears its deadline and consent, and offers a
+  scoped availability read. A newly freed time can reappear after
+  reopening the sheet. An ambiguous response still keeps its retry key.
+- Calendar counts describe the loaded page, not its filtered subset.
+  Staff can clear a no-match filter or return from an unavailable later
+  page without losing the date or accidentally changing an appointment.
+- Mobile group cancellation compares the exact group, each cancelled
+  member and its next version before saying the whole group was
+  cancelled. Unknown outcome remains visible after close/reopen.

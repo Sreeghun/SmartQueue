@@ -448,3 +448,23 @@ finish estimates. A new replacement zone requires entering an edited
 deadline again; no implicit conversion of typed local time occurs.
 Expo browser tests used synthetic data at 320/390 px. Physical/native
 operation remains unverified.
+
+### Slot conflicts, calendar page recovery and mobile group cancellation
+
+A definitive slot conflict clears the previous choice and deadline
+consent, keeps the same business-local date and focuses the summary.
+An explicit scoped refresh does not book. The rejected slot is suppressed
+for the lifetime of this open sheet; a new choice still requires
+explicit confirmation. Ambiguous responses retain the old retry path.
+
+Staff Calendar keeps the loaded count distinct from a filter with no
+matches, and distinguishes that empty result from an unavailable page.
+A stable keyboard pager can return to an earlier page without changing
+the date or applying a booking action. Adjusted phone spacing bounds the
+calendar on enlarged narrow screens.
+
+Mobile group cancellation accepts only a complete response for the exact
+group and all its reviewed member versions. An ambiguous response stays
+unconfirmed across close/reopen and does not auto-retry. A real
+Expo-browser/API/PostgreSQL cancellation left a separate appointment
+unchanged. Physical and native behavior remain unverified.

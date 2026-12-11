@@ -843,3 +843,35 @@ scoped Chromium cases passed, including actual local lost-response
 kiosk and rating recovery without repeat issuance or writes. The
 previous 100-booking burst and production timing gates remain open;
 no admission or pool defaults were changed.
+
+### 2026-12-11 IST: Verified cloud recovery, rejoin and private record state
+
+Cloud checkout showed older b5baf51. Verified the private cumulative
+579ba5e bundle checksum and fast-forwarded without dropping work before
+opening five worktrees. Integrated non-UTC disposable PostgreSQL passed
+23 recovery/professional evidence/attestation/reception checks and
+scoped Ruff. Independently ran 12 actual PostgreSQL reception, auto
+walk-in, history and timezone cases. New rejoin requires one winning
+mutation at the cutoff; stale test-only professional decisions are no
+longer projected after detail change or archive, but storage is retained.
+No live approvals, real data, identity/provider, GitHub or deployment.
+
+Mobile Expo web, lint/types, 102 units and three Chromium cases passed,
+including an actual API/PostgreSQL cancellation that left a separate
+appointment unchanged. The group receipt validator rejects partial or
+mismatched member/version data; unconfirmed handling never auto-writes.
+The customer worker built the exact source and passed six browser cases,
+including two deliberate same-key uncertain cases and a real competing
+slot. The integrated initial run passed 16/17; the real competing-slot
+test had an ambiguous business-card selector when another fixture
+business coexisted. Scoped it to the exact seeded business so it still
+checks real server competition without changing product behavior.
+The final combined production Webpack/TypeScript build and all 17
+Chromium checks passed after the exact business-selector correction,
+including actual competing booking and consent-preserving calendar
+proposal against disposable PostgreSQL/FastAPI. Adjusted calendar
+gutter specificity and focused the committed result without moving focus
+away from a separate active control. Exact worker calendar build and
+nine browser checks also passed; 320/390 enlarged text and desktop
+fixtures checked no horizontal overflow. No new load, real hardware or
+live identity acceptance was claimed.

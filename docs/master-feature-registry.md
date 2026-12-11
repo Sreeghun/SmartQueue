@@ -810,3 +810,18 @@ and suppression for inactive input; live dispatch, recipient/cancellation
 persistence and delivery remain open. The aggregate status suite's
 temporary schema prevents it from counting other synthetic test rows
 without modifying the underlying admin query or authorization.
+
+### Rejoin and professional evidence state
+
+Real disposable PostgreSQL verifies a simultaneous receptionist/owner
+rejoin just before the configured cutoff: one approved operation
+preserves the number and FIFO order without affecting a neighboring
+service. In the synthetic professional flow, grant revocation disallows
+new decisions, and changed or archived details no longer show stale
+evidence or approval. Auditable historical decisions remain recorded.
+Live identity, policy for expiry/reverification and rollout remain open.
+
+Customer appointment conflicts preserve explicit choice, and staff
+calendar distinguishes no matching page rows from read failure. Mobile
+group cancellation does not infer success from an incomplete response.
+These do not alter capacity, booking rules or customer consent.

@@ -825,3 +825,20 @@ Customer appointment conflicts preserve explicit choice, and staff
 calendar distinguishes no matching page rows from read failure. Mobile
 group cancellation does not infer success from an incomplete response.
 These do not alter capacity, booking rules or customer consent.
+
+### Branch closure and recovery lifecycle
+
+A real database race verified that one branch's temporary appointment
+block affects only the correct new checkout while an independent
+branch's assigned counter can dispatch. Previously confirmed bookings
+remain intact. A synthetic expired staff recovery proof does not replace
+the factor, revoke established sessions or consume an extra backup
+code. Production identity delivery and mandatory staff MFA rollout
+are separate gates.
+
+Public ticket refresh no longer displays inconsistent anonymous
+details. When a private staff QR action or group cancellation is
+unconfirmed, the UI guides the person to verified read recovery rather
+than declaring success or replaying a write. Mobile limits the
+temporary change hold to the affected appointments, leaving other
+visits available. These do not imply native hardware coverage.

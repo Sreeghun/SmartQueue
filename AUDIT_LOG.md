@@ -875,3 +875,34 @@ away from a separate active control. Exact worker calendar build and
 nine browser checks also passed; 320/390 enlarged text and desktop
 fixtures checked no horizontal overflow. No new load, real hardware or
 live identity acceptance was claimed.
+
+### 2026-12-11 IST: Branch race, expired staff proof and public/staff receipts
+
+Verified clean cloud c2229f9 and assigned five non-overlapping
+workstreams. Integrated PostgreSQL verification passed 29 cases across
+privileged enrollment/recovery/storage, branch disruption and appointment
+closures. MFA and booking used separate disposable databases, non-UTC
+database session and the MFA fixture's required loopback port; scoped
+Ruff passed. A further 24 tenant, session, booking reference and public
+branch checks passed on an isolated instance. The branch race verifies
+serial booking/closure outcomes, preservation of the earlier visit
+and independent counter dispatch with no duplicate on retry. Expired
+replacement proof keeps the existing factor/session and backup state.
+No runtime backend policy, production identity or live records changed.
+
+Expo web, mobile lint/types, 103 units and three Chromium cases passed,
+including a real disposable API/PG cancellation and a separate visit.
+The public status worker passed seven Chromium tests, including a real
+rendered QR, anonymous lookup and terminal cancellation. The combined web
+Webpack/TypeScript build and all 16 Chromium tests passed, including a
+real QR decoded against API/PostgreSQL. The test intentionally lost an
+arrival response after the server saved it: reception did not claim
+success or issue another write, and Reservations opened for verification.
+The arrival remains checked in with no start timestamp. Initial worker
+fixture overlap was fixed with a separate synthetic customer. No real
+camera, native device, provider, performance or publication checks ran.
+The final Webpack/TypeScript build and 10 targeted Chromium checks
+passed again after the reception reference and narrow button layout
+adjustment. Layout verification included narrow, tablet and desktop
+views with enlarged text. The exact final visuals show a reviewed
+reference, not private QR credentials.

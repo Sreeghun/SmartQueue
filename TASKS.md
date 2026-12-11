@@ -865,3 +865,19 @@ repeating it. Physical device and live continuity remain open.
 - Mobile group cancellation compares the exact group, each cancelled
   member and its next version before saying the whole group was
   cancelled. Unknown outcome remains visible after close/reopen.
+
+## Branch disruption and expired staff recovery
+
+- Concurrent East branch closure and East checkout serialize: existing
+  visits stay booked, unavailable time never partially books, and an
+  independent West resource/counter can issue its own ticket only once.
+- An expired test-only MFA replacement request leaves the original
+  authenticator, active sessions and remaining backup code unchanged.
+  Verification used a disposable fixture, not production identity.
+- Pending or unconfirmed mobile group cancellation pauses change/check-in
+  controls for that group only. Separate appointments remain usable.
+  A partial or unchanged refresh cannot clear the hold.
+- Anonymous Ticket Status suppresses suspect/stale details if a refresh
+  does not match this ticket and local date. Reception distinguishes an
+  exact successful QR action from an unconfirmed outcome and offers a
+  read-only Reservations check instead of replaying the scan.

@@ -468,3 +468,23 @@ group and all its reviewed member versions. An ambiguous response stays
 unconfirmed across close/reopen and does not auto-retry. A real
 Expo-browser/API/PostgreSQL cancellation left a separate appointment
 unchanged. Physical and native behavior remain unverified.
+
+### Unverified public ticket and private group/reception actions
+
+Anonymous Ticket Status rejects impossible business dates and a changed
+number/date for the same QR reference. The unverified state hides both
+old and suspect details and offers a localized read retry. Revocation
+still closes the page; valid polling can show the current ticket again.
+
+The mobile group and individual appointment controls for its exact
+members pause after a pending or ambiguous cancellation. Collapsing the
+review or receiving missing/unchanged rows does not lift the hold.
+Only a positive match in the group receipt and fresh appointment
+history releases it; unrelated appointments remain editable. Tests
+used Expo browser fixtures and a real disposable PostgreSQL/API visit.
+
+For reception QR, a success receipt must match the reviewed reference
+and requested state (Checked in versus In service). An unknown result
+focuses the short review reference and recommends reading Reservations
+before another action. Camera permissions and server-side validation
+are unchanged, and no automatic repeat POST occurs.

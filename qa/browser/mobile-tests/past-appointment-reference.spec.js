@@ -4,7 +4,7 @@ const session={access_token:"synthetic-history-session",user_id:"synthetic-custo
 function booking(day){
   const start="2026-12-"+String(day).padStart(2,"0")+"T10:00:00Z";
   const end=start.replace("10:00","10:30");
-  return {id:"history-"+day,token_number:day===2?1:day,status:"cancelled",version:1,source:"self",risk:"none",deadline:null,ahead:null,
+  return {id:"history-"+day,token_number:day===2?1:day,status:day===2?"completed":"cancelled",version:1,source:"self",risk:"none",deadline:null,ahead:null,
     slot:{id:"slot-"+day,tenant_id:"sample-studio",service_id:"sample-service",business:day===2?"Second Synthetic Studio":"Synthetic Studio",
       service:"Sample past visit "+day,professional:"Sample stylist",timezone:"UTC",allocation:"appointment",
       category:"salon",specialty:"Styling",available:true,published:true,duration_min:30,buffer_min:0,starts_at:start,
@@ -49,10 +49,30 @@ for(const width of [320,390])test("past references find all matching loaded appo
   await expect(page.getByRole("heading",{name:"Upcoming appointment",exact:true})).toBeVisible();
   await expect(page.getByText("Showing 2 of 2 matching past appointments.")).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  if(width===390){
-    await page.getByText("Showing 2 of 2 matching past appointments.").evaluate(node=>node.scrollIntoView({block:"center"}));
-    await page.screenshot({path:info.outputPath("Winterfell-Mobile-Past-Reference.png"),animations:"disabled"});
+  const completed=page.getByRole("button",{name:"Completed filter",exact:true});
+  const all=page.getByRole("button",{name:"All statuses filter",exact:true});
+  await completed.focus();
+  await page.keyboard.press("Enter");
+  await expect(completed).toBeFocused();
+  await expect(completed).toHaveAttribute("aria-pressed","true");
+  await expect(all).toHaveAttribute("aria-pressed","false");
+  await expect(cards).toHaveText(["Sample past visit 2"]);
+  await expect(field).toHaveValue("wf-0001");
+  await expect(page.getByRole("heading",{name:"Upcoming appointment",exact:true})).toBeVisible();
+  for(const button of await page.getByRole("button",{name:/ filter$/}).all()){
+    const bounds=await button.boundingBox();
+    expect(bounds.height).toBeGreaterThanOrEqual(44);
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x+bounds.width).toBeLessThanOrEqual(width+1);
   }
+  if(width===390){
+    await completed.evaluate(node=>node.scrollIntoView({block:"center"}));
+    await page.screenshot({path:info.outputPath("Winterfell-Mobile-Past-Status.png"),animations:"disabled"});
+  }
+  await field.fill("999");
+  await expect(page.getByText("No past appointments match the selected filters.")).toBeVisible();
+  expect(privateRequests).toEqual(initialRequests);
+  await all.click();
   await field.fill("12abc");
   await expect(page.getByText("Enter a reference like WF-0042 or just its number.")).toBeVisible();
   await field.fill("999");
@@ -66,9 +86,12 @@ for(const width of [320,390])test("past references find all matching loaded appo
   await expect(cards).toHaveCount(5);
   await field.fill("1");
   await expect(cards).toHaveCount(2);
+  await page.getByRole("button",{name:"Cancelled filter",exact:true}).click();
+  await expect(cards).toHaveText(["Sample past visit 1"]);
   await page.getByRole("button",{name:/Hide past appointments/}).click();
   await disclosure.click();
   await expect(field).toHaveValue("");
+  await expect(all).toHaveAttribute("aria-pressed","true");
   await expect(cards).toHaveCount(5);
   expect(privateRequests).toEqual([...initialRequests,["GET","/api/v1/schedule/bookings"]]);
 });

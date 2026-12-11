@@ -6,6 +6,9 @@ import {tokenLabel,type Booking} from "../../packages/schedule-client/index";
 import {appointmentSections} from "../../packages/schedule-client/appointment-history";
 
 const PAST_PAGE_SIZE=5;
+const PAST_FILTERS=[{key:"all",label:"All statuses"},{key:"completed",label:"Completed"},
+  {key:"cancelled",label:"Cancelled"},{key:"no_show",label:"No-show"},{key:"skipped",label:"Skipped"}] as const;
+type PastFilter=typeof PAST_FILTERS[number]["key"];
 
 export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,renderBooking,refreshRef,emptyAction}:{
   bookings:Booking[];now:number;loading:boolean;ready:boolean;failed:boolean;onRefresh:()=>void;renderBooking:(booking:Booking)=>ReactNode;refreshRef?:React.Ref<View>;emptyAction:ReactNode;
@@ -14,12 +17,15 @@ export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,
   const [showPast,setShowPast]=useState(false);
   const [pastLimit,setPastLimit]=useState(PAST_PAGE_SIZE);
   const [reference,setReference]=useState("");
+  const [pastFilter,setPastFilter]=useState<PastFilter>("all");
   const searchInput=useRef<TextInput>(null);
   const query=reference.trim().toUpperCase();
   const digits=query.match(/^(?:WF-)?(\d+)$/)?.[1];
   const token=digits?tokenLabel(Number(digits)):null;
   const sections=appointmentSections(bookings,now);
-  const past=query?sections[2].items.filter(booking=>tokenLabel(booking.token_number)===token&&token!=="Token unavailable"):sections[2].items;
+  const filtering=pastFilter!=="all";
+  const past=sections[2].items.filter(booking=>(!filtering||booking.status===pastFilter)&&
+    (!query||(token!==null&&token!=="Token unavailable"&&tokenLabel(booking.token_number)===token)));
   const shown=Math.min(pastLimit,past.length);
   const morePast=shown<past.length;
   return <View style={styles.stack}>
@@ -40,10 +46,20 @@ export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,
     </View>)}
     {ready&&!failed&&bookings.length>0&&sections[0].items.length+sections[1].items.length===0&&<Text style={{color:colors.text}}>No active or upcoming appointments.</Text>}
     {sections[2].items.length>0&&<View style={styles.stack}>
-      <Pressable accessibilityRole="button" accessibilityState={{expanded:showPast}} aria-expanded={showPast} onPress={()=>{setShowPast(!showPast);if(showPast){setPastLimit(PAST_PAGE_SIZE);setReference("");}}} style={[styles.control,{borderColor:colors.border,backgroundColor:colors.card}]}>
+      <Pressable accessibilityRole="button" accessibilityState={{expanded:showPast}} aria-expanded={showPast} onPress={()=>{setShowPast(!showPast);if(showPast){setPastLimit(PAST_PAGE_SIZE);setReference("");setPastFilter("all");}}} style={[styles.control,{borderColor:colors.border,backgroundColor:colors.card}]}>
         <Text style={[styles.heading,{color:colors.text}]}>{showPast?"Hide":"Show"} past appointments ({sections[2].items.length})</Text>
       </Pressable>
       {showPast&&<>
+        <Text style={{color:colors.text,fontWeight:"600"}}>Filter past appointments by status</Text>
+        <View style={styles.filters}>{PAST_FILTERS.map(({key,label})=>{
+          const selected=pastFilter===key;
+          return <Pressable key={key} accessibilityRole="button" accessibilityLabel={label+" filter"}
+            accessibilityState={{selected}} aria-pressed={selected}
+            onPress={()=>{setPastFilter(key);setPastLimit(PAST_PAGE_SIZE);}}
+            style={[styles.filter,{borderColor:selected?colors.primary:colors.border,backgroundColor:colors.card}]}>
+            <Text style={{color:colors.text,fontWeight:selected?"700":"500"}}>{label}</Text>
+          </Pressable>;
+        })}</View>
         <Text style={{color:colors.text,fontWeight:"600"}}>Find a past appointment by reference</Text>
         <TextInput ref={searchInput} accessibilityLabel="Past appointment reference" placeholder="e.g. WF-0042"
           placeholderTextColor={colors.text} autoCapitalize="characters" autoCorrect={false} maxLength={24}
@@ -54,10 +70,11 @@ export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,
           <Text style={{color:colors.text,fontWeight:"600"}}>Clear reference search</Text>
         </Pressable>}
         <Text accessibilityLiveRegion="polite" style={{color:colors.text}}>
-          {!query?`Showing ${shown} of ${past.length} past appointments, newest first.`
-            :!token||token==="Token unavailable"?"Enter a reference like WF-0042 or just its number."
+          {query&&(!token||token==="Token unavailable")?"Enter a reference like WF-0042 or just its number."
+            :!query&&!filtering?`Showing ${shown} of ${past.length} past appointments, newest first.`
             :past.length?`Showing ${shown} of ${past.length} matching past appointments.`
             :failed||loading||!ready?"No match in the last loaded history. Refresh to check again."
+            :filtering?"No past appointments match the selected filters."
             :"No past appointments match this reference."}
         </Text>
         {past.length>PAST_PAGE_SIZE&&<Pressable
@@ -73,4 +90,4 @@ export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,
     </View>}
   </View>;
 }
-const styles=StyleSheet.create({stack:{gap:12},heading:{fontSize:18,fontWeight:"700"},control:{borderWidth:1,borderRadius:14,minHeight:48,padding:12,justifyContent:"center"}});
+const styles=StyleSheet.create({stack:{gap:12},filters:{flexDirection:"row",flexWrap:"wrap",gap:8},filter:{minHeight:44,maxWidth:"100%",borderWidth:1,borderRadius:14,paddingHorizontal:12,paddingVertical:8,justifyContent:"center"},heading:{fontSize:18,fontWeight:"700"},control:{borderWidth:1,borderRadius:14,minHeight:48,padding:12,justifyContent:"center"}});

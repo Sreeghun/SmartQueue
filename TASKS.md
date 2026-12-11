@@ -1192,3 +1192,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Require a verified invitation receipt or explicit roster recheck before more staff invitation writes.
 - [x] Require a fresh trusted mobile session list before confirming an uncertain revocation.
 - [x] Reflect actual administrative registration coverage, without treating missing days as zero or showing unsupported comparisons.
+
+## Phase 1: Tenant recovery, proposal races and verified receipts
+- [x] Restore a stopped disposable tenant cluster into a separate same-version PostgreSQL process without interrupting the neighbor.
+- [x] Verify concurrent accept and decline yield one decision and one audit; decline never moves a booking.
+- [x] Require verified equipment/resource receipts and read-only reconciliation; keep the resource card usable with enlarged phone text.
+- [x] Bound mobile single-booking retries and preserve the exact request and key when a receipt is uncertain.
+- [x] Clear stale waiting-room calls when a page is left and require a fresh viewer-grant check on return.

@@ -1315,3 +1315,18 @@ exclude the revoked session. Test-only admin trends show a complete period
 independently from an unavailable comparison, never guessing missing data
 or treating it as zero. No live identity provider or subscription feature
 is enabled by this increment.
+
+### Isolated recovery and reliable booking/review receipts
+An offline same-version copy of a stopped disposable tenant database
+cluster was restored into a separate process. Coral recovered its exact
+visit and spare slot while Marigold maintained its original connection
+and accepted a booking. This verifies local physical recovery, not an
+encrypted off-host, portable logical or production backup.
+
+PostgreSQL verifies concurrent customer accept and decline produce one
+authoritative decision and one audit, without touching an unrelated visit.
+Staff equipment lifecycle receipts now match the branch, action and
+expected revision before showing success. On mobile, an uncertain booking
+request can be checked explicitly using its exact payload and idempotency
+key. Waiting-room calls clear when a page is left; returning requires a
+fresh viewer authorization check. No new real devices or providers used.

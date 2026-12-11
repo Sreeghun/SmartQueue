@@ -1147,3 +1147,18 @@ including focus, no horizontal overflow and no booking writes.
   A missing comparison does not suppress a genuinely verified complete
   count. The 90-day coverage limit is explicit; the newest potentially
   partial UTC day never enters a comparison.
+
+### Inventory receipt, booking retry and public waiting-room restoration
+- Staff equipment confirmations validate the intended resource/branch and
+  resulting version, then require an explicit verified inventory read
+  after ambiguous responses. The resource card reflows instead of clipping
+  at 320 px with 200% text. Paired narrow Chromium fixtures check keyboard
+  recovery, no automatic replay and no overlap.
+- Mobile single-booking recovery keeps the reviewed request when the
+  original read stalls or returns too late; a bounded timeout permits a
+  deliberate retry with the original key. Expo Chromium validates enlarged
+  phone layout and that no late success bypasses the review.
+- Anonymous waiting-room calls clear on page exit or restore, and fresh
+  authorization is checked before new display data. Simulated lifecycle
+  Chromium checks at enlarged phone widths verify no old calls, no polling
+  while away and no horizontal overflow; physical display remains open.

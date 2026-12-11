@@ -13,7 +13,28 @@ import { GroupReschedule } from "./GroupReschedule";
 import {latestDeadlineAnchor,localDeadline} from "./lib/local-deadline";
 import { groupCanMove } from "./lib/group-reschedule";
 
-type CheckoutAttempt = { body: GroupBookingRequest; key: string };
+type CheckoutAttempt = { body: GroupBookingRequest; key: string; tenantId: string };
+
+function isConfirmedCheckout(value: unknown, attempt: CheckoutAttempt): value is GroupBookingReceipt {
+  const wrapped = [value];
+  if (!isGroupReceiptList(wrapped)) return false;
+  const receipt = wrapped[0];
+  const requested = new Map(attempt.body.items.map(item => [item.slot_id, item.dependent_id ?? null]));
+  const ids = new Set<string>();
+  const numbers = new Set<number>();
+  const receiptDeadline = receipt.deadline === null ? null : Date.parse(receipt.deadline);
+  const expectedDeadline = attempt.body.deadline ? Date.parse(attempt.body.deadline) : null;
+  if (receipt.items.length !== requested.size || receiptDeadline !== expectedDeadline) return false;
+  for (const item of receipt.items) {
+    if (!requested.has(item.slot.id) || requested.get(item.slot.id) !== (item.dependent?.id ?? null) ||
+        (item.dependent != null && !item.dependent.id) || item.slot.tenant_id !== attempt.tenantId ||
+        item.status !== "confirmed" || ids.has(item.id) || numbers.has(item.token_number)) return false;
+    requested.delete(item.slot.id);
+    ids.add(item.id);
+    numbers.add(item.token_number);
+  }
+  return requested.size === 0;
+}
 
 function GroupButton({ label, onPress, disabled = false, primary = false, selected, expanded, buttonRef }: {
   label: string;
@@ -166,14 +187,16 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
     void run(async signal => {
       const current = attempt.current ?? {
         body: groupBookingInput(items, deadline, acceptRisk),
+        tenantId: items[0].slot.tenant_id,
         key: "group-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2),
       };
       attempt.current = current;
       try {
-        const result = await request<GroupBookingReceipt>(base, bookingGroupsPath, {
+        const result = await request<unknown>(base, bookingGroupsPath, {
           method: "POST", body: current.body, key: current.key, token, signal,
         });
         if (signal.aborted) return;
+        if (!isConfirmedCheckout(result, current)) throw new Error("Unconfirmed group receipt");
         attempt.current = null;
         setUncertain(false);
         setReceipt(result);

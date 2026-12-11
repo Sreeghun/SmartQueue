@@ -26,7 +26,7 @@ function fixtureSlot(id, service, professional, start, finish, upper) {
   };
 }
 
-for (const width of [320, 390]) test('Expo web reviews two attendees and recovers a private receipt at '+width, async ({ page }) => {
+for (const width of [320, 390]) test('Expo web reviews two attendees and recovers a private receipt at '+width, async ({ page },testInfo) => {
   await page.setViewportSize({width,height:844});
   const day = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
   const at = time => day + 'T' + time + ':00Z';
@@ -84,6 +84,8 @@ for (const width of [320, 390]) test('Expo web reviews two attendees and recover
           committed = true;
           return route.abort('failed');
         }
+        if (submissions.length === 2) return respond({...receipt, items:items.slice(0,1)}, 201);
+        if (submissions.length === 3) return respond({...receipt, items:[items[0], {...items[1], dependent:null}]}, 201);
         return respond(receipt, 201);
       case '/api/v1/account/favorites':
         return respond([]);
@@ -143,12 +145,24 @@ for (const width of [320, 390]) test('Expo web reviews two attendees and recover
   const retry = page.getByRole('button', { name: 'Retry group confirmation' });
   await expect(retry).toBeVisible();
   await expect(page.getByRole('button', { name: 'Review group availability' })).toBeDisabled();
+  for (const count of [2,3]) {
+    await retry.click();
+    await expect.poll(()=>submissions.length).toBe(count);
+    await expect(page.getByRole('alert').filter({hasText:"We couldn't confirm the result"})).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Group booking confirmed' })).toHaveCount(0);
+    await expect(page.getByText('WF-0053 · confirmed', { exact:true })).toHaveCount(0);
+    await expect(retry).toBeEnabled();
+    if (width===390 && count===2) {
+      const panel=retry.locator('xpath=ancestor::*[.//*[@role="alert"]][1]');
+      await panel.screenshot({path:testInfo.outputPath('mobile-group-receipt-retry.png'),animations:'disabled'});
+    }
+  }
   await retry.click();
   await expect(page.getByRole('heading', { name: 'Group booking confirmed' })).toBeVisible();
-  expect(submissions).toHaveLength(2);
+  expect(submissions).toHaveLength(4);
   expect(submissions[0].key).toBeTruthy();
   expect(submissions[0].body).toEqual({ ...reviewed, accept_risk: true });
-  expect(submissions[1]).toEqual(submissions[0]);
+  for (const repeat of submissions.slice(1)) expect(repeat).toEqual(submissions[0]);
 
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('tab', { name: 'My Token' }).click();

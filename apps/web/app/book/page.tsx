@@ -66,6 +66,10 @@ export default function Book(){
   const [selectionLost,setSelectionLost]=useState(false);
   const reviewPanel=useRef<HTMLElement>(null);
   const calendarHeading=useRef<HTMLHeadingElement>(null);
+  const serviceField=useRef<HTMLInputElement>(null);
+  const budgetField=useRef<HTMLInputElement>(null);
+  const visitAvailabilityHeading=useRef<HTMLHeadingElement>(null);
+  const finishField=useRef<HTMLInputElement>(null);
   const refreshDate=useRef<HTMLButtonElement>(null);
   const detailLoading=detailError===loadingAvailability;
   const localityField=useRef<HTMLInputElement>(null);
@@ -338,7 +342,7 @@ export default function Book(){
     <BookingPromise/><section id="discover" className="sq-section"><div className="sq-section-head"><div><p className="sq-kicker">Discover</p><h2>Find your next appointment</h2></div><button className="sq-outline" onClick={()=>void refresh()}><RefreshCw size={16}/> Refresh</button></div>{profileNotice&&<p role="status">{profileNotice}</p>}<div className="wf-editorial-search-panel" role="region" aria-label="Appointment search">
     <p className="wf-editorial-search-label">Search appointments</p>
     <div className="sq-search"><Search size={21}/><input ref={businessSearchField} aria-label="Search businesses and categories" placeholder="Search businesses or categories" value={query} onChange={e=>setQuery(e.target.value)}/></div><div className="wf-editorial-search-grid">
-    <form className="wf-service-filter" onSubmit={e=>{e.preventDefault();setServiceFilter(serviceDraft.trim());}}><div className="sq-search"><Search size={21} aria-hidden="true"/><input aria-label="Search by service" placeholder="Search by service, e.g. haircut" maxLength={80} value={serviceDraft} onChange={e=>setServiceDraft(e.target.value)}/></div><div className="wf-service-actions"><button className="sq-outline" type="submit">Find service</button>{serviceFilter&&<button className="sq-outline" type="button" onClick={()=>{setServiceDraft("");setServiceFilter("");}}>Clear service</button>}</div></form>
+    <form className="wf-service-filter" onSubmit={e=>{e.preventDefault();setServiceFilter(serviceDraft.trim());}}><div className="sq-search"><Search size={21} aria-hidden="true"/><input ref={serviceField} aria-label="Search by service" placeholder="Search by service, e.g. haircut" maxLength={80} value={serviceDraft} onChange={e=>setServiceDraft(e.target.value)}/></div><div className="wf-service-actions"><button className="sq-outline" type="submit">Find service</button>{serviceFilter&&<button className="sq-outline" type="button" onClick={()=>{serviceField.current?.focus();setServiceDraft("");setServiceFilter("");}}>Clear service</button>}</div></form>
     <form className="wf-service-filter" onSubmit={e=>{e.preventDefault();const area=localityDraft.trim();
       if(area&&area===localityFilter){void refreshCatalog();return;}
       setLocalityFilter(area);}}>
@@ -362,11 +366,11 @@ export default function Book(){
     }}>
       <label className="sq-search">Maximum service price (₹)
         <input aria-describedby="catalog-budget-help" inputMode="decimal" maxLength={10}
-          value={budgetDraft} onChange={e=>{setBudgetDraft(e.target.value);setBudgetError("");}}/>
+          ref={budgetField} value={budgetDraft} onChange={e=>{setBudgetDraft(e.target.value);setBudgetError("");}}/>
       </label>
       <div className="wf-service-actions">
         <button className="sq-outline" type="submit">Apply budget</button>
-        {budget!==null&&<button className="sq-outline" type="button" onClick={()=>{setBudgetDraft("");setBudget(null);setBudgetError("");}}>Clear budget</button>}
+        {budget!==null&&<button className="sq-outline" type="button" onClick={()=>{budgetField.current?.focus();setBudgetDraft("");setBudget(null);setBudgetError("");}}>Clear budget</button>}
       </div>
       <small id="catalog-budget-help">Only services with a listed price match a budget. No online payment.</small>
       {budgetError&&<p role="alert" className="sq-error">{budgetError}</p>}
@@ -426,18 +430,18 @@ export default function Book(){
     {!historyFailure&&change&&session?.session_id===change.sessionRef&&<RescheduleDialog key={change.booking.id} booking={change.booking} session={session} onClose={()=>setChange(null)} onExpired={onWaitlistSessionExpired} onChanged={next=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==change.booking.id&&row.id!==next.id):[])]}));setChange(null);setNotice("Appointment changed. Your new reference is "+tokenLabel(next.token_number)+".");void refresh();}}/>}
     <dialog ref={dialog} className="sq-sheet wf-booking-sheet wf-premium-sheet" aria-label="Book your visit" onCancel={e=>{if(busy)e.preventDefault();}} onClose={()=>{rejectedSlots.current.clear();setSelectionLost(false);setBookingConflict(false);setSelected(null);setBusiness(null);setFinishFilter(null);setDetailSlots([]);setAttendee(null);setGroupMode(false);if(profileScope&&detailError)setProfileNotice("The profile availability is no longer available. Explore other appointments below.");setProfileScope(null);}}><div className="wf-booking-toolbar">
       <span>Book your visit</span><button type="button" className="sq-outline" aria-label="Close booking" disabled={busy} onClick={()=>dialog.current?.close()}>Close</button>
-    </div><div className="wf-booking-body">{business&&<><div className="wf-booking-cover"><BusinessArt category={businessInfo?.category??"other"}/><div><p className="sq-kicker">Your visit / availability</p><h2>{businessInfo?.business??"Select a time"}</h2><p>Choose the day, service and professional that suit you. · {businessInfo?.timezone}</p></div></div><BusinessDetails key={`${business}:${session?.session_id??"guest"}`} business={business} session={session}/><div className="wf-booking-columns"><div className="wf-booking-choices">{profileScope&&<p role="status">Profile filters are active. Choose a time yourself; this link does not reserve an appointment. To explore all businesses, close this sheet.</p>}<VisitCalendar headingRef={calendarHeading} day={browseDay} days={browseDays} disabled={busy} onChange={d=>{if(d===browseDay)return;setBrowseDay(d);setFinishFilter(null);setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}/><h3 className="wf-availability-date">Availability for {visitDateLabel(browseDay)}</h3><div className="wf-service-actions" role="group" aria-label="Availability refresh">{detailLoading?<p role="status">{loadingAvailability}</p>:detailError&&<p role="alert" className="sq-error">{detailError}</p>}
+    </div><div className="wf-booking-body">{business&&<><div className="wf-booking-cover"><BusinessArt category={businessInfo?.category??"other"}/><div><p className="sq-kicker">Your visit / availability</p><h2>{businessInfo?.business??"Select a time"}</h2><p>Choose the day, service and professional that suit you. · {businessInfo?.timezone}</p></div></div><BusinessDetails key={`${business}:${session?.session_id??"guest"}`} business={business} session={session}/><div className="wf-booking-columns"><div className="wf-booking-choices">{profileScope&&<p role="status">Profile filters are active. Choose a time yourself; this link does not reserve an appointment. To explore all businesses, close this sheet.</p>}<VisitCalendar headingRef={calendarHeading} day={browseDay} days={browseDays} disabled={busy} onChange={d=>{if(d===browseDay)return;setBrowseDay(d);setFinishFilter(null);setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}/><h3 ref={visitAvailabilityHeading} tabIndex={-1} className="wf-availability-date">Availability for {visitDateLabel(browseDay)}</h3><div className="wf-service-actions" role="group" aria-label="Availability refresh">{detailLoading?<p role="status">{loadingAvailability}</p>:detailError&&<p role="alert" className="sq-error">{detailError}</p>}
       <button ref={refreshDate} type="button" className="sq-outline" style={{minHeight:44}} aria-disabled={busy||detailLoading}
-        onClick={()=>{if(!busy&&!detailLoading)retryDetail.current?.();}}>Check this date again</button></div>{detailFilter&&<div className="wf-service-actions"><p>Showing services matching &quot;{detailFilter}&quot;</p><button type="button" className="sq-outline" disabled={busy} onClick={()=>{setDetailFilter("");setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}>Show all services here</button></div>}{detailBudget!==null&&<div className="wf-service-actions">
+        onClick={()=>{if(!busy&&!detailLoading)retryDetail.current?.();}}>Check this date again</button></div>{detailFilter&&<div className="wf-service-actions"><p>Showing services matching &quot;{detailFilter}&quot;</p><button type="button" className="sq-outline" disabled={busy} onClick={()=>{visitAvailabilityHeading.current?.focus();setDetailFilter("");setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}>Show all services here</button></div>}{detailBudget!==null&&<div className="wf-service-actions">
       <p>Maximum listed price: {listedPrice(detailBudget)}</p>
-      <button type="button" className="sq-outline" disabled={busy} onClick={()=>{setDetailBudget(null);setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}>Clear budget here</button>
+      <button type="button" className="sq-outline" disabled={busy} onClick={()=>{visitAvailabilityHeading.current?.focus();setDetailBudget(null);setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}>Clear budget here</button>
     </div>}<div className="sq-form">
       <label>Show times estimated to finish by
-        <input type="time" value={finishClock} disabled={busy} aria-describedby="finish-filter-help"
+        <input ref={finishField} type="time" value={finishClock} disabled={busy} aria-describedby="finish-filter-help"
           onChange={e=>{setFinishFilter(business&&e.target.value?{business,day:browseDay,clock:e.target.value}:null);choose(null);}}/>
       </label>
       <small id="finish-filter-help">{businessInfo?.timezone}: uses the later end of the finish estimate. Not a guarantee or booking deadline.</small>
-      {finishClock&&<button className="sq-outline" type="button" disabled={busy} onClick={()=>{setFinishFilter(null);choose(null);}}>Clear finish-by filter</button>}
+      {finishClock&&<button className="sq-outline" type="button" disabled={busy} onClick={()=>{finishField.current?.focus();setFinishFilter(null);choose(null);}}>Clear finish-by filter</button>}
       {finishClock&&finishCutoff===null&&<p role="alert">Choose a valid, unambiguous local time.</p>}
       {finishClock&&finishCutoff!==null&&!detailError&&hasAvailableTimes&&!matchingSlots.some(slot=>slot.available)&&<p role="status">No loaded times meet this finish estimate.</p>}
     </div>{!detailError&&!hasAvailableTimes&&<div className="wf-empty-visit-date">

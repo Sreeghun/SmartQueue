@@ -124,3 +124,32 @@
 @media (max-width: 520px) {
   .checklist, .preview { padding-inline: clamp(8px, 2.5vw, 14px); }
 }
+
+.reviewProgress {
+  display: grid;
+  gap: .55rem;
+  min-inline-size: 0;
+  border-block-start: 1px solid var(--check-line);
+  padding-block-start: .65rem;
+}
+.reviewProgress h4 { margin: 0; }
+.reviewProgress ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .45rem;
+}
+.reviewProgress button {
+  max-inline-size: 100%;
+  min-block-size: 44px;
+  padding: .45rem .65rem;
+  border: 1px solid var(--check-line);
+  border-radius: .7rem;
+  background: var(--check-surface);
+  color: var(--check-text);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}

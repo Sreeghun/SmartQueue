@@ -47,11 +47,13 @@ const steps=[
 
 export function BusinessOnboardingChecklist(){
   const [active,setActive]=useState(0);
+  const [reviewed,setReviewed]=useState<ReadonlySet<number>>(()=>new Set([0]));
   const [expanded,setExpanded]=useState<ReadonlySet<number>>(()=>new Set());
   const id=useId();
   const heading=useRef<HTMLHeadingElement>(null);
   const focusAfterChange=useRef(false);
   const step=steps[active];
+  const remaining=steps.slice(0,-1).map((item,index)=>({item,index})).filter(({index})=>!reviewed.has(index));
   useEffect(()=>{
     if(focusAfterChange.current){
       focusAfterChange.current=false;
@@ -63,6 +65,7 @@ export function BusinessOnboardingChecklist(){
     if(index===active)return;
     focusAfterChange.current=true;
     setActive(index);
+    setReviewed(previous=>previous.has(index)?previous:new Set([...previous,index]));
   }
 
   function rememberDisclosure(index:number,open:boolean){
@@ -78,6 +81,7 @@ export function BusinessOnboardingChecklist(){
     if(active===steps.length-1){
       setExpanded(new Set());
       select(0);
+      setReviewed(new Set([0]));
     }else select(active+1);
   }
 
@@ -112,6 +116,13 @@ export function BusinessOnboardingChecklist(){
           <p>{step.prepare}</p>
 
         </details>
+        {active===steps.length-1&&<section className={styles.reviewProgress} aria-labelledby={id+"-progress"}>
+          <h4 id={id+"-progress"}>Before you apply</h4>
+          <p>{steps.length-1-remaining.length} of {steps.length-1} preparation steps opened in this preview. Opening a step does not complete an application.</p>
+          {remaining.length>0&&<ul>{remaining.map(({item,index})=><li key={item.title}>
+            <button type="button" onClick={()=>select(index)}>Review {item.title}</button>
+          </li>)}</ul>}
+        </section>}
         {(active===0||active===steps.length-1)&&<section className={styles.handoff} aria-labelledby={id+"-account-heading"}>
           <h4 id={id+"-account-heading"}>What you can do today</h4>
           <dl className={styles.handoffOptions}>

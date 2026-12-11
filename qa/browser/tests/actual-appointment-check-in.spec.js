@@ -191,9 +191,10 @@ test('customer QR decodes to a reception code and starts the appointment through
     const arrivalSlot=await call(owner.api,'/schedule/slots','POST',scoped,
       {service_id:service.id,professional_id:arrivalProfessional.id,starts_at:new Date(Date.now()+180000).toISOString(),
         allocation:'appointment',published:true,buffer_min:0},201);
-    const arrival=await call(customer.api,'/schedule/bookings','POST',{...customer.auth,'Idempotency-Key':randomUUID()},
+    const arrivalCustomer=await actor();
+    const arrival=await call(arrivalCustomer.api,'/schedule/bookings','POST',{...arrivalCustomer.auth,'Idempotency-Key':randomUUID()},
       {slot_id:arrivalSlot.id},201);
-    const arrivalCredential=await call(customer.api,'/schedule/bookings/'+arrival.id+'/check-in-code','POST',customer.auth);
+    const arrivalCredential=await call(arrivalCustomer.api,'/schedule/bookings/'+arrival.id+'/check-in-code','POST',arrivalCustomer.auth);
     await field.fill(arrivalCredential.code);
     await panel.getByRole('button',{name:'Review appointment'}).click();
     loseArrivalReceipt=true;
@@ -204,7 +205,7 @@ test('customer QR decodes to a reception code and starts the appointment through
     await expect(panel.getByRole('button',{name:'Check in only'})).toHaveCount(0);
     await recovery.getByRole('button',{name:'Check Reservations'}).click();
     await expect(reception).toHaveURL(/tab=reservations/);
-    expect((await call(customer.api,'/schedule/bookings','GET',customer.auth)).find(row=>row.id===arrival.id))
+    expect((await call(arrivalCustomer.api,'/schedule/bookings','GET',arrivalCustomer.auth)).find(row=>row.id===arrival.id))
       .toMatchObject({status:'checked_in',actual_start:null,version:arrival.version+1});
     expect(lostArrivalWrites).toBe(1);
   }finally{

@@ -981,3 +981,29 @@ Chromium cases passed. Three real disposable PostgreSQL browser flows
 covered staff proposal consent and single-customer rescheduling; the
 six comparison/admin controls used deterministic fixtures. The 1 p.m.
 IST scheduled trigger found this batch verifying and did not overlap it.
+
+### 2026-12-11 IST: Reoffer lifecycle and private booking recovery
+
+The cloud reopened on b5baf51 and restored 2ec878c from its verified
+private cumulative bundle before the five isolated assignments. Root
+verified 18 disposable PostgreSQL offer, automatic recovery and mobile
+outbox cases with scoped Ruff. The initial combined verification runner
+migrated only its privileged database, so four adjacent professional
+tests could not access their uninitialized test database. Migrated both
+fresh loopback databases and reran: all six business/professional
+verification cases passed with scoped Ruff. No production identity or
+screening was used, and no push was sent.
+
+Mobile worker: 103 units, Expo export, lint/types and six Chromium
+fixtures, with outcome focus and no replay at 320/390 px. Web customer
+worker: five Chromium cases including real dependent cancellation after
+archive; web staff worker: nine Chromium cases including the exact
+real reference lookup after simulated transport stall. Final worker
+production builds, scoped lint and responsive geometry passed. This
+does not verify physical-device behavior or production access.
+
+Integrated production webpack/TypeScript and 54 web units passed. Nine
+Chromium cases passed together, including the real dependent
+cancellation and exact staff lookup against a disposable API/PostgreSQL
+database. No customer data, providers, schema, deployment, or live access
+changes were involved.

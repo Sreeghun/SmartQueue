@@ -932,3 +932,21 @@ repeating it. Physical device and live continuity remain open.
 - Admin overview access rechecks now keep keyboard context and restore
   the selected trend control only if focus has not moved and the new
   snapshot is verified. No metrics or admin capabilities are added.
+
+## Verification lifecycle and focused recovery
+
+- Historical business approval remains on record after suspension but
+  does not grant access to Services, verification results or evidence.
+  A separate business retains its own access and decision record.
+- Archived equipment suppresses new waitlist holds and queued alerts.
+  After reactivation, repeated sweeps create exactly one replacement for
+  the next eligible customer, with no booking or actual notification.
+- Mobile Profile distinguishes confirmed and unconfirmed archives, keeps
+  other profiles visible, and moves keyboard focus to the outcome
+  without repeating the request. Expo web verified; native remains open.
+- Single web cancellation verifies exact booking, attendee, slot and next
+  version before updating history. An unconfirmed reply requires a fresh
+  read and an explicit action; it is not treated as a cancellation.
+- Staff Reservations recovers from a hung lookup in ten seconds without
+  clearing the reference or showing stale mutations. Retrying is an
+  explicit read scoped to the selected business.

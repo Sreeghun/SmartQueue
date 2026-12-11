@@ -564,3 +564,32 @@ recheck, trend-control restoration and unrelated account denial.
 At 320 px with 200% text, smaller chart gutters keep complete words and
 the focus indicator visible without shrinking text. The 390 px and
 desktop comparison layouts and no-stale-state checks passed again.
+
+### Mobile Profile → dependent archive result
+
+At 320/390 px and 125% size, synthetic Expo Chromium verified that
+confirmed archive and unconfirmed completion have distinct outcomes.
+Keyboard focus can move from a completed confirmation to its result
+without stealing focus elsewhere. No repeat write is sent, other
+profiles remain usable, and existing appointments are not changed.
+Native focus and physical-device gestures were not exercised here.
+
+### Web My bookings → verify the cancellation result
+
+Chromium at 320/390 px and 175%, and desktop at 150%, verified exact
+receipt identity and version, blocked stale or mismatched replies,
+and kept the confirmation outline and explanatory text contained. The
+keyboard returns to My bookings after a confirmed cancellation only if
+it was on the confirmation. Actual disposable API/PostgreSQL confirmed
+that archiving a dependent does not cancel a visit; a separate explicit
+cancellation moves just that booking to history.
+
+### Staff Reservations → recover a timed-out reference lookup
+
+The lookup times out after ten seconds and preserves the typed reference
+and keyboard focus. Retry is deliberate, read-only and scoped to the
+selected business; late stale replies do not restore actions. At 320
+px and 200% text the header now wraps instead of spilling horizontally,
+with 44 px or larger lookup controls; 390 px and desktop also passed.
+Actual disposable API/PostgreSQL confirmed retry and identical
+references safely separated between two synthetic businesses.

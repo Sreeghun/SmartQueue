@@ -882,3 +882,21 @@ and restoring equipment does not accept the proposal for the customer.
 A previously successful receipt still replays without a second booking.
 The synthetic post-grace support lookup stops showing a customer-
 cancelled visit, including after renewal; live access gates remain off.
+
+### Suspended business and historical verification
+
+The disposable verifier harness now tests suspension after an approval:
+the past approval is preserved for audit, while the suspended owner's
+service access and private verification views are unavailable. A second
+business retains its records and access. This is not a production
+verification or workspace activation.
+
+The disposable waitlist worker keeps opted-in reoffers paused on
+archived equipment. Restoring equipment allows exactly one replacement
+and private queued alert across repeated sweeps, preserves the earlier
+declined receipt, and does not deliver a push or book an appointment.
+
+Single web cancellation now validates the exact receipt before changing
+history; mismatches require fresh data and are not automatically
+retried. Staff reference lookup has a bounded retryable read; no last-
+known service controls become active after a request times out.

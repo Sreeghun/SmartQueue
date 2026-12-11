@@ -58,6 +58,7 @@ function Waitlist({session, onExpired}: Props) {
   const [options, setOptions] = useState<Option[]>([]);
   const [items, setItems] = useState<Entry[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [checkChanges, setCheckChanges] = useState(false);
   const [nextPage, setNextPage] = useState<string>();
   const [loadingOptions, setLoadingOptions] = useState(false);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
@@ -103,6 +104,7 @@ function Waitlist({session, onExpired}: Props) {
       setItems(entries.items);
       setOlderCursor(nextCursor(entries));
       setLoaded(true);
+      setCheckChanges(false);
     } catch (cause) {
       if (!next.signal.aborted) report(cause);
     } finally {
@@ -141,6 +143,12 @@ function Waitlist({session, onExpired}: Props) {
       if (cause instanceof ApiFailure && cause.status === 409) {
         await load(true);
         if (!next.signal.aborted) report(cause);
+      } else if (!(cause instanceof ApiFailure) || cause.status >= 500) {
+        setLoaded(false);
+        setCancelReview(null);
+        setCheckChanges(true);
+        setError("The waitlist change wasn’t confirmed. Check your entries before you try again.");
+        heading.current?.focus();
       } else report(cause);
     } finally {
       if (pending.current === next) pending.current = null;
@@ -219,7 +227,10 @@ function Waitlist({session, onExpired}: Props) {
     {notice && <p role="status" className="sq-positive">{notice}</p>}
     {error && <p role="alert" className="sq-error">{error}</p>}
     {!loaded ? <div className="sq-actions">
-      {error ? <button type="button" className="sq-outline" disabled={busy} onClick={() => void load()}>Reload waitlist</button>
+      {error ? <button type="button" className="sq-outline" disabled={busy} onClick={() => {
+        if (checkChanges) heading.current?.focus();
+        void load(checkChanges);
+      }}>{checkChanges ? "Check waitlist entries" : "Reload waitlist"}</button>
         : <p role="status">Loading appointment waitlist.</p>}
     </div> : <>
       {options.length === 0 ? <p>No services are accepting waitlist entries right now.</p>

@@ -208,3 +208,47 @@ test("test recovery requires identity, backup code and new authenticator, then s
   await expect(panel).toHaveCount(0);
   expect(writes).toEqual(["challenges", "identity", "recover-proof", "replacement-setup", "replacement-confirm", "replacement-confirm"]);
 });
+
+for (const width of [320,390]) test(`private test recovery restores keyboard context at ${width}px`, async ({page}) => {
+  const writes = await fixtures(page);
+  await page.setViewportSize({width,height:840});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/operations?tab=staff-access");
+  await page.addStyleTag({content:"html{font-size:150%}"});
+  const panel = page.getByRole("region",{name:"Owner account protection"});
+  const start=panel.getByRole("button",{name:"Recover test authenticator"});
+  await start.focus(); await page.keyboard.press("Enter");
+  const identity=panel.getByLabel("Synthetic identity code");
+  await expect(identity).toBeFocused();
+  await identity.fill("178582"); await page.keyboard.press("Enter");
+  const backup=panel.getByLabel("Unused backup code");
+  await expect(backup).toBeFocused();
+  await backup.fill(backupFixture[0]); await page.keyboard.press("Enter");
+  const show=panel.getByRole("button",{name:"Show replacement setup key"});
+  await expect(show).toBeFocused();
+  const close=panel.getByRole("button",{name:"Close private setup"});
+  await page.keyboard.press("Tab"); await expect(close).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(start).toBeFocused();
+  await expect(panel.getByRole("group",{name:"One-time setup key"})).toHaveCount(0);
+  expect(writes).toEqual(["challenges","identity","recover-proof"]);
+  const box=await start.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  if(width===390) await panel.screenshot({path:"/tmp/wf-staff-1007-owner-recovery.png",animations:"disabled"});
+});
+
+test("existing test authenticator directs the owner to available test recovery", async ({page}) => {
+  const writes=await fixtures(page, "owner", true);
+  await page.goto("/operations?tab=staff-access");
+  const panel=await setupKey(page);
+  await panel.getByLabel("Authenticator code").fill("392165");
+  await panel.getByRole("button",{name:"Confirm authenticator"}).click();
+  await expect(panel.getByRole("group",{name:"One-time test backup codes"})).toContainText("only for this test recovery flow");
+  await panel.getByRole("button",{name:"Hide backup codes"}).click();
+  await panel.getByRole("button",{name:"Done"}).click();
+  await panel.getByRole("button",{name:"Start authenticator setup"}).click();
+  await expect(panel.getByRole("alert")).toContainText("start test recovery with an unused backup code");
+  await expect(panel.getByRole("button",{name:"Recover test authenticator"})).toBeEnabled();
+  expect(writes).toEqual(["challenges","identity","confirm","challenges"]);
+});

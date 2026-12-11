@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app import waiting_room_api
+from app import schedule_api, waiting_room_api
 
 from test_schedule_api import login, schedule_client as booking_fixture, setup
 
@@ -102,7 +102,9 @@ def test_waiting_room_grants_are_redacted_tenant_scoped_and_revocable(
     assert c.get("/api/v1/schedule/bookings", headers=customer).json()[0]["status"] == "confirmed"
 
 
-def test_held_call_moves_only_to_an_available_assigned_counter(schedule_client: TestClient) -> None:
+def test_held_call_moves_only_to_an_available_assigned_counter(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     c = schedule_client
     now = datetime.now(UTC)
     zone = "UTC" if now.hour < 20 else "Pacific/Honolulu"
@@ -128,7 +130,8 @@ def test_held_call_moves_only_to_an_available_assigned_counter(schedule_client: 
 
     assign(source)
     assign(target)
-    zone_path = "/queue/sessions/"+create("/queue/sessions", {"service_id": ids["service_id"]})["id"]
+    lane = create("/queue/sessions", {"service_id": ids["service_id"]})
+    zone_path = "/queue/sessions/"+lane["id"]
     token = create(zone_path+"/tokens", {})
     next_token = create(zone_path+"/tokens", {})
     reserve = create("/schedule/slots", ids | {"allocation": "walk_in", "buffer_min": 0,
@@ -184,3 +187,43 @@ def test_held_call_moves_only_to_an_available_assigned_counter(schedule_client: 
     assert held.status_code == 200
     assert change("cancel", 5).status_code == 200
     assert c.get("/api/v1/ticket-status", headers=status).json()["status"] == "cancelled"
+
+    sibling_ref = c.post("/api/v1"+zone_path+"/tokens/"+next_token["id"]+"/reference", headers=owner)
+    assert sibling_ref.status_code == 200, sibling_ref.text
+    sibling_status = {"Authorization": "Ticket "+sibling_ref.json()["reference"]}
+
+    def public_state(expected: str, board_state: str | None) -> None:
+        for headers, number, state in (
+            (status, token["token_number"], "cancelled"),
+            (sibling_status, next_token["token_number"], expected),
+        ):
+            receipt = c.get("/api/v1/ticket-status", headers=headers)
+            assert receipt.status_code == 200 and receipt.headers["Cache-Control"] == "no-store"
+            assert receipt.json() == {
+                "token_number": number, "business_date": lane["business_date"], "status": state,
+            }
+        board = c.get("/api/v1/waiting-room", headers=display)
+        assert board.status_code == 200 and board.headers["Cache-Control"] == "no-store"
+        assert board.json()["tokens"] == ([] if board_state is None else [
+            {"token_number": next_token["token_number"], "counter": "Counter 1", "state": board_state},
+        ])
+
+    public_state("called", "Called")
+    assert change("resume_call", 5).status_code == 409
+    public_state("called", "Called")
+
+    class ShiftClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (now + timedelta(minutes=56)).astimezone(tz)
+
+    monkeypatch.setattr(schedule_api, "datetime", ShiftClock)
+    sibling_path = "/api/v1/schedule/reception-bookings/"+sibling["id"]
+    started = c.patch(sibling_path, headers=owner, json={"action": "start", "expected_version": 1})
+    assert started.status_code == 200, started.text
+    public_state("serving", "Serving")
+    assert change("start", 6).status_code == 409
+    public_state("serving", "Serving")
+    finished = c.patch(sibling_path, headers=owner, json={"action": "complete", "expected_version": 2})
+    assert finished.status_code == 200, finished.text
+    public_state("completed", None)

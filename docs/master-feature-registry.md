@@ -1214,3 +1214,17 @@ credential or native-device acceptance is implied.
   keeps the existing cleanup and private bytes, does not republish a
   withdrawn preview, and requires an explicit resumed purge. This is
   test-only lifecycle coverage, not production storage or scanner sign-off.
+
+### Local database outage and recovery
+With the managed-business test API still running, a disposable PostgreSQL
+rehearsal suspended only Coral's database connections: Coral reported
+unavailable readiness and served no fallback catalog; Marigold kept its
+database connection and booked normally. Coral regained its own booking
+history and spare slot without restarting HTTP. Portable backup, loss of
+the separate database cluster and production routing are still unverified.
+
+Mobile exact-reference search applies only to loaded past appointments.
+Counter roster recovery and browser-restored test subscription figures
+require a fresh read rather than displaying stale information. Disposable
+PostgreSQL confirms repeating an already completed cancellation cannot
+affect a replacement booking or adjacent visit.

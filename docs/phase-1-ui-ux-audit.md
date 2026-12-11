@@ -1065,3 +1065,16 @@ On mobile web, when a proposal disappears from Updates, keyboard
 focus moves to the current status only if the removed button had
 focus. If the customer moved focus elsewhere, it stays there.
 No native-device or push delivery acceptance is implied.
+
+### Past reference search, counter roster, and dashboard restoration
+My Token can find an exact appointment reference among loaded past
+appointments. It shows all exact matches across businesses, does not
+filter upcoming visits or fetch on typing, and labels failed or missing
+history truthfully. Clear returns focus to the input, and closing the
+list clears the reference. Expo Chromium is not native-device acceptance.
+
+Service Counters distinguishes an accepted change from a roster read
+that could not verify it. Manual refresh is read-only and stale controls
+stay hidden. The test-only admin subscription panel clears its last
+snapshot on browser restoration; an explicit read establishes current
+values. Browser lifecycle events were simulated.

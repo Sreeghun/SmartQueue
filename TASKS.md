@@ -1142,3 +1142,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Keep mobile Updates keyboard focus on the current status if a proposal expires.
 - [x] Verify opposite-direction group travel and stable receipts after changing route settings.
 - [x] Verify an interrupted private purge stays closed during suspension and requires explicit recovery.
+
+## Phase 1: Exact appointment lookup, staff recovery, and separate databases
+- [x] Let customers filter the loaded past history by an exact appointment reference without affecting upcoming visits.
+- [x] Require a fresh counter roster if an accepted update cannot be verified.
+- [x] Clear the test subscription snapshot after a browser page restoration.
+- [x] Verify a replayed cancellation cannot free another customer's replacement booking.
+- [x] Verify one synthetic tenant database can go offline and reconnect without interrupting the other tenant or restarting either HTTP process.

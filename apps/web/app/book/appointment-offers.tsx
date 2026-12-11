@@ -14,6 +14,7 @@ type Props = {session: Session; onExpired: () => void; onAccepted: (booking: Boo
 type Attempt = {offer: Offer; key: string};
 const endpoint = "/appointment-waitlist/offers";
 const POLL_MS = 20_000;
+const OFFER_READ_TIMEOUT_MS = 8_000;
 const statuses: Record<Status, string> = {
   offered: "Available to accept", accepted: "Accepted", declined: "Declined", revoked: "Withdrawn", expired: "Expired",
 };
@@ -123,7 +124,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
       const controller = new AbortController();
       background.current = controller;
       let timedOut = false;
-      const timeout = window.setTimeout(() => {timedOut = true;controller.abort();}, 8000);
+      const timeout = window.setTimeout(() => {timedOut = true;controller.abort();}, OFFER_READ_TIMEOUT_MS);
       let delay = POLL_MS;
       try {
         await load(controller.signal);
@@ -194,7 +195,21 @@ function Offers({session, onExpired, onAccepted}: Props) {
   function reload() {
     return run(async signal => {
       setReviewing("");
-      await refreshRead(signal);
+      const read = new AbortController();
+      const abort = () => read.abort();
+      signal.addEventListener("abort", abort, {once: true});
+      const timer = window.setTimeout(() => {
+        read.abort();
+        if (signal.aborted) return;
+        setItems(null);
+        setReadUnavailable(true);
+      }, OFFER_READ_TIMEOUT_MS);
+      try {
+        await refreshRead(read.signal);
+      } finally {
+        window.clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+      }
     });
   }
 
@@ -291,7 +306,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
     <summary ref={summary}>Appointment offers</summary>
     <p>An offer is not a booking. To book, review its time and confirm before it expires.</p>
     <div className="sq-actions">
-      <button type="button" className="sq-outline" disabled={busy} onClick={() => void reload()}>Refresh offers</button>
+      <button type="button" className="sq-outline" aria-disabled={busy} onClick={() => void reload()}>Refresh offers</button>
     </div>
     {notice && <p className="sq-positive" role="status">{notice}</p>}
     {error && <p className="sq-error" role="alert">{error}</p>}

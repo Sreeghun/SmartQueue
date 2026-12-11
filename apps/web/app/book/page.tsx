@@ -8,7 +8,7 @@ import { useSession } from "../session-provider";
 import { SignIn } from "./auth";
 import { Availability } from "./availability";
 import { catalogResponse, InvalidCatalog } from "./catalog-response";
-import { orderDiscovery, type DiscoveryOrder } from "./discovery-order";
+import { displayedPrice, orderDiscovery, type DiscoveryOrder } from "./discovery-order";
 import { contextualAppointments, parseProfileBookingContext } from "./profile-booking-context";
 import type { ProfileBookingContext } from "./profile-booking-context";
 import { AppointmentCheckInCode } from "./check-in-code";
@@ -148,15 +148,23 @@ export default function Book(){
     const revision=++catalogSequence.current;
     try{
       const slots=catalogResponse(await request<unknown>(apiBase,catalogPath,{signal}));
+      if(budget!==null&&slots.some(slot=>{
+        const price=displayedPrice(slot);
+        return price===null||price>budget;
+      })){
+        if(!signal?.aborted&&revision===catalogSequence.current)setCatalog({filter:catalogPath,slots:[],
+          error:"The available prices could not be verified for this budget. Apply budget again to retry."});
+        return;
+      }
       if(!signal?.aborted&&revision===catalogSequence.current)setCatalog({filter:catalogPath,slots,error:""});
     }catch(e){
       if(!signal?.aborted&&revision===catalogSequence.current)setCatalog(old=>({filter:catalogPath,
-        slots:!unreadableCatalog(e)&&!activeFinishClock&&old?.filter===catalogPath?old.slots:[],
+        slots:!unreadableCatalog(e)&&budget===null&&!activeFinishClock&&old?.filter===catalogPath?old.slots:[],
         error:unreadableCatalog(e)?"Appointments could not be read. Refresh to try again.":e instanceof ApiFailure&&e.code==="CATALOG_FINISH_LIMIT"
           ?"Too many appointments to estimate safely. Narrow by service or locality, or remove the finish-by filter."
           :e instanceof Error?e.message:"Unable to load appointments."}));
     }
-  },[catalogPath,activeFinishClock]);
+  },[catalogPath,activeFinishClock,budget]);
   useEffect(()=>{
     void refreshBookings();const timer=setInterval(()=>void refreshBookings(),20000);
     return()=>{
@@ -344,7 +352,9 @@ export default function Book(){
       e.preventDefault();
       const parsed=parseRupees(budgetDraft);
       if(parsed===undefined){setBudgetError("Enter a budget in rupees, up to ₹10,00,000 and with at most two decimal places.");return;}
-      setBudgetError("");setBudget(parsed);
+      setBudgetError("");
+      if(parsed!==null&&parsed===budget){void refreshCatalog();return;}
+      setBudget(parsed);
     }}>
       <label className="sq-search">Maximum service price (₹)
         <input aria-describedby="catalog-budget-help" inputMode="decimal" maxLength={10}
@@ -392,7 +402,7 @@ export default function Book(){
           businessSearchField.current?.focus();setQuery("");
         }}>Clear business search</button>
       </>:<><h3>No published appointments found</h3><p>Try another search or ask a business to publish available slots.</p></>}
-    </div>:<DiscoverResults>{groups.map(group=>{const s=group[0];return <article className="sq-result wf-business" key={s.tenant_id}><BusinessArt category={s.category}/><div className="sq-result-body"><span className="sq-kicker">{s.category}</span><h3><span>{s.business}</span></h3><p>{serviceFilter?`Next available service: ${s.service}`:"Discover services, specialists and available dates."}</p>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<p>{s.service} · Listed price {listedPrice(s.price_minor)}</p>}<div className="sq-result-time"><CalendarDays size={17}/><span>{activeFinishClock?"Matching published time":"Next published time"}<br/><strong>{formatTime(s.starts_at,s.timezone)}</strong></span></div><button className="sq-primary" onClick={()=>{contextRequest.current?.abort();setProfileScope(null);setProfileNotice("");setBusiness(s.tenant_id);setBusinessInfo(s);setDetailFilter(serviceFilter);setDetailBudget(budget);const day=localDate(s.starts_at,s.timezone);setBrowseDay(day);
+    </div>:<DiscoverResults>{groups.map(group=>{const s=group[0];const price=listedPrice(displayedPrice(s));return <article className="sq-result wf-business" key={s.tenant_id}><BusinessArt category={s.category}/><div className="sq-result-body"><span className="sq-kicker">{s.category}</span><h3><span>{s.business}</span></h3><p>{serviceFilter?`Next available service: ${s.service}`:"Discover services, specialists and available dates."}</p><p>{s.service} · {price!==null?`Listed price ${price}`:"Price not listed"}</p><div className="sq-result-time"><CalendarDays size={17}/><span>{activeFinishClock?"Matching published time":"Next published time"}<br/><strong>{formatTime(s.starts_at,s.timezone)}</strong></span></div><button className="sq-primary" onClick={()=>{contextRequest.current?.abort();setProfileScope(null);setProfileNotice("");setBusiness(s.tenant_id);setBusinessInfo(s);setDetailFilter(serviceFilter);setDetailBudget(budget);const day=localDate(s.starts_at,s.timezone);setBrowseDay(day);
       setFinishFilter(activeFinishClock&&day===visitDay?{business:s.tenant_id,day,clock:activeFinishClock}:null);setBrowseDays(calendarDays(localDate(new Date().toISOString(),s.timezone),366));setDetailSlots([]);setDetailError(loadingAvailability);choose(null);dialog.current?.showModal();}}>Explore availability <ArrowUpRight size={16}/></button><Link className="sq-outline" href={`/business/${s.tenant_id}`} aria-label={`View profile for ${s.business}`}>Business profile</Link></div></article>;})}</DiscoverResults>}</section>
     <section id="my-bookings" className="sq-section"><div className="sq-section-head"><div><p className="sq-kicker">Your day</p><h2 ref={bookingsHeading} tabIndex={-1}>My bookings</h2></div>{session&&<button type="button" ref={historyRefresh} className="sq-outline" style={{minHeight:44}}
       aria-disabled={historyRefreshing} onClick={()=>void refreshBookings("user")}>Refresh</button>}</div>{checking?<p role="status">Checking your secure session…</p>:unavailable?<p role="status">Session service unavailable. Use the session retry above.</p>:logoutPending?<p>Complete sign out before signing in again.</p>:!session?<div className="sq-auth"><SignIn onSession={setSession}/></div>:<BookingHistory key={session.session_id} bookings={bookings}

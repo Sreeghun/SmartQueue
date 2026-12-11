@@ -4,7 +4,7 @@ export type DiscoveryOrder="soonest"|"price";
 type Summary={id:string;tenant_id:string;starts_at:string;price_currency?:"INR"|null;price_minor?:number|null};
 
 const compareId=(a:string,b:string)=>a<b?-1:a>b?1:0;
-const displayedPrice=(summary:Summary)=>{
+export const displayedPrice=(summary:Summary)=>{
   const amount=summary.price_minor;
   return summary.price_currency==="INR"&&typeof amount==="number"&&listedPrice(amount)!==null?amount:null;
 };

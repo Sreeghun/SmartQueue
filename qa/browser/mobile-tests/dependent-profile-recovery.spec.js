@@ -88,3 +88,42 @@ test("390px uncertain create only issues one write and a late account response c
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect(fixture.writes).toEqual([{method:"POST",body:{name:"Uncertain draft",confirm_authority:true}}]);
 });
+
+for(const width of [320,390]){
+  test(`${width}px Archive names the dependent, defaults to Keep, and clears when leaving Profile`,async({page},info)=>{
+    await page.setViewportSize({width,height:844});
+    const fixture=await setup(page,()=>({json:{items:[{id:"sample-other",name:"Another sample profile"},dependent]}}));
+    await signIn(page);
+    const archive=page.getByRole("button",{name:"Archive "+dependent.name,exact:true});
+    const keep=page.getByRole("button",{name:"Keep profile",exact:true});
+    const confirm=page.getByRole("button",{name:"Confirm archive",exact:true});
+    const message=page.getByText("Archive "+dependent.name+"? Existing appointments stay booked.",{exact:true});
+    await archive.focus();
+    await page.keyboard.press("Enter");
+    await expect(message).toBeVisible();
+    await expect(page.getByText("Archive Another sample profile? Existing appointments stay booked.",{exact:true})).toHaveCount(0);
+    await page.addStyleTag({content:'[role="button"] > [dir] {font-size: 26px !important; line-height: 1.4 !important}'});
+    await expect(keep.locator("[dir]").first()).toHaveCSS("font-size","26px");
+    await expect(keep).toBeFocused();
+    for(const action of [keep,confirm]){
+      const box=await action.boundingBox();
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x+box.width).toBeLessThanOrEqual(width);
+    }
+    if(width===390){
+      await message.evaluate(node=>node.scrollIntoView({block:"center"}));
+      await page.screenshot({path:info.outputPath("winterfell-dependent-archive-review.png"),animations:"disabled"});
+    }
+    await page.keyboard.press("Enter");
+    await expect(archive).toBeFocused();
+    await expect(confirm).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect(keep).toBeFocused();
+    await page.getByRole("tab",{name:"Explore"}).click();
+    await page.getByRole("tab",{name:"Profile"}).click();
+    await expect(archive).toBeVisible();
+    await expect(confirm).toHaveCount(0);
+    expect(fixture.writes).toEqual([]);
+  });
+}

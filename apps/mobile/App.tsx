@@ -876,6 +876,7 @@ function Notifications({navigation}:BottomTabScreenProps<AppTabs,"Notifications"
 function ProfileDependents({token}:{token:string}){
   const {colors}=useTheme();
   const a=useApp();
+  const focused=useIsFocused();
   const {profiles,error,load}=useDependents(base,token);
   const [name,setName]=useState("");
   const [authority,setAuthority]=useState(false);
@@ -884,6 +885,22 @@ function ProfileDependents({token}:{token:string}){
   const [busy,setBusy]=useState(false);
   const [retryFocused,setRetryFocused]=useState(false);
   const write=useRef<AbortController|null>(null);
+  const keepButton=useRef<View>(null);
+  const archiveButtons=useRef(new Map<string,View>());
+  const returnFocus=useRef("");
+  useEffect(()=>{
+    if(!focused){
+      returnFocus.current="";
+      setArchiving("");
+      return;
+    }
+    if(Platform.OS!=="web")return;
+    if(archiving)keepButton.current?.focus();
+    else if(returnFocus.current){
+      archiveButtons.current.get(returnFocus.current)?.focus();
+      returnFocus.current="";
+    }
+  },[archiving,focused]);
   const toggleAuthority=()=>{if(!busy)setAuthority(value=>!value);};
   // React Native Web Pressable does not activate checkbox roles from the keyboard.
   const authorityKeys=Platform.OS==="web"?{
@@ -895,7 +912,7 @@ function ProfileDependents({token}:{token:string}){
   }:{};
   useEffect(()=>()=>write.current?.abort(),[]);
   async function update(id?:string){
-    if(write.current||!profiles||(id?!profiles.some(profile=>profile.id===id):!authority||!name.trim()))return;
+    if(!focused||write.current||!profiles||(id?(archiving!==id||!profiles.some(profile=>profile.id===id)):!authority||!name.trim()))return;
     const controller=new AbortController();
     write.current=controller;setBusy(true);setMessage("");
     try{
@@ -934,10 +951,10 @@ function ProfileDependents({token}:{token:string}){
       {!profiles.length&&<Copy muted>No active dependent profiles.</Copy>}
       {profiles.map(profile=><View key={profile.id} style={styles.stack}>
         <Copy weight="700">{profile.name}</Copy>
-        {archiving===profile.id?<><Copy>Archive this profile? Existing appointments stay booked.</Copy>
-          <Button secondary disabled={busy} onPress={()=>setArchiving("")}>Keep profile</Button>
+        {focused&&archiving===profile.id?<><Copy>Archive {profile.name}? Existing appointments stay booked.</Copy>
+          <Button buttonRef={keepButton} secondary disabled={busy} onPress={()=>{returnFocus.current=profile.id;setArchiving("");}}>Keep profile</Button>
           <Button disabled={busy} onPress={()=>void update(profile.id)}>Confirm archive</Button></>:
-          <Button secondary disabled={busy} onPress={()=>setArchiving(profile.id)}>Archive {profile.name}</Button>}
+          <Button buttonRef={element=>{if(element)archiveButtons.current.set(profile.id,element);else archiveButtons.current.delete(profile.id);}} secondary disabled={busy} onPress={()=>setArchiving(profile.id)}>Archive {profile.name}</Button>}
       </View>)}
       <Field label="Dependent name" value={name} onChange={value=>{if(!busy)setName(value);}} maxLength={80}/>
       <Pressable {...authorityKeys} accessibilityRole="checkbox" aria-checked={authority} accessibilityLabel="I confirm I have permission to book appointments for this person." accessibilityState={{checked:authority,disabled:busy}} disabled={busy}

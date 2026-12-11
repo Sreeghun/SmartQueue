@@ -930,3 +930,27 @@ mount. Discover can clear a nonmatching business search without
 affecting other verified filters. Mobile staff-proposal acceptance
 requires the reviewed appointment receipt before replacing the original
 display. No new booking, authorization or queue rules.
+
+### Media finalization recovery boundary
+
+An interrupted final DB write does not create a usable media preview or
+expose private bytes. Storage remains reserved for the uncertain item;
+restarting the worker processes later uploads without duplicating the
+unfinished item. This is a local interruption rehearsal, not orphan
+recovery or production scanning/storage verification.
+
+A Kolkata Saturday-to-Sunday group move keeps three booked slots and
+token counts unchanged if the travelling attendee's route grows by one
+minute after preview. An independently scheduled dependent does not
+need that travel route. Restoring the route permits only an explicit
+same-key retry of the entire group.
+
+Mobile budget discovery checks the returned listed INR prices against
+the verified filter, distinguishes a real zero from an unlisted price,
+and offers retry or scoped clearing if the read cannot be verified.
+This does not calculate or alter payment amounts.
+
+Public branch hours and bookable times are separate; the profile
+jumps to its existing preview without a booking mutation. Staff roster
+recovery after uncertain removal requires a scoped fresh read and never
+repeats the operation automatically.

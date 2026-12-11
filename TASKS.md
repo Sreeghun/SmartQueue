@@ -985,3 +985,23 @@ repeating it. Physical device and live continuity remain open.
   original after a staff proposal. An unconfirmed reply preserves the
   appointment and retains the same consent and request key for a
   deliberate retry.
+
+## Cross-branch and private-workspace recovery
+
+- An interrupted private media finalization keeps its storage charge and
+  does not issue preview access. A restarted worker can process another
+  upload without reclaiming an uncertain job. Orphan recovery and live
+  scanner/storage acceptance remain open.
+- Weekend group rescheduling rechecks directed travel after a preview:
+  a one-minute increase preserves all original visits, and restoring the
+  route requires an explicit retry to move the whole group together.
+- Mobile budget discovery keeps unlisted prices distinct from a listed
+  zero amount. A budget-filtered read with unverifiable prices is not
+  displayed as either matching inventory or a verified empty result.
+  Checkout totals are unchanged.
+- Branch profiles distinguish the business's published hours from
+  appointment times and give a keyboard-friendly jump to the preview
+  without selecting a slot. The link works when hours are missing.
+- Unconfirmed staff removal requires a manual read-only roster refresh
+  before another deliberate action. An absent row in a bounded result
+  is not proof of removal. No authorization/step-up changes.

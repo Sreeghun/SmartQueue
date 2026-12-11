@@ -648,3 +648,32 @@ same-key, same-consent check. 320/390 px Expo fixtures distinguished this
 from verified success and verified keyboard/touch and no overflow.
 Real disposable PostgreSQL proposal acceptance and decline also passed;
 native hardware and provider delivery remain unverified.
+
+### Mobile Explore → verify budget results
+
+A missing or out-of-budget listed price in a budget-scoped read is
+treated as a failed read, not as an empty result. Scoped retry preserves
+budget and other filters, while clearing reveals ordinary discovery.
+An unlisted price is not shown as zero. Expo Chromium at 320/390 px and
+125% with reduced motion verified keyboard/touch, no overlap and zero
+writes. Three adjacent disposable PostgreSQL pricing/filter cases
+passed; native phone and live payment remain out of scope.
+
+### Public branch → hours and the appointment preview
+
+The public hours block links to its existing branch preview and explains
+that opening hours are not appointment times. The action is available
+whether hours are provided or not and carries no booking write or new
+read. 320/390 px at 175% and desktop at 150% confirmed keyboard/focus
+geometry and reduced motion. Actual disposable PostgreSQL confirmed
+owner-published overnight opening hours and the preview handoff.
+
+### Staff Access → uncertain removal outcome
+
+An unconfirmed result stops the UI from offering another removal until
+a deliberate scoped roster refresh succeeds. It never declares success
+from absence in a bounded list. Failed refresh does not restore stale
+actions. 320 px/200%, 390 px/150% and desktop browser fixtures checked
+keyboard focus and one original POST; existing step-up fixtures still
+pass. Staff access and owner-protection headings now wrap on phones.
+No device or actual authorization-provider verification in this slice.

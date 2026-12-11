@@ -1057,3 +1057,30 @@ eight Chromium cases passed. Three wide/narrow customer search and
 three local-midnight Calendar fixtures passed alongside actual
 disposable PostgreSQL service discovery and calendar consent flows.
 No physical QR or native push verification is implied.
+
+### 2026-12-11 IST: Cross-branch booking, private media and scoped reads
+
+Cloud reopened on clean b5baf51. Verified the private 86ece07 bundle
+by checksum and Git, then fast-forwarded before five isolated worktrees.
+Root integrated 58 backend cases (using disposable PostgreSQL where required), with six optional decoder/
+scanner checks skipped (one real local ClamAV, five Pillow-backed
+adapter cases). Scoped Ruff and Alembic drift passed. The interrupted
+private derivative result was verified with synthetic scanner/decoder
+and a forced test-only finalize interruption. No production media
+pipeline or orphan recovery is verified. The 19-case worker travel
+check passed with an America/New_York database session and Kolkata
+business dates; no booking rules or database schema changed.
+
+Mobile budget validation passed Expo web/lint/types, 105 units,
+four Chromium fixtures and three disposable PostgreSQL pricing checks.
+Public branch built and passed seven exact Chromium including actual
+local owner-published hours. Staff Access passed five narrow/desktop
+fixtures, including both existing authenticator paths and exact
+timeout/failed-read/manual refresh. The staff fixtures are not a
+production or actual MFA test.
+
+Integrated webpack/TypeScript, 54 web units and nine Chromium cases
+passed. The browser run included actual disposable PostgreSQL branch
+hours/resource lifecycle plus narrow staff timeout, manual refresh
+and authenticator-path fixtures. No access grants, settings, published
+content, schema or live media providers changed.

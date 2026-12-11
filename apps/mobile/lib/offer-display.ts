@@ -37,3 +37,11 @@ export function readOfferList(value: unknown): Offer[] {
     throw new Error("Offer list is unavailable.");
   return rows;
 }
+
+
+export function readDeclinedOffer(value:unknown,reviewed:Offer):Offer {
+  if(!displayable(value)||value.id!==reviewed.id||value.slot_id!==reviewed.slot_id||
+    value.service_id!==reviewed.service_id||value.version!==reviewed.version+1||value.status!=="declined")
+    throw new Error("Decline receipt is unavailable.");
+  return value;
+}

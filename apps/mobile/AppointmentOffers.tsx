@@ -3,7 +3,7 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {AppState, Platform, Pressable, StyleSheet, Text, View} from "react-native";
 import {ApiFailure, request} from "../../packages/schedule-client/index";
 import type {Booking} from "../../packages/schedule-client/index";
-import {readOfferList,type Offer,type Status} from "./lib/offer-display";
+import {readDeclinedOffer,readOfferList,type Offer,type Status} from "./lib/offer-display";
 
 type Props = {base: string; token: string; expanded: boolean; onOpen: () => void; onBooked?: (booking: Booking) => void};
 type Review = {id: string; version: number};
@@ -27,13 +27,13 @@ function exactTime(value: string, timeZone: string) {
   });
 }
 
-function OfferButton({label, accessibleLabel, buttonRef, onPress, disabled = false, primary = false}: {
-  label: string; accessibleLabel?:string; buttonRef?:(node:View|null)=>void; onPress: () => void; disabled?: boolean; primary?: boolean;
+function OfferButton({label, accessibleLabel, buttonRef, onPress, disabled = false, primary = false,busy = false}: {
+  label: string; accessibleLabel?:string; buttonRef?:React.Ref<View>; onPress: () => void; disabled?: boolean; primary?: boolean;busy?:boolean;
 }) {
   const {colors} = useTheme();
-  return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityLabel={accessibleLabel} accessibilityState={{disabled}} disabled={disabled} onPress={onPress}
+  return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityLabel={accessibleLabel} accessibilityState={{disabled:disabled||busy}} aria-busy={busy||undefined} disabled={disabled} onPress={()=>{if(!busy)onPress();}}
     style={({pressed}) => [styles.button, {borderColor: colors.border, backgroundColor: primary ? "#6846c4" : colors.background,
-      opacity: disabled ? 0.5 : pressed ? 0.74 : 1}]}>
+      opacity: disabled||busy ? 0.5 : pressed ? 0.74 : 1}]}>
     <Text style={{color: primary ? "white" : colors.text, fontWeight: "600",textAlign:"center"}}>{label}</Text>
   </Pressable>;
 }
@@ -45,6 +45,10 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
   const [error, setError] = useState("");
   const [readError, setReadError] = useState("");
   const [note, setNote] = useState("");
+  const [declining,setDeclining]=useState("");
+  const [declineNeedsCheck,setDeclineNeedsCheck]=useState(false);
+  const refreshButton=useRef<View>(null);
+  const declineFocus=useRef<Element|null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [uncertain, setUncertain] = useState<Offer | null>(null);
   const [now, setNow] = useState(0);
@@ -65,6 +69,13 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
     if(document.activeElement===document.body||document.activeElement===next.from)node.focus();
   }
 
+  useEffect(()=>{
+    const from=declineFocus.current;
+    if(Platform.OS!=="web"||!focused||!expanded||!declineNeedsCheck||!from)return;
+    declineFocus.current=null;
+    if(document.activeElement===document.body||document.activeElement===from)refreshButton.current?.focus();
+  },[declineNeedsCheck,expanded,focused]);
+
   const replay = useRef<{id: string; version: number; key: string} | null>(null);
 
   const load = useCallback(async (signal: AbortSignal) => {
@@ -74,6 +85,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
     setNow(received);
     setOffers(data);
     setReadError("");
+    setDeclineNeedsCheck(false);
     // An offer snapshot is not proof that a previous booking write did or did not commit.
     setReview(previous => previous && data.some(item => item.id === previous.id &&
       item.version === previous.version && available(item, received)) ? previous : null);
@@ -230,20 +242,28 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
   }
 
   function decline(offer: Offer) {
-    if (!focused || !available(offer, Date.now()) || uncertain) return;
+    if(!focused||pending.current||declineNeedsCheck||!available(offer,Date.now())||uncertain)return;
+    const origin=Platform.OS==="web"?document.activeElement:null;
+    setDeclining(offer.id);
     void run(async signal => {
       try {
-        const result = await request<Offer>(base, offerPath(offer.id, "decline"), {
+        const response=await request<unknown>(base, offerPath(offer.id, "decline"), {
           method: "PATCH", body: {expected_version: offer.version}, token, signal,
         });
-        if (signal.aborted) return;
-        setOffers(rows => rows?.map(row => row.id === result.id ? result : row) ?? null);
+        if(signal.aborted)return;
+        const result=readDeclinedOffer(response,offer);
+        setOffers(rows => rows?.map(row => row.id === offer.id ? result : row) ?? null);
         setReview(null);
         setNote("Offer declined. No appointment was booked.");
       } catch (cause) {
-        if (signal.aborted) return;
-        if (cause instanceof ApiFailure && cause.status === 401) throw cause;
-        setError("Could not confirm the decline. Refresh to check the latest status.");
+        if(signal.aborted)return;
+        if(cause instanceof ApiFailure&&cause.status===401)throw cause;
+        if(Platform.OS==="web"&&origin&&document.activeElement===origin)declineFocus.current=origin;
+        setOffers(null);
+        setReview(null);
+        setDeclineNeedsCheck(true);
+      } finally {
+        if(!signal.aborted)setDeclining("");
       }
     });
   }
@@ -266,9 +286,10 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
     <Text style={copy}>If a slot is offered to you, review the exact time and deadline. No appointment is booked until you confirm acceptance.</Text>
     {readError ? <Text accessibilityRole="alert" style={copy}>{readError}</Text> : null}
     {error ? <Text accessibilityRole="alert" style={copy}>{error}</Text> : null}
+    {declineNeedsCheck&&<Text accessibilityRole="alert" style={copy}>Could not confirm the decline. Refresh to check the latest status before deciding again.</Text>}
     {note ? <Text accessibilityLiveRegion="polite" style={copy}>{note}</Text> : null}
     {busy && <Text accessibilityLiveRegion="polite" style={copy}>Checking appointment offers…</Text>}
-    <OfferButton label="Refresh appointment offers" disabled={busy} onPress={() => void run(load)}/>
+    <OfferButton label="Refresh appointment offers" buttonRef={refreshButton} busy={busy} onPress={() => void run(load)}/>
     {offers?.length === 0 && <Text style={copy}>You have no appointment offers yet.</Text>}
     {offers?.map(offer => {
       const isActive = available(offer,now);
@@ -289,7 +310,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, onBooked}: Pro
             <OfferButton key="review" primary disabled={busy || !!uncertain} label="Review offer"
               accessibleLabel={"Review offer for "+offer.service} onPress={()=>moveReview(offer,true)}
               buttonRef={node=>focusReview(offer.id,"review",node)}/>
-            <OfferButton key="decline" disabled={busy || !!uncertain} label="Decline offer"
+            <OfferButton key="decline" disabled={(busy&&declining!==offer.id)||!!uncertain} busy={declining===offer.id} label="Decline offer"
               accessibleLabel={"Decline offer for "+offer.service} onPress={() => decline(offer)}/>
           </>)}
       </View>;

@@ -182,3 +182,36 @@ for(const width of [320,390]){
     }
   });
 }
+
+for(const width of [320,390]){
+  test(`${width}px unanswered profile lookup offers explicit retry and discards withdrawn results`,async({page},info)=>{
+    await page.setViewportSize({width,height:844});
+    let release;
+    const stale=new Promise(resolve=>{release=resolve;});
+    const fixture=await setup(page,n=>n===1?stale:{json:{items:[]}});
+    await signIn(page);
+    await page.addStyleTag({content:"html{zoom:1.25}"});
+    const retry=page.getByRole("button",{name:"Retry profiles",exact:true});
+    try{
+      await expect.poll(()=>fixture.reads.length).toBe(1);
+      await expect(page.getByText("Loading dependent profiles.",{exact:true})).toBeVisible();
+      await page.clock.fastForward(10_100);
+      await expect(page.getByRole("alert").filter({hasText:"Dependent profiles are unavailable."})).toBeVisible();
+      await expect(retry).toBeVisible();
+      expect(fixture.reads).toHaveLength(1);
+      expect((await retry.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+      await retry.focus();
+      if(width===390){
+        await retry.evaluate(node=>node.scrollIntoView({block:"center"}));
+        await page.screenshot({path:info.outputPath("winterfell-mobile-dependent-timeout.png"),animations:"disabled"});
+      }
+      await page.keyboard.press("Enter");
+      await expect(page.getByText("No active dependent profiles.",{exact:true})).toBeVisible();
+      await expect(retry).toBeFocused();
+    }finally{release({json:{items:[dependent]}});}
+    await expect(page.getByText(dependent.name,{exact:true})).toHaveCount(0);
+    expect(fixture.reads).toHaveLength(2);
+    expect(fixture.writes).toEqual([]);
+  });
+}

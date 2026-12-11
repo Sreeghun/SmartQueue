@@ -1273,3 +1273,16 @@ repeating it. Physical device and live continuity remain open.
   still needs explicit acceptance.
 - [x] Rehearse MFA seed-key rotation safely in disposable PostgreSQL
   without changing factor/proof state or wiring production.
+
+### Dec 11 extra batch: keyboard continuity and isolated startup
+
+- [x] Preserve Archive confirmation focus and move it to a verified
+  receipt only when the user has not moved focus elsewhere.
+- [x] Move retained keyboard focus from a counter's lookup to the exact
+  token's reserve review without issuing a call.
+- [x] Verify the application lifespan's worker selection with synthetic
+  settings and no database or provider connections.
+- [x] Exercise concurrent dependent archival and reviewed group moves
+  on disposable PostgreSQL without partial moves or held capacity.
+- [x] Keep the mobile visit-rating panel open until a pending save settles;
+  require a checked result before retrying an uncertain write.

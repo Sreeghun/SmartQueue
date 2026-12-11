@@ -1260,3 +1260,19 @@ including focus, no horizontal overflow and no booking writes.
 - Mobile Updates: 320/390 px Expo Chromium verified local time with offset
   and copy that differentiates latest expiry from all proposal expiries.
   Review navigation remains explicit and makes no writes.
+
+### Archive and reserve review focus
+
+- Account: 320/390 px, 150% text and reduced-motion keyboard fixtures
+  retain confirmation focus during an archive and move it to a verified
+  receipt only if the customer left focus there. At most one archive
+  request is sent; uncertain state still requires a scoped read.
+- Assigned counter: 320/390 px with enlarged text, reduced motion and
+  keyboard checks verified focus on the token-specific reserve review
+  after a read, then Tab to the reserve selection. Repeated lookup
+  during loading does not trigger a call or another request.
+- Mobile completed-visit rating: Expo Chromium at 320/390 px and 125%
+  zoom with reduced motion verified the disclosure cannot be collapsed
+  during a bounded save, one exact submission, and normal disclosure
+  returning after confirmed or uncertain outcomes. It is not a native
+  device or screen-reader result.

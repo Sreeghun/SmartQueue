@@ -1453,3 +1453,29 @@ the confirmed moved receipt remains unchanged. A synthetic MFA key
 rotation rehearsal preserves the exact factor state and existing grant
 while permitting the next fresh code with only the new key. That
 rehearsal does not implement a production rotation service.
+
+### Account archive and assigned counter interaction
+
+Keyboard focus survives dependent archive confirmation and moves to its
+verified receipt only when the user has not moved focus away. Existing
+appointments are not cancelled. A reserve lookup at an assigned counter
+retains focus during the read; keyboard activation with retained focus
+opens a token-specific review. The operator must still choose the reserve
+and submit explicitly. No service starts automatically.
+
+Startup task selection now has an explicit local verification matrix:
+copied test reoffer opt-ins do not start that worker in production,
+copied push credentials alone do not start dispatch, and a test
+environment starts no background work even if configured. Worker code
+and the engine were stand-ins: there is no delivery, database connection
+or production activation in this test.
+
+The local dependent-archive/group-move race preserves one complete
+confirmed group, whether archival wins or the move completes first.
+The checked outcome agrees with an exact retry, and does not rewrite the
+original checkout receipt or hold a partially released replacement.
+
+Mobile completed-visit rating keeps its disclosure open during the
+bounded save to show success or uncertainty. It releases the control
+after settlement and requires a read-only recheck if no receipt is
+confirmed; it never resends automatically.

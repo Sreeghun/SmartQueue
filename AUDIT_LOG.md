@@ -1395,3 +1395,24 @@ laptop, account setting, provider or database schema changed.
   and eight browser checks. Contract checker validated 22 operations.
   No native runtime, physical screen reader, production activation,
   external provider, laptop update or remote push.
+
+### 2026-12-11 16:46 UTC extra five-worker Phase 1 integration
+
+- Integrated from `ec816d0`: dependent archive focus `e49ad6e`,
+  startup worker-selection regression `e21f575`, assigned counter
+  reserve focus `a36dc66`, group-move/archival race `00cfbcb`
+  and mobile rating disclosure `c362c37`.
+- Combined production Next webpack/TypeScript, scoped ESLint and all
+  54 web units passed. All 21 Chromium checks passed, including real
+  disposable PostgreSQL/API dependent archive with existing booking
+  and automatic counter reserve without moving the booked appointment.
+- 28 combined backend checks passed, including group reschedule,
+  checkout, cancellation and no-network startup selection. Four
+  opt-in real lifespan parametrizations skipped in the standard
+  runner. Scoped Ruff and 22-operation contract check passed. No
+  schema/backend runtime, live delivery or production changes.
+- Exact integrated mobile tree passed 110 units, lint/types, Expo web
+  export and 9 Chromium tests. The initial browser fixture did not
+  activate the intended selected rating; final checks require the
+  exact POST and native disabled-state mapping. No physical device,
+  laptop operation or remote push.

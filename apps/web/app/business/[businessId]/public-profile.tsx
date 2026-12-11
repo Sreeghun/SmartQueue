@@ -265,36 +265,43 @@ export function ProfessionalProfile({businessId,professionalId}:{businessId:stri
 }
 
 function ProfessionalAvailability({business,professionalId,path}:{business:Profile;professionalId:string;path:string}){
-  const {panel,clearFocus}=usePreviewExpiryFocus(true);
+  const {panel,clearFocus}=usePreviewExpiryFocus();
   const {result,retry}=useAppointmentPreview(path,business.id,clearFocus);
   const slots=result.phase==="ready"?professionalAppointments(explicitlyPublished(result.data),business.id,professionalId,result.receivedAt):[];
-  if(result.phase==="loading")return <section className={"sq-panel "+styles.panel}>
-    <h1>Professional profile</h1><p role="status">Checking published appointments.</p>
-  </section>;
-  if(result.phase==="failed"||result.phase==="missing")return <section className={"sq-panel "+styles.panel}>
-    <h1>Professional profile</h1><p role="alert" className="sq-error">Could not load appointments right now.</p>
-    <RetryProfile retry={retry}>Retry availability</RetryProfile>
-  </section>;
-  if(result.phase==="expired")return <section className={"sq-panel "+styles.panel}><h1>Professional profile</h1>
-    <p role="status">Availability preview expired. Refresh before choosing a time.</p><RetryProfile retry={retry}>Refresh availability</RetryProfile></section>;
-  if(!slots.length)return <section className={"sq-panel "+styles.panel}>
-    <h1>Professional not currently listed</h1>
-    <p>No published appointment for this professional is currently visible in the business’s appointment preview.</p>
-  </section>;
   const first=slots[0];
   const services=Array.from(new Set(slots.map(slot=>slot.service)));
+  const href=result.phase==="ready"&&first
+    ?profileBookingHref(result.data,business.id,business.timezone,result.receivedAt,{professional:professionalId},result.receivedAt)
+    :"/book#discover";
   return <>
-    <section className={"sq-panel "+styles.panel}>
+    {first&&<section key="professional-details" className={"sq-panel "+styles.panel}>
       <p className="sq-kicker">Professional · {business.name}</p>
       <h1>{first.professional}</h1>
       {first.specialty&&<p><strong>Business-listed specialty:</strong> {first.specialty}</p>}
       <p><strong>Services in these appointments:</strong> {services.join(", ")}</p>
-    </section>
-    <section className={"sq-panel "+styles.panel} ref={panel}>
-      <h2>Upcoming published times</h2>
-      <p className={styles.muted}>A preview of appointments, not a complete schedule or a claim of verified credentials.</p>
-      <AppointmentTimes slots={slots} showBranch/>
-      <Link className="sq-primary" href={result.phase==="ready"?profileBookingHref(result.data,business.id,business.timezone,result.receivedAt,{professional:professionalId},result.receivedAt):"/book#discover"}>Go to appointment booking</Link>
+      <p className={styles.muted}>This listing does not verify professional credentials.</p>
+    </section>}
+    <section key="professional-preview" className={"sq-panel "+styles.panel} ref={panel} data-preview-focus tabIndex={-1} aria-labelledby="professional-appointment-preview">
+      {first?<h2 id="professional-appointment-preview">Upcoming published times</h2>:<h1 id="professional-appointment-preview">
+        {result.phase==="ready"?"Professional not currently listed":"Professional profile"}
+      </h1>}
+      {result.phase==="loading"&&<p role="status">Checking published appointments.</p>}
+      {(result.phase==="failed"||result.phase==="missing")&&<>
+        <p role="alert" className="sq-error">Could not load appointments right now.</p>
+        <RetryProfile retry={retry}>Retry availability</RetryProfile>
+      </>}
+      {result.phase==="expired"&&<>
+        <p role="status">Availability preview expired. Refresh before choosing a time.</p>
+        <RetryProfile retry={retry}>Refresh availability</RetryProfile>
+      </>}
+      {result.phase==="ready"&&!first&&<p>No published appointment for this professional is currently visible in the business’s appointment preview.</p>}
+      {first&&<>
+        <p className={styles.muted}>Showing {Math.min(slots.length,6)} of {slots.length} published {slots.length===1?"time":"times"} in this preview. This is not a complete schedule.</p>
+        <AppointmentTimes slots={slots} showBranch/>
+        {href!=="/book#discover"
+          ?<Link className="sq-primary" href={href}>Go to appointment booking</Link>
+          :<Link className="sq-outline" href={href}>Browse other appointments</Link>}
+      </>}
     </section>
   </>;
 }

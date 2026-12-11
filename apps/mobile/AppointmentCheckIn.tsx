@@ -2,7 +2,7 @@ import {useTheme} from "@react-navigation/native";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {AppState,Platform,Pressable,StyleSheet,Text,View} from "react-native";
 import {ApiFailure,request} from "../../packages/schedule-client/index";
-import {qrRuns,readCheckInCredential} from "./lib/appointment-check-in";
+import {qrRuns,readCheckInCredential,watchAndroidQrFocus} from "./lib/appointment-check-in";
 import type {AppointmentQrCredential,AppointmentQrMode} from "../../packages/schedule-client/appointment-qr";
 import {safeAppointmentTime} from "../../packages/schedule-client/appointment-history";
 
@@ -19,6 +19,7 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
   const pageHidden=useRef(false);
+  const androidBlurred=useRef(false);
   const pending=useRef<PendingIssue|null>(null);
   const fresh=credential&&Date.parse(credential.expires_at)>Date.now()?credential:null;
   const qr=useMemo(()=>fresh?qrRuns(fresh.code):null,[fresh]);
@@ -38,6 +39,11 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
       setBusy(false);
     }
     const sub=AppState.addEventListener("change",state=>{if(state!=="active")clearPrivateCode();});
+    // Android can open its notification shade without changing AppState.
+    // Keep the credential unavailable while the Activity cannot receive input.
+    const removeAndroidFocus=Platform.OS==="android"?watchAndroidQrFocus(
+      (event,listener)=>AppState.addEventListener(event,listener),androidBlurred,clearPrivateCode,
+    ):undefined;
     // Do not preserve a private credential or pending request in the browser's history cache.
     const pageLeave=()=>{pageHidden.current=true;clearPrivateCode();};
     const pageReturn=()=>{pageHidden.current=false;};
@@ -47,6 +53,7 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
     }
     return ()=>{
       sub.remove();
+      removeAndroidFocus?.();
       stopPending();
       if(Platform.OS==="web"){
         window.removeEventListener("pagehide",pageLeave);
@@ -67,7 +74,7 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
     return ()=>clearTimeout(timer);
   },[credential]);
   async function issue(){
-    if(pending.current||pageHidden.current||AppState.currentState!=="active")return;
+    if(pending.current||pageHidden.current||androidBlurred.current||AppState.currentState!=="active")return;
     const controller=new AbortController();
     const timer=setTimeout(()=>{
       if(pending.current?.controller!==controller)return;

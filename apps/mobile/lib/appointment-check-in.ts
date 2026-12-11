@@ -52,3 +52,15 @@ export function readCheckInCredential(value:unknown,now:number,mode:AppointmentQ
     return localDate(finalInstant,timezone)===day?credential:null;
   }catch{return null;}
 }
+
+
+// AppState remains active under the Android notification shade. Focus alone
+// unblocks a later explicit action; it must never issue or restore a code.
+export function watchAndroidQrFocus(
+  subscribe:(event:"blur"|"focus",callback:()=>void)=>{remove:()=>void},
+  blurred:{current:boolean},clearPrivateCode:()=>void,
+):()=>void {
+  const blur=subscribe("blur",()=>{blurred.current=true;clearPrivateCode();});
+  const focus=subscribe("focus",()=>{blurred.current=false;});
+  return ()=>{blur.remove();focus.remove();};
+}

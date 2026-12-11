@@ -63,3 +63,39 @@ No permission or feature flag should be left enabled after the
 rehearsal if it was only needed for testing. Preserve original
 synthetic receipts for comparison within the test run; never attach
 credentials, private logs or live tokens to the acceptance record.
+
+## Record coverage, not a release decision
+
+After the checks, keep a local JSON file with the exact source revision
+and only synthetic observations. Start with an empty list, not assumed
+passes. To see what's still missing, run from the candidate checkout:
+
+```sh
+python scripts/check-physical-acceptance.py /path/to/physical-evidence.json --revision "$(git rev-parse HEAD)"
+```
+
+The record is `{"version": 1, "revision": "<full Git SHA>", "observations": []}`.
+Add one object per observed result with `case`, `mode`, and `outcome`
+(`pass`, `fail`, or `skipped`). Use these case and mode names:
+
+| Cases | Mode capable of covering the case |
+| --- | --- |
+| `android:booking`, `android:foreground-privacy`, `android:notification-delivery` | `android-installed-build` |
+| `ios:booking`, `ios:foreground-privacy`, `ios:notification-delivery` | `ios-installed-build` |
+| `reception-qr-check-in`, `reception-qr-start-serving`, `kiosk-status-qr`, `waiting-room-narrow-layout` | `android-physical-browser` or `ios-physical-browser` |
+
+Installed builds also require `artifact_sha256`, calculated from the
+actual candidate APK/IPA or release-test artifact used for installation,
+not a JS bundle. Collect all native results for each platform from the
+same build. A notification pass includes real synthetic delivery, tap
+routing and permission denial; a reception start pass requires the
+resulting serving state, not just check-in. Use `expo-go`, `expo-export`,
+`emulator` or `desktop-browser` for fallback evidence; those results
+cannot cover any physical case.
+
+The command reports pending, fallback-only, skipped, recorded-fail or
+recorded-pass for each case. Exit codes: 0 = all required observations
+recorded as passes, 1 = incomplete coverage, 2 = invalid or mismatched
+record. It does not verify artifacts, observation truth, signing, or
+release readiness. Retain a separate redacted test note with device/OS,
+build type and observed behavior for review.

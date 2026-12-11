@@ -13,6 +13,7 @@ type OfferHistoryRow={offer_id:string;service:string;branch_name:string|null;sta
   status:Closed;replacement_status?:keyof typeof replacement|null};
 type ReceiptPage={items:OfferHistoryRow[];has_more:boolean};
 const pageSize=20;
+const historyTimeoutMs=10_000;
 const time=(value:unknown)=>typeof value==="string"&&/T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value)&&Number.isFinite(Date.parse(value));
 
 function parseHistory(raw:unknown):ReceiptPage{
@@ -44,6 +45,10 @@ export function WaitlistOfferHistory({tenant,session,onExpired}:{tenant:Tenant;s
   useEffect(()=>{
     if(!open)return;
     const abort=new AbortController();
+    const timeout=setTimeout(()=>{
+      abort.abort();
+      setSnapshot({key,value:null});
+    },historyTimeoutMs);
     void request<unknown>(apiBase,
       `/appointment-waitlist/staff/offers/history?limit=${pageSize}&offset=${offset}`,
       {tenant:tenant.id,sessionRef:session.session_id,signal:abort.signal}).then(reply=>{
@@ -52,8 +57,8 @@ export function WaitlistOfferHistory({tenant,session,onExpired}:{tenant:Tenant;s
       if(abort.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401){expire();return;}
       setSnapshot({key,value:null});
-    });
-    return ()=>abort.abort();
+    }).finally(()=>clearTimeout(timeout));
+    return ()=>{clearTimeout(timeout);abort.abort();};
   },[key,offset,open,session.session_id,tenant.id]);
   function movePage(next:number){
     heading.current?.focus();

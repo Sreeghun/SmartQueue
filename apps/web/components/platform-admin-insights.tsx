@@ -209,11 +209,10 @@ export function PlatformAdminInsights({overview,registrationRange,onRegistration
           <StatusBreakdown values={statuses.map(status=>({...status,value:data.overview.verification[status.key]}))}
             empty="No registered businesses to break down."/>
         </section>
-        <section className={styles.card} aria-label="Subscription status">
-          <h3>Subscription status</h3>
-          {data.subscriptions?<StatusBreakdown values={data.subscriptions} empty="No subscriptions are shown in this overview."/>:
-            <p className={styles.empty}>Subscription status unavailable.</p>}
-        </section>
+        {data.subscriptions&&<section className={styles.card} aria-label="Subscription breakdown">
+          <h3>Subscription breakdown</h3>
+          <StatusBreakdown values={data.subscriptions} empty="No subscriptions are shown in this overview."/>
+        </section>}
       </div>
     </>}
   </section>;

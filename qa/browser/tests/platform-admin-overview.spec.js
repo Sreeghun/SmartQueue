@@ -44,7 +44,7 @@ for(const width of [320,390,1280])test(`verified admin overview has readable sta
   const refresh=page.getByRole('button',{name:'Refresh overview'});
   await expect(insights.getByText('Registered businesses')).toBeVisible();
   await expect(insights.getByText('21',{exact:true}).first()).toBeVisible();
-  await expect(insights.getByText('Subscription status unavailable.')).toBeVisible();
+  await expect(page.getByRole('region',{name:'Subscription status'}).getByRole('button',{name:'Show subscription status'})).toBeVisible();
   await expect(insights.getByText('9 registrations across 2 reported days.')).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   if(width===1280){

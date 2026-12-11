@@ -1,0 +1,89 @@
+"use client";
+
+import {useCallback,useEffect,useId,useRef,useState} from "react";
+import {ApiFailure,request} from "../../lib/schedule-api";
+import styles from "./workspace.module.css";
+
+const fields=[
+  ["active","Active"],
+  ["grace","In grace period"],
+  ["expired","Expired"],
+  ["noPaidPeriod","No paid period"],
+] as const;
+type Snapshot={asOf:string}&Record<(typeof fields)[number][0],number>;
+type View={phase:"idle"|"loading"|"denied"|"unsupported"|"unavailable"}|{phase:"ready";data:Snapshot};
+const stamp=new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"});
+const number=new Intl.NumberFormat("en-IN");
+
+function decode(value:unknown):Snapshot|null{
+  if(!value||typeof value!=="object"||Array.isArray(value))return null;
+  const {asOf,active,grace,expired,noPaidPeriod}=value as Record<string,unknown>;
+  if(typeof asOf!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(asOf)||
+    !Number.isFinite(Date.parse(asOf))||new Date(asOf).toISOString().slice(0,19)!==asOf.slice(0,19))return null;
+  const count=(value:unknown):value is number=>typeof value==="number"&&Number.isSafeInteger(value)&&value>=0;
+  if(!count(active)||!count(grace)||!count(expired)||!count(noPaidPeriod)||
+    !Number.isSafeInteger(active+grace+expired+noPaidPeriod))return null;
+  return {asOf,active,grace,expired,noPaidPeriod};
+}
+
+export function SubscriptionStatus({sessionRef,onExpired}:{sessionRef:string;onExpired:(reference:string)=>void}){
+  const id=useId();
+  const [view,setView]=useState<View>({phase:"idle"});
+  const active=useRef<AbortController|null>(null);
+  useEffect(()=>{
+    const clear=()=>{active.current?.abort();active.current=null;};
+    const onVisibility=()=>{
+      if(document.visibilityState!=="visible"){clear();setView({phase:"idle"});}
+    };
+    document.addEventListener("visibilitychange",onVisibility);
+    return ()=>{clear();document.removeEventListener("visibilitychange",onVisibility);};
+  },[]);
+
+  const load=useCallback(async()=>{
+    if(active.current||document.visibilityState!=="visible")return;
+    const controller=new AbortController(),{signal}=controller;
+    active.current=controller;
+    setView({phase:"loading"});
+    let timedOut=false;
+    const timer=window.setTimeout(()=>{timedOut=true;controller.abort();},12000);
+    try{
+      const payload=await request<unknown>("","/platform/admin/subscription-status",{sessionRef,signal});
+      if(active.current!==controller||signal.aborted)return;
+      const data=decode(payload);
+      setView(data?{phase:"ready",data}:{phase:"unavailable"});
+    }catch(error){
+      if(active.current!==controller||(signal.aborted&&!timedOut))return;
+      if(error instanceof ApiFailure){
+        if(error.status===401){onExpired(sessionRef);return;}
+        if(error.status===403){setView({phase:"denied"});return;}
+        if(error.status===404){setView({phase:"unsupported"});return;}
+      }
+      setView({phase:"unavailable"});
+    }finally{
+      window.clearTimeout(timer);
+      if(active.current===controller)active.current=null;
+    }
+  },[onExpired,sessionRef]);
+
+  const loading=view.phase==="loading";
+  const ready=view.phase==="ready"?view.data:null;
+  return <section className={styles.panel} aria-labelledby={id}>
+    <div className={styles.readHeader}>
+      <h2 id={id}>Subscription status</h2>
+      <button type="button" aria-disabled={loading} onClick={()=>void load()}>
+        {view.phase==="idle"?"Show subscription status":"Refresh subscription status"}
+      </button>
+    </div>
+    <p>Local test only. These counts show platform subscription access, not revenue, payments or registrations.</p>
+    <div aria-live="polite" aria-atomic="true">
+      {loading&&"Checking subscription access…"}
+      {ready&&<>As of (UTC): <time dateTime={ready.asOf}>{stamp.format(Date.parse(ready.asOf))}</time></>}
+    </div>
+    {view.phase==="denied"&&<p role="alert">This account cannot view subscription status.</p>}
+    {view.phase==="unsupported"&&<p role="alert">Subscription status isn’t available in this environment.</p>}
+    {view.phase==="unavailable"&&<p role="alert">Subscription status couldn’t be verified. Refresh to try again.</p>}
+    {ready&&<dl className={styles.subscriptionMetrics}>
+      {fields.map(([key,label])=><div key={key}><dt>{label}</dt><dd>{number.format(ready[key])}</dd></div>)}
+    </dl>}
+  </section>;
+}

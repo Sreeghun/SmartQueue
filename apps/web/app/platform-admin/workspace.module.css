@@ -41,3 +41,13 @@
 }
 .panel button[aria-disabled="true"] { color: var(--admin-muted); cursor: wait; opacity: .7; }
 .shell :focus-visible { outline: 2px solid var(--admin-gold); outline-offset: 3px; }
+.subscriptionMetrics {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr));
+  gap: .55rem; margin: 0;
+}
+.subscriptionMetrics > div {
+  min-inline-size: 0; border: 1px solid var(--admin-border); border-radius: .6rem; background: #191322;
+  padding: .55rem .7rem;
+}
+.subscriptionMetrics dt { color: var(--admin-muted); font-size: .86em; }
+.subscriptionMetrics dd { margin: 0; color: var(--admin-gold); font-size: 1.4em; font-variant-numeric: tabular-nums; }

@@ -8,6 +8,7 @@ import {ApiFailure,request} from "../../lib/schedule-api";
 import {useSession} from "../session-provider";
 import styles from "./workspace.module.css";
 import {BusinessDirectory} from "./business-directory";
+import {SubscriptionStatus} from "./subscription-status";
 
 type View={phase:"loading"|"denied"|"unsupported"|"unavailable"}|{phase:"ready";data:PlatformAdminOverview};
 const endpoint="/platform/admin/overview";
@@ -63,7 +64,7 @@ export function PlatformAdminWorkspace(){
         <p className={styles.kicker}><ShieldCheck size={18} aria-hidden="true"/> Restricted workspace · Local test overview</p>
         <h1>Platform administration</h1>
         <p>Read-only local test totals. Access is checked by the server for this session.</p>
-        <p>Verification counts reflect test review decisions only. They do not publicly verify a business. Subscription status is not available here.</p>
+        <p>Verification counts reflect test review decisions only. They do not publicly verify a business.</p>
       </header>
       {checking||logoutPending?<div className={styles.panel}><p role="status">Checking the current session…</p></div>:
         unavailable?<div className={styles.panel}>
@@ -137,6 +138,7 @@ function Overview({sessionRef,onExpired}:{sessionRef:string;onExpired:(reference
     </div>
     {view.phase==="ready"&&<PlatformAdminInsights overview={view.data} registrationRange={registrationRange}
       onRegistrationRangeChange={setRegistrationRange}/>}
+    <SubscriptionStatus sessionRef={sessionRef} onExpired={onExpired}/>
     <BusinessDirectory sessionRef={sessionRef} onExpired={onExpired}/>
   </>;
 }

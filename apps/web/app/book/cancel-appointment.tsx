@@ -3,10 +3,11 @@
 import {useEffect,useId,useRef,useState} from "react";
 import {apiBase,ApiFailure,request,tokenLabel} from "../../lib/schedule-api";
 import type {Booking} from "../../lib/schedule-api";
+import {readBookingHistory} from "./booking-history-response";
 import {safeAppointmentTime} from "../../../../packages/schedule-client/appointment-history";
 
 export function CancelAppointment({booking,sessionRef,snapshotAt,onCancelled,onExpired}:{
-  booking:Booking;sessionRef:string;snapshotAt:number;onCancelled:(booking:Booking)=>void;onExpired:()=>void;
+  booking:Booking;sessionRef:string;snapshotAt:number;onCancelled:(booking:Booking,restoreFocus:boolean)=>void;onExpired:()=>void;
 }){
   const [open,setOpen]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -15,6 +16,7 @@ export function CancelAppointment({booking,sessionRef,snapshotAt,onCancelled,onE
   const stale=failedSnapshot!==null&&snapshotAt<=failedSnapshot;
   const panel=useId();
   const openButton=useRef<HTMLButtonElement>(null);
+  const confirmButton=useRef<HTMLButtonElement>(null);
   const keepButton=useRef<HTMLButtonElement>(null);
   const pending=useRef<AbortController|null>(null);
   useEffect(()=>()=>pending.current?.abort(),[]);
@@ -27,12 +29,17 @@ export function CancelAppointment({booking,sessionRef,snapshotAt,onCancelled,onE
     setBusy(true);
     setError("");
     try{
-      const next=await request<Booking>(apiBase,`/schedule/bookings/${encodeURIComponent(booking.id)}`,
+      const response=await request<unknown>(apiBase,`/schedule/bookings/${encodeURIComponent(booking.id)}`,
         {method:"PATCH",sessionRef,signal:controller.signal,body:{action:"cancel",expected_version:booking.version}});
       if(controller.signal.aborted)return;
-      if(next.id!==booking.id||next.status!=="cancelled")
+      const next=readBookingHistory([response])?.[0];
+      if(!next||next.id!==booking.id||next.status!=="cancelled"||next.version!==booking.version+1||
+        next.token_number!==booking.token_number||next.slot.id!==booking.slot.id||
+        next.slot.tenant_id!==booking.slot.tenant_id||next.slot.service_id!==booking.slot.service_id||Date.parse(next.slot.starts_at)!==Date.parse(booking.slot.starts_at)||
+        (next.dependent!=null)!==(booking.dependent!=null)||
+        (booking.dependent!=null&&(!booking.dependent.id||next.dependent?.id!==booking.dependent.id)))
         throw new Error("Could not verify the cancellation. Refresh the appointment before trying again.");
-      onCancelled(next);
+      onCancelled(next,document.activeElement===confirmButton.current);
     }catch(cause){
       if(controller.signal.aborted)return;
       if(cause instanceof ApiFailure&&cause.status===401){onExpired();return;}
@@ -49,7 +56,7 @@ export function CancelAppointment({booking,sessionRef,snapshotAt,onCancelled,onE
   return <div className="sq-form">
     <button ref={openButton} type="button" className="sq-outline" aria-expanded={open}
       aria-controls={open?panel:undefined} disabled={busy} onClick={()=>setOpen(true)}>Cancel booking</button>
-    {open&&<section id={panel} aria-label="Review cancellation" className="sq-panel sq-form">
+    {open&&<section id={panel} aria-label="Review cancellation" className="sq-panel sq-form" style={{paddingInline:"clamp(10px, 3vw, 24px)",gap:".6rem"}}>
       <strong>Cancel this visit?</strong>
       <p>{booking.slot.service} · {tokenLabel(booking.token_number)} · {safeAppointmentTime(booking.slot.starts_at,booking.slot.timezone)??"Time unavailable"}</p>
       {booking.dependent&&<p>Booked for {booking.dependent.name}</p>}
@@ -58,7 +65,7 @@ export function CancelAppointment({booking,sessionRef,snapshotAt,onCancelled,onE
         <button ref={keepButton} type="button" className="sq-outline" disabled={busy} onClick={()=>{
           setOpen(false);openButton.current?.focus();
         }}>Keep appointment</button>
-        <button type="button" className="sq-outline" aria-disabled={busy||stale} aria-busy={busy}
+        <button ref={confirmButton} type="button" className="sq-outline" aria-disabled={busy||stale} aria-busy={busy}
           onClick={()=>{if(!busy&&!stale)void cancel();}}>
           Confirm cancellation
         </button>

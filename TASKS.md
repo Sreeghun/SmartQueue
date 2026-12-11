@@ -1156,3 +1156,11 @@ repeating it. Physical device and live continuity remain open.
 - [x] Make the mobile Explore rating filter keyboard-operable in Expo web with accessible touch targets.
 - [x] Verify that disabling queue rejoin and returning a missed ticket cannot produce a conflicting outcome.
 - [x] Verify the exact expiry boundary and fresh proof requirement for local privileged grants.
+
+## Phase 1: Evidence for open acceptance gates
+- [x] Guard synthetic MFA enrollment and recovery with disposable loopback PostgreSQL storage.
+- [x] Keep private media intake queued if the local scanner is not ready at startup.
+- [x] Verify a local recovery snapshot refuses a source with an active connection and leaves its neighbor unchanged.
+- [x] Record current local mixed-load results without changing admission or pool limits.
+- [ ] Meet the representative mixed-load read and booking latency targets, perform the physical-device checks, and finish the production identity, media, and managed data requirements in the acceptance status document.
+- [x] Verify offline Android and iOS Expo JavaScript/Hermes packaging and manifest assets; physical runtime stays open.

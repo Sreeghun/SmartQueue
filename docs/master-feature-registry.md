@@ -2,6 +2,8 @@
 
 This registry preserves the complete approved product vision and phase grouping. Status describes current evidence, not a completion percentage. Existing [expanded scope](expanded-product-scope.md), product spec, UI design, API contract and earlier audit/testing documents continue to apply. A phase may be labelled complete only when functionality, integration, authorization, migrations, testing, accessibility, performance and documented acceptance are all verified. Provider-dependent features may have a clearly labelled local test adapter; never treat simulation as live operation.
 
+For the current release blockers and what closes each one, see [Phase 1 acceptance status](phase-1-acceptance-status.md).
+
 | Engineering track | Approved requirements | Current status |
 |---|---|---|
 | 01 Authentication | One identity, customer vs owner/manager/receptionist/counter staff/super-admin role separation, protected routes, persistent browser and native login, OTP resend/expiry/rate limit, account recovery, staff invitations/management, business registration/credential verification and approval, privileged MFA/step-up, session/device controls, user settings and premium authentication. | Cookie sessions, revocation, identity-bound staff invitations and revocation, owner audit, and applications are integrated and locally tested. Native storage and test-only authenticator enrollment are implemented; device acceptance, identity verification, account recovery, granular roles and enforced MFA remain open. |

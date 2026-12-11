@@ -1,0 +1,27 @@
+# WINTERFELL Phase 1 acceptance status
+
+This is a release-gate checklist, not a percentage estimate. The
+[Master Feature Registry](master-feature-registry.md) remains the full scope.
+An isolated test can verify a behavior without closing the production or
+physical-device gate. “Open” does not mean there is no implementation.
+
+| Gate | Verified evidence to date | What is required to close it |
+| --- | --- | --- |
+| Business/professional verification and privileged staff access | Disposable PostgreSQL verifies guided preparation, test-only review, one-use staff step-up, grant expiry and authenticator recovery. | Wire the authorized verification and recovery workflow, enforce MFA on agreed real privileged entry points with fail-closed defaults, and exercise the deployed policy with real enrollment and recovery. |
+| Secure business and professional media | Local private intake, restricted review, derivative generation and controlled publication are covered. Approved local scanner evidence is recorded separately from fixture-only runs. | Verify approved production scanner and signature readiness, durable isolated storage, async quarantine/retry/withdraw/delete and authorized publication from the intended environment. |
+| Customer/staff journey and responsive UI | Booking, reception, queue, kiosk, waiting room and mobile have scenario-specific Chromium/Expo tests. The separate UI audit lists covered tabs and viewports. | Complete remaining interaction/mode combinations at the agreed widths and text sizes; pass the end-to-end manual shift and physical acceptance with no overlap or inaccessible actions. |
+| Physical/native acceptance | Offline Android and iOS JavaScript/Hermes exports and referenced assets verified. Prior physical Android Chrome QR review/check-in is not native runtime or a complete Start-to-serving result. | Verify supported Android/iOS native booking and protected foreground recovery; actual camera at reception and kiosk-to-status; record model, build, exact result and skipped cases. |
+| Mixed-load latency and integrity | Latest local run at `f7090d8`: 100 requests, zero unexpected responses and 20 unique bookings; p95 1,198.6 ms reads and 1,721.1 ms bookings. Parallel tests shared the cloud host; one result is not a reliable regression comparison. | On a representative workload and environment, repeat with no unintended errors or duplicate bookings, read p95 under 500 ms, booking p95 under 1,000 ms. Track any overload separately; do not silently change admission settings. |
+| Managed tenant routing/recovery (added scope) | A local Coral outage and reconnection did not interrupt Marigold or serve a fallback catalog. Same-cluster isolated recovery has been rehearsed. | Prove production routing, portable backup/restore to a separate cluster, and recovery without changing another tenant; distinguish this scope from the original tenant-isolation checks. |
+
+See the [UI audit](phase-1-ui-ux-audit.md), [physical device checklist](phase-1-physical-device-checklist.md),
+[mixed-load evidence](phase-1-mixed-load-baseline.md), and
+[managed tenant recovery](managed-business-data-isolation.md). Functional
+completion also requires the individual registry items; the rows above
+are the core acceptance blockers, not a complete feature count.
+
+Live ₹999 subscription checkout, provider reconciliation, entitlement
+enforcement and reminder delivery are tracked separately from the
+original Phase 1 estimate. Test-only ledgers and previews neither grant
+workspace access nor show evidence of actual payment. Independent
+security review, production deployment and release are later delivery gates.

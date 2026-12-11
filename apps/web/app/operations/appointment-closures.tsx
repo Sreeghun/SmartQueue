@@ -8,6 +8,21 @@ import styles from "./appointment-closures.module.css";
 type ClosureList={days:string[];timezone:string};
 type Review={day:string;closed:boolean;timezone:string};
 const endpoint="/schedule/appointment-closures";
+const deadlineMs=10_000;
+function civilDay(value:unknown):value is string {
+  if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value.startsWith("0000-"))return false;
+  const instant=new Date(value+"T00:00:00Z");
+  return Number.isFinite(instant.getTime())&&instant.toISOString().slice(0,10)===value;
+}
+function verifiedList(value:unknown):ClosureList {
+  const row=value as Partial<ClosureList>|null;
+  if(!row||typeof row.timezone!=="string"||!row.timezone||!Array.isArray(row.days)||
+    row.days.length>367||!row.days.every(civilDay)||new Set(row.days).size!==row.days.length)
+    throw new Error("Appointment closure dates could not be verified.");
+  try{new Intl.DateTimeFormat("en",{timeZone:row.timezone});}
+  catch{throw new Error("Appointment closure timezone could not be verified.");}
+  return {days:[...row.days].sort(),timezone:row.timezone};
+}
 
 export function AppointmentClosures({tenant,session,onChanged,onExpired}:{
   tenant:string;session:Session;onChanged:()=>void;onExpired:()=>void;
@@ -36,14 +51,18 @@ export function AppointmentClosures({tenant,session,onChanged,onExpired}:{
   useEffect(()=>{
     if(!open||working)return;
     const ctrl=new AbortController();
-    void request<ClosureList>(apiBase,endpoint,{tenant,sessionRef,signal:ctrl.signal}).then(data=>{
+    const timed=AbortSignal.timeout(deadlineMs);
+    const signal=AbortSignal.any([ctrl.signal,timed]);
+    void request<unknown>(apiBase,endpoint,{tenant,sessionRef,signal}).then(value=>{
       if(ctrl.signal.aborted)return;
+      const data=verifiedList(value);
+      if(signal.aborted)throw new Error("Appointment closure list timed out. Refresh to check again.");
       setSettledReload(reload);setSnapshot(data);setToday(localDate(new Date().toISOString(),data.timezone));setError("");
     }).catch(e=>{
       if(ctrl.signal.aborted)return;
       setSettledReload(reload);setSnapshot(null);
       if(e instanceof ApiFailure&&e.status===401){expireRead();return;}
-      setError(e instanceof Error?e.message:"Could not load appointment closures.");
+      setError(timed.aborted?"Appointment closure list timed out. Refresh to check again.":e instanceof Error?e.message:"Could not load appointment closures.");
     });
     return()=>ctrl.abort();
   },[open,reload,sessionRef,tenant,working]);
@@ -51,7 +70,7 @@ export function AppointmentClosures({tenant,session,onChanged,onExpired}:{
     if(review)reviewHeading.current?.focus();
   },[review]);
   function reviewDate(target:string,closed:boolean,source:HTMLButtonElement|null){
-    if(!open||!snapshot||refreshing||write.current||!/^\d{4}-\d{2}-\d{2}$/.test(target)||
+    if(!open||!snapshot||refreshing||write.current||!civilDay(target)||
       target<localDate(new Date().toISOString(),snapshot.timezone)||snapshot.days.includes(target)===closed)return;
     opener.current=source;
     setNotice("");setError("");
@@ -76,14 +95,15 @@ export function AppointmentClosures({tenant,session,onChanged,onExpired}:{
     }
     const ctrl=new AbortController();
     write.current=ctrl;
+    const signal=AbortSignal.any([ctrl.signal,AbortSignal.timeout(deadlineMs)]);
     reviewHeading.current?.focus({preventScroll:true});
     setWorking(true);setNotice("");setError("");
     try{
       const result=await request<{day:string;closed:boolean}>(apiBase,closed?endpoint:endpoint+"/"+encodeURIComponent(target),{
-        method:closed?"PUT":"DELETE",tenant,sessionRef,signal:ctrl.signal,...(closed?{body:{day:target}}:{}),
+        method:closed?"PUT":"DELETE",tenant,sessionRef,signal,...(closed?{body:{day:target}}:{}),
       });
       if(ctrl.signal.aborted)return;
-      if(result.day!==target||result.closed!==closed)throw new Error("Closure receipt does not match the review.");
+      if(signal.aborted||!result||result.day!==target||result.closed!==closed)throw new Error("Closure receipt does not match the review.");
       if(document.activeElement===reviewHeading.current)summary.current?.focus({preventScroll:true});
       dismissReview(false);
       setSnapshot(old=>old?{...old,days:[...old.days.filter(d=>d!==result.day),...(result.closed?[result.day]:[])].sort()}:null);
@@ -95,6 +115,7 @@ export function AppointmentClosures({tenant,session,onChanged,onExpired}:{
       if(e instanceof ApiFailure&&e.status===401){onExpired();return;}
       if(document.activeElement===reviewHeading.current)summary.current?.focus({preventScroll:true});
       dismissReview(false);
+      setSnapshot(null);
       setReload(n=>n+1);
       setNotice("The change was not confirmed. Check the refreshed dates before trying again.");
 

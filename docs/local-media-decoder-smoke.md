@@ -39,3 +39,31 @@ approval, withdrawal, or serving lifecycle. The cached backend test
 environment used Python 3.12.16 and did not have a compatible Pillow build;
 the integrated gallery decoder lifecycle was not rerun. The repository
 does not pin Pillow. No malware-scanning or production readiness was verified.
+
+## Opt-in PostgreSQL gallery lifecycle with a separate Pillow interpreter
+
+If Pillow is already installed in a different Linux Python interpreter,
+the backend test environment can run the complete synthetic gallery
+lifecycle without installing Pillow or mixing interpreter ABIs. Configure
+and migrate a disposable loopback PostgreSQL database named
+`smartqueue_test` per the backend test setup, set `TEST_DATABASE_URL`, then
+run the following from `backend/` using the backend test environment:
+
+```bash
+SMARTQUEUE_TEST_GALLERY_PILLOW_PYTHON=/usr/bin/python3 \
+  python -m pytest -q tests/test_media_gallery_decoder_lifecycle.py
+```
+
+Set the variable to the absolute path of an existing trusted Python with
+Pillow. When it is unset, the test continues to use Pillow in-process if
+available. When set, the test uses the committed decoder in the second
+interpreter, with a ten-second limit and a 4 KiB file/output ceiling for
+the synthetic image. It also uses that interpreter to generate the source
+JPEG and inspect the resulting PNG. This is a test-only transport, not a
+production isolation design.
+
+The PostgreSQL/gallery path checks real decoding and metadata removal,
+private storage, review and publication permissions, and withdrawal from
+both public aliases. Its two scanner peers verify protocol and which bytes
+were scanned; they do not perform actual malware detection. This exercises
+only local opt-in test routes.

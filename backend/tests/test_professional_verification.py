@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.business_verification import verification_reviewers
 from app.main import access_session
-from app.models import Professional, ProfessionalVerificationRequest, WorkspaceAudit
+from app.models import Professional, ProfessionalVerificationDecision, ProfessionalVerificationRequest, WorkspaceAudit
 
 from test_schedule_api import login, schedule_client as booking_fixture, setup
 from test_service_modes import _member
@@ -226,5 +226,27 @@ def test_professional_decision_is_bound_to_current_evidence_and_independent_gran
         assert len(audits) == 1
         db.execute(delete(verification_reviewers).where(verification_reviewers.c.user_id == reviewer_id))
     assert decide(0).status_code == 403
+    # Revoking a reviewer's grant blocks further decisions but is not a
+    # reason to silently rewrite the owner's already-issued test receipt.
+    assert c.get(base + "result", headers=owner).json() == body
+    with Session(c.app.state.engine) as db, db.begin():
+        row = db.get(Professional, UUID(prof))
+        assert row is not None
+        row.specialty = "Changed specialty after approval"
+    assert c.get(base + "request", headers=owner).json()["status"] == "details_changed"
+    for surface in ("evidence", "result"):
+        stale = c.get(base + surface, headers=owner)
+        assert stale.status_code == 409
+        assert stale.json()["code"] == "PROFESSIONAL_DETAILS_CHANGED"
+        assert "decision" not in stale.json() and ref not in stale.text
+    with Session(c.app.state.engine) as db, db.begin():
+        row = db.get(Professional, UUID(prof))
+        assert row is not None
+        row.active = False
+        historical = db.get(ProfessionalVerificationDecision, (UUID(tenant), UUID(prof)))
+        assert historical is not None and historical.decision == "approved"
+    for surface in ("request", "evidence", "result"):
+        assert c.get(base + surface, headers=owner).status_code == 404
+
     monkeypatch.setenv("SMARTQUEUE_ENV", "production")
     assert c.get(base + "result", headers=owner).status_code == 404

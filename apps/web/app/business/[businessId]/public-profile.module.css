@@ -155,3 +155,9 @@
 @media (max-width: 520px) {
   .branchHours { padding-inline: clamp(12px, 4vw, 22px); }
 }
+
+.professionalServices { display: grid; gap: .5rem; min-inline-size: 0; padding: min(.85rem, 4vw); border: 1px solid var(--profile-edge); border-radius: 14px; background: var(--sq-bg); }
+.professionalServices h2 { font-size: 1.1rem; }
+.professionalServices ul { display: grid; gap: .4rem; list-style: disc outside; padding-inline-start: 1.15em; }
+.professionalServices li { min-inline-size: 0; overflow-wrap: anywhere; }
+.professionalServices li::marker { color: var(--profile-metal); }

@@ -278,7 +278,13 @@ function ProfessionalAvailability({business,professionalId,path}:{business:Profi
       <p className="sq-kicker">Professional · {business.name}</p>
       <h1>{first.professional}</h1>
       {first.specialty&&<p><strong>Business-listed specialty:</strong> {first.specialty}</p>}
-      <p><strong>Services in these appointments:</strong> {services.join(", ")}</p>
+      <div className={styles.professionalServices}>
+        <h2 id="professional-preview-services">Services in this preview</h2>
+        <ul aria-labelledby="professional-preview-services" role="list">
+          {services.map(service=><li key={service}>{service}</li>)}
+        </ul>
+        <p className={styles.muted}>These services come from the published appointment preview, not the professional’s full menu.</p>
+      </div>
       <p className={styles.muted}>This listing does not verify professional credentials.</p>
     </section>}
     <section key="professional-preview" className={"sq-panel "+styles.panel} ref={panel} data-preview-focus tabIndex={-1} aria-labelledby="professional-appointment-preview">

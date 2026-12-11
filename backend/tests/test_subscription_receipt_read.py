@@ -1,5 +1,7 @@
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from datetime import UTC, timedelta
+from threading import Event
 from uuid import uuid4
 
 import pytest
@@ -97,3 +99,45 @@ def test_partial_ledger_is_not_reported_as_unpaid_or_settled(ledger, monkeypatch
             db.execute(update(captures).where(captures.c.invoice_id == payment.invoice_id).values(merchant_account="other"))
     with pytest.raises(InconsistentSubscriptionReceipt):
         read(reader, member(payment.tenant_id), payment)
+
+
+def test_renewal_receipt_only_switches_from_pending_after_commit(ledger, monkeypatch):
+    engine, repository = ledger
+    monkeypatch.setenv(FLAG, "true")
+    original = seed(engine, expected=None)
+    assert repository.settle(original) is SettlementDecision.ACCEPT
+    owner = member(original.tenant_id)
+    reader = DisposableSubscriptionReceiptReader(engine)
+    issued_receipt = read(reader, owner, original)
+    assert issued_receipt is not None and issued_receipt.settled
+
+    next_term = END + timedelta(days=30)
+    renewal = seed(engine, owner.tenant_id, expected=END, next_term=next_term)
+    pending = read(reader, owner, renewal)
+    assert pending is not None and not pending.settled
+    audit_written, allow_commit = Event(), Event()
+
+    def hold_renewal_write(_connection, _cursor, statement, *_):
+        if statement.startswith("INSERT INTO platform_settlement_audit "):
+            audit_written.set()
+            assert allow_commit.wait(timeout=5), "Synthetic renewal was not released"
+
+    event.listen(engine, "after_cursor_execute", hold_renewal_write)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            settled = pool.submit(repository.settle, renewal)
+            try:
+                assert audit_written.wait(timeout=5), "Renewal never wrote its uncommitted audit row"
+                assert read(reader, owner, renewal) == pending
+                assert read(reader, owner, original) == issued_receipt
+            finally:
+                allow_commit.set()
+            assert settled.result(timeout=5) is SettlementDecision.ACCEPT
+    finally:
+        event.remove(engine, "after_cursor_execute", hold_renewal_write)
+
+    new_receipt = read(reader, owner, renewal)
+    assert new_receipt is not None and new_receipt.settled and new_receipt.paid_through == next_term
+    assert read(reader, owner, original) == issued_receipt
+    assert repository.settle(renewal) is SettlementDecision.ALREADY_RECORDED
+    assert read(reader, owner, renewal) == new_receipt

@@ -40,7 +40,7 @@ for(const width of [320,390,1280])test(`owner opens only the matching preparatio
   const button=panel.getByRole('button',{name:'View saved setup'});
   expect(reads).toEqual([]);
   if(!enabled){await expect(button).toHaveCount(0);return;}
-  if(width<500)await page.addStyleTag({content:'html{font-size:150%!important}'});
+  await page.addStyleTag({content:`html{font-size:${width<500?175:150}%!important}`});
   await expect(button).toHaveCount(1);
   await button.press('Enter');
   await expect(panel.getByRole('status')).toContainText('2 of 4 steps ready.');
@@ -51,7 +51,24 @@ for(const width of [320,390,1280])test(`owner opens only the matching preparatio
   const close=panel.getByRole('button',{name:'Close saved setup'});
   expect((await close.boundingBox()).height).toBeGreaterThanOrEqual(44);
   await expect(close).toBeFocused();
-  if(width===390)await panel.locator('article').screenshot({path:info.outputPath('saved-setup-test-data.png'),animations:'disabled'});
+  const resume=panel.getByRole('button',{name:'Continue checklist'});
+  const next=panel.getByRole('checkbox',{name:'Operating hours'});
+  await expect(resume).toHaveAccessibleDescription('Next step in your saved setup: Operating hours.');
+  await page.keyboard.press('Tab');
+  await expect(resume).toBeFocused();
+  expect(await resume.evaluate(el=>{
+    const r=el.getBoundingClientRect(),target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+    return r.height>=44&&r.left>=4&&r.right<=innerWidth-4&&el.contains(target);
+  })).toBe(true);
+  if(width===390){
+    await resume.evaluate(button=>button.scrollIntoView({block:'center'}));
+    await page.screenshot({path:info.outputPath('saved-preparation-next-step.png'),animations:'disabled'});
+  }
+  await page.keyboard.press('Enter');
+  await expect(next).toBeFocused();
+  await expect(next).not.toBeChecked();
+  expect(reads).toHaveLength(1);
+  expect(writes).toEqual([]);
   await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
   await expect(panel.getByText('Business basics',{exact:true})).toHaveCount(0);
   await expect(button).toBeVisible();
@@ -156,4 +173,18 @@ for(const outcome of ['conflict','mismatch'])test(`save ${outcome} hides stale s
   await expect(panel.getByRole('button',{name:'Close saved setup'})).toBeFocused();
   expect(reads).toHaveLength(2);
   expect(writes).toHaveLength(1);
+});
+
+test('completed saved setup offers no next step and leaves application status unchanged',async({page})=>{
+  test.skip(!enabled,'Requires the opt-in test build.');
+  const {panel,reads,writes}=await fixture(page,route=>route.fulfill({json:{
+    application_id:application.id,revision:8,completed_steps:['business_basics','operating_hours','services','staff_setup'],
+  }}));
+  await panel.getByRole('button',{name:'View saved setup'}).press('Enter');
+  await expect(panel.getByText('All preparation steps are marked ready. Your application status is unchanged.')).toBeVisible();
+  await expect(panel.getByRole('button',{name:'Continue checklist'})).toBeHidden();
+  await expect(panel.getByText('Pending verification',{exact:true})).toBeVisible();
+  await expect(panel.getByText('Workspace not active',{exact:true})).toBeVisible();
+  expect(reads).toHaveLength(1);
+  expect(writes).toEqual([]);
 });

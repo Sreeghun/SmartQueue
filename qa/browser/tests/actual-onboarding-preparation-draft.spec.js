@@ -82,6 +82,12 @@ test('pending business owner reads and explicitly saves setup without activating
     expect(privateReads[1]).toEqual({status:200,cache:'private, no-store',body:{
       application_id:application.id,revision:3,completed_steps:['business_basics','services'],
     }});
+    const resume=panel.getByRole('button',{name:'Continue checklist'});
+    await expect(resume).toHaveAccessibleDescription('Next step in your saved setup: Operating hours.');
+    await resume.press('Enter');
+    await expect(panel.getByRole('checkbox',{name:'Operating hours'})).toBeFocused();
+    await expect(panel.getByRole('checkbox',{name:'Operating hours'})).not.toBeChecked();
+    expect(privateReads).toHaveLength(2);
     expect(writes).toHaveLength(1);
     const updatedElsewhere=await api.put(draftPath,{headers,data:{expected_revision:3,completed_steps:['staff_setup']}});
     expect(updatedElsewhere.status()).toBe(200);

@@ -39,6 +39,7 @@ export function PreparationSnapshot({id,sessionRef,onExpired}:{id:string;session
   const saveButton=useRef<HTMLButtonElement|null>(null);
   const reloadButton=useRef<HTMLButtonElement|null>(null);
   const rescueFocus=useRef(false);
+  const stepInputs=useRef<Partial<Record<Step,HTMLInputElement>>>({});
   const path=`/business-applications/${encodeURIComponent(id)}/preparation-draft`;
   useEffect(()=>{
     const hide=()=>{
@@ -131,6 +132,7 @@ export function PreparationSnapshot({id,sessionRef,onExpired}:{id:string;session
   }
 
   const editable=view.kind==="ready"&&view.saved.revision<Number.MAX_SAFE_INTEGER;
+  const nextSavedStep=view.kind==="ready"?steps.find(step=>!view.saved.completed.includes(step)):undefined;
   return <div className={styles.preparation}>
     <button ref={toggle} type="button" className="sq-outline" aria-expanded={view.kind!=="closed"} aria-controls={panelId}
       onClick={open}>{view.kind==="closed"?"View saved setup":"Close saved setup"}</button>
@@ -146,11 +148,17 @@ export function PreparationSnapshot({id,sessionRef,onExpired}:{id:string;session
       </>}
       {(view.kind==="ready"||view.kind==="saving")&&<>
         <p role="status">{view.kind==="saving"?"Saving setup checklist…":`${view.notice?view.notice+" ":""}Saved setup (test only). ${view.saved.completed.length} of ${steps.length} steps ready.`}</p>
+        {nextSavedStep&&editable&&<div className="sq-form">
+          <p id={panelId+"-next"}>Next step in your saved setup: {labels[nextSavedStep]}.</p>
+          <button type="button" className="sq-outline" aria-describedby={panelId+"-next"}
+            onClick={()=>stepInputs.current[nextSavedStep]?.focus()}>Continue checklist</button>
+        </div>}
+        {view.kind==="ready"&&!nextSavedStep&&<p>All preparation steps are marked ready. Your application status is unchanged.</p>}
         <form onSubmit={event=>void save(event)}>
           <fieldset disabled={!editable}>
             <legend>Setup checklist (test only)</legend>
             {steps.map(step=><label key={step}>
-              <input type="checkbox" checked={view.chosen.includes(step)} onChange={event=>{
+              <input ref={input=>{if(input)stepInputs.current[step]=input;else delete stepInputs.current[step];}} type="checkbox" checked={view.chosen.includes(step)} onChange={event=>{
                 const checked=event.currentTarget.checked;
                 setView(previous=>previous.kind==="ready"?{...previous,notice:"",chosen:steps.filter(candidate=>
                   candidate===step?checked:previous.chosen.includes(candidate))}:previous);

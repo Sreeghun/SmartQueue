@@ -1,6 +1,7 @@
 """Appointment closures against the isolated PostgreSQL scheduling fixture."""
 from datetime import UTC, datetime, time, timedelta
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 
@@ -95,3 +96,70 @@ def test_closure_blocks_offer_acceptance_and_rolling_appointment_generation(sche
     assert rule.json()["created"] == 10 and rule.json()["skipped_days"] == 1
     assert c.delete(f"{CLOSURES}/{day}", headers=manager).status_code == 200
     assert c.post(accept, headers=key(customer), json={"expected_version": offer["version"]}).status_code == 201
+
+
+def test_closure_blocks_previous_day_buffer_crossing_local_midnight(schedule_client: TestClient) -> None:
+    c = schedule_client
+    zone = ZoneInfo("Asia/Kolkata")
+    owner, ids = setup(c, timezone=zone.key)
+    customer, retained_customer = login(c), login(c)
+    day = datetime.now(zone).date() + timedelta(days=3)
+    closed_day = day + timedelta(days=1)
+    midnight = datetime.combine(closed_day, time.min, zone)
+    assert midnight.astimezone(UTC).date() == day
+
+    def make_slot(start: datetime, buffer: int, professional: str | None = None) -> dict:
+        response = c.post(PATH + "/slots", headers=owner, json=ids | {
+            "professional_id": professional or ids["professional_id"],
+            "starts_at": start.isoformat(), "published": True, "buffer_min": buffer,
+        })
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    retained_slot = make_slot(midnight + timedelta(minutes=20), 0)
+    retained = c.post(PATH + "/bookings", headers=key(retained_customer), json={"slot_id": retained_slot["id"]})
+    assert retained.status_code == 201, retained.text
+    original = retained.json()
+    exact = make_slot(midnight - timedelta(minutes=60), 30)
+    second = c.post(PATH + "/professionals", headers=owner,
+                    json={"name": "Second synthetic professional", "specialty": "Synthetic specialty"})
+    assert second.status_code == 201, second.text
+    crossing = make_slot(midnight - timedelta(minutes=30), 10, second.json()["id"])
+    assert datetime.fromisoformat(exact["ends_at"]) == midnight
+    assert datetime.fromisoformat(crossing["ends_at"]) == midnight + timedelta(minutes=10)
+
+    def public_slots() -> set[str]:
+        response = c.get(PATH + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": day})
+        assert response.status_code == 200, response.text
+        return {row["id"] for row in response.json()}
+
+    def assert_retained() -> None:
+        response = c.get(PATH + "/bookings", headers=retained_customer)
+        assert response.status_code == 200, response.text
+        [preserved] = response.json()
+        assert preserved["status"] == "confirmed"
+        assert (preserved["id"], preserved["slot"]["id"], preserved["version"]) == (
+            original["id"], retained_slot["id"], original["version"],
+        )
+
+    assert public_slots() == {exact["id"], crossing["id"]}
+    assert c.put(CLOSURES, headers=owner, json={"day": closed_day.isoformat()}).status_code == 200
+    assert public_slots() == {exact["id"]}
+    assert_retained()
+
+    request_headers = key(customer)
+    body = {"slot_id": crossing["id"]}
+    blocked = c.post(PATH + "/bookings", headers=request_headers, json=body)
+    assert blocked.status_code == 409 and blocked.json()["code"] == "SLOT_UNAVAILABLE"
+    assert c.get(PATH + "/bookings", headers=customer).json() == []
+
+    reopened = c.delete(f"{CLOSURES}/{closed_day}", headers=owner)
+    assert reopened.status_code == 200 and reopened.json() == {"day": closed_day.isoformat(), "closed": False}
+    assert public_slots() == {exact["id"], crossing["id"]}
+    assert c.get(PATH + "/bookings", headers=customer).json() == []
+
+    accepted = c.post(PATH + "/bookings", headers=request_headers, json=body)
+    assert accepted.status_code == 201, accepted.text
+    replay = c.post(PATH + "/bookings", headers=request_headers, json=body)
+    assert replay.status_code == 201 and replay.json()["id"] == accepted.json()["id"]
+    assert_retained()

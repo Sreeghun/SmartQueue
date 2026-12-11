@@ -30,3 +30,13 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+@media (max-width: 480px) {
+  .inventory {
+    padding-inline: 14px;
+  }
+
+  .inventory :global(.sq-list) > article {
+    padding-inline: 12px;
+  }
+}

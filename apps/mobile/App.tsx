@@ -469,9 +469,12 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const [openingSaved,setOpeningSaved]=useState<string|null>(null);const [savedError,setSavedError]=useState<{account:string|undefined;id:string}|null>(null);
   const savedLookup=useRef<{id:string;controller:AbortController}|null>(null);
   useEffect(()=>()=>{savedLookup.current?.controller.abort();},[account]);
-  const categories=["All",...Array.from(new Set(a.slots.map(s=>s.category)))];
   const matchingSearch=currentDiscoverySearch(searchResult,searchPath,refreshSequence);
   const visibleCatalog=filtered?(matchingSearch?.rows??[]):a.slots;
+  // A narrower catalog can reveal new categories or hide the selected one.
+  // Keep the current choice visible until the customer explicitly changes it.
+  const categories=Array.from(new Set(["All",...a.slots.map(s=>s.category),
+    ...visibleCatalog.map(s=>s.category),category]));
   const groups=orderDiscovery(groupBusinesses(visibleCatalog.filter(s=>s.available&&
     (category==="All"||s.category===category)&&`${s.business} ${s.category}`.toLowerCase().includes(query.toLowerCase()))),discoveryOrder);
   const searchLoading=filtered?Boolean(base&&!matchingSearch):a.loading&&!a.catalogReady;
@@ -589,11 +592,11 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     setSavedError(prior=>prior?.id===favorite.id?null:prior);
     void saved.toggle(favorite);
   }
-  const pill=(label:string,active:boolean,onPress:()=>void,id:string,visitChoice=false)=>
+  const pill=(label:string,active:boolean,onPress:()=>void,id:string,visitChoice=false,categoryChoice=false)=>
     <Pressable key={id} disabled={busy} accessibilityRole="button" accessibilityState={{selected:active,disabled:busy}}
-      aria-pressed={visitChoice?active:undefined} onPress={onPress}
-      style={[styles.pill,visitChoice&&styles.visitChoice,{backgroundColor:active?"#6846c4":colors.card,borderColor:active?"#a78bfa":colors.border}]}>
-      <Text style={{color:active?"white":colors.text,...(visitChoice&&Platform.OS==="web"?{overflowWrap:"anywhere" as const}:{})}}>{label}</Text>
+      aria-pressed={visitChoice||categoryChoice?active:undefined} onPress={onPress}
+      style={[styles.pill,(visitChoice||categoryChoice)&&styles.visitChoice,{backgroundColor:active?"#6846c4":colors.card,borderColor:active?"#a78bfa":colors.border}]}>
+      <Text style={{color:active?"white":colors.text,...((visitChoice||categoryChoice)&&Platform.OS==="web"?{overflowWrap:"anywhere" as const}:{})}}>{label}</Text>
     </Pressable>;
   async function submitBooking(attempt:Attempt,rechecking:boolean){
     if(bookingWrite.current||attempt.token!==token)return;
@@ -717,7 +720,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
         })}
       </View>
       <Copy muted>Sorts these results by the service shown on each card. Unlisted prices go last.</Copy>
-    </Panel><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{categories.map(c=>pill(c,category===c,()=>setCategory(c),c))}</ScrollView>{message&&!business&&<Copy muted>{message}</Copy>}{a.session&&<Panel key={account}><Copy size={20} weight="700">Saved businesses</Copy>{!!saved.error&&<Text accessibilityRole="alert" style={{color:colors.text}}>{saved.error}</Text>}{(!!saved.error||savedRetryFocused===token)&&<Pressable accessibilityRole="button" aria-busy={saved.busy}
+    </Panel><View accessibilityLabel="Business categories" style={styles.visitChoices}>{categories.map(c=>pill(c,category===c,()=>setCategory(c),c,false,true))}</View>{message&&!business&&<Copy muted>{message}</Copy>}{a.session&&<Panel key={account}><Copy size={20} weight="700">Saved businesses</Copy>{!!saved.error&&<Text accessibilityRole="alert" style={{color:colors.text}}>{saved.error}</Text>}{(!!saved.error||savedRetryFocused===token)&&<Pressable accessibilityRole="button" aria-busy={saved.busy}
       onFocus={()=>setSavedRetryFocused(token)} onBlur={()=>setSavedRetryFocused(undefined)} onPress={()=>{if(!saved.busy)void saved.load();}}
       style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>
       <Copy weight="700">Reload saved businesses</Copy>

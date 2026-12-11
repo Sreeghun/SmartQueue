@@ -1175,3 +1175,16 @@ including focus, no horizontal overflow and no booking writes.
 - Mobile past appointment status is a local filter combined with exact
   reference; deliberate reset does not fetch and upcoming visits do not
   disappear. Expo browser coverage does not replace physical testing.
+
+### Closure and move receipts, mobile notification preference recovery
+- Staff closure retry: bounded request, valid unique local dates, clear
+  stale rows after an unverified write and no automatic replay. Keyboard
+  focus recovery and no overflow at 320/200% and 390/150%.
+- Customer self-reschedule: reject a mismatched replacement receipt and
+  keep the reviewed options and consent until a deliberate same-key
+  recheck. A late or malformed response never shows a new reference.
+  Chromium covers 320/200%, 390/175%, and adjacent tablet/desktop.
+- Push preference: timer and session/focus cancellation have mobile unit
+  coverage. Expo Chromium at 320/390 confirms browser-only information,
+  no permission request, enrollment or notification. Native hardware
+  and provider delivery remain open.

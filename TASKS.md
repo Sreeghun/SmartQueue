@@ -1206,3 +1206,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Verify outages overlap buffered slots only strictly before the previous slot's protected end.
 - [x] Verify simultaneous renewal and test reminder completion cannot finalize a stale reminder lease.
 - [x] Filter mobile past appointment history by recorded status while preserving upcoming visits and exact-reference search.
+
+## Phase 1: Closure uncertainty, reviewed reschedules and consent
+- [x] Bound staff closure reads/writes and verify canonical closure dates before allowing another write.
+- [x] Verify a customer reschedule receipt against the reviewed replacement and deadline before reporting success; retry uncertain results explicitly with the same key.
+- [x] Bound mobile push preference changes and require a fresh read after uncertainty without reissuing the write.
+- [x] Verify revoked gallery approval cannot be restored by a concurrent selection.
+- [x] Repeat the fixed local 100-request workload on two fresh databases after other project test jobs finish; keep missed performance targets open.

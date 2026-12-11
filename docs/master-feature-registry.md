@@ -1347,3 +1347,18 @@ remains usable without modifying confirmed appointments. In the synthetic
 subscription ledger, committed renewal invalidates the prior period's
 reminder lease even when completion was already waiting on the entitlement
 lock; the neighboring tenant is unaffected. Nothing was sent or billed.
+
+### Verified closure, reschedule and preference recovery
+A bounded staff closure request never treats a late or invalid date
+reply as success; an uncertain result rechecks the current list without
+replaying the write. Web self-reschedule verifies the exact replacement,
+attendee, service/location, reviewed deadline, and booking receipt
+before confirming. Unknown results preserve reviewed consent and
+permit only an explicit same-key recheck. Mobile push preference
+writes are bounded and require a fresh settings check on uncertainty.
+Native permissions, live enrollment and delivery remain unverified.
+
+A disposable PostgreSQL approval-revocation race verifies an old
+gallery selection or preview capability cannot republish the revoked
+derivative, while neighboring test content remains unaffected.
+No production media publication is enabled.

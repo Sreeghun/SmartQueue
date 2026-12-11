@@ -36,7 +36,7 @@ test('actual staff reference lookup retains exact business scope and keyboard fo
     const starts=new Date(Date.now()+86400000).toISOString();
     const a=await booking(owner,customerA,'Coral',starts), b=await booking(owner,customerB,'Marigold',starts);
     expect(a.receipt.token_number).toBe(b.receipt.token_number);
-    await page.setViewportSize({width:390,height:840});
+    await page.setViewportSize({width:320,height:840});
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.route('**/api/v1/**',async route=>{
       const request=route.request(),url=new URL(request.url());
@@ -51,6 +51,7 @@ test('actual staff reference lookup retains exact business scope and keyboard fo
       return route.fulfill({status:resp.status(),contentType:'application/json',body:await resp.body()});
     });
     await page.goto('/operations?tab=reservations');
+    await page.addStyleTag({content:'html{font-size:150%!important}'});
     const business=page.getByRole('combobox',{name:'Active business',exact:true});
     const board=page.locator('#ops-bookings');
     const input=board.getByRole('searchbox',{name:'Booking reference'});
@@ -70,6 +71,7 @@ test('actual staff reference lookup retains exact business scope and keyboard fo
     await expect(board.getByText(/Coral reference visit/)).toHaveCount(0);
     expect(reads).toEqual([a,b].map(x=>({tenant:x.tenant.id,token:String(x.receipt.token_number)})));
     expect(writes).toEqual([]);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     expect(await call('schedule/bookings','GET',customerA)).toEqual([a.receipt]);
     expect(await call('schedule/bookings','GET',customerB)).toEqual([b.receipt]);
   }finally{

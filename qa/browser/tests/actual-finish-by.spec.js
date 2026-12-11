@@ -142,5 +142,10 @@ test('real booking and reschedule interpret finish-by in business time and requi
     const final=(await call(customer.api,'/schedule/bookings','GET',customer.auth)).filter(row=>row.status==='confirmed');
     expect(final).toHaveLength(1);
     expect(final[0]).toMatchObject({slot:{id:replacement.id},deadline:null});
-  }finally{await Promise.all(apis.map(api=>api.dispose()));}
+  }finally{
+    // The booking history polls in the background. Let in-flight route
+    // callbacks finish before disposing the synthetic API sign-in contexts.
+    try{await page.unrouteAll({behavior:'wait'});}
+    finally{await Promise.all(apis.map(api=>api.dispose()));}
+  }
 });

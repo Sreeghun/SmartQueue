@@ -80,11 +80,11 @@ test('customer keeps the original booking when declining and moves only after ex
   expect(mutations).toHaveLength(1);
   await expect(page.locator('#my-bookings').getByText('WF-0032',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Accept new time',exact:true}).click();
-  await expect(proposals.getByRole('alert')).toHaveText('The server response did not confirm the change. Check this decision before trying again.');
+  await expect(proposals.getByRole('alert')).toHaveText('The change isn’t confirmed. Retrying sends the same decision.');
   await expect(page.locator('#my-bookings').getByText('WF-0032',{exact:true})).toBeVisible();
   await expect(page.locator('#my-bookings').getByText('WF-0039',{exact:true})).toHaveCount(0);
   await expect(proposals.getByText('Appointment changed. Your new reference is WF-0039.',{exact:true})).toHaveCount(0);
-  await proposals.getByRole('button',{name:'Check acceptance',exact:true}).click();
+  await proposals.getByRole('button',{name:'Retry change',exact:true}).click();
   await expect(proposals.getByText('Appointment changed. Your new reference is WF-0039.',{exact:true})).toBeVisible();
   await expect(page.locator('#my-bookings').getByText('WF-0039',{exact:true})).toBeVisible();
   await expect(page.locator('#my-bookings').getByText('WF-0032',{exact:true})).toHaveCount(0);
@@ -237,7 +237,9 @@ for (const [width,zoom,moveFocus] of [[320,200,false],[390,175,true]]) {
       const req=route.request(),path=new URL(req.url()).pathname.replace('/api/v1','');
       if(path===endpoint+'/'+proposal.id+'/accept'&&req.method()==='POST'){
         keys.push(req.headers()['idempotency-key']);
-        if(keys.length===1)return route.fulfill({status:503,json:{message:'Temporary issue.'}});
+        if(keys.length===1)return route.fulfill({status:201,json:{...moved,slot:{
+          ...moved.slot,...(moveFocus?{tenant_id:'another-tenant'}:{starts_at:'2026-12-12T12:00:00Z'}),
+        }}});
         await unblock;
         accepted=true;
         return route.fulfill({status:201,json:moved});
@@ -252,12 +254,12 @@ for (const [width,zoom,moveFocus] of [[320,200,false],[390,175,true]]) {
     await page.addStyleTag({content:`html{font-size:${zoom}%}`});
     const region=page.getByRole('region',{name:'Proposed appointment changes'});
     const feedback=region.getByRole('group',{name:'Proposal decision result'});
-    const check=feedback.getByRole('button',{name:'Check acceptance'});
+    const check=feedback.getByRole('button',{name:'Retry change'});
     await region.getByRole('button',{name:'Review proposed time'}).press('Enter');
     expect(keys).toEqual([]);
     await region.getByRole('button',{name:'Accept new time'}).press('Enter');
     await expect(feedback).toBeFocused();
-    await expect(feedback).toHaveAccessibleDescription(/did not confirm the change/);
+    await expect(feedback).toHaveAccessibleDescription(/change isn’t confirmed/);
     await page.keyboard.press('Tab');
     await expect(check).toBeFocused();
     await check.scrollIntoViewIfNeeded();
@@ -266,6 +268,12 @@ for (const [width,zoom,moveFocus] of [[320,200,false],[390,175,true]]) {
       return r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth+1&&node.contains(hit);
     })).toBe(true);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await expect(page.locator('#my-bookings').getByText('WF-0042',{exact:true})).toBeVisible();
+    await expect(page.locator('#my-bookings').getByText('WF-0043',{exact:true})).toHaveCount(0);
+    expect(keys).toHaveLength(1);
+    const card=await region.getByRole('article').boundingBox();
+    const control=await check.boundingBox();
+    expect(card.y-(control.y+control.height)).toBeGreaterThanOrEqual(12);
     await page.screenshot({path:testInfo.outputPath('acceptance-recovery.png')});
     await page.keyboard.press('Enter');
     await expect.poll(()=>keys.length).toBe(2);

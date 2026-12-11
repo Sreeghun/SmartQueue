@@ -3,10 +3,11 @@
 import {useEffect,useEffectEvent,useRef,useState} from "react";
 import {apiBase,ApiFailure,formatTime,request,tokenLabel} from "../../lib/schedule-api";
 import type {Booking,Session,Slot} from "../../lib/schedule-api";
+import {readSingleBookingReceipt} from "./single-booking-confirmation";
 import styles from "./reschedule-proposals.module.css";
 
 type Proposal={id:string;booking_id:string;current:Slot;replacement:Slot;expires_at:string;status:string};
-type Attempt={proposal:Proposal;key:string;risk:boolean};
+type Attempt={proposal:Proposal;key:string;risk:boolean;dependentId:string};
 const endpoint="/schedule/reschedule-proposals";
 const labels:Record<string,string>={pending:"Awaiting your decision",accepted:"Accepted",declined:"Declined",expired:"Expired",superseded:"Booking changed"};
 const at=(slot:Slot)=>formatTime(slot.starts_at,slot.timezone);
@@ -116,7 +117,8 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
       ||(accept&&(review!==proposal.id||(deadlineRisk(proposal)&&!risk))))return;
 
     const origin=document.activeElement as HTMLElement;
-    const attempt=accept?(previous??{proposal,key:crypto.randomUUID(),risk}):null;
+    const attempt=accept?(previous??{proposal,key:crypto.randomUUID(),risk,
+      dependentId:bookings.find(booking=>booking.id===proposal.booking_id)?.dependent?.id??""}):null;
     const controller=new AbortController();
     operation.current=controller;
     read.current?.abort();
@@ -127,8 +129,10 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
       const options={method:"POST",sessionRef,signal:controller.signal};
       try{
         if(attempt){
-          const updated=await request<Booking>(apiBase,path+"/accept",{...options,key:attempt.key,body:{accept_risk:attempt.risk}});
+          const payload=await request<unknown>(apiBase,path+"/accept",{...options,key:attempt.key,body:{accept_risk:attempt.risk}});
           if(controller.signal.aborted)return;
+          const updated=readSingleBookingReceipt(payload,attempt.proposal.replacement,attempt.dependentId);
+          if(!updated||updated.id===attempt.proposal.booking_id)throw new Error("Unverified acceptance response");
           setItems(old=>old?.map(item=>item.id===proposal.id?{...item,status:"accepted"}:item)??null);
           needsFocus.current=origin;
           setNotice("Appointment changed. Your new reference is "+tokenLabel(updated.token_number)+".");
@@ -155,7 +159,7 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
         if(attempt&&!definitive){
           needsFocus.current=origin;
           setUncertain(attempt);setReview("");
-          setError("The server response did not confirm the change. Check this decision before trying again.");
+          setError("The change isn’t confirmed. Retrying sends the same decision.");
           return;
         }
         retry.current=null;setUncertain(null);
@@ -181,7 +185,7 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
       {error&&<p id="proposal-decision-message" role="alert" className="sq-error">{error}</p>}
       {notice&&<p id="proposal-decision-message" role="status" className="sq-positive">{notice}</p>}
       {uncertainDecline&&<button type="button" className="sq-outline" disabled={busy} onClick={checkDecline}>Check decline status</button>}
-      {uncertain&&<button type="button" className="sq-outline" disabled={busy} onClick={()=>decide(uncertain.proposal,true,true)}>Check acceptance</button>}
+      {uncertain&&<button type="button" className="sq-outline" disabled={busy} onClick={()=>decide(uncertain.proposal,true,true)}>Retry change</button>}
     </div>}
     <div className={"sq-list "+styles.list}>{items?.map(proposal=>{
       const status=proposal.status==="pending"&&Date.parse(proposal.expires_at)<=clock?"expired":proposal.status;

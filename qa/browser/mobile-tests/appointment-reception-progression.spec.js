@@ -71,7 +71,10 @@ test("mobile appointment QR decodes and customer sees staff check-in and start s
   await assertFittingCode();
   await page.setViewportSize({width:390,height:844});
   await assertFittingCode();
-  await qr.locator("..").screenshot({path:info.outputPath("winterfell-mobile-qr-layout.png"),animations:"disabled",mask:[qr],maskColor:"#8B75BF"});
+  // Make the synthetic layout screenshot non-scannable regardless of CSS zoom.
+  await qr.evaluate(node=>{node.style.backgroundColor="#8B75BF";for(const child of node.children)child.style.visibility="hidden";});
+  await qr.evaluate(node=>node.scrollIntoView({block:"center"}));
+  await page.screenshot({path:info.outputPath("winterfell-mobile-qr-layout.png"),animations:"disabled"});
   await enlarged.evaluate(node=>node.remove());
   await page.setViewportSize({width:320,height:790});
   await expect(page.getByText("CONFIRMED",{exact:true})).toBeVisible();

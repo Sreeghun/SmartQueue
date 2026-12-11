@@ -454,7 +454,7 @@ test('counter operator sees only assigned stations and serves a called token', a
     return route.fulfill(result?{json:result}:{status:404});
   });
   await page.goto('/queue');
-  await expect(page.getByRole('heading',{name:'Counter workspace'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Your counters'})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Counter 1'})).toBeVisible();
   await expect(page.getByText('3 waiting · Queue open')).toBeVisible();
   await expect(page.getByRole('link',{name:'Scheduling studio'})).toHaveCount(0);

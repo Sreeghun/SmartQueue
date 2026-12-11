@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import type { FormEvent, MouseEvent } from "react";
 import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
 import styles from "./counter-workspace.module.css";
@@ -31,6 +31,7 @@ export function CounterWorkspace({session,tenant,onExpired}:{
   const [busy,setBusy]=useState(false);
   const [refreshing,setRefreshing]=useState(false);
   const [asOf,setAsOf]=useState<number|null>(null);
+  const guidancePrefix=useId();
   const updating=useRef(false);
   const reading=useRef(false);
   const generation=useRef(0);
@@ -120,9 +121,17 @@ export function CounterWorkspace({session,tenant,onExpired}:{
       return tokenLabel(token.number)+" finish estimate updated. Later appointments were not moved.";
     },true);
   }
+  function advanceFromGuidance(event:MouseEvent<HTMLButtonElement>,row:Station,guidanceId:string,action:"resume_call"|"start"){
+    if(event.detail===0&&document.activeElement===event.currentTarget){
+      document.getElementById(guidanceId)?.focus({preventScroll:true});
+    }
+    advance(row,action);
+  }
   function advance(row:Station,action:"start"|"complete"|"cancel"|"skip"|"recall"|"hold_call"|"resume_call"|"transfer_call",destination?:Station){
     const token=row.active;
     if(!token||busy||reading.current)return;
+    if(action==="start"&&(token.status!=="checked_in"||token.call_held||asOf===null||
+      !Number.isFinite(Date.parse(token.starts_at))||Date.parse(token.starts_at)>asOf))return;
     if(action==="recall"&&(token.status!=="checked_in"||token.call_repeated||token.call_held))return;
     if(action==="transfer_call"&&(!token.call_held||!destination||destination.id===row.id||
       destination.active||destination.session_id!==row.session_id||destination.session_status!=="open"))return;
@@ -140,8 +149,8 @@ export function CounterWorkspace({session,tenant,onExpired}:{
     },true);
   }
   return <>
-    <div className="wf-command-head"><div><p className="sq-kicker">Staff / Assigned stations</p>
-      <h1>Counter workspace</h1><p>Call the next walk-in and manage service at your assigned counters.</p></div>
+    <div className="wf-command-head"><div><p className="sq-kicker">Assigned stations</p>
+      <h1>Your counters</h1><p>Call walk-ins and manage service.</p></div>
       <button className="sq-outline" disabled={busy} onClick={()=>void refresh()}>Refresh counters</button>
     </div>
     {error&&<p className="sq-error" role="alert">{error}</p>}
@@ -151,24 +160,50 @@ export function CounterWorkspace({session,tenant,onExpired}:{
     {stations?.length===0&&<p role="status">No counters assigned to you for this business.</p>}
     {stations?.map(row=>{
       const active=row.active;
+      const startTime=active?Date.parse(active.starts_at):Number.NaN;
+      const canStart=asOf!==null&&Number.isFinite(startTime)&&startTime<=asOf;
+      const scheduledLabel=active&&Number.isFinite(startTime)?formatTime(active.starts_at,tenant.timezone):null;
+      const guidanceId=guidancePrefix+"-"+row.id;
+      const nextStep=active?.status==="serving"?{
+        title:"Complete when service ends",
+        detail:"If you need more time, update the finish estimate below.",
+      }:active?.call_held?{
+        title:"Resume the call first",
+        detail:"Resuming does not start service.",
+      }:active&&canStart?{
+        title:"Start when the customer is ready",
+        detail:"Only start service once the customer is at this counter.",
+      }:active?{
+        title:"Wait for the reserved time",
+        detail:scheduledLabel
+          ?"Start service is available at "+scheduledLabel+". Counter status refreshes automatically."
+          :"The start time is unavailable. Refresh counters before starting service.",
+      }:null;
       const destinations=stations.filter(candidate=>candidate.id!==row.id&&!candidate.active&&
         candidate.session_status==="open"&&candidate.session_id===row.session_id);
       const configured=choices&&matchesReview(choices,row)?choices.data:null;
       return <section key={row.id} className={`sq-panel sq-form ${styles.station}`} aria-label={row.name}>
         <div><p className="sq-kicker">{row.service}</p><h2>{row.name}</h2>
           <p>{row.waiting} waiting · {row.session_status==="open"?"Queue open":row.session_status==="paused"?"Queue paused":"No open queue"}</p></div>
-        {active?<><p><strong>{tokenLabel(active.number)}</strong> · {active.status==="serving"?"In service":active.call_held?"On hold · service not started":(active.call_repeated?"Called again · ":"Called · ")+formatTime(active.starts_at,tenant.timezone)}</p>
-          <div className="sq-actions">
+        {active?<><p><strong>{tokenLabel(active.number)}</strong> · {active.status==="serving"?"In service":active.call_held?"On hold · service not started":(active.call_repeated?"Called again · ":"Called · ")+(scheduledLabel??"Time unavailable")}</p>
+          {nextStep&&<div id={guidanceId} className={styles.nextStep} tabIndex={-1}>
+            <p className="sq-kicker">Next step</p>
+            <p><strong>{nextStep.title}</strong></p>
+            <p>{nextStep.detail}</p>
+          </div>}
+          <div className={`sq-actions ${styles.recoveryActions}`}>
             {active.status==="checked_in"?<>
-              <button className="sq-primary" disabled={busy||refreshing||active.call_held||asOf===null||Date.parse(active.starts_at)>asOf}
-                onClick={()=>advance(row,"start")}>Start service</button>
+              {active.call_held&&<button className="sq-primary" disabled={busy||refreshing} aria-describedby={guidanceId}
+                onClick={event=>advanceFromGuidance(event,row,guidanceId,"resume_call")}>Resume call</button>}
+              <button className={active.call_held?"sq-outline":"sq-primary"} disabled={busy||refreshing||active.call_held||!canStart}
+                aria-describedby={active.call_held?undefined:guidanceId} onClick={event=>advanceFromGuidance(event,row,guidanceId,"start")}>Start service</button>
               {!active.call_held&&!active.call_repeated&&<button className="sq-outline" disabled={busy||refreshing}
                 onClick={()=>advance(row,"recall")}>Call again</button>}
-              <button className="sq-outline" disabled={busy||refreshing}
-                onClick={()=>advance(row,active.call_held?"resume_call":"hold_call")}>{active.call_held?"Resume call":"Put on hold"}</button>
+              {!active.call_held&&<button className="sq-outline" disabled={busy||refreshing}
+                onClick={()=>advance(row,"hold_call")}>Put on hold</button>}
               <button className="sq-outline" disabled={busy} onClick={()=>advance(row,"skip")}>Mark not present</button>
               <button className="sq-outline" disabled={busy} onClick={()=>advance(row,"cancel")}>Cancel call</button>
-            </>:<button className="sq-primary" disabled={busy} onClick={()=>advance(row,"complete")}>Complete service</button>}
+            </>:<button className="sq-primary" disabled={busy||refreshing} aria-describedby={guidanceId} onClick={()=>advance(row,"complete")}>Complete service</button>}
           </div>
           {active.status==="serving"&&<form className="sq-form" key={active.id+":"+active.version} onSubmit={event=>adjustEstimate(event,row)}>
             {active.expected_end&&<p>Current estimated finish: {formatTime(active.expected_end,tenant.timezone)}</p>}

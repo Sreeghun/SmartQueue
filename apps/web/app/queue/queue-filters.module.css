@@ -65,3 +65,43 @@
     white-space: normal;
   }
 }
+
+/* The assigned-counter view must keep its whole navigation visible on phones. */
+@media(max-width:480px) {
+  .operatorShell :global(.wf-command-main),
+  .operatorShell :global(.wf-command-sidebar) {
+    padding-inline:clamp(12px,4vw,18px);
+  }
+
+  .operatorShell :global(.wf-command-sidebar nav) {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    overflow:visible;
+  }
+
+  .operatorShell :global(.wf-command-sidebar nav a) {
+    gap:8px;
+    min-inline-size:0;
+    padding:8px;
+    white-space:normal;
+    min-block-size:44px;
+  }
+
+  .operatorShell :global(.wf-command-sidebar nav span) {
+    min-inline-size:0;
+    overflow-wrap:anywhere;
+  }
+
+  .operatorShell :global(.wf-command-sidebar nav svg) {
+    flex:none;
+  }
+
+  .operatorShell :global(.wf-command-head) {
+    padding:clamp(12px,4vw,18px);
+  }
+
+  .operatorShell :global(.wf-command-head h1) {
+    font-size:clamp(1.5rem,6vw,2rem);
+    overflow-wrap:normal;
+  }
+}

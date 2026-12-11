@@ -121,7 +121,7 @@ test('real counter repeats, holds and moves an anonymous call before resuming it
       await route.fulfill({status:result.status(),contentType:'application/json',body:await result.body()});
     });
     await station.goto(page.url());
-    await expect(station.getByRole('heading',{name:'Counter workspace'})).toBeVisible();
+    await expect(station.getByRole('heading',{name:'Your counters'})).toBeVisible();
     await station.getByRole('button',{name:'Call again',exact:true}).click();
     await expect(station.getByRole('status').filter({hasText:/called again to/})).toBeVisible();
     await expect(station.getByRole('button',{name:'Call again',exact:true})).toHaveCount(0);

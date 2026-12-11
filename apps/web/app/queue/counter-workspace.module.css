@@ -14,3 +14,48 @@
 .station button {
   white-space: normal;
 }
+
+.nextStep {
+  display:grid;
+  min-inline-size:0;
+  gap:.3rem;
+  padding:clamp(.7rem,2vw,1rem);
+  border:1px solid currentColor;
+  border-inline-start-width:3px;
+  border-radius:.75rem;
+  overflow-wrap:anywhere;
+}
+
+.nextStep p {
+  margin:0;
+}
+
+.recoveryActions {
+  flex-wrap:wrap;
+}
+
+.recoveryActions button {
+  min-block-size:44px;
+  overflow-wrap:anywhere;
+}
+
+.nextStep:focus-visible {
+  outline:2px solid currentColor;
+  outline-offset:3px;
+}
+
+@media(max-width:480px) {
+  .station:global(.sq-panel) {
+    padding:clamp(12px,4vw,17px);
+  }
+
+  .nextStep {
+    padding:12px;
+  }
+
+  .recoveryActions {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:8px;
+  }
+}

@@ -1313,3 +1313,22 @@ laptop, account setting, provider or database schema changed.
   scoped Ruff and the 22-operation contract checker passed. The actual
   cloud package lacks `pg_dump`, `pg_restore`, and `psql`, so logical
   restore is still unverified. MFA preflight does not activate production.
+
+### 2026-12-11 16:00 UTC five-worker Phase 1 integration
+
+- Integrated from verified `7bd9e90`: staff closed-ticket read timeout
+  `c103bc29`, reviewer eligibility test `a693a79c`, cross-zone branch date
+  `c1ce92c9`, mobile reception guidance `77254abe`, and automatic
+  walk-in equipment boundary test `f224d5c6`.
+- Combined production Next Webpack/TypeScript, targeted ESLint, 54 web
+  units and 18 Chromium tests passed. The actual local PostgreSQL/API
+  browser cases covered published hours and read-only anonymous
+  completed/cancelled ticket history; cross-zone handoff was fixture-tested.
+- 22 combined local PostgreSQL checks verified equipment-buffer and
+  professional review behavior, and 19 adjacent local contract/tenant
+  checks passed. Scoped Ruff and 22-operation contract document check
+  passed. No schema or backend production-path changes.
+- Identical integrated mobile tree passed 110 units, lint, typecheck,
+  Expo web export and eight browser checks. Two synthetic images show
+  the changed branch date and mobile appointment instructions. No
+  physical checks, live notifications, provider, laptop, or remote changes.

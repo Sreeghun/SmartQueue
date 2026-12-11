@@ -1377,3 +1377,21 @@ and ignores late responses after navigating away. Expo web evidence is not
 native runtime or live OTP delivery. Offline key and PostgreSQL client
 checks document operational prerequisites only; production MFA and portable
 logical recovery are still open.
+
+### Branch time-zone handoff and local queue/review acceptance
+
+A cross-timezone branch preview keeps its branch-local times and shows
+the exact business-calendar date its link opens. No appointment time is
+selected. Staff can retry a stalled closed-ticket history without showing
+unverified rows or writing to the queue. Mobile My Token distinguishes
+the walk-in status link from an appointment's reference at reception;
+the reference guidance appears only from verified appointment history.
+
+Disposable PostgreSQL verifies that automatic walk-in allocation respects
+a booked visit's shared equipment buffer, even with another professional.
+An exact boundary is permitted; a one-microsecond overlap is not. A
+rejected allocation does not spend budget, move the queue or change
+either confirmed appointment. Test-only professional review removes
+an affiliated business from the reviewer's queue only after invitation
+acceptance, without deciding its request. These checks do not activate
+production verification or replace physical-device acceptance.

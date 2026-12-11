@@ -1204,3 +1204,17 @@ including focus, no horizontal overflow and no booking writes.
   the tab do not sign the user in. Expo Chromium verified 320/390 px
   with 125% zoom, reduced motion and keyboard focus. No native device
   or real OTP delivery was tested.
+
+### Booking date handoff, closed ticket history and My Token guidance
+
+- Branch information keeps the displayed times in the branch timezone.
+  The booking link labels the exact business calendar date on a
+  cross-zone handoff and selects no time. Chromium checked 320, 390
+  and 1280 px, enlarged text, reduced motion, focus and scroll width.
+- Staff closed history offers a retry after 10 seconds, keeps keyboard focus
+  on Refresh, and ignores late responses. New fixture checks covered
+  320 px/200% and 390 px/150% text with reduced motion and intact targets.
+- My Token at 320/390 px and 125% Expo web zoom separates walk-in
+  status from a booked visit's reception instructions. Unverified
+  history hides the appointment-specific guidance. No queue or booking
+  write, physical phone test or live provider was involved.

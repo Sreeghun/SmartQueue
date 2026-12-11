@@ -1227,3 +1227,16 @@ repeating it. Physical device and live continuity remain open.
 - [x] Check logical recovery client versions without any database access.
 - [ ] Real PostgreSQL client tools and a portable logical restore rehearsal;
   actual privileged MFA rollout and native OTP acceptance remain open.
+
+### Dec 11 scheduled Phase 1 batch: branch dates, ticket history and reception
+
+- [x] Explain the receiving calendar's business-local date beside a
+  cross-timezone branch handoff without selecting a time.
+- [x] Bound staff closed-ticket reads and make retry keyboard-reachable
+  without changes to the queue.
+- [x] Explain where walk-in status lives and what booked customers can
+  show reception when a QR is unavailable on mobile.
+- [x] Verify the booked equipment boundary and independent branches
+  under automatic walk-in allocation with disposable PostgreSQL.
+- [x] Verify that a staff affiliation narrows the test-only professional
+  review queue without deciding the request.

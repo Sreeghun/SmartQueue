@@ -250,3 +250,64 @@ def test_professional_decision_is_bound_to_current_evidence_and_independent_gran
 
     monkeypatch.setenv("SMARTQUEUE_ENV", "production")
     assert c.get(base + "result", headers=owner).status_code == 404
+
+
+def test_rejected_professional_receipt_is_final_without_disturbing_other_pending_review(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    neighbor, neighbor_ids = setup(c)
+    first_reviewer, second_reviewer = login(c), login(c)
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_TEST_PROFESSIONAL_VERIFICATION", "true")
+
+    with Session(c.app.state.engine) as db, db.begin():
+        for reviewer in (first_reviewer, second_reviewer):
+            principal = access_session(db, c.app.state.secret, reviewer["Authorization"].removeprefix("Bearer "))
+            assert principal is not None
+            db.execute(insert(verification_reviewers).values(user_id=principal.user_id))
+
+    prof, other_prof = ids["professional_id"], neighbor_ids["professional_id"]
+    base = f"/api/v1/professionals/{prof}/test-verification-"
+    other_base = f"/api/v1/professionals/{other_prof}/test-verification-"
+    ref = "TEST-REVIEW01"
+    for path, actor, reference in ((base, owner, ref), (other_base, neighbor, "TEST-REVIEW02")):
+        assert c.post(path + "request", headers=actor, json={"attested": True}).status_code == 200
+        assert c.post(path + "evidence", headers=actor, json={"registry_reference": reference}).status_code == 200
+        assert c.get(path + "result", headers=actor).json() is None
+
+    pending = "/api/v1/platform/professional-verification/test-pending"
+    rows_before = c.get(pending, headers=first_reviewer)
+    assert rows_before.status_code == 200
+    assert {prof, other_prof} <= {row["professional_id"] for row in rows_before.json()}
+    tenant = owner["X-Tenant-ID"]
+    route = f"/api/v1/platform/professional-verification/{tenant}/{prof}/test-decision"
+    rejection = {"decision": "rejected", "reason": "insufficient_evidence", "registry_reference": ref}
+    decided = c.post(route, headers=first_reviewer, json=rejection)
+    assert decided.status_code == 200, decided.text
+    receipt = decided.json()
+    assert set(receipt) == {"decision", "reason", "decided_at"}
+    assert receipt["decision"] == "rejected" and receipt["reason"] == "insufficient_evidence"
+    read = c.get(base + "result", headers=owner)
+    assert read.status_code == 200 and read.json() == receipt
+    assert "no-store" in read.headers["Cache-Control"]
+    assert c.post(route, headers=first_reviewer, json=rejection).json() == receipt
+
+    # A separately granted reviewer arriving later sees no open decision to take.
+    approval = rejection | {"decision": "approved", "reason": "details_confirmed"}
+    later = c.post(route, headers=second_reviewer, json=approval)
+    assert later.status_code == 409 and later.json()["code"] == "ALREADY_DECIDED"
+    rows = c.get(pending, headers=second_reviewer)
+    assert rows.status_code == 200
+    assert rows.json() == [row for row in rows_before.json() if row["professional_id"] != prof]
+    assert c.get(other_base + "result", headers=neighbor).json() is None
+    assert c.get(base + "result", headers=owner).json() == receipt
+
+    with Session(c.app.state.engine) as db:
+        profile = db.get(Professional, UUID(prof))
+        assert profile is not None and profile.active
+        audit_rows = db.scalars(select(WorkspaceAudit).where(
+            WorkspaceAudit.subject_id == UUID(prof),
+            WorkspaceAudit.action == "test_professional_verification_decided",
+        )).all()
+        assert len(audit_rows) == 1

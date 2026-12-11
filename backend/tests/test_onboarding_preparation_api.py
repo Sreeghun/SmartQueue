@@ -162,7 +162,30 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
             loser = next(response for response in results.values() if response.status_code == 409)
             assert loser.json()["code"] == "DRAFT_REVISION_CONFLICT"
             assert client.get(path, headers=owner).json() == winner.json()
-            body["expected_revision"] = 4
+            # Completing every checklist item is still preparation, not
+            # verification, activation, or permission to operate the business.
+            complete = client.put(path, headers=browser, json={
+                "expected_revision": 4, "completed_steps": [step.value for step in PreparationStep],
+            })
+            assert complete.status_code == 200, complete.text
+            assert complete.json() == {
+                "application_id": str(application_id), "revision": 5,
+                "completed_steps": [step.value for step in PreparationStep],
+            }
+            assert client.get(path, headers=owner).json() == complete.json()
+            restored = client.get("/api/v1/auth/web/session", headers=browser)
+            assert restored.status_code == 200, restored.text
+            assert restored.json()["can_use_operations"] is False
+            assert restored.json()["can_use_queue"] is False
+            scoped_owner = owner | {"X-Tenant-ID": str(application_id)}
+            assert client.get("/api/v1/services", headers=scoped_owner).status_code == 404
+            blocked = client.post("/api/v1/services", headers=scoped_owner, json={
+                "name": "Synthetic service", "duration_min": 30, "capacity": 1,
+            })
+            assert blocked.status_code == 404
+            with main_engine.connect() as conn:
+                assert conn.scalar(select(Tenant.status).where(Tenant.id == application_id)) == "pending"
+            body["expected_revision"] = 5
 
             with main_engine.begin() as conn:
                 conn.execute(Membership.__table__.insert().values(
@@ -198,7 +221,7 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
             assert client.get(path).status_code == 404
             assert client.put(path, headers=owner, json=body).status_code == 404
             with draft_engine.connect() as conn:
-                assert conn.scalar(select(drafts.c.revision).where(drafts.c.request_id == application_id)) == 4
+                assert conn.scalar(select(drafts.c.revision).where(drafts.c.request_id == application_id)) == 5
     finally:
         main_engine.dispose()
         draft_engine.dispose()

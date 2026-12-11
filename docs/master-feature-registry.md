@@ -842,3 +842,17 @@ unconfirmed, the UI guides the person to verified read recovery rather
 than declaring success or replaying a write. Mobile limits the
 temporary change hold to the affected appointments, leaving other
 visits available. These do not imply native hardware coverage.
+
+### Exact counter fit and readiness versus access
+
+The local PostgreSQL counter test accepts an exact service-and-buffer fit
+before a currently advertised appointment; an overrun by one microsecond
+is rejected without changing the called ticket, publishing a finish
+estimate or consuming the next slot. The test-only onboarding checklist
+remains saved after all steps without granting pending businesses staff
+operations or queue permissions. Neither check enables live access.
+
+Mobile availability remains scoped when a professional or selected
+time drops out. Business onboarding UI and admin empty reporting are
+test-aware: no live checkout, no inferred activation, and no
+fabricated subscription metrics. Existing manual access controls remain.

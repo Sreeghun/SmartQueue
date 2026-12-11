@@ -881,3 +881,18 @@ repeating it. Physical device and live continuity remain open.
   does not match this ticket and local date. Reception distinguishes an
   exact successful QR action from an unconfirmed outcome and offers a
   read-only Reservations check instead of replaying the scan.
+
+## Business preparation and walk-in turnaround boundary
+
+- Completing all four test preparation steps saves the business draft
+  but does not grant Operations, Queue or service creation access.
+- A late counter start must fit the service and turnaround buffer before
+  the next published appointment. Exact fit passes; one microsecond later
+  must not start, invent an ETA or change the later confirmed visit.
+- Mobile discovery keeps branch, service and finish-by filters when
+  eligible professionals change. A withdrawn draft time is not
+  automatically restored. Any available changes only the professional.
+- The public setup guide separates new applications from checking a
+  pending one. No payment, verification or workspace access is started.
+- The local subscription dashboard distinguishes a verified empty
+  ledger from unavailable data and a populated ledger's measured zero.

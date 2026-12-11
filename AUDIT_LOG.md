@@ -906,3 +906,29 @@ passed again after the reception reference and narrow button layout
 adjustment. Layout verification included narrow, tablet and desktop
 views with enlarged text. The exact final visuals show a reviewed
 reference, not private QR credentials.
+
+### 2026-12-11 IST: Business setup and estimate acceptance
+
+Cloud reopened on b5baf51. Restored exact 26d5a5c from the verified
+private cumulative bundle by checksum, Git verification and fast-forward
+before opening five isolated worktrees. Root ran 64 local disposable
+PostgreSQL and policy cases for staff/admin access, subscription
+entitlement, appointment queue rules, discovery cutoff and branch
+projection. No live user, external service or purchased provider was used.
+
+Integrated disposable PostgreSQL on the fixture-required loopback port
+passed 44 onboarding/draft, counter dispatch and subscription
+entitlement checks with scoped Ruff. The first-time/pending guide passed
+eight Chromium cases including the actual pending application, with no
+duplicate submission or provisioned workspace. Mobile lint/typecheck,
+103 units, Expo web, four enlarged 320/390 fixture checks and one actual
+discovery API case passed. The withdrawn/reappearing time was simulated;
+the real case confirmed scope on actually published slots. No device,
+payment, production activation, or new load test was involved.
+Exact admin build and 11 Chromium cases passed, including real
+separate empty and populated PostgreSQL ledgers and scoped role denial.
+The final integrated Webpack/TypeScript build and all 23 browser cases
+passed, including the real pending-application handoff and aggregate
+UI recovery. The worker's initial duplicate empty notice was removed
+before integration; current output shows one notice and an as-of
+timestamp. The booking-burst/production/native acceptance remains open.

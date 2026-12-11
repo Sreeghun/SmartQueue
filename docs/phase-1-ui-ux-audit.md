@@ -488,3 +488,22 @@ and requested state (Checked in versus In service). An unknown result
 focuses the short review reference and recommends reading Reservations
 before another action. Camera permissions and server-side validation
 are unchanged, and no automatic repeat POST occurs.
+
+### Professional refresh, business next steps, and empty billing
+
+Mobile Explore now lists professionals from the selected branch,
+service and finish-by scope. A withdrawn selection clears the draft
+once and remains cleared if the time reappears. The fallback explicitly
+changes only the professional filter, without choosing a time or
+booking. Expo browser checked enlarged 320/390 px and reduced motion;
+an actual disposable API verified scoped published availability.
+
+The public guide distinguishes a first application and a pending one.
+It links to the existing Account screen and warns that payment won't
+activate access. Shorter copy and narrower nested gutters keep the
+phone panel readable without shrinking the text.
+
+The test admin subscription page presents one verified empty result
+with the UTC timestamp, rather than a chart of zeros. A populated
+ledger can still have a measured zero; unavailable or denied data does
+not become a verified empty state.

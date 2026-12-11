@@ -833,3 +833,25 @@ Mobile dependent-profile loading times out after ten seconds. Late
 results are ignored; existing retry is keyboard reachable and read-only.
 Ten Expo Chromium fixtures, including 320/390 px at 125% text and
 reduced motion, passed. Native devices were not tested.
+
+### Mobile filtered discovery timeout
+Filtered Explore stops a stalled read after 12 seconds and offers a
+deliberate retry with the existing filters. Polling does not retry the
+timed-out request by itself and late results are ignored. Expo Chromium
+verified keyboard access at 320/390 px with 24 px text, reduced motion,
+and no mutations. Native runtime remains unverified.
+
+### Keyboard handoff after verified booking
+After a verified single booking closes its active sheet, focus moves to
+the confirmation link; activating it moves focus to My bookings and
+preserves same-page navigation. An uncertain result or a response to a
+no-longer-focused page does not take focus. Chromium covered 320/390
+px at 150%, reduced motion, an invalid receipt and deliberate retry.
+
+### Counter assignment review cancellation
+Cancel and Escape in the authenticator review return keyboard focus to
+the same assignment action and preserve the selected staff member.
+Cancelling even while verification is pending does not assign staff.
+Chromium checked 320/390 px, 150%, reduced motion and the original
+scoped proof checks. At 320 px the control header wraps instead of
+extending the page. No authorization changes.

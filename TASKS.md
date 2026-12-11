@@ -1057,3 +1057,9 @@ repeating it. Physical device and live continuity remain open.
 - [x] Distinguish previewed onboarding guidance from completed application steps.
 - [x] Require a fresh inventory read after uncertain writes and fix narrow branch-select overflow.
 - [x] Bound mobile dependent-profile lookup with deliberate retry and no write.
+
+## Phase 1: Date closure and grace boundary acceptance
+- [x] Verify a single appointment move rejects a closed business-local date and succeeds once after reopening.
+- [x] Verify that a confirmed visit at a synthetic grace cutoff remains in customer history but is outside the limited staff read.
+- [x] Guide keyboard users to confirmed single-booking receipt and back to the selected counter after cancelling approval.
+- [x] Bound mobile filtered search without discarding filters or auto-retrying after timeout.

@@ -1043,3 +1043,16 @@ actions after cancellation leave the cancelled ticket unchanged. A
 distinct ticket still progresses through Called, Serving and Completed.
 The public waiting-room snapshots contain only anonymous expected
 entries and do not expose terminal tickets.
+
+### Single-visit date closure and retry
+A move to a closed Kolkata business date rejects at the local midnight
+boundary even when UTC shows the previous date. Repeated attempts preserve
+the original booking. Reopening permits one deliberate same-key move,
+and repeating the committed request returns its exact replacement receipt.
+Disposable PostgreSQL verified this alongside the closure cases.
+
+A disposable continuity harness used two persisted confirmed visits
+and a synthetic paid term whose grace cutoff matched the second receipt
+exactly. Only the earlier visit stayed eligible for the limited staff
+read; both visits remained confirmed in their customer history and
+the ledger was unchanged. No production entitlement enforcement changed.

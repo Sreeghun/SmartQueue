@@ -1156,3 +1156,9 @@ laptop, account setting, provider or database schema changed.
 - Canonical disposable PostgreSQL: 6 adjacent dependent/travel checks and 2 waiting-room checks passed; broader worker queue/kiosk/ticket suite 5 passed. Ruff and migration drift passed.
 - Isolated mobile Expo export/lint/types and 105 units, 10 Chromium fixtures passed. Isolated web builds, focused lint and all targeted fixtures passed. No mounted laptop, GitHub, real hardware, payment or deployment work.
 - Canonical Next webpack/TypeScript, 54 web units, 105 mobile units, and 11 combined Chromium checks passed, including real branch hours and resource-before-branch archival in disposable PostgreSQL.
+
+### 2026-12-11 10:00 UTC scheduled cloud integration
+- Verified `14d8b7c`; integrated local date closure rerun `e0eacd2`, persisted grace boundary `bb30dd1`, mobile filtered search `266f64a`, confirmation focus `b78c1c7`, and staff assignment review `6273417`.
+- Canonical disposable PostgreSQL: 3 reschedule and 2 persisted subscription continuity tests passed, clean migration drift. Broader workers verified 5 scheduling/closure and 36 subscription checks with targeted Ruff and clean diffs.
+- Canonical 105 mobile units and isolated Expo export/lint/types and five Chromium fixtures passed. No laptop, production, native hardware or live provider changes.
+- Canonical production webpack/TypeScript, 54 web units and 8 combined Chromium passed (including real disposable QR start and check-in receipt recovery). Worker-generated large build caches cleaned after their exact tests.

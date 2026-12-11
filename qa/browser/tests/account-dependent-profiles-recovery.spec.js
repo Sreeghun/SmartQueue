@@ -173,3 +173,98 @@ for(const width of [320,390])test("dependent archive review puts keyboard focus 
   expect(reads).toEqual([session.session_id]);
   expect(writes).toEqual([]);
 });
+
+for(const width of [320,390])test("an unverified dependent creation requires checking the list before a new write at "+width,async({page},info)=>{
+  await page.setViewportSize({width,height:820});
+  await page.clock.install();
+  const added={id:"12264653-45ab-4495-8ce3-71f33bac126f",name:"New synthetic family member"};
+  const reads=[], writes=[];
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path.endsWith("/auth/web/session"))return route.fulfill({json:session});
+    if(path.endsWith("/account/dependents")){
+      if(req.method()==="POST"){
+        writes.push(req.postDataJSON());
+        if(width===320)await held;
+        return route.fulfill({status:201,json:width===320?added:{...added,name:"Different synthetic family member"}}).catch(()=>{});
+      }
+      reads.push(req.headers()["x-winterfell-session"]);
+      return route.fulfill({json:{items:reads.length===1?[profile]:[profile,added]}});
+    }
+    if(path.endsWith("/tenants")||path.endsWith("/appointment-waitlist"))return route.fulfill({json:{items:[]}});
+    return route.fulfill({json:[]});
+  });
+  try {
+    await page.goto("/account#dependents");
+    await page.addStyleTag({content:"html{font-size:150%}"});
+    const panel=page.locator("#dependents");
+    const summary=panel.locator("summary");
+    await summary.press("Enter");
+    const name=panel.getByRole("textbox",{name:"Dependent name"});
+    const consent=panel.getByRole("checkbox");
+    await name.fill(added.name);
+    await consent.press("Space");
+    await page.keyboard.press("Tab");
+    await expect(panel.getByRole("button",{name:"Add dependent"})).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>writes.length).toBe(1);
+    if(width===320)await page.clock.fastForward(10_001);
+    await expect(panel.getByRole("alert")).toHaveText(/change was not confirmed/i);
+    const retry=panel.getByRole("button",{name:"Retry dependent profiles"});
+    await expect(retry).toBeFocused();
+    await expect(name).toHaveCount(0);
+    await expect(panel.getByText(profile.name,{exact:true})).toHaveCount(0);
+    expect(reads).toHaveLength(1);
+    expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+2)).toBe(true);
+    if(width===390)await panel.screenshot({path:info.outputPath("dependent-change-recovery.png"),animations:"disabled"});
+    release();
+    await expect(panel.getByText(added.name,{exact:true})).toHaveCount(0);
+    await retry.press("Enter");
+    await expect(panel.getByText(added.name,{exact:true})).toBeVisible();
+    await expect(panel.getByText(profile.name,{exact:true})).toBeVisible();
+    await expect(panel.getByRole("status")).toHaveText(/Current profiles checked/);
+    await expect(summary).toBeFocused();
+    await expect(name).toBeEmpty();
+    await expect(consent).not.toBeChecked();
+    await expect(panel.getByRole("button",{name:"Add dependent"})).toBeDisabled();
+    expect(reads).toEqual(Array(2).fill(session.session_id));
+    expect(writes).toEqual([{name:added.name,confirm_authority:true}]);
+  }finally{release();}
+});
+
+test("an unexpected archive reply is not presented as success",async({page})=>{
+  const reads=[],writes=[];
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path.endsWith("/auth/web/session"))return route.fulfill({json:session});
+    if(path.endsWith("/account/dependents/"+profile.id)){
+      writes.push(req.method());
+      return writes.length===1?route.fulfill({json:{unexpected:true}}):route.fulfill({status:204});
+    }
+    if(path.endsWith("/account/dependents")){
+      reads.push(req.method());
+      return route.fulfill({json:{items:[profile]}});
+    }
+    if(path.endsWith("/tenants")||path.endsWith("/appointment-waitlist"))return route.fulfill({json:{items:[]}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/account#dependents");
+  const panel=page.locator("#dependents");
+  await panel.locator("summary").press("Enter");
+  const archive=panel.getByRole("button",{name:"Archive "+profile.name});
+  const confirm=panel.getByRole("button",{name:"Confirm archive"});
+  await archive.press("Enter");
+  await confirm.press("Enter");
+  await expect(panel.getByRole("alert")).toHaveText(/change was not confirmed/i);
+  await expect(panel.getByText(/Profile archived/)).toHaveCount(0);
+  expect(reads).toEqual(["GET"]);
+  await panel.getByRole("button",{name:"Retry dependent profiles"}).press("Enter");
+  await expect(archive).toBeVisible();
+  await archive.press("Enter");
+  await confirm.press("Enter");
+  await expect(panel.getByRole("status")).toHaveText("Profile archived. Existing appointments were not changed.");
+  expect(reads).toEqual(["GET","GET"]);
+  expect(writes).toEqual(["DELETE","DELETE"]);
+});

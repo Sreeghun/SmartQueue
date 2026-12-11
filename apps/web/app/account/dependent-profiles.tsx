@@ -8,6 +8,7 @@ const endpoint="/account/dependents";
 
 const readError="Could not load dependent profiles.";
 const readTimeout=10_000;
+const writeUncertain="The change was not confirmed. Check the current profiles before trying again.";
 const timeoutMessage="The dependent profile check took too long. Retry to check again.";
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -27,6 +28,8 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [retryVisible,setRetryVisible]=useState(false);
+  const reviewList=useRef(false);
+  const moveToRetry=useRef(false);
   const retry=useRef<HTMLButtonElement>(null);
   const summary=useRef<HTMLElement>(null);
   const keep=useRef<HTMLButtonElement>(null);
@@ -43,7 +46,14 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
     if(move.next==="archive"&&review===null)archiveButtons.current.get(move.id)?.focus();
   },[review]);
 
-  async function load(signal:AbortSignal){
+  useLayoutEffect(()=>{
+    if(retryVisible&&moveToRetry.current){
+      moveToRetry.current=false;
+      if(document.activeElement===document.body)retry.current?.focus();
+    }
+  },[retryVisible]);
+
+  async function bounded<T>(signal:AbortSignal,message:string,task:(signal:AbortSignal)=>Promise<T>){
     const read=new AbortController();
     const abortRead=()=>read.abort();
     let timedOut=false;
@@ -51,20 +61,30 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
     if(signal.aborted)read.abort();
     const timer=window.setTimeout(()=>{timedOut=true;read.abort();},readTimeout);
     try{
-      const result=await request<{items?:unknown}|null>(apiBase,endpoint,{sessionRef,signal:read.signal});
-      if(read.signal.aborted)throw new Error(timeoutMessage);
-      const items=result?.items;
-      if(!Array.isArray(items)||items.length>10||!items.every(isProfile)||
-        new Set(items.map(profile=>profile.id.toLowerCase())).size!==items.length)throw new Error(readError);
-      if(retry.current && document.activeElement===retry.current)summary.current?.focus();
-      setRetryVisible(false);
-      setProfiles(items);
+      const result=await task(read.signal);
+      if(read.signal.aborted)throw new Error(message);
+      return result;
     }catch(cause){
-      if(timedOut)throw new Error(timeoutMessage);
+      if(timedOut)throw new Error(message);
       throw cause;
     }finally{
       window.clearTimeout(timer);
       signal.removeEventListener("abort",abortRead);
+    }
+  }
+
+  async function load(signal:AbortSignal){
+    const result=await bounded(signal,timeoutMessage,read=>
+      request<{items?:unknown}|null>(apiBase,endpoint,{sessionRef,signal:read}));
+    const items=result?.items;
+    if(!Array.isArray(items)||items.length>10||!items.every(isProfile)||
+      new Set(items.map(profile=>profile.id.toLowerCase())).size!==items.length)throw new Error(readError);
+    if(retry.current && document.activeElement===retry.current)summary.current?.focus();
+    setRetryVisible(false);
+    setProfiles(items);
+    if(reviewList.current){
+      reviewList.current=false;
+      setNotice("Current profiles checked. Review the list before making another change.");
     }
   }
 
@@ -73,6 +93,8 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
     const controller=new AbortController();
     const {signal}=controller;
     operation.current=controller;
+    const keyboardAction=write && document.activeElement instanceof HTMLElement &&
+      document.activeElement.closest("#dependents")!==null;
     setBusy(true);setError("");setNotice("");
     try{await task(signal);}
     catch(cause){
@@ -82,12 +104,12 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
       if(write&&uncertain){
         setProfiles(null);
         setReview(null);
-        setError("The change was not confirmed. Check the profile list before trying again.");
-        try{await load(signal);}catch(reload){
-          if(signal.aborted)return;
-          if(reload instanceof ApiFailure&&reload.status===401)onExpired();
-          else setRetryVisible(true);
-        }
+        setAuthority(false);
+        setName("");
+        reviewList.current=true;
+        moveToRetry.current=keyboardAction;
+        setRetryVisible(true);
+        setError(writeUncertain);
       }else if(!write){
         setProfiles(null);setReview(null);setRetryVisible(true);setError(cause instanceof Error&&cause.message===timeoutMessage?timeoutMessage:readError);
       }else{
@@ -103,11 +125,11 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
     const cleaned=name.trim();
     if(!profiles||!authority||!cleaned||cleaned.length>80)return;
     void run(async signal=>{
-      const added=await request<Profile>(apiBase,endpoint,{
-        method:"POST",sessionRef,signal,body:{name:cleaned,confirm_authority:true},
-      });
+      const added=await bounded(signal,writeUncertain,write=>request<Profile>(apiBase,endpoint,{
+        method:"POST",sessionRef,signal:write,body:{name:cleaned,confirm_authority:true},
+      }));
       if(signal.aborted)return;
-      if(!isProfile(added)||profiles.some(profile=>profile.id.toLowerCase()===added.id.toLowerCase()))throw new Error(readError);
+      if(!isProfile(added)||added.name!==cleaned||profiles.some(profile=>profile.id.toLowerCase()===added.id.toLowerCase()))throw new Error(readError);
       setProfiles([...profiles,added]);
       setName("");setAuthority(false);setReview(null);setNotice("Dependent profile added.");
     },true);
@@ -116,7 +138,10 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
   function archive(profile:Profile){
     if(review!==profile.id)return;
     void run(async signal=>{
-      await request<void>(apiBase,endpoint+"/"+encodeURIComponent(profile.id),{method:"DELETE",sessionRef,signal});
+      const receipt=await bounded(signal,writeUncertain,write=>request<unknown>(apiBase,endpoint+"/"+encodeURIComponent(profile.id),{
+        method:"DELETE",sessionRef,signal:write,
+      }));
+      if(receipt!==undefined)throw new Error(writeUncertain);
       if(signal.aborted)return;
       setProfiles(old=>old?.filter(item=>item.id!==profile.id)??null);
       setReview(null);setNotice("Profile archived. Existing appointments were not changed.");
@@ -130,6 +155,8 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
       operation.current?.abort();
       operation.current=null;
       reviewFocus.current=null;
+      reviewList.current=false;
+      moveToRetry.current=false;
       setProfiles(null);setName("");setAuthority(false);setReview(null);
       setBusy(false);setRetryVisible(false);setError("");setNotice("");
     }

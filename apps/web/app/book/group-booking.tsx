@@ -83,9 +83,12 @@ export function GroupCheckout({ session, candidate, busy, setBusy, onExpired, on
       }
       const fingerprint = JSON.stringify(payload);
       if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, key: crypto.randomUUID() };
-      const receipt = await request<GroupBookingReceipt>(apiBase, bookingGroupsPath, {
+      const receipt = await request<unknown>(apiBase, bookingGroupsPath, {
         method: "POST", sessionRef: session.session_id, key: attempt.current.key, body: payload,
       });
+      if (!isConfirmedGroup(receipt, items, payload.deadline ?? null)) {
+        throw new Error("The full group booking could not be verified.");
+      }
       onConfirmed(receipt);
     } catch (cause) {
       if (cause instanceof ApiFailure && cause.status === 401) {
@@ -167,6 +170,27 @@ function verifiedReceipts(value:unknown):value is GroupBookingReceipt[]{
       return true;
     });
   });
+}
+
+function isConfirmedGroup(value:unknown,selections:Selection[],deadline:string|null):value is GroupBookingReceipt{
+  const rows=[value];
+  if(!verifiedReceipts(rows))return false;
+  const group=rows[0];
+  if(group.items.length!==selections.length||group.items.length<2||
+    (deadline===null?group.deadline!==null:group.deadline===null||Date.parse(group.deadline)!==Date.parse(deadline)))return false;
+  const tenant=selections[0].slot.tenant_id;
+  const expected=new Map(selections.map(choice=>[choice.slot.id,choice]));
+  const tokens=new Set<number>();
+  for(const item of group.items){
+    const choice=expected.get(item.slot.id);
+    if(!choice||choice.slot.tenant_id!==tenant||item.slot.tenant_id!==tenant||item.status!=="confirmed"||
+      Date.parse(item.slot.starts_at)!==Date.parse(choice.slot.starts_at)||
+      (item.dependent==null?null:item.dependent.id)!==(choice.dependentId||null)||
+      tokens.has(item.token_number))return false;
+    expected.delete(choice.slot.id);
+    tokens.add(item.token_number);
+  }
+  return expected.size===0;
 }
 
 type ReceiptScope={sessionRef:string;revision:string;reload:number;recent:GroupBookingReceipt|null};

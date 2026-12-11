@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test.use({ timezoneId: 'America/Los_Angeles' });
 
-test('mock API group checkout reviews deadline risk and reuses the confirmation key after a lost response', async ({ page }) => {
+test('group checkout reuses the confirmation key after a lost or partial receipt', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const day = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   const session = {
@@ -54,6 +54,7 @@ test('mock API group checkout reviews deadline risk and reuses the confirmation 
         };
         return route.abort('connectionreset');
       }
+      if (writes.length === 2) return route.fulfill({ status: 201, json: {...receipt,items:receipt.items.slice(0,1)} });
       return route.fulfill({ status: 201, json: receipt });
     }
     if (path === '/schedule/booking-groups/private-group/cancel') {
@@ -88,11 +89,15 @@ test('mock API group checkout reviews deadline risk and reuses the confirmation 
   await dialog.getByRole('checkbox', { name: /I accept that this group/ }).check();
   await dialog.getByRole('button', { name: 'Confirm all appointments' }).click();
   await dialog.getByRole('button', { name: 'Retry group confirmation' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('The full group booking could not be verified.');
+  await expect(page.getByText('Group booking confirmed.', { exact: false })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Retry group confirmation' }).click();
   await expect(page.getByText('Group booking confirmed.', { exact: false })).toBeVisible();
-  expect(writes).toHaveLength(2);
+  expect(writes).toHaveLength(3);
   expect(writes[0].key).toBeTruthy();
   expect(writes[0].payload.deadline).toBe(day + 'T10:40:00.000Z');
   expect(writes[1]).toEqual(writes[0]);
+  expect(writes[2]).toEqual(writes[0]);
 
   await page.reload();
   const groups = page.getByRole('region', { name: 'Private group receipts' });

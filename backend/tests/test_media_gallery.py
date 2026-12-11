@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.media_processing import PNG_SIGNATURE
-from app.models import BusinessMediaProcessing, WorkspaceAudit
+from app.models import BusinessMediaProcessing, Tenant, WorkspaceAudit
 
 from test_media_cover import _approved, _public_path
 from test_media_review import _path, _worker
@@ -308,3 +308,51 @@ def test_gallery_selection_racing_revocation_cannot_restore_approval(
             WorkspaceAudit.action == "business_media_review_revoke",
         )).all()
         assert len(revocations) == 1
+
+
+def test_suspended_business_hides_gallery_without_disturbing_neighbor(
+    schedule_client: TestClient, gallery_stores: tuple[Path, Path],
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    neighbor, _ = setup(c)
+    photo, neighboring_photo = _upload(c, owner), _upload(c, neighbor)
+    for actor, image in ((owner, photo), (neighbor, neighboring_photo)):
+        assert _worker(c, actor, gallery_stores).drain()["ready"] == 1
+        _approved(c, actor, image)
+        assert c.put(_OWNER, headers=actor, json=_payload(image)).status_code == 200
+
+    public = (_gallery(c, owner), f"/api/v1/businesses/{owner['X-Tenant-ID']}/test-gallery")
+    other = (_gallery(c, neighbor), f"/api/v1/businesses/{neighbor['X-Tenant-ID']}/test-gallery")
+    owner_snapshot = c.get(_OWNER, headers=owner).json()
+    neighbor_snapshot = c.get(_OWNER, headers=neighbor).json()
+    for alias in public:
+        assert c.get(alias).json() == [{"media_id": str(photo)}]
+        assert c.get(f"{alias}/{photo}").status_code == 200
+    neighbor_image = c.get(f"{other[0]}/{neighboring_photo}")
+    assert neighbor_image.status_code == 200 and neighbor_image.content.startswith(PNG_SIGNATURE)
+
+    def set_status(status: str) -> None:
+        with Session(c.app.state.engine) as db, db.begin():
+            business = db.get(Tenant, UUID(owner["X-Tenant-ID"]))
+            assert business is not None
+            business.status = status
+
+    set_status("suspended")
+    for alias in public:
+        listing = c.get(alias)
+        assert listing.status_code == 200 and listing.json() == []
+        assert listing.headers["cache-control"] == "no-store"
+        image = c.get(f"{alias}/{photo}")
+        assert image.status_code == 404 and PNG_SIGNATURE not in image.content
+    assert c.get(_OWNER, headers=owner).status_code == 404
+    assert c.put(_OWNER, headers=owner, json=_payload(version=1)).status_code == 404
+
+    for alias in other:
+        assert c.get(alias).json() == [{"media_id": str(neighboring_photo)}]
+        image = c.get(f"{alias}/{neighboring_photo}")
+        assert image.status_code == 200 and image.content == neighbor_image.content
+        assert image.headers["cache-control"] == "no-store"
+    assert c.get(_OWNER, headers=neighbor).json() == neighbor_snapshot
+    set_status("active")
+    assert c.get(_OWNER, headers=owner).json() == owner_snapshot

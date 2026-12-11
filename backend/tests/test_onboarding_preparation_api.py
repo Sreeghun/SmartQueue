@@ -180,14 +180,29 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
             assert second_progress.status_code == 200, second_progress.text
             assert second_progress.json() == {"application_id": str(second_id), "revision": 2,
                                                "completed_steps": ["operating_hours"]}
+            retained_steps = ["business_basics", step]
+            stale = client.put(path, headers=browser, json={
+                "expected_revision": 3, "completed_steps": retained_steps,
+            })
+            assert stale.status_code == 409 and stale.json()["code"] == "DRAFT_REVISION_CONFLICT"
+            reread = client.get(path, headers=browser)
+            assert reread.json() == winner.json()
+            recovered = client.put(path, headers=browser, json={
+                "expected_revision": reread.json()["revision"], "completed_steps": retained_steps,
+            })
+            assert recovered.status_code == 200, recovered.text
+            assert recovered.json() == {"application_id": str(application_id), "revision": 5,
+                                        "completed_steps": retained_steps}
+            assert client.get(path, headers=owner).json() == recovered.json()
+            assert client.get(second_path, headers=browser).json() == second_progress.json()
             # Completing every checklist item is still preparation, not
             # verification, activation, or permission to operate the business.
             complete = client.put(path, headers=browser, json={
-                "expected_revision": 4, "completed_steps": [step.value for step in PreparationStep],
+                "expected_revision": 5, "completed_steps": [step.value for step in PreparationStep],
             })
             assert complete.status_code == 200, complete.text
             assert complete.json() == {
-                "application_id": str(application_id), "revision": 5,
+                "application_id": str(application_id), "revision": 6,
                 "completed_steps": [step.value for step in PreparationStep],
             }
             assert client.get(path, headers=owner).json() == complete.json()
@@ -204,7 +219,7 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
             assert blocked.status_code == 404
             with main_engine.connect() as conn:
                 assert conn.scalar(select(Tenant.status).where(Tenant.id == application_id)) == "pending"
-            body["expected_revision"] = 5
+            body["expected_revision"] = 6
 
             with main_engine.begin() as conn:
                 conn.execute(Membership.__table__.insert().values(
@@ -255,7 +270,7 @@ def test_preparation_snapshot_privacy_and_gate(monkeypatch):
             assert client.get(path).status_code == 404
             assert client.put(path, headers=owner, json=body).status_code == 404
             with draft_engine.connect() as conn:
-                assert conn.scalar(select(drafts.c.revision).where(drafts.c.request_id == application_id)) == 5
+                assert conn.scalar(select(drafts.c.revision).where(drafts.c.request_id == application_id)) == 6
     finally:
         main_engine.dispose()
         draft_engine.dispose()

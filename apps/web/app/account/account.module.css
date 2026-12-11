@@ -86,3 +86,9 @@
 
 .applicationActions { display: flex; flex-wrap: wrap; gap: .625rem; }
 .applicationActions button { max-inline-size: 100%; white-space: normal; }
+
+.preparation { display: grid; gap: .625rem; flex: 1 1 100%; min-inline-size: 0; }
+.preparation button { justify-self: start; min-block-size: 44px; max-inline-size: 100%; white-space: normal; }
+.preparation ul { display: grid; gap: .5rem; padding: 0; margin: .75rem 0; list-style: none; }
+.preparation li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .2rem .7rem; }
+.preparation li span { color: var(--sq-muted); }

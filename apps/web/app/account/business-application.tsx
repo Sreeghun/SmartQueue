@@ -1,6 +1,9 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent} from "react";
 import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
 import styles from "./account.module.css";
+import {PreparationSnapshot} from "./preparation-snapshot";
+
+const showPreparation=process.env.NEXT_PUBLIC_SMARTQUEUE_ENABLE_ONBOARDING_DRAFT_TEST==="true";
 
 type Draft={name:string;slug:string;category:string;timezone:string};
 type Entry=Draft&{id:string;role:string;status:"pending"|"active"|"suspended"};
@@ -23,10 +26,11 @@ function read(value:unknown):Lookup|null{
     (value.next_cursor!==null&&(!string(value.next_cursor,64))))return null;
   const items:Entry[]=[];
   const keys=new Set<string>();
+  const ids=new Set<string>();
   for(const raw of value.items as unknown[]){
     const item=entry(raw);
-    if(!item||keys.has(item.slug))return null;
-    keys.add(item.slug);items.push(item);
+    if(!item||keys.has(item.slug)||ids.has(item.id.toLowerCase()))return null;
+    keys.add(item.slug);ids.add(item.id.toLowerCase());items.push(item);
   }
   return {items,complete:value.next_cursor===null};
 }
@@ -163,7 +167,8 @@ export function BusinessApplication({sessionRef,onExpired}:{sessionRef:string;on
     <p>Apply with your business details. New businesses need verification and a ₹999/month WINTERFELL subscription before workspace access.</p>
     {hasPending&&<div className="sq-list">
       <h3 ref={pendingHeading} tabIndex={-1}>Pending business applications</h3>
-      {items?.map(item=><article key={item.id}><div><strong>{item.name}</strong><p>Pending verification</p><p>Workspace not active</p></div></article>)}
+      {items?.map(item=><article key={item.id}><div><strong>{item.name}</strong><p>Pending verification</p><p>Workspace not active</p></div>{showPreparation&&busy===null&&!newApplication&&!uncertain&&
+        <PreparationSnapshot key={sessionRef+":"+item.id} id={item.id} sessionRef={sessionRef} onExpired={onExpired}/>}</article>)}
       <p>No need to apply again. This page does not collect payment.</p>
       {!newApplication&&!uncertain&&<div className={styles.applicationActions}>
         <button type="button" className="sq-outline" aria-disabled={busy!==null} onClick={()=>void reload()}>Refresh applications</button>

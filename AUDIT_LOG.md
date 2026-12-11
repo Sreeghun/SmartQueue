@@ -1185,3 +1185,8 @@ laptop, account setting, provider or database schema changed.
 - Canonical PostgreSQL: eight group reschedule and nine cover/gallery checks passed with clean drift. Group worker's separate cross-disruption scope passed 14. Scoped lint/diff passed.
 - Expo export/types/lint, mobile units and four Chromium tests passed. The first narrow enlarged mobile evidence showed an adjacent date label clipping; fixed the actual card/button layout, then verified geometry and captured a new synthetic screenshot. No laptop, GitHub, native device, real scanner or production changes.
 - Canonical production webpack/TypeScript, 54 web and 105 mobile units, and seven combined Chromium checks passed, including real disposable rating and the updated rolling stop without moving an existing appointment.
+
+### 2026-12-11 10:52 UTC extra cloud integration
+- Restored verified `9e043c6`; integrated reminder isolation `f77cb09`, pause-lane acceptance `84f77a1`, service-mode write verification `fedb68c`, mobile session privacy `680c24b`, and proposal feedback `0392354`.
+- Canonical 19 reminder and 3 live queue PostgreSQL tests passed, with migration drift clean; isolated queue suite passed 12. Mobile Expo export/types/lint, 105 units and nine Chromium fixtures passed. No laptop/GitHub, real reminder, production or native activation.
+- Canonical Next webpack/TypeScript, 54 web units and 15 combined Chromium cases passed, including real disposable service-mode cutover and three proposal/reschedule workflows.

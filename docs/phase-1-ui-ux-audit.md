@@ -940,3 +940,20 @@ choices. The date and retry controls wrap entirely inside the member
 card at 320/390 px with 24 px text, maintaining full accessible
 appointment names. Four Expo Chromium checks tested no clipping,
 keyboard focus, and no partial moves or writes. Native runtime is open.
+
+### Service mode, proposal feedback and mobile session privacy
+An uncertain service-mode write requires a scoped read of the current
+service before an owner can make another change. The UI accepts only
+the expected service, mode and next revision; failed reads do not
+unlock writes. Chromium tested 320/390 px, 125% text and explicit retry.
+
+Customer proposal feedback and Check acceptance stay together and
+reachable after an uncertain response. Keyboard focus is not stolen
+after the user moves away; the original same-key and consent rules
+continue to apply. Chromium tested 320/390 px at 200%/175%, reduced
+motion and no write without explicit acceptance.
+
+On mobile, Hide session details clears shown devices and an unsubmitted
+revocation review without making a request or signing out. Reopening
+needs a fresh explicit check. Nine Expo Chromium fixtures and 105
+mobile units passed; native devices were not tested.

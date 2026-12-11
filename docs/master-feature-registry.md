@@ -1109,3 +1109,14 @@ still approved; stale republish is refused and a current-version
 request can restore the sanitized cover. The separate gallery item,
 manifest and guest asset bytes remain unchanged. This does not
 verify production scanning, storage or publishing.
+
+### Renewal lease stays scoped when a business becomes inactive
+In the local reminder rehearsal, an inactive business could not
+complete a previously leased reminder. Its lease and completion
+state remained unchanged, while an active neighboring business
+could complete its own rehearsal. No notification was delivered.
+
+A paused lane still lets its assigned staff finish an already-serving
+walk-in. It blocks fresh dispatch and keeps its waiting ticket and
+neighboring counter unchanged, then resumes with the same ticket.
+Verified on disposable PostgreSQL; no production rule changed.

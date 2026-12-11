@@ -1089,3 +1089,8 @@ repeating it. Physical device and live continuity remain open.
 - [x] Add a deliberate timeout retry to the web dependent-profile read.
 - [x] Allow staff to review Stop/Resume without blocking discovery of an updated rolling rule.
 - [x] Recover a stalled mobile group member independently and contain enlarged controls within the member card.
+
+## Phase 1: Account privacy and positive queue continuity
+- [x] Require a fresh service-mode read after an uncertain save without retrying the write.
+- [x] Preserve customer proposal recovery focus and allow mobile session details to be hidden without logout.
+- [x] Verify paused-lane completion for already-serving tickets and inactive-business reminder isolation.

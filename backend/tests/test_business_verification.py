@@ -254,6 +254,23 @@ def test_decisions_are_private_scoped_and_final(monkeypatch: pytest.MonkeyPatch)
             assert client.get(reviewer_evidence, headers=member).status_code == 404
             assert client.get(reviewer_evidence, headers=owner).status_code == 404
             assert client.get(reviewer_evidence, headers=reader_one).json() == {"evidence": None}
+
+            # Revoking tenant staff access cannot erase the conflict of interest.
+            with engine.begin() as conn:
+                conn.execute(sa.update(Membership).where(
+                    Membership.tenant_id == tenant, Membership.user_id == member_id,
+                ).values(status="inactive"))
+            pending_for_former_staff = client.get(f"{platform}/pending", headers=member)
+            assert pending_for_former_staff.status_code == 200
+            assert tenant not in {item["tenant_id"] for item in pending_for_former_staff.json()}
+            assert client.get(reviewer_evidence, headers=member).status_code == 404
+            assert client.post(route(tenant), headers=member, json=approve).status_code == 404
+            assert client.post(route(tenant), headers=member, json=reject).status_code == 404
+            assert client.get(result_path, headers=scoped_owner).json() == {"result": None}
+            with engine.begin() as conn:
+                conn.execute(sa.update(Membership).where(
+                    Membership.tenant_id == tenant, Membership.user_id == member_id,
+                ).values(status="active"))
             unavailable_owner = {**owner, "X-Tenant-ID": unsubmitted}
             assert client.post(evidence_path, headers=unavailable_owner, json=synthetic).status_code == 404
             assert client.post(evidence_path, headers={**member, "X-Tenant-ID": tenant}, json=synthetic).status_code == 403

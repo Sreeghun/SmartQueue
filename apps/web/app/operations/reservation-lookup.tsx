@@ -22,7 +22,16 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
   const [invalid,setInvalid]=useState(false);
   const activeRequest=useRef<AbortController|null>(null);
   const input=useRef<HTMLInputElement>(null);
+  const submit=useRef<HTMLButtonElement>(null);
+  const resultHeading=useRef<HTMLHeadingElement>(null);
+  const focusFrom=useRef<Element|null>(null);
   useEffect(()=>()=>activeRequest.current?.abort(),[]);
+  useEffect(()=>{
+    const origin=focusFrom.current;
+    focusFrom.current=null;
+    if(lookup.phase==="ready"&&lookup.booking&&origin&&document.activeElement===origin)
+      resultHeading.current?.focus();
+  },[lookup]);
   const found=lookup.phase==="ready"?lookup.booking:null;
   const current=found?bookings.find(row=>row.id===found.id&&row.version>=found.version):undefined;
   const visible=lookup.phase==="idle"?bookings:found?[current??found]:[];
@@ -31,6 +40,7 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
     const number=positiveReference(draft);
     setInvalid(number===null);
     if(number===null||!sessionRef||!tenant||activeRequest.current)return;
+    const origin=document.activeElement;
     const controller=new AbortController();
     const {signal}=controller;
     activeRequest.current=controller;
@@ -40,6 +50,7 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
       if(signal.aborted)return;
       if(!Array.isArray(rows)||rows.length>1||rows.some(row=>row?.slot?.tenant_id!==tenant||row.token_number!==number))
         throw new Error("Invalid lookup response");
+      if(rows.length===1&&(origin===input.current||origin===submit.current))focusFrom.current=origin;
       setLookup({phase:"ready",booking:rows[0]??null});
     }catch{
       if(!signal.aborted)setLookup({phase:"failed"});
@@ -66,7 +77,7 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
       </label>
       <small id={help}>Find an exact reference, including older bookings for the selected business.</small>
       <div className="sq-actions">
-        <button className="sq-outline" type="submit" disabled={!sessionRef||!tenant} aria-disabled={lookup.phase==="loading"}>Find booking</button>
+        <button ref={submit} className="sq-outline" type="submit" disabled={!sessionRef||!tenant} aria-disabled={lookup.phase==="loading"}>Find booking</button>
         {lookup.phase!=="idle"&&<button className="sq-outline" type="button" onClick={()=>{
           activeRequest.current?.abort();activeRequest.current=null;setDraft("");setLookup({phase:"idle"});setInvalid(false);input.current?.focus();
         }}>Clear lookup</button>}
@@ -78,6 +89,9 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
     {lookup.phase==="failed"&&<p role="alert" className="sq-error">Could not look up this booking. Try again.</p>}
     {lookup.phase==="ready"&&<p role="status">{lookup.booking?"1 matching booking.":"No matching reference for this business."}</p>}
     {lookup.phase==="idle"&&boardAvailable&&!bookings.length&&<p>No appointments recorded.</p>}
+    {found&&<h3 ref={resultHeading} className={styles.resultHeading} tabIndex={-1}>
+      Booking result
+    </h3>}
     {found&&!current&&<p>This older result is read-only. No service actions are available here.</p>}
     <div className="sq-list">{visible.map(row=>renderBooking(row,Boolean(found&&!current)))}</div>
   </>;

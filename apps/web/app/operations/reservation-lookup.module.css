@@ -5,3 +5,7 @@
   padding-inline: min(.85rem, 4vw);
   white-space: normal;
 }
+
+.resultHeading {
+  scroll-margin-block-start: 7rem;
+}

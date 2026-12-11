@@ -437,6 +437,17 @@ def run() -> None:
         assert_history(ports[1], result[1], outage_booking)
         print("PASS: Coral restarted with its original booking and public slot; Marigold kept both bookings")
         print("PASS: a new recovery-only booking did not change Coral or Marigold")
+
+        # Exercise the same copied slot on both sides after the restart.
+        # A read-only restore could accidentally point at the source and look
+        # correct; the two committed receipts must now diverge and stay local.
+        original_booking = book(ports[0], replace(published[0], slot=spare_slots[0], starts_at=spare_start))
+        confirm(original_booking.booking != recovered_booking.booking,
+                "The source and recovery writes returned the same booking")
+        assert_history(ports[0], result[0], original_booking)
+        assert_history(recovery_port, result[0], recovered_booking)
+        assert_history(ports[1], result[1], outage_booking)
+        print("PASS: original and recovery independently booked the same copied Coral slot; Marigold stayed unchanged")
         print("Scope: local snapshot recovery only; production routing, failover and portable backups not verified.")
 
 

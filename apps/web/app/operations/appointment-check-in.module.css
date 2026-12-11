@@ -55,3 +55,10 @@
 @media(max-width:520px) {
   .panel:global(.sq-panel) {padding-inline:clamp(12px,4vw,18px)}
 }
+
+.recoveryReference {
+  font-variant-numeric:tabular-nums;
+}
+@media(max-width:380px) {
+  .panel .unconfirmed button {padding-inline:8px;font-size:.9em}
+}

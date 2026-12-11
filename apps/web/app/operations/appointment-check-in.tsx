@@ -174,7 +174,8 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
     </div></div>}
     {unconfirmed!==null&&<section className={styles.unconfirmed} aria-labelledby={id+"-unconfirmed"}>
       <h4 ref={recovery} tabIndex={-1} id={id+"-unconfirmed"}>Check the visit status</h4>
-      <p>We couldn’t confirm the last action for <strong>{tokenLabel(unconfirmed)}</strong>.</p>
+      <p><strong className={styles.recoveryReference}>{tokenLabel(unconfirmed)}</strong></p>
+      <p>We couldn’t confirm the last action.</p>
       <p>Check Reservations before trying this code again.</p>
       <div className={styles.intro}>
         <button type="button" className="sq-primary" onClick={onOpenReservations}>Check Reservations</button>

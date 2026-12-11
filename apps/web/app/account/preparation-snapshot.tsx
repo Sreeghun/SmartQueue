@@ -11,7 +11,7 @@ const labels={
 type Step=keyof typeof labels;
 const steps=Object.keys(labels) as Step[];
 type Snapshot={revision:number;completed:Step[]};
-type View={kind:"closed"|"loading"|"unavailable"}|
+type View={kind:"closed"|"unavailable"}|{kind:"loading";retry:boolean}|
   {kind:"ready";saved:Snapshot;chosen:Step[];notice:string}|
   {kind:"saving";chosen:Step[]}|
   {kind:"reload";notice:string};
@@ -37,6 +37,7 @@ export function PreparationSnapshot({id,sessionRef,onExpired}:{id:string;session
   const active=useRef<AbortController|null>(null);
   const toggle=useRef<HTMLButtonElement|null>(null);
   const saveButton=useRef<HTMLButtonElement|null>(null);
+  const retryButton=useRef<HTMLButtonElement|null>(null);
   const reloadButton=useRef<HTMLButtonElement|null>(null);
   const rescueFocus=useRef(false);
   const stepInputs=useRef<Partial<Record<Step,HTMLInputElement>>>({});
@@ -65,16 +66,17 @@ export function PreparationSnapshot({id,sessionRef,onExpired}:{id:string;session
     }
   },[view.kind]);
 
-  async function load(){
+  async function load(retry=false){
     if(active.current||document.visibilityState!=="visible")return;
     const controller=new AbortController();
     active.current=controller;
-    setView({kind:"loading"});
+    setView({kind:"loading",retry});
     const timer=window.setTimeout(()=>controller.abort(),12000);
     try{
       const reply=await request<unknown>(apiBase,path,{sessionRef,signal:controller.signal});
       if(active.current!==controller||document.visibilityState!=="visible")return;
       const saved=validate(reply,id);
+      if(saved&&retry&&document.activeElement===retryButton.current)toggle.current?.focus();
       setView(saved?{kind:"ready",saved,chosen:saved.completed,notice:""}:{kind:"unavailable"});
     }catch(error){
       if(active.current!==controller||document.visibilityState!=="visible")return;
@@ -139,6 +141,9 @@ export function PreparationSnapshot({id,sessionRef,onExpired}:{id:string;session
     <div id={panelId} hidden={view.kind==="closed"}>
       {view.kind==="loading"&&<p role="status">Checking saved setup…</p>}
       {view.kind==="unavailable"&&<p role="status">Saved setup is unavailable. No changes were made.</p>}
+      {(view.kind==="unavailable"||view.kind==="loading"&&view.retry)&&
+        <button ref={retryButton} type="button" className="sq-outline" aria-disabled={view.kind==="loading"}
+          onClick={()=>{if(view.kind==="unavailable")void load(true);}}>Check saved setup again</button>}
       {view.kind==="reload"&&<>
         <p role="alert">{view.notice}</p>
         <button ref={reloadButton} type="button" className="sq-outline" onClick={()=>{

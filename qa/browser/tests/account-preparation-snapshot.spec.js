@@ -188,3 +188,47 @@ test('completed saved setup offers no next step and leaves application status un
   expect(reads).toHaveLength(1);
   expect(writes).toEqual([]);
 });
+
+for(const width of [320,390])test(`unavailable setup can be checked again in place at ${width}px`,async({page},info)=>{
+  test.skip(!enabled,'Requires the opt-in test build.');
+  await page.setViewportSize({width,height:880});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  let attempt=0;
+  const {panel,reads,writes}=await fixture(page,async route=>{
+    if(++attempt===1)return route.fulfill({status:503,json:{}});
+    await pending;
+    return route.fulfill({json:{application_id:application.id,revision:3,completed_steps:['services']}});
+  });
+  await page.addStyleTag({content:'html{font-size:175%!important}'});
+  await panel.getByRole('button',{name:'View saved setup'}).press('Enter');
+  const retry=panel.getByRole('button',{name:'Check saved setup again'});
+  const toggle=panel.getByRole('button',{name:'Close saved setup'});
+  await expect(panel.getByRole('status')).toContainText('Saved setup is unavailable.');
+  await expect(panel.getByRole('checkbox')).toHaveCount(0);
+  await page.keyboard.press('Tab');
+  await expect(retry).toBeFocused();
+  expect(await retry.evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return r.height>=44&&r.left>=4&&r.right<=innerWidth-4&&el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  })).toBe(true);
+  if(width===390)await panel.locator('article').screenshot({path:info.outputPath('saved-setup-read-recovery.png'),animations:'disabled'});
+  await page.keyboard.press('Enter');
+  await expect(panel.getByRole('status')).toHaveText('Checking saved setup…');
+  await expect(retry).toBeFocused();
+  await expect(retry).toHaveAttribute('aria-disabled','true');
+  await page.keyboard.press('Enter');
+  await expect.poll(()=>reads.length).toBe(2);
+  const other=page.getByRole('link',{name:'Customer view',exact:true}).first();
+  if(width===390){
+    await other.focus();
+    await expect(other).toBeFocused();
+  }
+  release();
+  await expect(panel.getByRole('checkbox',{name:'Services'})).toBeChecked();
+  await expect(width===320?toggle:other).toBeFocused();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  expect(reads).toHaveLength(2);
+  expect(writes).toEqual([]);
+});

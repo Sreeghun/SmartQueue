@@ -1129,3 +1129,9 @@ repeating it. Physical device and live continuity remain open.
 - [x] Verify a stalled mobile rating requires a fresh read instead of resubmitting the write.
 - [x] Verify staff return does not reopen a branch that remains independently closed.
 - [x] Verify a final synthetic professional rejection preserves other pending reviews.
+
+## Phase 1: Complete group receipts and safe account recovery
+- [x] Verify complete scope and distinct members of the received group receipt before announcing success on web or mobile.
+- [x] Retry an unavailable saved setup in place without enabling a new action or access.
+- [x] Keep keyboard users on safe Keep in dependent archive review and return to the same profile.
+- [x] Verify Kolkata midnight queue rollover and successful step-up with a replacement synthetic authenticator.

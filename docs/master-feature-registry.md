@@ -1186,3 +1186,17 @@ an independent branch closure or changing an existing booking. A final
 local credential rejection remains immutable and removes only its target
 from pending review; receipt and audit remain private. No production
 credential or native-device acceptance is implied.
+
+### Group receipt, queue rollover, and temporary account recovery
+- Web and mobile require a complete exact group receipt before confirming a
+  checkout. Uncertain success keeps the original same-key recovery. Browser
+  regressions check incomplete responses; actual local integrations verify
+  the valid full-group path.
+- Pending saved setup offers a read-only retry, and dependent archive
+  defaults keyboard focus to Keep. Neither changes the status or writes
+  until the existing explicit action.
+- Disposable PostgreSQL checks that old queue tickets are not carried
+  across Kolkata midnight; old waiting visits are resolved before opening
+  a new same-service lane. A fresh synthetic owner session can step up
+  with the replacement authenticator. These tests do not enable live
+  verification, MFA enforcement, or production access.

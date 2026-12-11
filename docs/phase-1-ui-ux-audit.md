@@ -1035,3 +1035,19 @@ A mobile rating write that cannot be confirmed after ten seconds shows
 uncertainty and requires a deliberate read before another save. The late
 response does not imply success. This is verified in Expo Chromium, not
 a native-device release.
+
+### Whole-group confirmation and safe account controls
+Web and mobile check the entire confirmation receipt against the submitted
+group before showing success. A lost, partial, or contradictory receipt
+keeps the existing manual recovery and same request key. Neither client
+announces a partially confirmed group. Actual loopback group checkout is
+verified separately from synthetic response tests and physical devices.
+
+The test-only saved business setup retries its scoped read in place. It
+keeps keyboard context during the read, does not send duplicate requests,
+and leaves publishing, verification, and workspace access unchanged.
+
+The dependent archive review focuses Keep profile first. Canceling review
+returns focus to the same profile's Archive control without a request.
+Small-phone, enlarged-text Chromium checks verified the controls fit and
+can be operated by keyboard.

@@ -57,3 +57,22 @@ connected, PostgreSQL refuses the copy and leaves no recovery database. Both
 existing sessions and Marigold's confirmed bookings survive. After the Coral
 session closes, the same copy succeeds and the usual recovery checks run.
 This exercises PostgreSQL template-copy safety, not a native portable backup.
+
+### Separate-cluster offline physical recovery
+
+Run `python scripts/verify-demo-database-routing.py --pg-bin <postgres-bin> --pg-port <free-loopback-port> --offline-cluster-copy`
+with the pinned backend dependencies. The script creates independent Coral
+and Marigold clusters in private temporary storage, using the same installed
+PostgreSQL binaries. It records a real synthetic booking in each, cleanly
+stops Coral, copies its stopped data directory, and starts the copy at a
+different loopback port with the original Coral process still stopped. The
+copy contains only Coral's operational database, preserves its restricted
+runtime role, and returns its original booking history and spare slot through
+a fresh API. Marigold keeps its original PostgreSQL session and completes a
+new booking during Coral's outage.
+
+This is a same-version, offline physical copy of disposable local storage,
+not an online or encrypted backup, WAL recovery, a portable logical restore,
+or a production failover procedure. The rehearsal deletes its temporary data
+at exit. The native portable backup gate still requires compatible
+`pg_dump`/`pg_restore` and separately verified production controls.

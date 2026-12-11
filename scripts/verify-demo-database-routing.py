@@ -6,7 +6,8 @@ Run with the project's pinned backend dependencies and PostgreSQL binaries:
 
 Creates a fresh PostgreSQL cluster on loopback (default port 55484) and pre-binds ephemeral
 loopback HTTP ports. Uses only local test-mode OTP and disposable synthetic data.
-Also tests a same-cluster synthetic recovery snapshot, not portable backup or HA.
+By default tests a same-cluster synthetic recovery snapshot. With --offline-cluster-copy,
+uses independent clusters and verifies a stopped physical copy, not portable backup or HA.
 """
 from __future__ import annotations
 
@@ -198,6 +199,8 @@ def run() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pg-bin", type=Path, help="Directory containing initdb and pg_ctl; defaults to PATH.")
     parser.add_argument("--pg-port", type=int, default=PG_PORT, help="Port for the fresh loopback-only cluster.")
+    parser.add_argument("--offline-cluster-copy", action="store_true",
+                        help="Use separate disposable clusters and rehearse a stopped Coral cluster copy.")
     opts = parser.parse_args()
     if not 1024 <= opts.pg_port <= 65535:
         parser.error("provide a loopback PostgreSQL port between 1024 and 65535")
@@ -220,33 +223,54 @@ def run() -> None:
         cluster = work / "cluster"
         bootstrap = "wf_routing_bootstrap"
         bootstrap_password = secrets.token_hex(24)
-        password_file = work / "pw"
-        fd = os.open(password_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w") as handle:
-            handle.write(bootstrap_password + "\n")
-        pg("initdb", "-D", str(cluster), "-U", bootstrap, "--auth=scram-sha-256",
-           f"--pwfile={password_file}", "--no-locale", "-E", "UTF8")
-        password_file.unlink()
+        def fresh_cluster(path: Path) -> None:
+            password_file = work / "pw"
+            fd = os.open(password_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as handle:
+                handle.write(bootstrap_password + "\n")
+            pg("initdb", "-D", str(path), "-U", bootstrap, "--auth=scram-sha-256",
+               f"--pwfile={password_file}", "--no-locale", "-E", "UTF8")
+            password_file.unlink()
 
-        def stop_pg():
-            if (cluster / "postmaster.pid").exists():
-                pg("pg_ctl", "-D", str(cluster), "-w", "-m", "fast", "stop", check=False)
+        def stop_pg(path: Path, *, check: bool = False) -> None:
+            if (path / "postmaster.pid").exists():
+                pg("pg_ctl", "-D", str(path), "-w", "-m", "fast", "stop", check=check)
 
-        cleanup.callback(stop_pg)
-        pg("pg_ctl", "-D", str(cluster), "-l", str(work / "postgres.log"), "-w", "start", "-o",
-           f"-h {HOST} -p {opts.pg_port} -k ''")
+        def start_pg(path: Path, port: int) -> None:
+            cleanup.callback(stop_pg, path)
+            pg("pg_ctl", "-D", str(path), "-l", str(work / f"{path.name}.log"), "-w", "start", "-o",
+               f"-h {HOST} -p {port} -k ''")
+
+        def unused_port() -> int:
+            with socket.socket() as probe:
+                probe.bind((HOST, 0))
+                return probe.getsockname()[1]
+
+        fresh_cluster(cluster)
+        start_pg(cluster, opts.pg_port)
         instances = [Instance.new(label) for label in ("a", "b")]
+        pg_ports = [opts.pg_port, opts.pg_port]
+        if opts.offline_cluster_copy:
+            neighbor_cluster = work / "neighbor"
+            fresh_cluster(neighbor_cluster)
+            pg_ports[1] = unused_port()
+            start_pg(neighbor_cluster, pg_ports[1])
 
-        def DB(db="postgres", user=bootstrap, password=bootstrap_password):
-            return psycopg.connect(host=HOST, port=opts.pg_port, dbname=db, user=user, password=password,
+        database_ports = dict(zip((item.db for item in instances), pg_ports, strict=True))
+
+        def DB(db="postgres", user=bootstrap, password=bootstrap_password, *, pg_port=None):
+            return psycopg.connect(host=HOST, port=pg_port or database_ports.get(db, opts.pg_port),
+                                   dbname=db, user=user, password=password,
                                    sslmode="disable", autocommit=True, connect_timeout=4)
 
         def URL(db, user, password):
-            return f"postgresql+psycopg://{user}:{password}@{HOST}:{opts.pg_port}/{db}"
+            return f"postgresql+psycopg://{user}:{password}@{HOST}:{database_ports.get(db, opts.pg_port)}/{db}"
 
-        with DB() as admin:
-            admin.execute("REVOKE CONNECT ON DATABASE postgres,template0,template1 FROM PUBLIC")
-            for item in instances:
+        for pg_port in set(pg_ports):
+            with DB(pg_port=pg_port) as admin:
+                admin.execute("REVOKE CONNECT ON DATABASE postgres,template0,template1 FROM PUBLIC")
+        for item in instances:
+            with DB(pg_port=database_ports[item.db]) as admin:
                 for role, password in ((item.owner, item.owner_password), (item.runtime, item.runtime_password)):
                     admin.execute(sql.SQL(
                         "CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD {}"
@@ -313,7 +337,7 @@ def run() -> None:
                               .format(role))
                 owner.execute(sql.SQL("GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(role))
                 owner.execute(sql.SQL("REVOKE INSERT,UPDATE,DELETE ON public.alembic_version FROM {}").format(role))
-            with DB() as admin:
+            with DB(pg_port=database_ports[item.db]) as admin:
                 admin.execute(sql.SQL("ALTER ROLE {} NOLOGIN").format(sql.Identifier(item.owner)))
             with DB(item.db, item.runtime, item.runtime_password) as runtime:
                 provenance = runtime.execute("SELECT current_database(),current_user,rolsuper,rolcreatedb,rolcreaterole,"
@@ -362,6 +386,69 @@ def run() -> None:
                                   "published": True, "buffer_min": 0,
                               })
             spare_slots.append(slot["id"])
+
+        if opts.offline_cluster_copy:
+            source, neighbor = instances
+            with DB(source.db) as admin:
+                source_id = admin.execute("SELECT system_identifier FROM pg_control_system()").fetchone()
+                source_version = admin.execute("SHOW server_version_num").fetchone()
+            with DB(neighbor.db) as admin:
+                neighbor_id = admin.execute("SELECT system_identifier FROM pg_control_system()").fetchone()
+            confirm(source_id != neighbor_id, "Coral and Marigold are not independent physical clusters")
+            with DB(neighbor.db, neighbor.runtime, neighbor.runtime_password) as uninterrupted:
+                neighbor_pid = uninterrupted.execute("SELECT pg_backend_pid()").fetchone()
+                stop_api(processes[0])
+                bind_listener(ports[0])  # Reserve the offline HTTP address without listening.
+                stop_pg(cluster, check=True)
+                confirm(not (cluster / "postmaster.pid").exists(), "Coral cluster did not shut down cleanly")
+                try:
+                    dispatcher.read("coral-demo", spare_start.date())
+                except DemoUnavailable:
+                    pass
+                else:
+                    raise RuntimeError("Offline Coral unexpectedly returned a public catalog")
+                confirm([(row["tenant_id"], row["id"]) for row in dispatcher.read("marigold-demo", spare_start.date())]
+                        == [(result[1].tenant, spare_slots[1])], "Offline Coral changed Marigold's catalog")
+                during_outage = book(ports[1], replace(published[1], slot=spare_slots[1], starts_at=spare_start))
+                assert_history(ports[1], result[1], during_outage)
+                print("PASS: Coral cluster stopped; Marigold retained its catalog and took a new booking")
+
+                # Synthetic PGDATA only; never copy a live cluster or accept an external source.
+                recovery = work / "recovery"
+                shutil.copytree(cluster, recovery, symlinks=True)
+                recovery_port = unused_port()
+                confirm(recovery_port != opts.pg_port, "Recovery must not reuse the stopped source port")
+                start_pg(recovery, recovery_port)
+                database_ports[source.db] = recovery_port
+                with DB(source.db) as admin:
+                    confirm(admin.execute("SELECT system_identifier FROM pg_control_system()").fetchone() == source_id
+                            and admin.execute("SHOW server_version_num").fetchone() == source_version,
+                            "Recovered data directory did not preserve the expected cluster identity or version")
+                    confirm(admin.execute("SELECT datname FROM pg_database WHERE datname LIKE 'demo_%'").fetchall()
+                            == [(source.db,)], "Recovery data directory unexpectedly contains a neighboring database")
+                    confirm(admin.execute("SELECT count(*) FROM pg_roles WHERE rolname=%s", (neighbor.runtime,))
+                            .fetchone() == (0,), "Recovery unexpectedly contains Marigold's runtime role")
+                with DB(source.db, source.runtime, source.runtime_password) as runtime:
+                    confirm(runtime.execute("SELECT current_database(),current_user").fetchone()
+                            == (source.db, source.runtime), "Recovered API role lost database scope")
+                    confirm(not runtime.execute(
+                        "SELECT has_table_privilege(current_user,'public.alembic_version','UPDATE')"
+                    ).fetchone()[0], "Recovered runtime can alter the migration ledger")
+                restored_listener = bind_listener()
+                restored_port = restored_listener.getsockname()[1]
+                start_api(source, restored_listener, secrets_for_restart[0])
+                assert_history(restored_port, result[0])
+                recovered = DemoCatalog(restored_port, ports[1])
+                confirm([(row["tenant_id"], row["id"]) for row in recovered.read("coral-demo", spare_start.date())]
+                        == [(result[0].tenant, spare_slots[0])], "Coral spare capacity was not restored")
+                confirm(not (cluster / "postmaster.pid").exists(), "Coral source unexpectedly restarted")
+                confirm(uninterrupted.execute("SELECT pg_backend_pid()").fetchone() == neighbor_pid,
+                        "Marigold connection was interrupted during Coral copy")
+                assert_history(ports[1], result[1], during_outage)
+                print("PASS: recovered Coral copy preserves private booking, spare slot and scoped runtime role")
+                print("PASS: Marigold original session and both bookings survive Coral restore")
+            print("Scope: clean offline same-version physical PGDATA copy, not portable logical backup or production HA.")
+            return
 
         stop_api(processes[0])
         # Reserve the same loopback address without listening. If another

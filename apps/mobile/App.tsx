@@ -256,12 +256,19 @@ function Store({children}:{children:ReactNode}){
     const active=current.current;
     if(!active||active.access_token!==expectedToken)throw new Error("Sign in before booking.");
     const input=appointmentInput(slot.id,deadline,acceptRisk,dependentId);
-    const raw=await request<unknown>(base,"/schedule/bookings",{method:"POST",token:active.access_token,key,body:input});
-    if(active!==current.current)throw new Error("The signed-in account changed.");
-    const b=readSingleBookingReceipt(raw,slot,input.deadline,dependentId);
-    setBookings(old=>[b,...old.filter(x=>x.id!==b.id)]);
-    void refresh("reconcile");
-    return b;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),12000);
+    try{
+      const raw=await request<unknown>(base,"/schedule/bookings",{
+        method:"POST",token:active.access_token,key,body:input,signal:controller.signal,
+      });
+      if(controller.signal.aborted)throw new Error("Booking receipt could not be verified.");
+      if(active!==current.current)throw new Error("The signed-in account changed.");
+      const b=readSingleBookingReceipt(raw,slot,input.deadline,dependentId);
+      setBookings(old=>[b,...old.filter(x=>x.id!==b.id)]);
+      void refresh("reconcile");
+      return b;
+    }finally{clearTimeout(timer);}
   };
   const cancel=async(b:Booking,token:string,signal:AbortSignal)=>{
     const active=current.current;

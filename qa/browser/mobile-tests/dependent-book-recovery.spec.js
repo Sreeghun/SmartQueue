@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 for(const width of [320,390])test('Dependent booking rechecks attendee before another deliberate write at '+width,async({page},info)=>{
   await page.setViewportSize({width,height:810});
   await page.emulateMedia({reducedMotion:'reduce'});
+  await page.clock.install();
   const day=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
   const start=day+'T08:00:00Z',finish=day+'T08:30:00Z';
   const slot={id:'recovery-slot',tenant_id:'recovery-tenant',service_id:'fixture-service',professional_id:'fixture-prof',
@@ -15,6 +16,9 @@ for(const width of [320,390])test('Dependent booking rechecks attendee before an
   const keys=[];
   let reads=0,release,attendeePicker=false;
   const pending=new Promise(resolve=>{release=resolve;});
+  let releaseBooking,finishLateResponse;
+  const stalledBooking=new Promise(resolve=>{releaseBooking=resolve;});
+  const lateResponseFinished=new Promise(resolve=>{finishLateResponse=resolve;});
   await page.route('**/api/v1/**',async route=>{
     const req=route.request();
     switch(new URL(req.url()).pathname){
@@ -34,6 +38,13 @@ for(const width of [320,390])test('Dependent booking rechecks attendee before an
         if(writes.length===1)return route.fulfill({status:404,json:{message:'Dependent no longer available.'}});
         const receipt={id:'synthetic-booking',slot,status:'confirmed',token_number:1,version:1,source:'self',deadline:null};
         if(writes.length===2)return route.fulfill({status:201,json:{...receipt,slot:{...slot,id:'different-slot'}}});
+        if(writes.length===3){
+          await stalledBooking;
+          try{await route.fulfill({status:201,json:receipt});}
+          catch(error){if(!/cancel|not found|abort|invalid interception/i.test(String(error)))throw error;}
+          finally{finishLateResponse();}
+          return;
+        }
         return route.fulfill({status:201,json:receipt});
       case '/api/v1/account/favorites':return route.fulfill({json:[]});
       default:return route.fulfill({json:{items:[]}});
@@ -89,17 +100,33 @@ for(const width of [320,390])test('Dependent booking rechecks attendee before an
   await follow.focus();
   await expect(follow).toBeFocused();
   expect((await follow.boundingBox()).height).toBeGreaterThanOrEqual(44);
-  await page.keyboard.press('Enter');
-  await expect(booked).toBeVisible();
-  await expect(booked).toBeInViewport();
-  await expect(booked).toBeFocused();
+  try{
+    await page.keyboard.press('Enter');
+    await expect.poll(()=>writes.length).toBe(3);
+    await expect(page.getByRole('button',{name:'Checking booking…'})).toBeDisabled();
+    await page.clock.fastForward(12_001);
+    await expect(follow).toBeEnabled();
+    await expect(booked).toHaveCount(0);
+  }finally{releaseBooking();}
+  await lateResponseFinished;
+  await expect(follow).toBeVisible();
+  await expect(booked).toHaveCount(0);
   expect(writes).toHaveLength(3);
   expect(writes[2]).toEqual(writes[1]);
   expect(keys[2]).toBeTruthy();
   expect(keys[2]).toBe(keys[1]);
+  // The delayed success cannot confirm the appointment; only an explicit retry may.
+  await follow.focus();
+  await page.keyboard.press('Enter');
+  await expect(booked).toBeVisible();
+  await expect(booked).toBeInViewport();
+  await expect(booked).toBeFocused();
+  expect(writes).toHaveLength(4);
+  expect(writes[3]).toEqual(writes[1]);
+  expect(keys[3]).toBe(keys[1]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   if(width===390)await booked.locator('..').screenshot({path:info.outputPath('verified-booking-synthetic.png'),animations:'disabled'});
   await page.getByRole('button',{name:'View My Token'}).click();
   await expect(page.getByRole('tab',{name:'My Token'})).toHaveAttribute('aria-selected','true');
-  expect(writes).toHaveLength(3);
+  expect(writes).toHaveLength(4);
 });

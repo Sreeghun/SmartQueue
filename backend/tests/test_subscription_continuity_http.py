@@ -25,6 +25,7 @@ from app.subscription_reconciliation import SettlementDecision
 from app.subscription_settlement_ledger import DATABASE, entitlements
 from test_customer_reschedule import book, slot
 from test_schedule_api import login, schedule_client as schedule_fixture, setup
+from test_service_modes import _member
 from test_subscription_settlement_ledger import ledger as ledger_fixture, seed, snapshot
 
 ledger = ledger_fixture
@@ -234,4 +235,49 @@ def test_post_grace_lookup_distinguishes_persisted_booking_cutoff(
 
     assert app_client.get("/api/v1/schedule/bookings", headers=first_customer).json() == [earlier]
     assert app_client.get("/api/v1/schedule/bookings", headers=next_customer).json() == [boundary]
+    assert snapshot(engine, payment) == (term_end, 1, [(None, term_end)])
+
+
+def test_post_grace_reception_continuity_ends_with_staff_session(
+    request: pytest.FixtureRequest,
+) -> None:
+    require_disposable_databases()
+
+    app_client = request.getfixturevalue("schedule_client")
+    engine, repository = request.getfixturevalue("ledger")
+    owner, ids = setup(app_client)
+    receptionist = _member(app_client, owner, "receptionist")
+    customer = login(app_client)
+    tenant = UUID(owner["X-Tenant-ID"])
+    start = (datetime.now(UTC) + timedelta(days=5)).replace(second=0, microsecond=0)
+    cutoff = start + timedelta(minutes=15)
+    term_end = cutoff - GRACE_PERIOD
+    original = book(app_client, customer, slot(app_client, owner, ids, start))
+    assert original["status"] == "confirmed"
+
+    with engine.begin() as db:
+        db.execute(entitlements.insert().values(tenant_id=tenant))
+    payment = seed(engine, tenant, expected=None, next_term=term_end)
+    assert repository.settle(payment) is SettlementDecision.ACCEPT
+    paid, captures, audits = snapshot(engine, payment)
+    assert (paid, captures, audits) == (term_end, 1, [(None, term_end)])
+    term = ContinuityTerm(tenant, True, False, True, term_end)
+
+    path = f"{PATH}/{original['id']}"
+    now = cutoff - timedelta(microseconds=1)
+    with TestClient(harness(app_client, lambda: now, lambda value: term if value == tenant else None)) as http:
+        assert http.get(path, headers=receptionist).status_code == 404  # Only the normal paid path.
+        now = cutoff
+        accessible = http.get(path, headers=receptionist)
+        assert (accessible.status_code, accessible.json()) == (200, {"status": "confirmed"})
+        assert accessible.headers["cache-control"] == PRIVATE["Cache-Control"]
+
+        assert app_client.post("/api/v1/auth/logout", headers=receptionist).status_code == 200
+        signed_out = http.get(path, headers=receptionist)
+        assert (signed_out.status_code, signed_out.json()) == (401, {"code": "INVALID_SESSION"})
+        assert signed_out.headers["cache-control"] == PRIVATE["Cache-Control"]
+        owner_read = http.get(path, headers=owner)
+        assert (owner_read.status_code, owner_read.json()) == (200, {"status": "confirmed"})
+
+    assert app_client.get("/api/v1/schedule/bookings", headers=customer).json() == [original]
     assert snapshot(engine, payment) == (term_end, 1, [(None, term_end)])

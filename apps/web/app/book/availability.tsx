@@ -27,6 +27,12 @@ export function Availability({slots,selected,onSelect,disabled,profileContext=fa
     setLocation("");setService("");setProfessional("");onSelect(null);
     serviceHeading.current?.focus();
   }
+  function clearService(){
+    if(!service)return;
+    setService("");
+    if(professional&&!localSlots.some(slot=>professionalKey(slot)===professional))setProfessional("");
+    onSelect(null);
+  }
   const visible=finishCutoff===undefined?times:times.filter(s=>finishCutoff!==null&&fitsEstimatedFinish(s,finishCutoff));
   return <div className="wf-availability">
     {selectionNoLongerListed&&<div className="sq-form" style={{
@@ -41,7 +47,7 @@ export function Availability({slots,selected,onSelect,disabled,profileContext=fa
       {locations.map(option=><button key={option.value} type="button" className="wf-option" aria-pressed={location===option.value} disabled={disabled} onClick={()=>{setLocation(option.value);setService("");setProfessional("");onSelect(null);}}>{option.label}</button>)}
     </div>}
     <div className="wf-step"><span>01</span><div><h3 ref={serviceHeading} tabIndex={-1}>Choose your service</h3><small>Pick what suits your visit</small></div></div>
-    <div className="wf-options">{services.map(([id,s])=><button type="button" key={id} className="wf-option" aria-pressed={service===id} disabled={disabled} onClick={()=>{setService(id);setProfessional("");onSelect(null);}}><strong>{s.service}</strong><small>{s.duration_min} min</small>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<small>Listed price {listedPrice(s.price_minor)}</small>}</button>)}</div>
+    <div className="wf-options" role="group" aria-label="Appointment service">{services.length>0&&<button type="button" className="wf-option" aria-pressed={!service} disabled={disabled} onClick={clearService}>{profileContext?"All matching services":"All services"}</button>}{services.map(([id,s])=><button type="button" key={id} className="wf-option" aria-pressed={service===id} disabled={disabled} onClick={()=>{setService(id);setProfessional("");onSelect(null);}}><strong>{s.service}</strong><small>{s.duration_min} min</small>{s.price_currency==="INR"&&listedPrice(s.price_minor)&&<small>Listed price {listedPrice(s.price_minor)}</small>}</button>)}</div>
     <div className="wf-step"><span>02</span><div><h3>Your professional</h3><small>Choose a specialist or see everyone</small></div></div>
     <div className="wf-options wf-professionals"><button type="button" className="wf-option" aria-pressed={!professional} disabled={disabled} onClick={()=>{setProfessional("");onSelect(null);}}><span className="wf-avatar"><Users size={20}/></span><strong>{profileContext?"Any matching":"Any available"}</strong><small>All matching specialists</small></button>{professionals.map(([id,s])=><button type="button" key={id} className="wf-option" aria-pressed={professional===id} disabled={disabled} onClick={()=>{setProfessional(id);onSelect(null);}}><span className="wf-avatar" aria-hidden="true">{initials(s.professional)}</span><strong>{s.professional}</strong><small>{s.specialty}</small></button>)}</div>
     <div className="wf-step"><span>03</span><div><h3>Choose an available time</h3><small>{slots[0]?.timezone??"Business timezone"}</small></div></div>

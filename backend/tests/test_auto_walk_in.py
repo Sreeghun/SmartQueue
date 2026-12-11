@@ -1,10 +1,13 @@
 """Bounded automatic capacity uses the ordinary locked dispatch transaction."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.models import ScheduleSlot
 
 from test_schedule_api import login, schedule_client as booking_fixture, setup
 from test_service_modes import _member
@@ -114,3 +117,92 @@ def test_preapproved_capacity_has_no_appointment_or_fifo_side_effects(
     assert revoked.json()["enabled"] is False and revoked.json()["version"] == 2
     audit = c.get("/api/v1/staff/audit", headers=owner).json()
     assert sum(row["action"] == "auto_walk_in_reserved" for row in audit) == 1
+
+
+@pytest.mark.parametrize("early_us", [0, 1], ids=["exact-buffer-end", "buffer-overlap"])
+def test_automatic_reserve_respects_booked_equipment_boundary(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch, early_us: int,
+) -> None:
+    from app import schedule_api
+
+    from test_locations import _branch, _resource
+
+    c = schedule_client
+    now = datetime.now(UTC).replace(second=0, microsecond=0)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    customer = login(c)
+    queue = "/api/v1/queue"
+
+    def create(path, data, actor=owner):
+        response = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=data)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    east = _branch(c, owner, "East")
+    west = _branch(c, owner, "West")
+    station = _resource(c, owner, east["id"], "East shared station")
+    station_elsewhere = _resource(c, owner, west["id"], "West station")
+    east_assignment = {"branch_id": east["id"], "resource_id": station["id"]}
+    appointment_professional = create(SCHEDULE + "/professionals", {"name": "East specialist", "specialty": "Care"})
+    independent_professional = create(SCHEDULE + "/professionals", {"name": "West specialist", "specialty": "Care"})
+
+    # Auto allocation can first start at now + 1 minute. Thirty service
+    # minutes and five protected buffer minutes must fit before East's visit.
+    boundary = now + timedelta(minutes=36)
+    protected = create(SCHEDULE + "/slots", ids | east_assignment | {
+        "professional_id": appointment_professional["id"],
+        "starts_at": (boundary - timedelta(microseconds=early_us)).isoformat(),
+        "published": True,
+    })
+    independent = create(SCHEDULE + "/slots", ids | {
+        "professional_id": independent_professional["id"], "branch_id": west["id"],
+        "resource_id": station_elsewhere["id"],
+        "starts_at": (now + timedelta(minutes=20)).isoformat(), "published": True,
+    })
+    bookings = SCHEDULE + "/bookings"
+    clients = (customer, login(c))
+    receipts = [create(bookings, {"slot_id": slot["id"]}, actor)
+                for slot, actor in zip((protected, independent), clients, strict=True)]
+    counter = create(queue + "/counters", {"name": "East reception", "service_id": ids["service_id"]})
+    owner_id = next(row["user_id"] for row in c.get(queue + "/counter-staff", headers=owner).json()
+                    if row["role"] == "owner")
+    assert c.put(f"{queue}/counters/{counter['id']}/assignments/{owner_id}", headers=owner,
+                 json={"assigned": True}).status_code == 200
+    lane = create(queue + "/sessions", {"service_id": ids["service_id"]})
+    path = queue + "/sessions/" + lane["id"]
+    waiting = [create(path + "/tokens", {}) for _ in range(2)]
+    policy_path = path + "/auto-walk-in"
+    approval = c.put(policy_path, headers=owner, json=east_assignment | {
+        "professional_id": ids["professional_id"], "budget": 1, "expected_version": 0, "buffer_min": 5,
+        "window_start": now.isoformat(), "window_end": (now + timedelta(minutes=90)).isoformat(),
+    })
+    assert approval.status_code == 200, approval.text
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    result = c.post(path + "/call-next", headers=owner | {"Idempotency-Key": uuid4().hex}, json={
+        "counter_id": counter["id"], "expected_token_id": waiting[0]["id"],
+        "expected_version": waiting[0]["version"], "auto_reserve_version": approval.json()["version"],
+    })
+    policy = c.get(policy_path, headers=owner).json()
+    live = c.get(path + "/tokens", headers=owner).json()
+    if early_us:
+        assert (result.status_code, result.json()["code"]) == (409, "NO_SAFE_WALK_IN_GAP")
+        assert policy["remaining"] == 1 and live == waiting
+    else:
+        assert result.status_code == 201, result.text
+        receipt = result.json()
+        assert receipt["token_number"] == waiting[0]["token_number"]
+        assert receipt["slot"]["branch_name"] == east["name"]
+        with Session(c.app.state.engine) as db:
+            reserve = db.get(ScheduleSlot, UUID(receipt["slot"]["id"]))
+            assert reserve is not None and reserve.resource_id == UUID(station["id"])
+        assert datetime.fromisoformat(receipt["slot"]["ends_at"]) == boundary
+        assert receipt["slot"]["buffer_min"] == 5 and not receipt["slot"]["published"]
+        assert policy["remaining"] == 0 and live == waiting[1:]
+    for actor, receipt in zip(clients, receipts, strict=True):
+        assert c.get(bookings, headers=actor).json() == [receipt]

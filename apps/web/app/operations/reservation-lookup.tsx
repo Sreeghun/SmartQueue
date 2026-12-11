@@ -39,7 +39,11 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
   async function find(){
     const number=positiveReference(draft);
     setInvalid(number===null);
-    if(number===null||!sessionRef||!tenant||activeRequest.current)return;
+    if(number===null){
+      input.current?.focus();
+      return;
+    }
+    if(!sessionRef||!tenant||activeRequest.current)return;
     const origin=document.activeElement;
     const controller=new AbortController();
     const {signal}=controller;
@@ -66,7 +70,19 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
     }
   }
 
+  function clearLookup(){
+    activeRequest.current?.abort();
+    activeRequest.current=null;
+    setDraft("");
+    setLookup({phase:"idle"});
+    setInvalid(false);
+  }
+
   function edit(value:string){
+    if(!value.trim()){
+      clearLookup();
+      return;
+    }
     if(lookup.phase!=="idle"&&positiveReference(value)!==positiveReference(draft)){
       activeRequest.current?.abort();
       activeRequest.current=null;
@@ -85,8 +101,8 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
       <small id={help}>Find an exact reference, including older bookings for the selected business.</small>
       <div className="sq-actions">
         <button ref={submit} className="sq-outline" type="submit" disabled={!sessionRef||!tenant} aria-disabled={lookup.phase==="loading"}>Find booking</button>
-        {lookup.phase!=="idle"&&<button className="sq-outline" type="button" onClick={()=>{
-          activeRequest.current?.abort();activeRequest.current=null;setDraft("");setLookup({phase:"idle"});setInvalid(false);input.current?.focus();
+        {(draft||lookup.phase!=="idle")&&<button className="sq-outline" type="button" onClick={()=>{
+          clearLookup();input.current?.focus();
         }}>Clear lookup</button>}
       </div>
       {invalid&&<p role="alert" className="sq-error">Enter a booking reference such as WF-0001 or 1.</p>}

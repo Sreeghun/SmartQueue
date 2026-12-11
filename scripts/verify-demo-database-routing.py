@@ -4,7 +4,7 @@
 Run with the project's pinned backend dependencies and PostgreSQL binaries:
     python scripts/verify-demo-database-routing.py --pg-bin /usr/lib/postgresql/17/bin
 
-Creates a fresh PostgreSQL cluster on loopback:55484 and pre-binds ephemeral
+Creates a fresh PostgreSQL cluster on loopback (default port 55484) and pre-binds ephemeral
 loopback HTTP ports. Uses only local test-mode OTP and disposable synthetic data.
 Also tests a same-cluster synthetic recovery snapshot, not portable backup or HA.
 """
@@ -74,6 +74,12 @@ def confirm(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
+class UnexpectedStatus(RuntimeError):
+    def __init__(self, status: int, expected: int, method: str, path: str):
+        super().__init__(f"Local API {method} {path} returned {status}; expected {expected}")
+        self.status = status
+
+
 def request(port: int, path: str, method: str = "GET", *, headers=None, data=None, status=200):
     connection = http.client.HTTPConnection(HOST, port, timeout=5)
     try:
@@ -83,7 +89,8 @@ def request(port: int, path: str, method: str = "GET", *, headers=None, data=Non
         })
         response = connection.getresponse()
         body = response.read()
-        confirm(response.status == status, f"Local API {method} {path} returned {response.status}; expected {status}")
+        if response.status != status:
+            raise UnexpectedStatus(response.status, status, method, path)
         return json.loads(body), response.getheaders()
     finally:
         connection.close()
@@ -113,6 +120,10 @@ class DemoCatalog:
             result, _ = request(port, "/api/v1/schedule/catalog?visit_day=" + visit_day.isoformat())
         except (ConnectionError, TimeoutError) as exc:
             raise DemoUnavailable(f"Mapped demo {site} is unavailable") from exc
+        except UnexpectedStatus as exc:
+            if exc.status != 503:
+                raise
+            raise DemoUnavailable(f"Mapped demo {site} returned unavailable") from exc
         return result
 
 
@@ -186,7 +197,10 @@ def pg_env(extra: dict[str, str] | None = None) -> dict[str, str]:
 def run() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pg-bin", type=Path, help="Directory containing initdb and pg_ctl; defaults to PATH.")
+    parser.add_argument("--pg-port", type=int, default=PG_PORT, help="Port for the fresh loopback-only cluster.")
     opts = parser.parse_args()
+    if not 1024 <= opts.pg_port <= 65535:
+        parser.error("provide a loopback PostgreSQL port between 1024 and 65535")
     if os.geteuid() == 0:
         parser.error("run as an unprivileged test user")
     binaries = {name: str(opts.pg_bin.resolve() / name) if opts.pg_bin else shutil.which(name)
@@ -220,15 +234,15 @@ def run() -> None:
 
         cleanup.callback(stop_pg)
         pg("pg_ctl", "-D", str(cluster), "-l", str(work / "postgres.log"), "-w", "start", "-o",
-           f"-h {HOST} -p {PG_PORT} -k ''")
+           f"-h {HOST} -p {opts.pg_port} -k ''")
         instances = [Instance.new(label) for label in ("a", "b")]
 
         def DB(db="postgres", user=bootstrap, password=bootstrap_password):
-            return psycopg.connect(host=HOST, port=PG_PORT, dbname=db, user=user, password=password,
+            return psycopg.connect(host=HOST, port=opts.pg_port, dbname=db, user=user, password=password,
                                    sslmode="disable", autocommit=True, connect_timeout=4)
 
         def URL(db, user, password):
-            return f"postgresql+psycopg://{user}:{password}@{HOST}:{PG_PORT}/{db}"
+            return f"postgresql+psycopg://{user}:{password}@{HOST}:{opts.pg_port}/{db}"
 
         with DB() as admin:
             admin.execute("REVOKE CONNECT ON DATABASE postgres,template0,template1 FROM PUBLIC")
@@ -429,7 +443,7 @@ def run() -> None:
         assert_history(recovery_port, result[0], recovered_booking)
         print("PASS: Coral-only recovery snapshot served the exact booking, appointment times and spare slot under a separate runtime")
 
-        start_api(instances[0], restart_listener, secrets_for_restart[0])
+        coral_api = start_api(instances[0], restart_listener, secrets_for_restart[0])
         assert_history(ports[0], result[0])
         catalog = dispatcher.read("coral-demo", spare_start.date())
         confirm(isinstance(catalog, list) and [(row["tenant_id"], row["id"]) for row in catalog]
@@ -448,7 +462,64 @@ def run() -> None:
         assert_history(recovery_port, result[0], recovered_booking)
         assert_history(ports[1], result[1], outage_booking)
         print("PASS: original and recovery independently booked the same copied Coral slot; Marigold stayed unchanged")
-        print("Scope: local snapshot recovery only; production routing, failover and portable backups not verified.")
+        # A different failure boundary: keep HTTP alive but remove only Coral's
+        # PostgreSQL connectivity, including existing pooled connections.
+        db_outage_start = spare_start + timedelta(hours=1)
+        outage_slots = []
+        for port, local in zip(ports, result, strict=True):
+            slot, _ = request(port, "/api/v1/schedule/slots", "POST", status=201,
+                              headers={**local.owner, "X-Tenant-ID": local.tenant}, data={
+                                  "professional_id": local.professional, "service_id": local.service,
+                                  "starts_at": db_outage_start.isoformat(), "allocation": "appointment",
+                                  "published": True, "buffer_min": 0,
+                              })
+            outage_slots.append(slot["id"])
+
+        coral_db = sql.Identifier(source.db)
+        with DB() as admin, DB(instances[1].db, instances[1].runtime, instances[1].runtime_password) as neighbor:
+            neighbor_pid = neighbor.execute("SELECT pg_backend_pid()").fetchone()
+            admin.execute(sql.SQL("ALTER DATABASE {} ALLOW_CONNECTIONS false").format(coral_db))
+            try:
+                evicted = admin.execute(
+                    "SELECT pg_terminate_backend(pid, 2000) FROM pg_stat_activity WHERE datname = %s",
+                    (source.db,),
+                ).fetchall()
+                confirm(bool(evicted) and all(row == (True,) for row in evicted),
+                        "Expected live Coral connections to be evicted")
+                confirm(request(ports[0], "/healthz")[0] == {"status": "ok"},
+                        "Coral HTTP process lost liveness during its database outage")
+                failed_ready, _ = request(ports[0], "/readyz", status=503)
+                confirm(failed_ready["code"] == "DATABASE_UNAVAILABLE",
+                        "Coral readiness did not report database unavailability")
+                try:
+                    dispatcher.read("coral-demo", db_outage_start.date())
+                except DemoUnavailable as exc:
+                    confirm(isinstance(exc.__cause__, UnexpectedStatus) and exc.__cause__.status == 503,
+                            "Coral lost its HTTP route instead of reporting a database outage")
+                else:
+                    raise RuntimeError("Coral database outage returned catalog data")
+
+                marigold_catalog = dispatcher.read("marigold-demo", db_outage_start.date())
+                confirm([(row["tenant_id"], row["id"]) for row in marigold_catalog]
+                        == [(result[1].tenant, outage_slots[1])],
+                        "Marigold lost its own public slot during Coral database outage")
+                db_outage_booking = book(ports[1], replace(published[1], slot=outage_slots[1], starts_at=db_outage_start))
+                assert_history(ports[1], result[1], outage_booking, db_outage_booking)
+                confirm(neighbor.execute("SELECT pg_backend_pid()").fetchone() == neighbor_pid,
+                        "Marigold did not retain its pre-existing PostgreSQL connection")
+            finally:
+                admin.execute(sql.SQL("ALTER DATABASE {} ALLOW_CONNECTIONS true").format(coral_db))
+
+        confirm(coral_api.poll() is None and request(ports[0], "/readyz")[0] == {"status": "ready"},
+                "Coral did not regain database readiness without an HTTP restart")
+        assert_history(ports[0], result[0], original_booking)
+        confirm([(row["tenant_id"], row["id"]) for row in dispatcher.read("coral-demo", db_outage_start.date())]
+                == [(result[0].tenant, outage_slots[0])], "Coral did not recover its own spare slot")
+        assert_history(ports[1], result[1], outage_booking, db_outage_booking)
+        print("PASS: Coral database unavailable but HTTP alive; Marigold retained its connection and booked")
+        print("PASS: Coral regained readiness, exact history and its spare slot without restarting HTTP")
+        print("Scope: local single-database outage and same-cluster snapshot only; production routing, failover "
+              "and portable backups not verified.")
 
 
 if __name__ == "__main__":

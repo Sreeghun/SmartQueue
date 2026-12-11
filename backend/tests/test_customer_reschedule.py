@@ -1,7 +1,8 @@
 """Customer rescheduling against the isolated PostgreSQL scheduling fixture."""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 
@@ -95,3 +96,41 @@ def test_concurrent_moves_cannot_create_two_replacements(schedule_client: TestCl
         assert sorted(executor.map(attempt, (first, second))) == [201, 409]
     mine = c.get(f"{SCHEDULE}/bookings", headers=customer).json()
     assert sorted(row["status"] for row in mine) == ["cancelled", "confirmed"]
+
+
+def test_customer_move_rechecks_business_local_closure_and_retries_after_reopen(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    zone = ZoneInfo("Asia/Kolkata")
+    owner, ids = setup(c, timezone=zone.key)
+    customer = login(c)
+    target_day = datetime.now(zone).date() + timedelta(days=3)
+    target_time = datetime.combine(target_day, time(0, 45), zone)
+    assert target_time.astimezone(UTC).date() == target_day - timedelta(days=1)
+    original_slot = slot(c, owner, ids, target_time - timedelta(hours=3))
+    replacement_slot = slot(c, owner, ids, target_time)
+    original = book(c, customer, original_slot)
+    bookings = f"{SCHEDULE}/bookings"
+    path = f"{bookings}/{original['id']}/reschedule"
+    payload = {"slot_id": replacement_slot, "expected_version": original["version"]}
+    request_key = key(customer)
+    closures = f"{SCHEDULE}/appointment-closures"
+    assert c.put(closures, headers=owner, json={"day": target_day.isoformat()}).status_code == 200
+
+    for _ in range(2):
+        refused = c.post(path, headers=request_key, json=payload)
+        assert refused.status_code == 409 and refused.json()["code"] == "SLOT_UNAVAILABLE", refused.text
+        assert c.get(bookings, headers=customer).json() == [original]
+    assert c.delete(f"{closures}/{target_day}", headers=owner).status_code == 200
+
+    accepted = c.post(path, headers=request_key, json=payload)
+    assert accepted.status_code == 201, accepted.text
+    new = accepted.json()
+    assert new["slot"]["id"] == replacement_slot
+    assert datetime.fromisoformat(new["slot"]["starts_at"]) == target_time
+    assert c.post(path, headers=request_key, json=payload).json() == new
+    assert {b["id"]: b["status"] for b in c.get(bookings, headers=customer).json()} == {
+        original["id"]: "cancelled",
+        new["id"]: "confirmed",
+    }

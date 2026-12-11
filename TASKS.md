@@ -671,3 +671,19 @@ Verified 14 backend tests with disposable PostgreSQL, Ruff/mypy (89);
 web lint, build, 54 unit and 10 Chromium (one disposable API/PG);
 mobile 99 units, lint/types, Expo web and 7 lifecycle/QR Chromium cases.
 Native device and true browser history-cache coverage remain open.
+
+## Private preparation snapshot and clearer next actions
+
+- Added a test-only, owner-scoped read of an existing checklist for the
+  exact pending Business application. No save endpoint or entitlement.
+- Account now distinguishes application, verification and subscription.
+  Admin directory pagination restores focus near the results.
+- A verified empty My Token history offers a direct path to Explore.
+- Remaining: test-only Account checklist resume/save integration, real
+  verification and billing, and physical native coverage.
+
+Verified: 4 PostgreSQL checks across disposable databases; Ruff and
+mypy (90 source files); Web production Webpack/types and 54 units,
+17 focused Account/directory Chromium checks plus the isolated real
+admin overview journey; mobile Expo web, lint/types, 99 units and five
+My Token Chromium checks. No production or device changes.

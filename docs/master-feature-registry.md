@@ -630,3 +630,11 @@ or category without transmitting the search term. In the separate
 synthetic reviewer workflow, inactive as well as active tenant memberships
 now count as conflicts: former staff see neither the review queue item nor
 its evidence and cannot decide it. Independent reviewers still can.
+
+The pending Business application panel now separates verification from
+the ₹999 monthly platform subscription and states that no payment is
+taken there. A test-only authenticated, private/no-store snapshot now
+returns saved setup progress for the active owner of the exact pending
+application and a pre-provisioned binding in the separate draft database.
+It does not create a draft, recognize payment, or grant workspace
+access. Account integration and live checkout are not yet available.

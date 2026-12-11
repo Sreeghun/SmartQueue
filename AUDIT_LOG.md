@@ -612,3 +612,16 @@ Mobile proposal review has a safe Back and explicit keyboard/touch deadline cons
 
 ### 2026-12-11 IST: Separate Explore, closures and catalog runs
 Mobile Explore baseline overflow at 320 px with enlarged 26 px text was reproduced and corrected; switching dates removed old branch/service/time choices without selecting or booking. Five integrated Expo Chromium cases passed including actual business-local finish filtering, plus 91 mobile unit tests, lint/typecheck and web/Android/iOS exports. Web production build/types, scoped lint, 54 unit tests and 13 targeted Chromium cases passed, including existing explicit owner close/reopen and actual service search. The newly integrated locality/service/price/branch/finish/limit test and neighboring discovery and closure tests passed (15 disposable PostgreSQL tests); scoped Ruff passed and there was no backend production code change. Hardware, real businesses, laptop files and GitHub were not changed.
+
+### 2026-12-11 IST: Private setup snapshot and next-action usability
+
+Four onboarding route/repository tests passed in disposable PostgreSQL,
+with Ruff and mypy (90 files). Both bearer and browser session/reference
+authentication were exercised. No account grants or write route were
+added. Integrated Next production build/types and 54 web units passed,
+as did 17 Account/directory Chromium cases. The real Admin overview case
+expected two registrations but counted a third created by the concurrent
+Account fixture; a fresh database with the Admin case alone passed
+without changing its assertion. Mobile lint/types, Expo web export,
+99 units and five Chromium cases passed. No deployment, native/mobile
+hardware test, real billing, laptop sync, or push.

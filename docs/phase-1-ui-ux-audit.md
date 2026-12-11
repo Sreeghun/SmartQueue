@@ -239,3 +239,21 @@ separate deadline-risk and whole-group confirmation. No physical device.
   gesture still works. 320/390 px at 26 px text, 44 px controls and
   reduced motion checked. Actual browser history cache traversal and
   native/physical mobile were not verified.
+
+### Business access expectations, verification list, and empty appointments
+
+The Account application explains that a pending application is not
+workspace access; verification and the ₹999/month subscription are separate.
+In the administrator directory, moving between results pages returns
+keyboard focus to the heading instead of a disabled button at the bottom.
+Clearing private search when the page is hidden also preserves orientation.
+Phone (320/390 px at 150% text) and desktop (1280 px) Chromium checks
+covered the affected flows; the real Business application check used a
+disposable API/database and verified no additional application or access.
+
+Mobile My Token offers **Find an appointment** only after successfully
+loading an empty signed-in history, not during loading or errors. It opens
+Explore without booking. Expo web Chromium exercised 320/390 px,
+keyboard, reduced motion and 26 px controls; the new action fit without
+horizontal overflow and met the 44 px hit-target minimum. No native
+device check ran.

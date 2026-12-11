@@ -47,6 +47,9 @@ function ServiceModeRow({service,session,tenant,onChanged}: Omit<ServiceModeCont
   const [error, setError] = useState("");
   const operation = useRef<AbortController | null>(null);
   const pendingFocus = useRef(false);
+  const focusSaved = useRef(false);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const savedNotice = useRef<HTMLParagraphElement>(null);
   const select = useRef<HTMLSelectElement>(null);
   const check = useRef<HTMLButtonElement>(null);
   const current = saved && (saved.mode_version ?? -1) >= (service.mode_version ?? -1) ? saved : service;
@@ -61,6 +64,14 @@ function ServiceModeRow({service,session,tenant,onChanged}: Omit<ServiceModeCont
       (recovery === "check" ? check.current : select.current)?.focus({preventScroll:true});
     }
   }, [busy, recovery, error, notice]);
+
+  useEffect(() => {
+    if (busy || !focusSaved.current) return;
+    focusSaved.current = false;
+    if (document.activeElement === document.body || document.activeElement === saveButton.current) {
+      savedNotice.current?.focus();
+    }
+  }, [busy, notice]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -80,6 +91,7 @@ function ServiceModeRow({service,session,tenant,onChanged}: Omit<ServiceModeCont
       if (!updated || updated.mode !== selected || updated.mode_version !== version + 1) {
         throw new Error("Unconfirmed service mode receipt");
       }
+      focusSaved.current = document.activeElement === saveButton.current;
       setSaved(updated);
       setDraft(undefined);
       setNotice("Service mode saved.");
@@ -94,7 +106,7 @@ function ServiceModeRow({service,session,tenant,onChanged}: Omit<ServiceModeCont
         setError("Service mode editing is no longer available. Reopen the workspace to check your access.");
       } else {
         setRecovery("check");
-        pendingFocus.current = true;
+        pendingFocus.current = document.activeElement === saveButton.current;
         setError(cause instanceof ApiFailure && cause.code === "STALE_VERSION"
           ? "The service mode changed. Check the current mode before editing again."
           : "Could not confirm the save. Check the current mode before making another change.");
@@ -163,7 +175,7 @@ function ServiceModeRow({service,session,tenant,onChanged}: Omit<ServiceModeCont
       </select>
       <p id={id + "-help"}>{explanations[selected]}</p>
       <div className="sq-actions">
-        <button type="submit" className="sq-primary" disabled={busy || !!recovery || selected === currentMode}>
+        <button type="submit" className="sq-primary" ref={saveButton} aria-disabled={busy} disabled={!!recovery || selected === currentMode}>
           {busy ? "Saving…" : "Save service mode"}
         </button>
         {recovery === "check" && <button ref={check} type="button" className="sq-outline" aria-disabled={busy}
@@ -171,7 +183,7 @@ function ServiceModeRow({service,session,tenant,onChanged}: Omit<ServiceModeCont
       </div>
     </>}
     {error && <p className="sq-error" role="alert">{error}</p>}
-    {notice && <p className="sq-positive" role="status">{notice}</p>}
+    {notice && <p ref={savedNotice} tabIndex={-1} className="sq-positive" role="status">{notice}</p>}
   </form>;
 }
 

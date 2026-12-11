@@ -181,3 +181,34 @@ def test_previous_preview_does_not_extend_manager_permission(
     assert owner_preview.status_code == 200 and owner_preview.content == preview.content
     approved = c.post(f"{path}/review", headers=owner, json=_approval(owner_preview.headers["x-media-preview-token"]))
     assert approved.status_code == 200 and approved.json()["review"] == "approved"
+
+
+def test_scanner_recovery_requires_fresh_upload_and_explicit_review(
+    schedule_client: TestClient, review_stores: tuple[Path, Path],
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    failed = received(c, owner)
+    failed_path = _path(failed)
+    assert _worker(c, owner, review_stores, ScanVerdict.UNKNOWN).drain() == {"failed": 1}
+    assert c.get(f"{failed_path}/review", headers=owner).json()["processing"] == "failed"
+    assert c.get(f"{failed_path}/preview", headers=owner).status_code == 409
+    assert not list(review_stores[1].iterdir())
+
+    restored = _worker(c, owner, review_stores)
+    assert not restored.drain()
+    replacement = received(c, owner)
+    assert replacement != failed
+    replacement_path = _path(replacement)
+    assert restored.drain() == {"ready": 1}
+    preview = c.get(f"{replacement_path}/preview", headers=owner)
+    assert preview.status_code == 200
+    approval = _approval(preview.headers["x-media-preview-token"])
+    assert c.get(f"{replacement_path}/review", headers=owner).json()["review"] == "pending"
+    decision = c.post(f"{replacement_path}/review", headers=owner, json=approval)
+    assert decision.status_code == 200
+    assert decision.json()["review"] == "approved"
+    assert c.get(f"{failed_path}/review", headers=owner).json()["processing"] == "failed"
+    assert c.get(f"{failed_path}/preview", headers=owner).status_code == 409
+    for path in (failed_path, replacement_path):
+        assert c.get(f"{path}/bytes", headers=owner).status_code == 404

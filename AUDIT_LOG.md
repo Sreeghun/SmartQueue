@@ -932,3 +932,26 @@ passed, including the real pending-application handoff and aggregate
 UI recovery. The worker's initial duplicate empty notice was removed
 before integration; current output shows one notice and an as-of
 timestamp. The booking-burst/production/native acceptance remains open.
+
+### 2026-12-11 IST: Waitlist conflict, media role loss, and focused follow-up
+
+Started from clean verified 4078ced with five file-disjoint isolated
+worktrees. Integrated 25 appointment-offer, waitlist, media-review and
+cover tests passed on newly migrated disposable PostgreSQL using
+America/New_York sessions; scoped Ruff and Alembic drift check passed.
+The regular Python environment passed all five QA contract tests after
+the isolated backend environment lacked the optional JSON Schema package;
+no new package was installed.
+Mobile scoped lint, types, Expo web export, four narrow/adjacent Chromium
+fixtures and 103 unit tests passed; root repeated the 103 units on the
+integrated tree. No real identity/provider, portable recovery or physical
+mobile check was performed. Billing and performance gates are unchanged.
+
+Integrated production webpack/TypeScript, 54 web units, and 18
+Chromium cases passed. Two Chromium flows used disposable API/PostgreSQL
+for actual staff offer recovery and closed-ticket outcomes; browser
+fixtures covered 320/390 px, tablet and desktop, text enlargement, focus
+and no read or write for local filtering. Initial narrow booking focus
+ring/guidance and staff nav/metric overflow were reproduced, corrected
+and checked again; superseded builds were not integrated. No changes to
+access grants, admission limits, booking locks or provider configuration.

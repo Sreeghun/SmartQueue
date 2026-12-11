@@ -507,3 +507,32 @@ The test admin subscription page presents one verified empty result
 with the UTC timestamp, rather than a chart of zeros. A populated
 ledger can still have a measured zero; unavailable or denied data does
 not become a verified empty state.
+
+### Mobile Updates → exact visit from deadline warning
+
+The warning links directly to the matching active appointment in My
+Token. Expo Chromium fixtures at 320/390 px, 125% scale and reduced motion
+confirmed keyboard focus reaches that appointment, the route is consumed
+once, and no writing action opens or runs. This navigation does not alter
+the appointment or imply that the finish estimate is guaranteed.
+Physical/native accessibility and device scrolling remain unverified.
+
+### Queue Command → filter recently closed tickets
+
+At 320 px/200%, 390 px/150% and desktop, the queue history selector
+remains keyboard-operable and the regular staff nav, controls and metric
+labels fit. It filters the loaded results without another request and
+names the latest-50 cap instead of implying old matches cannot exist.
+The actual disposable API test includes both completed and cancelled
+tokens, and preserves a separate waiting token. Physical devices remain
+unverified for this change.
+
+### Customer booking → recover a withdrawn availability preference
+
+When refresh invalidates a previously selected location, service or
+professional preference, the normal sheet does not silently broaden or
+select a new time. A compact Clear filters action appears only in that
+state, retains business/date/profile scope, clears draft time and risk
+consent, and returns keyboard focus to the service heading. Chromium
+fixtures tested 320/390 px at 175% and desktop at 150%, reduced motion,
+full paragraph and focus-ring containment, and zero booking writes.

@@ -856,3 +856,19 @@ Mobile availability remains scoped when a professional or selected
 time drops out. Business onboarding UI and admin empty reporting are
 test-aware: no live checkout, no inferred activation, and no
 fabricated subscription metrics. Existing manual access controls remain.
+
+### Waitlist priority after a conflict and private media role boundaries
+
+A disposable PostgreSQL test maintains the order of a waitlist when an
+earlier customer temporarily has a conflicting appointment. Canceling
+that appointment restores priority on a separate eligible opening, without
+reassigning another customer's hold or booking until each customer
+accepts individually. A downgraded manager loses private image review
+and preview access immediately, even with a formerly valid preview.
+This does not certify production scanning or storage.
+
+When availability refresh drops a selected filter, the customer may
+clear the affected sheet preferences explicitly; discovery scope and
+booking consent are unchanged. Mobile deadline warnings open only the
+matching active appointment. Staff can filter already loaded closed
+tickets by completion/cancellation without changing the queue.

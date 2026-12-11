@@ -896,3 +896,21 @@ repeating it. Physical device and live continuity remain open.
   pending one. No payment, verification or workspace access is started.
 - The local subscription dashboard distinguishes a verified empty
   ledger from unavailable data and a populated ledger's measured zero.
+
+## Waitlist priority, private review roles and deadline navigation
+
+- Disposable PostgreSQL verifies normal cancellation restores waitlist
+  priority on a separate eligible opening without disrupting an existing
+  hold; customers still individually confirm their own offers.
+- Downgrading a manager to receptionist leaves the login usable but
+  removes private photo preview and approval access immediately. An owner
+  can still review the same synthetic photo.
+- Mobile Updates opens and focuses the exact active visit from its
+  deadline warning without making a booking change. This passed Expo-web
+  checks; native handset navigation remains to be verified.
+- Queue Command filters already loaded closed tickets by outcome and
+  explicitly labels the latest-50 limit. Narrow-screen navigation and
+  metrics wrap without changing the assigned-counter layout or queue rules.
+- Booking availability shows a focus-safe Clear filters action only when
+  the chosen filter is no longer listed. It keeps the business/date
+  and does not select or confirm a replacement time.

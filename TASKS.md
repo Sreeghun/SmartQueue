@@ -1286,3 +1286,16 @@ repeating it. Physical device and live continuity remain open.
   on disposable PostgreSQL without partial moves or held capacity.
 - [x] Keep the mobile visit-rating panel open until a pending save settles;
   require a checked result before retrying an uncertain write.
+
+### Dec 11 scheduled batch: booking choices and exact service boundaries
+
+- [x] Preserve keyboard focus during a service-mode save and hand it to
+  a verified receipt only if the owner has not moved elsewhere.
+- [x] Verify the exact no-show recovery deadline in both appointment-capable
+  service modes; require explicit staff action, never an automatic no-show.
+- [x] Return from customer booking review to the chosen time or a
+  safe availability focus target without changing the review.
+- [x] Fit mobile professional cards into the booking sheet's normal
+  scroll and announce the current filter to keyboard users.
+- [x] Verify combined zero-price, rating and tenant-local deadline
+  filters through the disposable PostgreSQL public catalog.

@@ -1276,3 +1276,17 @@ including focus, no horizontal overflow and no booking writes.
   during a bounded save, one exact submission, and normal disclosure
   returning after confirmed or uncertain outcomes. It is not a native
   device or screen-reader result.
+
+### Booking review return, service settings and mobile professionals
+
+- Booking review: 320/390/768/1280 px browser checks preserve the draft
+  and scroll only within the sheet, returning to the exact chosen slot
+  when enabled and to a safe availability target when not. Enlarged
+  text, reduced motion and explicit keyboard navigation were covered.
+- Service mode save: focused pending control stays reachable at
+  320/390 px with enlarged text and reduced motion; exact success
+  yields a focusable receipt, while unknown outcome requires a read.
+- Mobile professional filters: 320/390 px Expo Chromium at 125% zoom
+  confirms wrapped cards, 44 px targets, far choice reachable by
+  Tab/Enter and pressed-state semantics. A filter action sends no
+  booking or time selection. Native runtime is still open.

@@ -1416,3 +1416,21 @@ laptop, account setting, provider or database schema changed.
   activate the intended selected rating; final checks require the
   exact POST and native disabled-state mapping. No physical device,
   laptop operation or remote push.
+
+### 2026-12-11 17:00 UTC scheduled five-worker Phase 1 integration
+
+- Integrated from `0cefbd4`: service mode focus `b56d0274`, exact
+  no-show boundary regression `d8045e31`, booking review return
+  `8dde63c2`, combined discovery correctness `8cd66f35`, and mobile
+  professional selection `eb4fbc46`.
+- Combined production Next webpack/TypeScript, scoped lint, all 54
+  web units and 13 Chromium checks passed, including real loopback
+  finish-by consent and service mode transitions with existing bookings.
+- 14 combined disposable PostgreSQL policy and public catalog tests
+  passed, with scoped Ruff and the 22-operation contract check.
+  No runtime backend rules, queries, schema or speed tuning changed.
+- Identical mobile tree passed all 110 units, scoped lint/types, Expo
+  web export and six Chromium tests. The initial mobile fixture
+  exposed missing web button selected semantics; final code and tests
+  verify pressed state. No mobile-native runtime, laptop sync, push,
+  external service or production activation.

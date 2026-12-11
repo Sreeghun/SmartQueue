@@ -1479,3 +1479,26 @@ Mobile completed-visit rating keeps its disclosure open during the
 bounded save to show success or uncertainty. It releases the control
 after settlement and requires a read-only recheck if no receipt is
 confirmed; it never resends automatically.
+
+### Focused service settings and queue policy verification
+
+Service-mode editing keeps keyboard focus on the pending save and hands
+it to the verified result only if the owner leaves focus there. An
+uncertain result still requires a fresh scoped read. No authorization or
+service rules changed. Disposable PostgreSQL also verifies that hybrid
+and appointment-only no-show recovery still waits for an earlier visit
+to finish and for the exact grace boundary. Time alone does not mark
+a visit no-show; an authorized receptionist confirms explicitly.
+
+The booking sheet can return focus to the chosen time without changing
+the date, reviewed deadline or URL. If that control is disabled or
+absent, it targets the availability heading or refresh rather than
+selecting another time. Mobile professional selection wraps into
+normal page scrolling with a visible and accessible selected state.
+Picking a professional filters times without booking or picking a time.
+
+In the disposable PostgreSQL public catalog, zero-price budgets exclude
+unlisted prices, the cutoff includes the protected finish estimate
+in each business's local calendar, and an unlisted or hidden rating
+does not qualify under a rating filter. These predicates apply before
+the global limit. This is correctness evidence, not a new route or speedup.

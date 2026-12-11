@@ -321,3 +321,45 @@ def test_cli_scanner_outage_preserves_queued_source_until_explicit_restart(
         recovered = db.get(BusinessMediaProcessing, media_id)
         assert recovered is not None and recovered.state == "ready"
     assert c.get(f"/api/v1/business-media/{media_id}/bytes", headers=owner).status_code == 404
+
+
+@pytest.mark.parametrize("missing_store", [0, 1], ids=["source", "derivatives"])
+def test_worker_keeps_unclaimed_uploads_after_private_storage_disconnect(
+    schedule_client: TestClient, stores: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+    missing_store: int,
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    first, queued = received(c, owner), received(c, owner)
+    engine = c.app.state.engine
+    tenant = UUID(owner["X-Tenant-ID"])
+    scanner = FixtureScanner()
+    worker = media_worker.MediaWorker(engine, *stores, tenant_id=tenant, scanner=scanner, decoder=FixtureDecoder())
+    directory = stores[missing_store]
+    detached = directory.with_name(directory.name + "-offline")
+    finish = worker._finish
+
+    def finish_then_disconnect(
+        claim: media_worker.Claim, result: bytes | media_worker.Failure,
+    ) -> media_worker.Outcome:
+        outcome = finish(claim, result)
+        assert outcome == "ready"
+        directory.rename(detached)
+        return outcome
+
+    monkeypatch.setattr(worker, "_finish", finish_then_disconnect)
+    with pytest.raises(media_worker.QuarantineError, match="directory is unavailable"):
+        worker.drain(max_jobs=2)
+    assert len(scanner.input) == 2
+    with Session(engine) as db:
+        ready = db.get(BusinessMediaProcessing, first)
+        assert ready is not None and ready.state == "ready"
+        assert db.get(BusinessMediaProcessing, queued) is None
+        source = db.get(BusinessMedia, queued)
+        assert source is not None and source.status == "quarantined"
+
+    detached.rename(directory)
+    restarted = media_worker.MediaWorker(engine, *stores, tenant_id=tenant, scanner=scanner, decoder=FixtureDecoder())
+    assert restarted.drain(max_jobs=2) == {"ready": 1}
+    assert len(list(stores[1].iterdir())) == 2
+    assert c.get(f"/api/v1/business-media/{queued}/bytes", headers=owner).status_code == 404

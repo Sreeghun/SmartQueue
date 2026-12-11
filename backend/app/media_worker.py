@@ -182,6 +182,11 @@ class MediaWorker:
             raise ValueError("Run between one and five private jobs.")
         outcomes: Counter[Outcome] = Counter()
         for _ in range(max_jobs):
+            # A disconnected or replaced mount must not consume an unclaimed
+            # upload or reserve quota. Keep the write-time identity guard too:
+            # the mount can change while a scan is in progress.
+            self._source._assert_root()
+            self._output_anchor._assert_root()
             claim = self._claim()
             if claim is None:
                 break

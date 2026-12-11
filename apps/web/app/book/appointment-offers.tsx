@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/schedule-api";
 import type { Booking, Session } from "../../lib/schedule-api";
 
@@ -43,6 +43,7 @@ function parseOffers(value: unknown): Offer[] {
 }
 
 const signature = (offer: Offer) => offer.id + ":" + offer.version;
+const declineSignature = (offer: Offer) => "decline:" + signature(offer);
 const hasTime = (offer: Offer, now: number) => Date.parse(offer.expires_at) > now;
 
 function Offers({session, onExpired, onAccepted}: Props) {
@@ -52,6 +53,22 @@ function Offers({session, onExpired, onAccepted}: Props) {
   const summary = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [reviewing, setReviewing] = useState("");
+  const keepOffer = useRef<HTMLButtonElement>(null);
+  const declineTrigger = useRef<HTMLElement | null>(null);
+  const restoreDecline = useRef(false);
+  useLayoutEffect(() => {
+    if (reviewing.startsWith("decline:")) keepOffer.current?.focus();
+    if (!reviewing && restoreDecline.current) {
+      restoreDecline.current = false;
+      const origin = declineTrigger.current?.querySelector<HTMLButtonElement>("[data-decline-trigger]");
+      if (origin?.isConnected && !origin.disabled) origin.focus();
+      else summary.current?.focus();
+    }
+  }, [reviewing]);
+  function keep() {
+    restoreDecline.current = true;
+    setReviewing("");
+  }
   const [uncertain, setUncertain] = useState<Attempt | null>(null);
   const [now, setNow] = useState(0);
   const [notice, setNotice] = useState("");
@@ -80,7 +97,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
       setItems(offers);
       setReadUnavailable(false);
       setReviewing(previous => offers.some(item => item.status === "offered" &&
-        signature(item) === previous) ? previous : "");
+        (signature(item) === previous || declineSignature(item) === previous)) ? previous : "");
     } catch (cause) {
       if (!signal.aborted) {
         setItems(null);
@@ -187,11 +204,11 @@ function Offers({session, onExpired, onAccepted}: Props) {
     });
   }
 
-  function accept(offer: Offer, replay = false) {
+  function accept(offer: Offer, currentTime: number | null) {
     if (operation.current) return;
     const current = retry.current;
     const sameAttempt = current && signature(current.offer) === signature(offer);
-    if (replay ? !sameAttempt : (current || reviewing !== signature(offer) || offer.status !== "offered" || !hasTime(offer, Date.now()))) return;
+    if (currentTime === null ? !sameAttempt : (current || reviewing !== signature(offer) || offer.status !== "offered" || !hasTime(offer, currentTime))) return;
     const attempt = sameAttempt ? current : {offer, key: crypto.randomUUID()};
     retry.current = attempt;
     void run(async signal => {
@@ -232,8 +249,8 @@ function Offers({session, onExpired, onAccepted}: Props) {
     });
   }
 
-  function decline(offer: Offer) {
-    if (operation.current || retry.current || offer.status !== "offered" || !hasTime(offer, Date.now())) return;
+  function decline(offer: Offer, currentTime: number) {
+    if (operation.current || retry.current || reviewing !== declineSignature(offer) || offer.status !== "offered" || !hasTime(offer, currentTime)) return;
     void run(async signal => {
       setNotice("");
       try {
@@ -269,6 +286,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
     </div>}
   <details ref={details} className="sq-panel" onToggle={event => {
     if (event.currentTarget.open && !opened) {setOpened(true); if (!items) void reload();}
+    if (!event.currentTarget.open) setReviewing(previous => previous.startsWith("decline:") ? "" : previous);
   }}>
     <summary ref={summary}>Appointment offers</summary>
     <p>An offer is not a booking. To book, review its time and confirm before it expires.</p>
@@ -282,7 +300,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
     {uncertain && <p>
       The acceptance for {uncertain.offer.business} / {uncertain.offer.service} still needs verification.{" "}
       <button type="button" className="sq-outline" disabled={busy}
-        onClick={() => accept(uncertain.offer, true)}>Check acceptance</button>
+        onClick={() => accept(uncertain.offer, null)}>Check acceptance</button>
     </p>}
     {items?.length === 0 && <p>No appointment offers yet.</p>}
     {items && items.length > 0 && <div className="sq-list">
@@ -290,9 +308,12 @@ function Offers({session, onExpired, onAccepted}: Props) {
         const open = offer.status === "offered" && hasTime(offer, now);
         const actualStatus = offer.status === "offered" && !open ? "Expired" : statuses[offer.status];
         const confirming = open && reviewing === signature(offer);
+        const confirmingDecline = open && reviewing === declineSignature(offer);
         const localSlot = formatTime(offer.starts_at, offer.timezone);
         const localExpiry = formatTime(offer.expires_at, offer.timezone);
-        return <article key={offer.id} className="sq-panel">
+        return <article key={offer.id} className="sq-panel" onKeyDown={event => {
+          if (event.key === "Escape" && confirmingDecline && !busy) {event.preventDefault(); keep();}
+        }}>
           <div><h3>{offer.business} / {offer.service}</h3>
             {offer.branch_name && <p>{offer.branch_name}</p>}
             <p>Appointment: <time dateTime={offer.starts_at}>{localSlot}</time> ({offer.timezone})</p>
@@ -303,13 +324,18 @@ function Offers({session, onExpired, onAccepted}: Props) {
             {confirming ? <>
               <p>Confirm to book the {localSlot} appointment ({offer.timezone}).</p>
               <button type="button" className="sq-primary" disabled={busy || Boolean(uncertain)}
-                onClick={() => accept(offer)}>Confirm and book</button>
+                onClick={() => accept(offer, Date.now())}>Confirm and book</button>
               <button type="button" className="sq-outline" disabled={busy} onClick={() => setReviewing("")}>Go back</button>
+            </> : confirmingDecline ? <>
+              <p>Declining releases this offer. No appointment will be booked.</p>
+              <button ref={keepOffer} type="button" className="sq-outline" disabled={busy} onClick={keep}>Keep offer</button>
+              <button type="button" className="sq-outline" disabled={busy || Boolean(uncertain)}
+                onClick={() => decline(offer, Date.now())}>Confirm decline</button>
             </> : <>
               <button type="button" className="sq-primary" disabled={busy || Boolean(uncertain)}
                 onClick={() => {setReviewing(signature(offer)); setNotice(""); setError("");}}>Review offer</button>
               <button type="button" className="sq-outline" disabled={busy || Boolean(uncertain)}
-                onClick={() => decline(offer)}>Decline offer</button>
+                data-decline-trigger onClick={event => {declineTrigger.current = event.currentTarget.closest("article"); setReviewing(declineSignature(offer)); setNotice(""); setError("");}}>Decline offer</button>
             </>}
           </div>}
         </article>;

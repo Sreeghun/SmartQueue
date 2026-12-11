@@ -663,12 +663,29 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     <Copy muted>Budget filters include only published rupee prices. An unlisted price doesn’t mean free.</Copy>
     <Copy weight="700">Minimum business rating</Copy>
     <View accessibilityRole="radiogroup" accessibilityLabel="Minimum business rating" style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
-      {ratingChoices.map(option=><Pressable key={option.value} style={[styles.pill,{backgroundColor:minimumRating===option.value?"#6846c4":colors.card,
-          borderColor:minimumRating===option.value?"#a78bfa":colors.border}]} accessibilityRole="radio"
-        accessibilityState={{checked:minimumRating===option.value}}
-        onPress={()=>setMinimumRating(option.value)}>
-        <Text style={{color:minimumRating===option.value?"#fff":colors.text}}>{option.label}</Text>
-      </Pressable>)}
+      {ratingChoices.map((option,index)=>{
+        const checked=minimumRating===option.value;
+        const webKeys=Platform.OS==="web"?{tabIndex:checked?0 as const:-1 as const,
+          onKeyDown:(event:{key:string;preventDefault:()=>void;currentTarget:HTMLElement})=>{
+            if(event.key===" "||event.key==="Enter"){
+              event.preventDefault();setMinimumRating(option.value);return;
+            }
+            const count=ratingChoices.length;
+            const next=event.key==="Home"?0:event.key==="End"?count-1:
+              ["ArrowLeft","ArrowUp"].includes(event.key)?(index+count-1)%count:
+              ["ArrowRight","ArrowDown"].includes(event.key)?(index+1)%count:-1;
+            if(next<0)return;
+            event.preventDefault();
+            event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
+            setMinimumRating(ratingChoices[next].value);
+          }}:{};
+        return <Pressable key={option.value} {...webKeys} accessibilityRole="radio" accessibilityState={{checked}} aria-checked={checked}
+          onPress={()=>setMinimumRating(option.value)}
+          style={[styles.pill,{minHeight:44,maxWidth:"100%",justifyContent:"center",backgroundColor:checked?"#6846c4":colors.card,
+            borderColor:checked?"#a78bfa":colors.border}]}>
+          <Text style={{color:checked?"#fff":colors.text}}>{option.label}</Text>
+        </Pressable>;
+      })}
     </View>
     <Copy muted>Uses the average of visible ratings from completed visits.</Copy>
     <Field inputRef={dateField} label="Visit date (YYYY-MM-DD)" value={visitDayDraft} maxLength={10} placeholder="YYYY-MM-DD"

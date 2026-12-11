@@ -1,8 +1,14 @@
 """Staff-proposed appointment changes through the real PostgreSQL API."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
+from uuid import UUID
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import WorkspaceAudit
 
 from test_customer_reschedule import book, key, slot
 from test_schedule_api import login, schedule_client as schedule_fixture, setup
@@ -128,3 +134,56 @@ def test_closure_after_proposal_preserves_booking_and_requires_fresh_acceptance(
     accepted = c.post(path, headers=request, json={})
     assert accepted.status_code == 201, accepted.text
     assert accepted.json()["slot"]["id"] == target
+
+def test_simultaneous_customer_decisions_have_one_booking_outcome(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    customer = login(c)
+    start = datetime.now(UTC) + timedelta(days=2)
+    old, target, adjacent = (slot(c, owner, ids, start + timedelta(hours=i)) for i in range(3))
+    original = book(c, customer, old)
+    neighbor = login(c)
+    existing_neighbor = book(c, neighbor, adjacent)
+    issued = offer(c, owner, original, target)
+    assert issued.status_code == 201, issued.text
+    proposal_id = issued.json()["id"]
+    path = f"{PROPOSALS}/{proposal_id}"
+    request = key(customer)
+    ready = Barrier(2)
+
+    def decide(action: str):
+        ready.wait(timeout=5)
+        return c.post(f"{path}/{action}", headers=request if action == "accept" else customer, json={})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        accepted, declined = list(pool.map(decide, ("accept", "decline")))
+
+    assert (accepted.status_code, declined.status_code) in {(201, 409), (409, 200)}
+    rows = {row["id"]: row for row in c.get(f"{SCHEDULE}/bookings", headers=customer).json()}
+    decision = c.get(PROPOSALS, headers=customer).json()[0]
+    if accepted.status_code == 201:
+        replacement = accepted.json()
+        assert declined.json()["code"] == "PROPOSAL_NOT_ACTIVE"
+        assert decision["status"] == "accepted"
+        assert rows[original["id"]]["status"] == "cancelled"
+        assert set(rows) == {original["id"], replacement["id"]}
+        assert rows[replacement["id"]]["status"] == "confirmed"
+        assert rows[replacement["id"]]["slot"]["id"] == target
+        assert c.post(f"{path}/accept", headers=request, json={}).json()["id"] == replacement["id"]
+    else:
+        assert accepted.json()["code"] == "PROPOSAL_NOT_ACTIVE"
+        assert declined.json()["status"] == decision["status"] == "declined"
+        assert set(rows) == {original["id"]}
+        assert rows[original["id"]]["status"] == "confirmed"
+        assert rows[original["id"]]["version"] == original["version"]
+        assert rows[original["id"]]["slot"]["id"] == old
+        assert c.post(f"{path}/decline", headers=customer, json={}).json()["status"] == "declined"
+
+    assert decision["id"] == proposal_id
+    assert c.get(f"{SCHEDULE}/bookings", headers=neighbor).json()[0]["id"] == existing_neighbor["id"]
+    with Session(c.app.state.engine) as db:
+        actions = list(db.scalars(select(WorkspaceAudit.action).where(
+            WorkspaceAudit.subject_id == UUID(proposal_id),
+            WorkspaceAudit.action.in_(("reschedule_proposal_accepted", "reschedule_proposal_declined")),
+        )))
+    assert actions == [f"reschedule_proposal_{decision['status']}"]

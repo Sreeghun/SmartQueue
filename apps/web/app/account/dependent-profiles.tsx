@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
 
 type Profile={id:string;name:string};
@@ -29,9 +29,19 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
   const [retryVisible,setRetryVisible]=useState(false);
   const retry=useRef<HTMLButtonElement>(null);
   const summary=useRef<HTMLElement>(null);
+  const keep=useRef<HTMLButtonElement>(null);
+  const archiveButtons=useRef(new Map<string,HTMLButtonElement>());
+  const reviewFocus=useRef<{id:string;next:"keep"|"archive"}|null>(null);
   const operation=useRef<AbortController|null>(null);
 
   useEffect(()=>()=>operation.current?.abort(),[]);
+  useLayoutEffect(()=>{
+    const move=reviewFocus.current;
+    reviewFocus.current=null;
+    if(!move||document.activeElement!==document.body)return;
+    if(move.next==="keep"&&review===move.id)keep.current?.focus();
+    if(move.next==="archive"&&review===null)archiveButtons.current.get(move.id)?.focus();
+  },[review]);
 
   async function load(signal:AbortSignal){
     const read=new AbortController();
@@ -119,6 +129,7 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
     }else{
       operation.current?.abort();
       operation.current=null;
+      reviewFocus.current=null;
       setProfiles(null);setName("");setAuthority(false);setReview(null);
       setBusy(false);setRetryVisible(false);setError("");setNotice("");
     }
@@ -137,9 +148,17 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
         {profiles.map(profile=><article key={profile.id}><div><strong>{profile.name}</strong>
           {review===profile.id&&<p>Archive this profile? You cannot select it for new appointments. Existing appointments stay booked.</p>}
         </div><div className="sq-actions">{review===profile.id?<>
-          <button type="button" className="sq-outline" disabled={busy} onClick={()=>setReview(null)}>Keep profile</button>
+          <button type="button" className="sq-outline" ref={keep} disabled={busy} onClick={event=>{
+            if(document.activeElement===event.currentTarget)reviewFocus.current={id:profile.id,next:"archive"};
+            setReview(null);
+          }}>Keep profile</button>
           <button type="button" className="sq-primary" disabled={busy} onClick={()=>archive(profile)}>Confirm archive</button>
-        </>:<button type="button" className="sq-outline" disabled={busy} aria-label={"Archive "+profile.name} onClick={()=>setReview(profile.id)}>Archive</button>}</div></article>)}
+        </>:<button type="button" className="sq-outline" disabled={busy} aria-label={"Archive "+profile.name}
+          ref={node=>{if(node)archiveButtons.current.set(profile.id,node);else archiveButtons.current.delete(profile.id);}}
+          onClick={event=>{
+            if(document.activeElement===event.currentTarget)reviewFocus.current={id:profile.id,next:"keep"};
+            setReview(profile.id);
+          }}>Archive</button>}</div></article>)}
       </div>}
       <form className="sq-form" onSubmit={event=>{event.preventDefault();create();}}>
         <label>Dependent name<input autoComplete="off" required maxLength={80} value={name} disabled={busy} onChange={event=>setName(event.target.value)}/></label>

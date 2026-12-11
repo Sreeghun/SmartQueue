@@ -125,3 +125,51 @@ for(const width of [320,390])test("stalled dependent read waits for a deliberate
     expect(writes).toEqual([]);
   }finally{release();}
 });
+
+for(const width of [320,390])test("dependent archive review puts keyboard focus on Keep and returns it to the same profile at "+width,async({page},info)=>{
+  await page.setViewportSize({width,height:880});
+  const neighbor={...profile,id:"12264653-45ab-4495-8ce3-71f33bac126f",name:"Second synthetic dependent"};
+  const writes=[];
+  const reads=[];
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=="GET"){writes.push(req.method());return route.fulfill({status:405,json:{}});}
+    if(path.endsWith("/auth/web/session"))return route.fulfill({json:session});
+    if(path.endsWith("/account/dependents")){
+      reads.push(req.headers()["x-winterfell-session"]);
+      return route.fulfill({json:{items:[profile,neighbor]}});
+    }
+    if(path.endsWith("/tenants")||path.endsWith("/appointment-waitlist"))return route.fulfill({json:{items:[]}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/account#dependents");
+  const panel=page.locator("#dependents");
+  await panel.locator("summary").press("Enter");
+  await page.addStyleTag({content:"html{font-size:150%}"});
+  const first=panel.getByRole("button",{name:"Archive "+profile.name});
+  const second=panel.getByRole("button",{name:"Archive "+neighbor.name});
+  const keep=panel.getByRole("button",{name:"Keep profile"});
+  await second.press("Enter");
+  await expect(keep).toBeFocused();
+  await expect(keep).toBeInViewport();
+  await expect(first).toBeVisible();
+  const confirmation=panel.getByRole("button",{name:"Confirm archive"});
+  await page.keyboard.press("Tab");
+  await expect(confirmation).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(keep).toBeFocused();
+  expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+2)).toBe(true);
+  const row=panel.locator("article").filter({hasText:neighbor.name});
+  const boxes=await Promise.all([row.boundingBox(),keep.boundingBox(),confirmation.boundingBox()]);
+  for(const button of boxes.slice(1)){
+    expect(button.x).toBeGreaterThanOrEqual(boxes[0].x);
+    expect(button.x+button.width).toBeLessThanOrEqual(boxes[0].x+boxes[0].width);
+  }
+  if(width===390)await row.screenshot({path:info.outputPath("dependent-archive-review.png"),animations:"disabled"});
+  await page.keyboard.press("Enter");
+  await expect(keep).toHaveCount(0);
+  await expect(second).toBeFocused();
+  await expect(first).toBeVisible();
+  expect(reads).toEqual([session.session_id]);
+  expect(writes).toEqual([]);
+});

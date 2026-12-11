@@ -71,7 +71,7 @@ test('pending business owner reads and explicitly saves setup without activating
     await panel.getByRole('checkbox',{name:'Business basics'}).check();
     expect(writes).toEqual([]);
     await panel.getByRole('button',{name:'Save setup checklist'}).click();
-    await expect(panel.getByText('Setup checklist saved.',{exact:true})).toBeVisible();
+    await expect(panel.getByRole('status')).toContainText('Setup checklist saved.');
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject({path:draftPath,method:'PUT',body:{expected_revision:2}});
     expect(writes[0].body.completed_steps.toSorted()).toEqual(['business_basics','services']);

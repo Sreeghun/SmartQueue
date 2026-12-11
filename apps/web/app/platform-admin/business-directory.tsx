@@ -51,6 +51,7 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
   const [query,setQuery]=useState<Query|null>(null);
   const [find,setFind]=useState("");
   const search=useRef<HTMLInputElement>(null);
+  const findControls=useRef<HTMLDivElement>(null);
   const [view,setView]=useState<View>({phase:"loading"});
   const active=useRef<AbortController|null>(null);
   const openedWith=useRef<HTMLButtonElement|null>(null);
@@ -103,7 +104,7 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
     const refreshVisible=()=>{
       if(document.visibilityState==="visible"){void load(query);return;}
       setFind("");
-      if(document.activeElement===search.current||records.current?.contains(document.activeElement))heading.current?.focus();
+      if(findControls.current?.contains(document.activeElement)||records.current?.contains(document.activeElement))heading.current?.focus();
       active.current?.abort();active.current=null;
       setView({phase:"loading"});
     };
@@ -116,6 +117,11 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
     if(!query){openedWith.current=button;moveFocus.current=true;}
     setFind("");
     void load({filter,cursor:null,page:1});
+  }
+  function navigate(next:Query){
+    // Page controls sit below the results; return keyboard users to the newly loaded page.
+    heading.current?.focus();
+    void load(next);
   }
   function close(){
     active.current?.abort();active.current=null;
@@ -152,7 +158,7 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
         {ready&&ready.items.length>0&&<div className={styles.find}>
           <label htmlFor={id+"-find"}>Find on this page</label>
           <p id={id+"-find-note"}>Match a business name or category on this page only.</p>
-          <div className={styles.findControls}>
+          <div className={styles.findControls} ref={findControls}>
             <input ref={search} id={id+"-find"} type="search" autoComplete="off" spellCheck={false} maxLength={100}
               aria-describedby={id+"-find-note"} value={find} onChange={event=>setFind(event.currentTarget.value)}/>
             <button type="button" aria-disabled={!find} onClick={()=>{if(find){setFind("");search.current?.focus();}}}>Clear search</button>
@@ -180,9 +186,9 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
         <div className={styles.toolbar} role="group" aria-label="Verification list navigation">
           <button type="button" aria-disabled={busy||view.phase==="cursorExpired"} onClick={()=>{if(!busy&&view.phase!=="cursorExpired")void load(query);}}>Refresh list</button>
           <button type="button" aria-disabled={busy||query.page===1}
-            onClick={()=>{if(!busy&&query.page>1)void load({filter:query.filter,cursor:null,page:1});}}>First page</button>
+            onClick={()=>{if(!busy&&query.page>1)navigate({filter:query.filter,cursor:null,page:1});}}>First page</button>
           <button type="button" aria-disabled={busy||!nextCursor||query.page>=Number.MAX_SAFE_INTEGER}
-            onClick={()=>{if(!busy&&nextCursor&&query.page<Number.MAX_SAFE_INTEGER)void load({filter:query.filter,cursor:nextCursor,page:query.page+1});}}>Next page</button>
+            onClick={()=>{if(!busy&&nextCursor&&query.page<Number.MAX_SAFE_INTEGER)navigate({filter:query.filter,cursor:nextCursor,page:query.page+1});}}>Next page</button>
         </div>
       </>}
     </div>

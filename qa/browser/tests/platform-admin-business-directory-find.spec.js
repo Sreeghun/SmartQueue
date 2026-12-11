@@ -38,7 +38,7 @@ for(const width of [320,390,1280])test(`find scans only the loaded authorized pa
   expect(requests).toEqual([{limit:'20',status:'pending'}]);
   const next=dir.getByRole('button',{name:'Next page'});
   await next.press('Enter');
-  await expect(next).toBeFocused();
+  await expect(dir.getByRole('heading',{name:'Awaiting verification',exact:true})).toBeFocused();
   await expect(dir.getByText('Synthetic Marigold')).toBeVisible();
   await expect(find).toHaveValue('marigold');
   await dir.getByRole('button',{name:'Clear search'}).press('Enter');

@@ -73,7 +73,7 @@ for(const [width,zoom] of [[320,150],[390,150],[1280,100]])test(`explicit direct
   await page.keyboard.press('Enter');
   await expect(directory.getByText('Sample page two',{exact:true})).toBeVisible();
   await expect(directory.getByRole('status')).toHaveText('1 business on page 2.');
-  await expect(next).toBeFocused();
+  await expect(directory.getByRole('heading',{name:'Verified in test',exact:true})).toBeFocused();
   await expect(next).toBeDisabled();
   if(width===390){
     await directory.locator('summary').click();
@@ -160,5 +160,25 @@ test('an expired next-page cursor requires returning to the first page',async({p
   await expect(directory.getByRole('button',{name:'Refresh list'})).toBeDisabled();
   await directory.getByRole('button',{name:'First page'}).click();
   await expect(directory.getByText('First page studio')).toBeVisible();
+  await expect(directory.getByRole('heading',{name:'All businesses',exact:true})).toBeFocused();
   expect(reads.map(read=>read.fields)).toEqual([{limit:'20'},{limit:'20',cursor:'padded_cursor=='},{limit:'20'}]);
+});
+
+test('hiding the directory rescues focus from the private Clear search control',async({page})=>{
+  const {directory,reads}=await layout(page,(_query,index)=>index===1
+    ?pageOf([row('Previous visible business','verified')]):{status:403,json:{}});
+  await directory.getByRole('button',{name:'All businesses',exact:true}).click();
+  const find=directory.getByRole('searchbox',{name:'Find on this page'});
+  const clear=directory.getByRole('button',{name:'Clear search'});
+  await find.fill('Previous');
+  await clear.focus();
+  await expect(clear).toBeFocused();
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(directory.getByRole('heading',{name:'All businesses',exact:true})).toBeFocused();
+  await expect(find).toHaveCount(0);
+  await expect(directory.getByText('Previous visible business')).toHaveCount(0);
+  expect(reads).toHaveLength(1);
 });

@@ -218,12 +218,14 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
           <p>{formatTime(slot.starts_at, timezone)} · {slot.duration_min} min + {slot.buffer_min} min buffer</p>
           <p className={styles.state} data-open={slot.available}>{intervalState(slot)}</p>
         </div>
-        <button type="button" className="sq-outline" disabled={!slot.available || busy} onClick={() => onReserve(slot)}>
-          {slot.available ? "Reserve at reception" : "Unavailable"}
-        </button>
-        {hint&&!busy&&<button type="button" className="sq-outline" onClick={event=>chooseSlot(slot,source,Date.now(),event.currentTarget)}>
-          Review replacement
-        </button>}
+        <div className={styles.intervalActions}>
+          <button type="button" className="sq-outline" disabled={!slot.available || busy} onClick={() => onReserve(slot)}>
+            {slot.available ? "Reserve at reception" : "Unavailable"}
+          </button>
+          {hint&&!busy&&<button type="button" className="sq-outline" onClick={event=>chooseSlot(slot,source,Date.now(),event.currentTarget)}>
+            Review replacement
+          </button>}
+        </div>
       </article>;})}</div>}
     {proposal&&proposalBooking&&<ProposalDialog key={proposal.bookingId+":"+proposal.receivedAt}
       booking={proposalBooking} tenant={tenant.id} session={session} recovery={proposal} calendarMove

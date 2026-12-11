@@ -56,7 +56,23 @@ for(const width of [320,390,768,1280]){
     await page.keyboard.press("Enter");
     const moveOverflow=await overflow(source);
     const replacement=calendar.getByRole("button",{name:"Review replacement"});
-    await replacement.focus();
+    const interval = replacement.locator('xpath=ancestor::article');
+    const reserve = interval.getByRole('button',{name:'Reserve at reception'});
+    const controls = await Promise.all([interval.boundingBox(),reserve.boundingBox(),replacement.boundingBox()]);
+    const [card,reserveBox,reviewBox]=controls;
+    expect(card&&reserveBox&&reviewBox).toBeTruthy();
+    expect(Math.abs(reserveBox.x-reviewBox.x)).toBeLessThanOrEqual(1);
+    expect(reserveBox.y+reserveBox.height).toBeLessThanOrEqual(reviewBox.y);
+    for(const control of [reserveBox,reviewBox]) {
+      expect(control.x).toBeGreaterThanOrEqual(card.x+4);
+      expect(control.x+control.width).toBeLessThanOrEqual(card.x+card.width-4);
+      expect(control.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(await overflow(interval.getByRole('button'))).toEqual([]);
+    if(width===320)await interval.screenshot({path:info.outputPath("calendar-interval-actions.png"),animations:"disabled"});
+    await reserve.focus();
+    await page.keyboard.press("Tab");
+    await expect(replacement).toBeFocused();
     await page.keyboard.press("Enter");
     const dialog=page.getByRole("dialog",{name:"Propose a new time"});
     await expect(dialog).toBeVisible();

@@ -58,14 +58,14 @@
 .note{font-size:.85rem;color:var(--sq-muted)}
 .calendar{min-width:0}
 .navigation button[aria-pressed="true"]{border-color:var(--sq-accent);box-shadow:inset 0 -2px var(--sq-accent)}
-.grid{display:grid;gap:.45rem;min-width:0}
-.interval{display:grid;grid-template-columns:minmax(7rem,1fr) minmax(0,3fr) auto;align-items:center;gap:.75rem;border:1px solid var(--sq-line);border-radius:.8rem;padding:.8rem;min-width:0;overflow-wrap:anywhere}
+.grid{display:grid;gap:.45rem;min-width:0;container-type:inline-size}
+.interval{display:grid;grid-template-columns:minmax(7rem,1fr) minmax(0,3fr) minmax(0,max-content);align-items:center;gap:.75rem;border:1px solid var(--sq-line);border-radius:.8rem;padding:.8rem;min-width:0;overflow-wrap:anywhere}
 .time{font-weight:700;font-variant-numeric:tabular-nums}
 .state{font-size:.85rem;font-weight:600;color:var(--sq-muted)}
 .state[data-open="true"]{color:var(--sq-text)}
 .interval button:focus-visible,.navigation button:focus-visible{outline:2px solid var(--sq-accent);outline-offset:3px}
 .days small{overflow-wrap:anywhere}
-@media(max-width:620px){.interval{grid-template-columns:minmax(0,1fr);gap:.5rem}.interval button{justify-self:start}.days button{min-height:4.8rem}.days small{font-size:.62rem}.calendar{padding:.75rem}}
+@media(max-width:620px){.interval{grid-template-columns:minmax(0,1fr);gap:.5rem}.days button{min-height:4.8rem}.days small{font-size:.62rem}.calendar{padding:.75rem}}
 @media(prefers-reduced-motion:reduce){.calendar *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 
 .moves{border:1px solid var(--sq-line);border-radius:16px;background:var(--sq-surface);padding:1rem;display:flex;flex-wrap:wrap;gap:.6rem;margin:.85rem 0;align-items:center}
@@ -133,4 +133,25 @@
   .days :is(span,small) {
     font-size:min(.7rem,4.4vw);
   }
+}
+
+/* Keep both actions together when a replacement is available. Reflow based on
+   the calendar's usable width, not the viewport (the workspace sidebar varies). */
+.intervalActions {
+  display:grid;
+  align-content:start;
+  gap:.5rem;
+  min-inline-size:0;
+}
+.intervalActions button {
+  min-block-size:44px;
+  min-inline-size:0;
+  max-inline-size:100%;
+}
+@container (max-width: 36rem) {
+  .interval {
+    grid-template-columns:minmax(0,1fr);
+    gap:.5rem;
+  }
+  .intervalActions {justify-self:start}
 }

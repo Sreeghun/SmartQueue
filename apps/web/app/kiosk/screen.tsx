@@ -7,7 +7,7 @@ import { kioskCopy, kioskLanguages } from "./copy";
 import { TicketQr } from "../queue/ticket-qr";
 
 type Ticket = { token_number: number; business_date: string; reference?: string };
-type State = { phase: "loading" | "ready" | "paused" | "closed" | "sending" | "cooldown" | "retryReady" | "retry" | "done" | "offline"; ticket?: Ticket };
+type State = { phase: "loading" | "refreshing" | "ready" | "paused" | "closed" | "sending" | "cooldown" | "retryReady" | "retry" | "done" | "offline"; ticket?: Ticket };
 const base = apiBase.replace(/\/$/, "") + "/api/v1/kiosk";
 
 export function KioskScreen() {
@@ -24,9 +24,17 @@ export function KioskScreen() {
   const card = useRef<HTMLDivElement>(null);
   const issue = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
+  const recheck = useRef<HTMLButtonElement>(null);
+  const focusAfterRecheck = useRef(false);
   const focusAfterIssue = useRef(false);
 
   useLayoutEffect(() => {
+    if (focusAfterRecheck.current) {
+      focusAfterRecheck.current = false;
+      if (document.activeElement === document.body) {
+        (state.phase === "ready" ? issue.current : heading.current)?.focus();
+      }
+    }
     if (!focusAfterIssue.current) return;
     focusAfterIssue.current = false;
     if (document.activeElement !== document.body && document.activeElement !== issue.current) return;
@@ -39,12 +47,13 @@ export function KioskScreen() {
     active.current = controller;
     return { controller, timeout: setTimeout(() => controller.abort(), 8000) };
   }
-  const refresh = useRef<() => void>(() => {});
+  const refresh = useRef<(rechecking?: boolean) => void>(() => {});
 
   useEffect(() => {
     const advance = () => ++generation.current;
-    const load = () => {
-      if (card.current?.contains(document.activeElement)) {
+    const load = (rechecking = false) => {
+      if (rechecking && active.current) return;
+      if (!rechecking && card.current?.contains(document.activeElement)) {
         heading.current?.focus();
       }
       const version = advance();
@@ -57,7 +66,10 @@ export function KioskScreen() {
         setState({ phase: "closed" });
         return;
       }
-      setState({ phase: "loading" });
+      setState({ phase: rechecking ? "refreshing" : "loading" });
+      const transferRecheckFocus = () => {
+        focusAfterRecheck.current = rechecking && recheck.current === document.activeElement;
+      };
       const { controller, timeout } = startRequest();
       void (async () => {
         try {
@@ -67,12 +79,16 @@ export function KioskScreen() {
           });
           if (version !== generation.current) return;
           if ([401, 403, 404, 410].includes(response.status)) {
+            transferRecheckFocus();
             setState({ phase: "closed" });
             return;
           }
           if (!response.ok) throw new Error("Unavailable");
           const ready = await response.json() as { accepting_walk_ins?: boolean };
-          if (version === generation.current) setState({ phase: ready.accepting_walk_ins === true ? "ready" : "paused" });
+          if (version === generation.current) {
+            if (ready.accepting_walk_ins === true) transferRecheckFocus();
+            setState({ phase: ready.accepting_walk_ins === true ? "ready" : "paused" });
+          }
         } catch {
           if (version === generation.current) setState({ phase: "offline" });
         } finally {
@@ -82,15 +98,16 @@ export function KioskScreen() {
       })();
     };
     refresh.current = load;
-    const initial = setTimeout(load, 0);
-    window.addEventListener("hashchange", load);
+    const reload = () => load();
+    const initial = setTimeout(reload, 0);
+    window.addEventListener("hashchange", reload);
     return () => {
       advance();
       clearTimeout(initial);
       clearTimeout(clearTicket.current);
       clearTimeout(cooldown.current);
       active.current?.abort();
-      window.removeEventListener("hashchange", load);
+      window.removeEventListener("hashchange", reload);
     };
   }, []);
 
@@ -160,7 +177,7 @@ export function KioskScreen() {
           <p>{copy.wait}</p>
           {state.ticket.reference&&<TicketQr reference={state.ticket.reference} language={language}
             labels={{qr:copy.qr, scan:copy.scan, link:copy.statusLink}}/>}
-        </> : <p>{state.phase === "done" ? "" : copy[state.phase]}</p>}
+        </> : <p>{state.phase === "done" ? "" : copy[state.phase === "refreshing" ? "loading" : state.phase]}</p>}
       </div>
       {["ready", "sending", "cooldown", "retryReady", "retry"].includes(state.phase) &&
         <button ref={issue} type="button" className="sq-primary" aria-disabled={state.phase === "sending" || state.phase === "cooldown"}
@@ -171,8 +188,9 @@ export function KioskScreen() {
       {state.phase === "done" && <button ref={next} type="button" className="sq-primary"
         onKeyDown={event=>{if(event.repeat&&(event.key==="Enter"||event.key===" "))event.preventDefault();}}
         onClick={() => refresh.current()}>{copy.done}</button>}
-      {(state.phase === "paused" || state.phase === "offline") && <button type="button" className="sq-outline"
-        onClick={() => refresh.current()}>{copy.refresh}</button>}
+      {(state.phase === "paused" || state.phase === "offline" || state.phase === "refreshing") &&
+        <button ref={recheck} type="button" className="sq-outline" aria-disabled={state.phase === "refreshing"}
+          onClick={() => { if (state.phase !== "refreshing") refresh.current(true); }}>{copy.refresh}</button>}
     </div>
   </main>;
 }

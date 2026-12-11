@@ -155,11 +155,28 @@ def test_exact_http_continuity_is_private_and_only_works_in_harness(
         assert http.get(PATH, headers=owner).status_code == 404
         assert http.post(path, headers=owner, json={}).status_code == 405
 
+        # A customer can manage their own previously confirmed appointment.
+        # Once cancelled, the limited staff continuity lookup must stop
+        # projecting it, even while the same post-grace term remains current.
+        settled = snapshot(engine, payment)
+        cancelled = app_client.patch(
+            f"/api/v1/schedule/bookings/{original['id']}", headers=customer,
+            json={"action": "cancel", "expected_version": original["version"]},
+        )
+        assert cancelled.status_code == 200, cancelled.text
+        cancellation = cancelled.json()
+        assert (cancellation["id"], cancellation["status"]) == (original["id"], "cancelled")
+        closed = http.get(path, headers=owner)
+        assert closed.status_code == 404
+        assert closed.headers["cache-control"] == PRIVATE["Cache-Control"]
+        assert closed.json() == {"code": "RESOURCE_NOT_FOUND"}
+        assert snapshot(engine, payment) == settled
+
         renewed = seed(engine, tenant, expected=term_end, next_term=term_end + timedelta(days=30))
         assert repository.settle(renewed) is SettlementDecision.ACCEPT
         payment = renewed
         assert http.get(path, headers=owner).status_code == 404  # normal paid path restored
-        assert app_client.get("/api/v1/schedule/bookings", headers=customer).json() == [original]
+        assert app_client.get("/api/v1/schedule/bookings", headers=customer).json() == [cancellation]
 
 
     with monkeypatch.context() as scope:

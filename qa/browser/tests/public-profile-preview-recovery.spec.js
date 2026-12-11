@@ -82,3 +82,54 @@ test("malformed professional availability distinguishes retry from the true unli
   expect(reads).toEqual({profile:1,branches:0,appointments:2});
   expect(writes).toEqual([]);
 });
+
+for(const width of [320,390])test(`expired business booking context returns keyboard focus at ${width}px`,async({page},info)=>{
+  await page.setViewportSize({width,height:850});
+  const {reads,writes}=await setup(page,{branches:[[branch]],appointments:[[time],[time]]});
+  await page.goto(`/business/${id}`);
+  await page.addStyleTag({content:"html{font-size:150%}"});
+  const preview=page.getByRole("region",{name:"Upcoming published times"});
+  const booking=preview.getByRole("link",{name:"Go to appointment booking"});
+  await expect(booking).toHaveAttribute("href",/\/book\?business=/);
+  await booking.focus();
+  await page.clock.fastForward(61_000);
+  await expect(preview).toBeFocused();
+  await expect(booking).toHaveCount(0);
+  await expect(preview.getByRole("link",{name:"Browse other appointments"})).toHaveAttribute("href","/book#discover");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  expect(reads.appointments).toBe(1);
+  if(width===390)await preview.screenshot({path:info.outputPath("winterfell-public-booking-preview-expired.png"),
+    animations:"disabled"});
+  await page.keyboard.press("Tab");
+  await expect(preview.getByRole("button",{name:"Refresh availability"})).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(booking).toHaveAttribute("href",/\/book\?business=/);
+  expect(reads.appointments).toBe(2);
+  expect(writes).toEqual([]);
+});
+
+test("expiry of a professional profile keeps focus in the profile rather than the document body",async({page})=>{
+  const {writes}=await setup(page,{appointments:[[time]]});
+  await page.goto(`/business/${id}/professionals/${professional}`);
+  const link=page.getByRole("link",{name:"Go to appointment booking"});
+  await expect(link).toHaveAttribute("href",/\/book\?business=/);
+  await link.focus();
+  await page.clock.fastForward(61_000);
+  await expect(page.getByRole("main")).toBeFocused();
+  await expect(link).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Refresh availability"})).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("expiry of branch hours and booking context returns focus to main",async({page})=>{
+  const {writes}=await setup(page,{branches:[[branch]],appointments:[[time]]});
+  await page.goto(`/business/${id}/branches/${Buffer.from(branch.name).toString("hex")}`);
+  const link=page.getByRole("link",{name:"Go to appointment booking"});
+  await expect(link).toHaveAttribute("href",/\/book\?business=/);
+  await link.focus();
+  await page.clock.fastForward(61_000);
+  await expect(page.getByRole("main")).toBeFocused();
+  await expect(link).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Refresh branch",exact:true})).toBeVisible();
+  expect(writes).toEqual([]);
+});

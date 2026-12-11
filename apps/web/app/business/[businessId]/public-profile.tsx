@@ -88,18 +88,20 @@ function AppointmentTimes({slots,showBranch=false}:{slots:PublicTime[];showBranc
   </ul>;
 }
 
-function useDirectoryExpiryFocus(){
-  const panel=useRef<HTMLElement>(null);
+function usePreviewExpiryFocus<E extends HTMLElement=HTMLElement>(restoreToMain=false){
+  const panel=useRef<E>(null);
   const clearFocus=useCallback(()=>{
     const active=document.activeElement;
-    if(active?.closest("[data-profile-directory]")&&panel.current?.contains(active))
-      panel.current.focus({preventScroll:true});
-  },[]);
+    if(active instanceof HTMLElement&&active.matches("a, button, [data-preview-focus]")&&panel.current?.contains(active)){
+      const destination=restoreToMain?panel.current.closest("main"):panel.current;
+      destination?.focus({preventScroll:true});
+    }
+  },[restoreToMain]);
   return {panel,clearFocus};
 }
 
 function Appointments({businessId,path,timezone}:{businessId:string;path:string;timezone:string}){
-  const {panel,clearFocus}=useDirectoryExpiryFocus();
+  const {panel,clearFocus}=usePreviewExpiryFocus();
   const {result,retry}=useAppointmentPreview(path,businessId,clearFocus);
   const slots=result.phase==="ready"?publishedAppointments(result.data,businessId,result.receivedAt):[];
   const professionals=result.phase==="ready"?professionalComparison(explicitlyPublished(result.data),businessId,result.receivedAt):[];
@@ -125,7 +127,7 @@ function Appointments({businessId,path,timezone}:{businessId:string;path:string;
     </nav>}
     {slots.length>0&&<p className={styles.muted}>Showing {Math.min(slots.length,6)} of {slots.length} available {slots.length===1?"time":"times"} in this preview.</p>}
     <AppointmentTimes slots={slots} showBranch/>
-    <Link className="sq-primary" href={result.phase==="ready"?profileBookingHref(result.data,businessId,timezone,result.receivedAt,{},result.receivedAt):"/book#discover"}>Go to appointment booking</Link>
+    <Link className="sq-primary" href={result.phase==="ready"?profileBookingHref(result.data,businessId,timezone,result.receivedAt,{},result.receivedAt):"/book#discover"}>{result.phase==="expired"?"Browse other appointments":"Go to appointment booking"}</Link>
   </section>;
 }
 
@@ -263,7 +265,8 @@ export function ProfessionalProfile({businessId,professionalId}:{businessId:stri
 }
 
 function ProfessionalAvailability({business,professionalId,path}:{business:Profile;professionalId:string;path:string}){
-  const {result,retry}=useAppointmentPreview(path,business.id);
+  const {panel,clearFocus}=usePreviewExpiryFocus(true);
+  const {result,retry}=useAppointmentPreview(path,business.id,clearFocus);
   const slots=result.phase==="ready"?professionalAppointments(explicitlyPublished(result.data),business.id,professionalId,result.receivedAt):[];
   if(result.phase==="loading")return <section className={"sq-panel "+styles.panel}>
     <h1>Professional profile</h1><p role="status">Checking published appointments.</p>
@@ -287,7 +290,7 @@ function ProfessionalAvailability({business,professionalId,path}:{business:Profi
       {first.specialty&&<p><strong>Business-listed specialty:</strong> {first.specialty}</p>}
       <p><strong>Services in these appointments:</strong> {services.join(", ")}</p>
     </section>
-    <section className={"sq-panel "+styles.panel}>
+    <section className={"sq-panel "+styles.panel} ref={panel}>
       <h2>Upcoming published times</h2>
       <p className={styles.muted}>A preview of appointments, not a complete schedule or a claim of verified credentials.</p>
       <AppointmentTimes slots={slots} showBranch/>
@@ -302,7 +305,7 @@ function publishedAddress(value:unknown):string|null{
 }
 
 function BranchDirectory({businessId}:{businessId:string}){
-  const {panel,clearFocus}=useDirectoryExpiryFocus();
+  const {panel,clearFocus}=usePreviewExpiryFocus();
   const {result,retry}=useBranchPreview(businessId,undefined,clearFocus);
   const branches=result.phase==="ready"?visibleBranches(result.data,result.receivedAt):[];
   return <section className={"sq-panel "+styles.panel} aria-labelledby="profile-branches" ref={panel} data-preview-focus tabIndex={-1}>
@@ -340,7 +343,8 @@ export function BranchProfile({businessId,branchName}:{businessId:string;branchN
 }
 
 function PublicBranchDetails({business,branchName}:{business:Profile;branchName:string}){
-  const {result,retry}=useBranchPreview(business.id,branchName);
+  const {panel,clearFocus}=usePreviewExpiryFocus(true);
+  const {result,retry}=useBranchPreview(business.id,branchName,clearFocus);
   const branch=result.phase==="ready"?visibleBranches(result.data,result.receivedAt).find(item=>item.name===branchName):null;
   if(result.phase==="loading")return <section className={"sq-panel "+styles.panel}>
     <h1>Branch profile</h1><p role="status">Checking branch availability.</p>
@@ -355,7 +359,7 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
   </section>;
   const publicAddress=publishedAddress(branch.public_address);
   const mapsUrl=publicAddressMapsUrl(publicAddress);
-  return <section className={"sq-panel "+styles.panel}>
+  return <section className={"sq-panel "+styles.panel} ref={panel}>
     <p className="sq-kicker">Branch · {business.name}</p>
     <h1>{branch.name}</h1>
     <p><strong>Branch timezone:</strong> {branch.timezone}</p>
@@ -382,7 +386,8 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
 
 
 function BranchAppointments({business,branch,branchReceivedAt}:{business:Profile;branch:PublicBranch;branchReceivedAt:number}){
-  const {result,retry}=useAppointmentPreview(profilePaths(business.id).appointments,business.id);
+  const {panel,clearFocus}=usePreviewExpiryFocus<HTMLDivElement>();
+  const {result,retry}=useAppointmentPreview(profilePaths(business.id).appointments,business.id,clearFocus);
   const slots=result.phase==="ready"?publishedAppointments(result.data,business.id,result.receivedAt)
     .filter(slot=>slot.branch_name===branch.name):[];
   const projectedLink=result.phase==="ready"&&!slots.length
@@ -392,7 +397,7 @@ function BranchAppointments({business,branch,branchReceivedAt}:{business:Profile
     :"/book#discover");
   const publishedDay=projectedLink?tenantDay(Date.parse(branch.next_appointment),business.timezone):null;
   const hasBranchContext=href!=="/book#discover";
-  return <div id="branch-appointment-preview" className={styles.branchPreview} data-preview-focus tabIndex={-1}>
+  return <div id="branch-appointment-preview" className={styles.branchPreview} data-preview-focus tabIndex={-1} ref={panel}>
     <h2>Professionals and services at this branch</h2>
     <p className={styles.muted}>This limited preview shows times in the branch timezone. Use booking to check more availability.</p>
     {result.phase==="loading"&&<p role="status">Checking published times…</p>}

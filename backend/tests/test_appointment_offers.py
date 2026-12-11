@@ -620,3 +620,56 @@ def test_reoffer_respects_business_local_closure_and_newer_staff_decision(
     assert c.get(OFFERS, headers=third).json() == {"items": []}
     for actor in (first, second, third):
         assert c.get("/api/v1/schedule/bookings", headers=actor).json() == []
+
+
+def test_leaving_waitlist_releases_offer_and_rejoining_goes_behind_existing_customer(
+    schedule_client: TestClient,
+) -> None:
+    from app.appointment_reoffer_worker import sweep_due_reoffers
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    leaving, waiting = login(c), login(c)
+    start = datetime.now(UTC) + timedelta(days=2)
+    slot = _slot(c, owner, ids, start)
+    original = _join(c, leaving, ids, start)
+    waiting_entry = _join(c, waiting, ids, start)
+    issued = c.post(STAFF, headers=owner | {"Idempotency-Key": uuid4().hex},
+                    json={"slot_id": slot, "auto_reoffer": True})
+    assert issued.status_code == 201, issued.text
+    offer = issued.json()
+    assert c.get(OFFERS, headers=leaving).json() == {"items": [offer]}
+
+    cancelled = c.patch(f"{WAITLIST}/{original['id']}/cancel", headers=leaving,
+                        json={"expected_version": original["version"]})
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json() == original | {"status": "cancelled", "version": original["version"] + 1}
+    revoked = offer | {"status": "revoked", "version": offer["version"] + 1}
+    assert c.get(OFFERS, headers=leaving).json() == {"items": [revoked]}
+    rejoined = _join(c, leaving, ids, start)
+    assert rejoined["id"] != original["id"] and rejoined["status"] == "waiting"
+
+    prior_id = UUID(offer["id"])
+    sweep_due_reoffers(c.app.state.engine, UUID(int=prior_id.int - 1))
+    assert c.get(f"{STAFF}/{prior_id}/status", headers=owner).json() == {"status": "revoked"}
+    assert c.get(OFFERS, headers=waiting).json() == {"items": []}
+    assert c.get(WAITLIST, headers=waiting).json()["items"] == [waiting_entry]
+    assert c.get("/api/v1/schedule/bookings", headers=leaving).json() == []
+    assert c.get("/api/v1/schedule/bookings", headers=waiting).json() == []
+
+    # Rejoining does not revive a revoked hold or move ahead of the customer who stayed.
+    issued_next = _issue(c, owner, slot)
+    assert issued_next.status_code == 201, issued_next.text
+    next_offer = issued_next.json()
+    assert next_offer["id"] != offer["id"] and next_offer["slot_id"] == slot
+    assert c.get(OFFERS, headers=waiting).json() == {"items": [next_offer]}
+    assert c.get(OFFERS, headers=leaving).json() == {"items": [revoked]}
+    assert c.get("/api/v1/schedule/bookings", headers=waiting).json() == []
+
+    accepted = c.post(f"{OFFERS}/{next_offer['id']}/accept",
+                      headers=waiting | {"Idempotency-Key": uuid4().hex},
+                      json={"expected_version": next_offer["version"]})
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["slot"]["id"] == slot
+    assert accepted.json()["status"] == "confirmed"
+    assert c.get("/api/v1/schedule/bookings", headers=leaving).json() == []

@@ -789,3 +789,24 @@ repeating it. Physical device and live continuity remain open.
 - Customer booking shows the selected business-local availability date.
   Waiting-room retry keeps stale tokens off screen. Mobile rating labels
   saved vs unsaved changes and focuses the verified outcome.
+
+## Waitlist restart and local media lifecycle
+
+- A declined offer and an offer that expired while the service was stopped
+  each recovered one replacement across real Uvicorn processes and
+  disposable PostgreSQL. No booking was created before customer consent.
+- A real decoder converted a synthetic JPEG and stripped its metadata
+  in the local gallery intake/review/public-read/withdrawal lifecycle.
+  The ClamD peers were synthetic; production scanning remains open.
+- The 100-concurrent-reception booking acceptance test returned HTTP 503
+  `SERVER_BUSY` in both a broad run and a standalone UTC rerun. Keep the
+  burst and latency gates open. Admission, rate and connection limits
+  were not changed. The three timezone-wire tests and the isolated
+  subscription continuity test passed with a non-UTC database session.
+
+- Customers review the exact waitlist service/date before leaving; Keep
+  my place performs no write. Mobile receipts explain reception's
+  next action and staff-controlled checked-in/in-service states.
+- Assigned counters explain the next action while on hold, waiting for
+  a reserve, ready, and serving. Resume is not Start; mobile-width
+  operator controls use compact spacing and remain keyboard reachable.

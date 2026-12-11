@@ -375,3 +375,27 @@ returns keyboard orientation to the verified saved message. Editing
 again clears the old confirmation. Checked 320/390 touch/keyboard,
 including a real Expo browser/API/disposable PostgreSQL uncertain save.
 No physical-device behavior was verified.
+
+### Waitlist leave review and mobile appointment arrival
+
+Customer web now shows a specific service/date and the safe Keep my
+place action before a waitlist removal. Leaving is one explicit,
+versioned request; retaining the place sends no request. Larger text at
+320/390 px and desktop, keyboard, and an actual isolated API/PostgreSQL
+cancellation were exercised. Booked appointments are separate.
+
+Mobile My Token explains that reception must confirm arrival after
+the QR is shown, then distinguishes checked in from in service.
+Chromium decoded the rendered synthetic QR pixels and exercised both
+status changes, narrow widths, increased text and reduced motion.
+A failed refresh hides stale guidance. This is an Expo web fixture,
+not a physical camera or native runtime verification.
+
+The assigned counter workspace now labels the next action from Hold to
+Resume, Start and Complete. Resuming is separate from starting and the
+existing protected start time remains in force. The same counter panel
+retains keyboard orientation through Resume and Start without moving
+pointer focus or animating live updates. The narrow operator layout uses
+compact gutters and stacked targets; the customer-view link remains
+visible. Tested at 320 px with 200% text, 390 px at normal/enlarged text,
+desktop, keyboard and reduced motion.

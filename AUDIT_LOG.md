@@ -753,3 +753,42 @@ uncertain rating save passed. Removed a prior unused-variable lint
 warning with no behavior change. Added a physical-device checklist; no
 hardware, live customer data, paid services, deployment, laptop sync or
 GitHub push.
+
+### 2026-12-11 IST: Real restart, decoder, and booking burst checks
+
+Verified the clean cloud head at 04d887a before opening five independent
+worktrees. The waitlist process/lifespan/advisory-selection run passed
+6/6 against fresh loopback PostgreSQL using two actual Uvicorn processes.
+No notification delivery, multi-replica behavior or production worker
+activation was tested. The gallery/purge/decoder set passed 8/8 before
+final transport hardening; the final 4 KiB/10s bounded optional decoder
+transport passed its exact lifecycle test. It used existing system
+Pillow 11.1.0 and synthetic ClamD protocol peers, not a malware scan.
+
+Root migrated disposable PostgreSQL and ran the timezone contract,
+subscription continuity HTTP and scheduling regressions: 11 passed,
+one missing-ledger skip and one 100-concurrent-booking failure. A rerun
+with a separate disposable platform ledger completed all four timezone
+and continuity tests. The unchanged 100-booking test also reproduced
+HTTP 503 SERVER_BUSY in a standalone verification with UTC PostgreSQL.
+No change to runtime admission, database pool, locks, limits or tests
+was made to hide that result. The mixed-load p95 target was not remeasured.
+
+Integrated backend verification: 13 passed, none skipped, across real
+waitlist process/lifespan and gallery decoder/storage/purge tests on
+migrated disposable PostgreSQL with a non-UTC session. Scoped Ruff
+passed. No customer content or credentials were used.
+
+The customer and counter web changes passed a combined Webpack/TypeScript
+build and nine Chromium cases including real isolated waitlist leave and
+counter hold/transfer/resume. Final narrowly scoped CSS specificity
+keeps the enlarged counter header compact; its exact worker production
+build, lint and eight Chromium cases passed, including a disposable API
+journey. No booking permission, reserve allocation or staff role changed.
+Mobile typecheck and 101 unit tests passed in the integrated tree. The
+worker export passed four Expo/Chromium cases; a repeat fixture decoded
+the rendered QR and confirmed separate checked-in and in-service wording
+without any customer check-in mutation. Native hardware and production
+execution remain open.
+The final combined production Webpack/TypeScript build and all eight
+layout Chromium fixtures passed after the counter style adjustment.

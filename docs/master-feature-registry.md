@@ -754,3 +754,26 @@ distinguishes the saved stars from another unsaved selection and
 confirms only a verified save. The waiting-room display offers a
 read-only reconnect on transient failure; old tokens stay hidden
 and the normal anonymous output and viewer grant scope are unchanged.
+
+### Local restart, gallery decoder and booking burst evidence
+
+One durable replacement per original waitlist slot was verified across
+real local service restarts for both decline and expiry. Customer consent
+was still required to create a booking. Multi-replica and live delivery
+requirements remain open. The local gallery lifecycle now covers a real
+decoder end to end, including metadata removal and post-withdrawal read
+blocking; its scanner peers are synthetic, so production malware
+scanning/storage/publication gates remain open.
+
+The 100-concurrent-reception booking test returned HTTP 503 SERVER_BUSY
+both in a broader run and in a standalone UTC rerun. This is distinct
+from the prior mixed-read/write latency baseline and does not close
+performance or burst acceptance. The targeted timezone/continuity
+checks passed with a non-UTC database session.
+
+Waiting customers keep or explicitly release one selected waitlist
+entry after reviewing its details. Mobile appointment guidance
+distinguishes showing a reception QR, verified arrival and staff
+starting service. The assigned counter shows the appropriate next
+action for held, scheduled, ready and serving states. These are
+disposable local and browser checks; physical acceptance is unchanged.

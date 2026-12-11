@@ -187,3 +187,48 @@ for(const width of [320,390])test("Stale proposal review requires verification a
   await expect(page.getByText(/Original appointment .*10:00 am/i)).toBeVisible();
   expect(writes).toEqual([{path:endpoint+"/"+proposal.id+"/decline",body:{}}]);
 });
+
+for(const width of [320,390])test("An unverified decline requires a read-only check at "+width,async({page},info)=>{
+  await page.setViewportSize({width,height:770});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.clock.setFixedTime(new Date("2026-12-10T10:00:00Z"));
+  let writes=0, observed=false;
+  await page.route("**/api/v1/**",route=>{
+    const req=route.request(), path=new URL(req.url()).pathname;
+    if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture-challenge"}});
+    if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:session});
+    if(path==="/api/v1/schedule/bookings")return route.fulfill({json:[booking]});
+    if(path===endpoint)return route.fulfill({json:[{...proposal,status:observed?"declined":"pending"}]});
+    if(path.endsWith("/decline")){
+      writes++;
+      return route.fulfill({json:{...proposal,id:"wrong-proposal-receipt",status:"declined"}});
+    }
+    if(path.startsWith("/api/v1/appointment-waitlist"))return route.fulfill({json:{items:[]}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Profile"}).click();
+  await page.getByRole("textbox",{name:"Email",exact:true}).fill("synthetic-user@example.test");
+  await page.getByRole("button",{name:"Request code",exact:true}).click();
+  await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+  await page.getByRole("button",{name:"Verify",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"My Token"}).click();
+  const decline=page.getByRole("button",{name:"Decline and keep current appointment",exact:true});
+  await decline.click();
+  const check=page.getByRole("button",{name:"Check proposal status",exact:true});
+  await expect(check).toBeVisible();
+  await expect(decline).toBeDisabled();
+  await expect(page.getByText(/^Proposal declined\./)).toHaveCount(0);
+  await expect(page.getByText(/Original appointment .*10:00 am/i)).toBeVisible();
+  await page.addStyleTag({content:'[aria-label="Check proposal status"] > [dir]{font-size:26px!important;line-height:1.4!important}'});
+  await assertReachable(check);
+  expect(writes).toBe(1);
+  if(width===390)await check.locator("..").screenshot({path:info.outputPath("unverified-proposal-decline-synthetic.png"),animations:"disabled"});
+  observed=true;
+  await check.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Proposal declined. This decision did not move your appointment.")).toBeVisible();
+  await expect(check).toHaveCount(0);
+  expect(writes).toBe(1);
+});

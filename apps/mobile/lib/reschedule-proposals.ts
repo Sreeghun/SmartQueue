@@ -70,3 +70,11 @@ export function proposalReviewKey(proposal:Proposal):string {
     row.service,row.business,row.professional,row.branch_name??null];
   return JSON.stringify([proposal.id,proposal.booking_id,proposal.expires_at,slot(proposal.current),slot(proposal.replacement)]);
 }
+
+// A decline changes the proposal status, not mutable display descriptions.
+export function sameProposalIdentity(expected:Proposal,observed:Proposal):boolean {
+  return expected.id===observed.id&&expected.booking_id===observed.booking_id&&
+    expected.current.id===observed.current.id&&expected.current.tenant_id===observed.current.tenant_id&&
+    expected.replacement.id===observed.replacement.id&&expected.replacement.tenant_id===observed.replacement.tenant_id&&
+    Date.parse(expected.expires_at)===Date.parse(observed.expires_at);
+}

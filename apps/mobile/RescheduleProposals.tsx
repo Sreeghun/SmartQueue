@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import {Platform,Pressable,StyleSheet,Text,View} from "react-native";
 import {ApiFailure,formatTime,request,tokenLabel} from "../../packages/schedule-client/index";
 import type {Booking} from "../../packages/schedule-client/index";
-import {deadlineRisk,proposalDecision,proposalPath,proposalPending,proposalReviewKey,readCustomerProposals} from "./lib/reschedule-proposals";
+import {deadlineRisk,proposalDecision,proposalPath,proposalPending,proposalReviewKey,readCustomerProposals,sameProposalIdentity} from "./lib/reschedule-proposals";
 import type {Proposal,ProposalSlot} from "./lib/reschedule-proposals";
 
 type Props={base:string;token:string;bookings:Booking[];onExpired:()=>void;onChanged:(id:string,booking:Booking)=>void};
@@ -42,6 +42,7 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
   const [checking,setChecking]=useState(true);
   const [notice,setNotice]=useState("");
   const [uncertain,setUncertain]=useState<Attempt|null>(null);
+  const [uncertainDecline,setUncertainDecline]=useState<Proposal|null>(null);
   const active=useRef<AbortController|null>(null);
   const reading=useRef<AbortController|null>(null);
   const expiration=useRef(onExpired);
@@ -88,10 +89,36 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
     return()=>{controller.abort();clearTimeout(timer);};
   },[base,token,busy,reload,focused]);
 
+  async function checkDecline(){
+    if(!uncertainDecline||active.current)return;
+    const controller=new AbortController();
+    active.current=controller;reading.current?.abort();setBusy(true);setError("");
+    try{
+      const payload=await request<unknown>(base,proposalPath,{token,signal:controller.signal});
+      if(controller.signal.aborted)return;
+      const received=Date.now();
+      const list=readCustomerProposals(payload,received);
+      const observed=list.find(item=>sameProposalIdentity(uncertainDecline,item));
+      if(!observed){setError("The decline is still unconfirmed. No new decision was sent.");return;}
+      setItems(list);setNow(received);setReview("");setRisk(false);setRiskRequired("");setLoadError("");
+      setUncertainDecline(null);
+      setNotice(observed.status==="declined"?"Proposal declined. This decision did not move your appointment.":
+        observed.status==="pending"&&proposalPending(observed,received)?"The proposal is still awaiting your decision.":
+        "The proposal status changed. Review the current appointment in My Token.");
+    }catch(e){
+      if(controller.signal.aborted)return;
+      if(e instanceof ApiFailure&&e.status===401){expiration.current();return;}
+      setError("Could not check the decline. No new decision was sent.");
+    }finally{
+      if(active.current===controller)active.current=null;
+      if(!controller.signal.aborted)setBusy(false);
+    }
+  }
+
   async function decide(proposal:Proposal,action:"accept"|"decline",replay?:Attempt){
     if(active.current)return;
     const requireRisk=riskRequired===proposal.id||deadlineRisk(proposal,bookings);
-    if(!replay&&(checking||loadError||uncertain||!proposalPending(proposal,Date.now())||(action==="accept"&&(review!==proposalReviewKey(proposal)||(requireRisk&&!risk)))))return;
+    if(!replay&&(checking||loadError||uncertain||uncertainDecline||!proposalPending(proposal,Date.now())||(action==="accept"&&(review!==proposalReviewKey(proposal)||(requireRisk&&!risk)))))return;
     if(replay&&replay.proposal.id!==proposal.id)return;
     const attempt=action==="accept"?(replay??{proposal,key:"staff-move-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2),risk}):null;
     const controller=new AbortController();
@@ -106,8 +133,11 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
         setNotice("Appointment changed. Your new reference is "+tokenLabel(next.token_number)+".");
         onChanged(proposal.booking_id,next);
       }else{
-        const next=await request<Proposal>(base,path,options);
+        const raw=await request<unknown>(base,path,options);
         if(controller.signal.aborted)return;
+        const [next]=readCustomerProposals([raw],Date.now());
+        if(!next||next.status!=="declined"||!sameProposalIdentity(proposal,next))
+          throw new Error("Unverified decline receipt.");
         setItems(old=>old.map(item=>item.id===proposal.id?next:item));
         setNotice("Proposal declined. Your current appointment stays booked.");
       }
@@ -117,6 +147,7 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
       if(e instanceof ApiFailure&&e.status===401){expiration.current();return;}
       const definitive=e instanceof ApiFailure&&e.status<500&&![408,429].includes(e.status);
       if(attempt&&!definitive){setUncertain(attempt);setReview("");setError("The server did not confirm the change. Check this decision before trying another.");return;}
+      if(!attempt&&!definitive){setUncertainDecline(proposal);setReview("");setRisk(false);setRiskRequired("");setError("Could not confirm the decline. Check the proposal before making another decision.");return;}
       setUncertain(null);
       if(e instanceof ApiFailure&&e.code==="DEADLINE_RISK"){setRiskRequired(proposal.id);setReview(proposalReviewKey(proposal));}
       else setReview("");
@@ -128,8 +159,8 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
     }
   }
 
-  if(!items.length&&!loadError&&!notice&&!error&&!uncertain)return null;
-  const decisionsBlocked=busy||checking||!!loadError||Boolean(uncertain);
+  if(!items.length&&!loadError&&!notice&&!error&&!uncertain&&!uncertainDecline)return null;
+  const decisionsBlocked=busy||checking||!!loadError||Boolean(uncertain||uncertainDecline);
   const text={color:colors.text};
   return <View style={styles.list}>
     <Text accessibilityRole="header" style={[text,styles.heading]}>Proposed appointment changes</Text>
@@ -139,6 +170,7 @@ export function RescheduleProposals({base,token,bookings,onExpired,onChanged}:Pr
     {loadError!==""&&<Text accessibilityRole="alert" style={text}>{loadError}</Text>}
     {error!==""&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
     {notice!==""&&<Text accessibilityLiveRegion="polite" style={text}>{notice}</Text>}
+    {uncertainDecline&&<Action label="Check proposal status" disabled={busy} onPress={()=>void checkDecline()}/>}
     {uncertain&&<Action label="Check acceptance" disabled={busy} onPress={()=>void decide(uncertain.proposal,"accept",uncertain)}/>}
     {items.map(proposal=>{
       const pending=proposalPending(proposal,now);

@@ -10,20 +10,21 @@ const fields=[
   ["expired","Expired"],
   ["noPaidPeriod","No paid period"],
 ] as const;
-type Snapshot={asOf:string}&Record<(typeof fields)[number][0],number>;
+type Snapshot={asOf:string;activeExpiringWithinSevenDays:number}&Record<(typeof fields)[number][0],number>;
 type View={phase:"idle"|"loading"|"denied"|"unsupported"|"unavailable"}|{phase:"ready";data:Snapshot};
 const stamp=new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"});
 const number=new Intl.NumberFormat("en-IN");
 
 function decode(value:unknown):Snapshot|null{
   if(!value||typeof value!=="object"||Array.isArray(value))return null;
-  const {asOf,active,grace,expired,noPaidPeriod}=value as Record<string,unknown>;
+  const {asOf,active,grace,expired,noPaidPeriod,activeExpiringWithinSevenDays}=value as Record<string,unknown>;
   if(typeof asOf!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(asOf)||
     !Number.isFinite(Date.parse(asOf))||new Date(asOf).toISOString().slice(0,19)!==asOf.slice(0,19))return null;
   const count=(value:unknown):value is number=>typeof value==="number"&&Number.isSafeInteger(value)&&value>=0;
   if(!count(active)||!count(grace)||!count(expired)||!count(noPaidPeriod)||
+    !count(activeExpiringWithinSevenDays)||activeExpiringWithinSevenDays>active||
     !Number.isSafeInteger(active+grace+expired+noPaidPeriod))return null;
-  return {asOf,active,grace,expired,noPaidPeriod};
+  return {asOf,active,grace,expired,noPaidPeriod,activeExpiringWithinSevenDays};
 }
 
 export function SubscriptionStatus({sessionRef,onExpired}:{sessionRef:string;onExpired:(reference:string)=>void}){
@@ -82,8 +83,11 @@ export function SubscriptionStatus({sessionRef,onExpired}:{sessionRef:string;onE
     {view.phase==="denied"&&<p role="alert">This account cannot view subscription status.</p>}
     {view.phase==="unsupported"&&<p role="alert">Subscription status isn’t available in this environment.</p>}
     {view.phase==="unavailable"&&<p role="alert">Subscription status couldn’t be verified. Refresh to try again.</p>}
-    {ready&&<dl className={styles.subscriptionMetrics}>
+    {ready&&<>
+    <dl className={styles.subscriptionMetrics}>
       {fields.map(([key,label])=><div key={key}><dt>{label}</dt><dd>{number.format(ready[key])}</dd></div>)}
-    </dl>}
+    </dl>
+    <p className={styles.renewalNote}>Expiring in the next 7 days: <strong>{number.format(ready.activeExpiringWithinSevenDays)}</strong> of {number.format(ready.active)} active subscriptions.</p>
+    </>}
   </section>;
 }

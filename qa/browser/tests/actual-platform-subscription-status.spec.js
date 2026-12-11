@@ -57,9 +57,10 @@ test('billing-only administrator reads separate test ledger counts; overview-onl
     const accepted=await reply;
     expect(accepted.status()).toBe(200);
     expect(accepted.headers()['cache-control']).toContain('no-store');
-    expect(await accepted.json()).toEqual({asOf:expect.stringMatching(/Z$|\+00:00$/),active:3,grace:1,expired:2,noPaidPeriod:4});
+    expect(await accepted.json()).toEqual({asOf:expect.stringMatching(/Z$|\+00:00$/),active:3,grace:1,expired:2,noPaidPeriod:4,activeExpiringWithinSevenDays:1});
     const counts=allowed.section.locator('dd');
     await expect(counts).toHaveText(['3','1','2','4']);
+    await expect(allowed.section.getByText('Expiring in the next 7 days: 1 of 3 active subscriptions.')).toBeVisible();
     expect(allowed.requests).toEqual([subscriptions]);
     expect(await allowed.page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await allowed.section.screenshot({path:info.outputPath('platform-subscription-status-test-data.png'),animations:'disabled'});

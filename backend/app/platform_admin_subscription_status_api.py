@@ -1,7 +1,7 @@
 """Synthetic platform-wide subscription counts; no writes or billing operations."""
 
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request
@@ -27,6 +27,7 @@ class SubscriptionStatusOverview(ApiSchema):
     grace: int
     expired: int
     noPaidPeriod: int
+    activeExpiringWithinSevenDays: int
 
 
 def install_platform_admin_subscription_status(app: FastAPI) -> None:
@@ -62,14 +63,16 @@ def install_platform_admin_subscription_status(app: FastAPI) -> None:
             func.count().filter(paid <= now, paid > grace_lower),
             func.count().filter(paid <= grace_lower),
             func.count().filter(paid.is_(None)),
+            func.count().filter(paid > now, paid <= now + timedelta(days=7)),
         ).select_from(entitlements)
         try:
             with engine.connect() as ledger:
-                active, grace, expired, no_paid_period = ledger.execute(query).one()
+                active, grace, expired, no_paid_period, expiring = ledger.execute(query).one()
         except SQLAlchemyError:
             raise ApiError(503, "SUBSCRIPTION_STATUS_UNAVAILABLE", "Subscription status is unavailable.") from None
         finally:
             engine.dispose()
         return SubscriptionStatusOverview(
             asOf=now, active=active, grace=grace, expired=expired, noPaidPeriod=no_paid_period,
+            activeExpiringWithinSevenDays=expiring,
         )

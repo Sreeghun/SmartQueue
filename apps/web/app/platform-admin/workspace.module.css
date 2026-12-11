@@ -51,3 +51,6 @@
 }
 .subscriptionMetrics dt { color: var(--admin-muted); font-size: .86em; }
 .subscriptionMetrics dd { margin: 0; color: var(--admin-gold); font-size: 1.4em; font-variant-numeric: tabular-nums; }
+
+.renewalNote { border-inline-start: 2px solid var(--admin-gold); padding-inline-start: .65rem; }
+.renewalNote strong { color: var(--admin-gold); font-variant-numeric: tabular-nums; }

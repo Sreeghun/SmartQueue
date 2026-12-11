@@ -36,7 +36,8 @@ def test_uses_separate_authority_and_distinguishes_unavailable_from_zero(schedul
     ok = c.get(status_api.PATH, headers=admin)
     assert ok.status_code == 200, ok.text
     assert ok.headers["cache-control"] == "private, no-store"
-    assert ok.json() | {"asOf": None} == {"asOf": None, "active": 0, "grace": 0, "expired": 0, "noPaidPeriod": 0}
+    assert ok.json() | {"asOf": None} == {"asOf": None, "active": 0, "grace": 0, "expired": 0, "noPaidPeriod": 0,
+                                          "activeExpiringWithinSevenDays": 0}
     valid = engine.url.render_as_string(hide_password=False)
     for invalid in (make_url(valid).set(database="smartqueue_test").render_as_string(hide_password=False),
                     "postgresql+psycopg://127.0.0.1:invalid/winterfell_platform_ledger_test"):
@@ -65,6 +66,7 @@ def test_paid_through_and_exact_elapsed_grace_boundaries_in_real_ledger(schedule
     now = datetime(2031, 3, 11, 16, tzinfo=UTC)
     tick = timedelta(microseconds=1)
     boundary = now - timedelta(hours=72)
+    seven_days = now + timedelta(days=7)
 
     class FixedClock(datetime):
         @classmethod
@@ -75,10 +77,12 @@ def test_paid_through_and_exact_elapsed_grace_boundaries_in_real_ledger(schedule
     with engine.begin() as db:
         db.execute(entitlements.insert(), [
             {"tenant_id": uuid4(), "paid_through": term}
-            for term in (now + tick, now, boundary + tick, boundary, boundary - tick, None)
+            for term in (now + tick, seven_days, seven_days + tick, now,
+                         boundary + tick, boundary, boundary - tick, None)
         ])
     response = c.get(status_api.PATH, headers=admin)
     assert response.status_code == 200, response.text
     assert response.json() == {
-        "asOf": "2031-03-11T16:00:00Z", "active": 1, "grace": 2, "expired": 2, "noPaidPeriod": 1,
+        "asOf": "2031-03-11T16:00:00Z", "active": 3, "grace": 2, "expired": 2, "noPaidPeriod": 1,
+        "activeExpiringWithinSevenDays": 2,
     }

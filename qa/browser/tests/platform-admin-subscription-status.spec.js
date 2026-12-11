@@ -1,7 +1,7 @@
 import {expect,test} from '@playwright/test';
 
 const path='/api/v1/platform/admin/subscription-status';
-const payload={asOf:'2030-02-12T11:30:45.123456+00:00',active:4,grace:0,expired:8,noPaidPeriod:2};
+const payload={asOf:'2030-02-12T11:30:45.123456+00:00',active:4,grace:0,expired:8,noPaidPeriod:2,activeExpiringWithinSevenDays:2};
 async function setup(page,replies){
   let count=0;
   const methods=[];
@@ -31,6 +31,7 @@ for(const width of [320,390,1280])test(`manual subscription status is independen
   expect(methods).toEqual([]);
   await page.keyboard.press('Enter');
   await expect(card.locator('time')).toHaveAttribute('datetime',payload.asOf);
+  await expect(card.getByText('Expiring in the next 7 days: 2 of 4 active subscriptions.')).toBeVisible();
   await expect(card.locator('dd')).toHaveText(['4','0','8','2']);
   const refresh=card.getByRole('button',{name:'Refresh subscription status'});
   await expect(refresh).toBeFocused();
@@ -50,12 +51,13 @@ test('malformed and failing reports show no numbers, retries can recover and hid
   const {card,methods}=await setup(page,[
     {json:{...payload,asOf:'2030-02-31T10:30:00Z'}},
     {json:{...payload,noPaidPeriod:-1}},
+    {json:{...payload,activeExpiringWithinSevenDays:5}},
     {status:503,json:{}},{status:404,json:{}},
   ]);
   await card.getByRole('button',{name:'Show subscription status'}).click();
   const refresh=card.getByRole('button',{name:'Refresh subscription status'});
-  for(let i=1;i<=4;i++){
-    await expect(card.getByRole('alert')).toContainText(i===4?'isn’t available':'couldn’t be verified');
+  for(let i=1;i<=5;i++){
+    await expect(card.getByRole('alert')).toContainText(i===5?'isn’t available':'couldn’t be verified');
     await expect(card.locator('dd')).toHaveCount(0);
     expect(methods).toHaveLength(i);
     await refresh.click();
@@ -67,7 +69,7 @@ test('malformed and failing reports show no numbers, retries can recover and hid
   });
   await expect(card.locator('dd')).toHaveCount(0);
   await expect(card.getByRole('button',{name:'Show subscription status'})).toBeVisible();
-  expect(methods).toEqual(Array(5).fill('GET'));
+  expect(methods).toEqual(Array(6).fill('GET'));
 });
 test('unauthenticated subscription response expires the current workspace session',async({page})=>{
   const {card}=await setup(page,[{status:401,json:{}}]);

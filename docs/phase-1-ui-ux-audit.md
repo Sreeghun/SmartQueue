@@ -399,3 +399,32 @@ pointer focus or animating live updates. The narrow operator layout uses
 compact gutters and stacked targets; the customer-view link remains
 visible. Tested at 320 px with 200% text, 390 px at normal/enlarged text,
 desktop, keyboard and reduced motion.
+
+### Branch appointment preview and signed-out Updates
+
+A busy business-wide preview can omit an active branch. The branch page
+may now read the projected business day and show its matching published
+appointments only. The day used for the query is not displayed as a
+competing date; visible times use the branch timezone. Keyboard retry
+stays scoped, and no appointment is selected or created. Verified with
+enlarged text at 320/390 px and desktop; real disposable API evidence
+includes a simulated miss of the bounded first preview.
+
+Mobile Updates now gives signed-out visitors a direct, keyboard/touch
+path to Profile sign-in. Existing private appointments and push settings
+are not shown or requested until authenticated. Unverified restored
+sign-in can be rechecked without exposing private data. 320/390 px Expo
+web fixtures covered this without requesting permission. Physical device
+or push delivery is not verified.
+
+### Appointment closure review
+
+Configuration asks the owner or manager to review the exact date and
+timezone before closing or reopening. Booked visits remain in place and
+walk-ins are unaffected. A mismatched receipt cannot report success or
+repeat the write. A failed recheck hides stale actions until refreshed.
+The new responsive CSS is limited to Configuration on narrow phones.
+Chromium checked 320 px at 200% text, 390 px at 150%, desktop, keyboard
+review and adjacent navigation; the review controls stay at least 44 px.
+Separate disposable PostgreSQL API checks verified closure behavior,
+including a closure added after a reschedule proposal.

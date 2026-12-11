@@ -777,3 +777,20 @@ distinguishes showing a reception QR, verified arrival and staff
 starting service. The assigned counter shows the appropriate next
 action for held, scheduled, ready and serving states. These are
 disposable local and browser checks; physical acceptance is unchanged.
+
+### Equipment recovery and native session expiry
+
+Real disposable PostgreSQL scenarios keep the original confirmed booking
+unchanged through two overlapping backup equipment faults. Repairing one
+fault is insufficient; repairing both does not apply prior failed consent.
+An explicit decline is respected, and eligible restored capacity can
+be booked by another customer. Native booking and session-list queries
+reject an expired session; a new test OTP session sees the original
+appointment. Production identity delivery and native-device cold
+restore are not implied by these checks.
+
+Public branch discovery now recovers a scoped read when a limited
+business-wide preview misses the branch. Mobile Updates gives a clear
+sign-in path without exposing private content or asking for push
+permission. Configuration reviews closure changes and trusts only an
+exact save receipt. No production delivery or data changed.

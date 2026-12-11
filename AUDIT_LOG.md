@@ -792,3 +792,24 @@ without any customer check-in mutation. Native hardware and production
 execution remain open.
 The final combined production Webpack/TypeScript build and all eight
 layout Chromium fixtures passed after the counter style adjustment.
+
+### 2026-12-11 IST: Equipment restoration and expired-session checks
+
+Confirmed clean 0cc9bb1 restored in cloud and assigned five independent
+workers. Fresh disposable PostgreSQL with non-UTC session timezone
+passed the exact integrated native-session/disruption/blocking test set
+(12 passed) and scoped Ruff. A separate migration/drift and client policy
+regression passed (33 tests for mock push, closures, private headers, web
+sessions and admin authority). No production identity or push
+provider was enabled.
+
+Combined production Webpack/TypeScript, full web lint/54 units and
+21 scoped Chromium cases passed, including real API/PostgreSQL guest
+discovery and staff proposal consent. The independent branch fallback
+ran with a simulated business-wide preview miss but a real narrow
+date/read path. The Configuration 320 px/200% regression first exposed
+a heading and neighboring form overflow; the scoped fix passed strict
+viewport width, control size, no collision and adjacent navigation
+checks. There were no database migrations required by these changes.
+Mobile Expo web export, lint/types, 101 units and four phone-sized
+Chromium cases passed; native and real push remain unverified.

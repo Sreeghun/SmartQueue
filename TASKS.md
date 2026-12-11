@@ -810,3 +810,24 @@ repeating it. Physical device and live continuity remain open.
 - Assigned counters explain the next action while on hold, waiting for
   a reserve, ready, and serving. Resume is not Start; mobile-width
   operator controls use compact spacing and remain keyboard reachable.
+
+## Equipment restoration and expired native sessions
+
+- Tested overlapping equipment faults after staff proposes a new time:
+  partial restoration leaves the backup blocked. Full restoration is
+  not permission to move the existing booking; an explicit decline
+  preserves it and releases the now-eligible backup for another customer.
+- An expired native session cannot read the appointment or account
+  session list. Fresh OTP sign-in restores access to the same booking
+  without reactivating the old session. Physical-device cold restore is
+  a separate acceptance check.
+- Public branch profiles recover an exact-day preview when a business-wide
+  sample omits that branch. They show only matching published times in the
+  branch timezone, never select a slot or place a booking.
+- Signed-out mobile Updates points to Sign in and withholds private
+  information and notification configuration. No push permission prompt or
+  native delivery occurs on Expo web.
+- Closure and reopening now review the exact business date first.
+  Cancelling leaves status unchanged, and uncertain saves trigger a
+  read-only check. The Configuration header and neighboring fields no
+  longer push the page sideways at 320 px with enlarged text.

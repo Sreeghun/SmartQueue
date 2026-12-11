@@ -12,7 +12,14 @@ smartqueue_test database, with explicit test settings and an explicit tenant ID:
     SMARTQUEUE_MEDIA_CLAMD_PORT=<trusted isolated loopback clamd port>
 
 Run python -m app.media_worker --tenant-id TENANT_UUID --max-jobs 1 from backend.
-At most five jobs per invocation. The scanner must run in its own restricted
+At most five jobs per invocation. Before connecting to the database, the CLI
+requires a clean response to a fixed harmless control scan. A startup outage or
+inconclusive response leaves jobs queued, with no processing reservation or
+derivative. Restart explicitly after fixing the scanner. This probe does not
+certify signatures or replace either real job scan; scanner failure after a
+claim still follows the existing terminal-failure policy.
+
+The scanner must run in its own restricted
 local service with current signatures; never expose its port outside loopback.
 Use the isolated image decoder worker setup and limits in
 private-media-worker-adapters.md. No application credential other than the

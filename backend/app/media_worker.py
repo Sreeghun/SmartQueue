@@ -27,6 +27,7 @@ from .media_processing import (
     MalwareScanner,
     ProcessingError,
     RasterDecoder,
+    ScanVerdict,
     ScannerUnavailable,
     SourceIntegrityError,
     private_preview,
@@ -34,6 +35,7 @@ from .media_processing import (
 from .media_quarantine import MediaQuarantine, QuarantineError, QuarantinedMedia, QuotaReservation
 from .models import BusinessMedia, BusinessMediaProcessing, Tenant
 
+_SCANNER_PROBE = b"WINTERFELL local private media scanner readiness control."
 _MAX_ARTIFACT_TOTAL = 256 * 1024 * 1024
 _LOCK_KEY = int.from_bytes(sha256(b"winterfell:private-media-worker:artifact-cap:v1").digest()[:8],
                           "big", signed=True)
@@ -214,12 +216,19 @@ def main() -> int:
         if (url.drivername != "postgresql+psycopg" or url.host != "127.0.0.1"
                 or url.database != "smartqueue_test" or url.query):
             raise ValueError("Refusing a non-local test database.")
+        scanner = ClamdScanner(port=int(os.environ.get("SMARTQUEUE_MEDIA_CLAMD_PORT", "3310")))
+        # A missing scanner at startup must not consume jobs or their quota.
+        # This synthetic clean control is not a signature-freshness check or
+        # a substitute for scanning each source and its derivative.
+        if scanner.scan(_SCANNER_PROBE) is not ScanVerdict.CLEAN:
+            print("Private media scanner is not ready. No jobs were claimed.")
+            return 2
         engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
         worker = MediaWorker(
             engine, Path(os.environ["SMARTQUEUE_MEDIA_QUARANTINE_DIR"]),
             Path(os.environ["SMARTQUEUE_MEDIA_PRIVATE_OUTPUT_DIR"]),
             tenant_id=args.tenant_id,
-            scanner=ClamdScanner(port=int(os.environ.get("SMARTQUEUE_MEDIA_CLAMD_PORT", "3310"))),
+            scanner=scanner,
             decoder=PillowRasterDecoder(),
         )
         counts = worker.drain(max_jobs=args.max_jobs)

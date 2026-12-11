@@ -3,7 +3,9 @@ from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from io import BytesIO
 import os
+import sys
 from pathlib import Path
+from socket import AF_INET, SOCK_STREAM, socket
 from threading import Lock
 from uuid import UUID
 
@@ -228,3 +230,45 @@ def test_interrupted_finalization_reserves_private_bytes_without_reclaim_or_publ
         next_row = db.get(BusinessMediaProcessing, next_id)
         assert stuck is not None and stuck.state == "processing"
         assert next_row is not None and next_row.state == "ready"
+
+
+def test_cli_scanner_outage_preserves_queued_source_until_explicit_restart(
+    schedule_client: TestClient, stores: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    media_id = received(c, owner)
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_PRIVATE_MEDIA_WORKER", "true")
+    monkeypatch.setenv("SMARTQUEUE_MEDIA_PRIVATE_OUTPUT_DIR", str(stores[1]))
+    monkeypatch.setattr(sys, "argv", ["media_worker", "--tenant-id", owner["X-Tenant-ID"]])
+    healthy = FixtureScanner()
+
+    def unexpected_database(*_args, **_kwargs):
+        pytest.fail("Unready scanner must not open a worker database connection")
+
+    # Bind without listening so the real adapter sees a refused loopback
+    # connection and the reserved port cannot be reused by another listener.
+    with socket(AF_INET, SOCK_STREAM) as offline, monkeypatch.context() as startup:
+        offline.bind(("127.0.0.1", 0))
+        startup.setenv("SMARTQUEUE_MEDIA_CLAMD_PORT", str(offline.getsockname()[1]))
+        startup.setattr(media_worker, "create_engine", unexpected_database)
+        assert media_worker.main() == 2
+    assert "No jobs were claimed" in capsys.readouterr().out
+    assert not list(stores[1].iterdir())
+    with Session(c.app.state.engine) as db:
+        assert db.get(BusinessMediaProcessing, media_id) is None
+        media = db.get(BusinessMedia, media_id)
+        assert media is not None and media.status == "quarantined"
+
+    monkeypatch.setattr(media_worker, "ClamdScanner", lambda **_kwargs: healthy)
+    monkeypatch.setattr(media_worker, "PillowRasterDecoder", FixtureDecoder)
+    assert media_worker.main() == 0
+    assert "1 ready, 0 rejected, 0 failed" in capsys.readouterr().out
+    artifacts = list(stores[1].iterdir())
+    assert len(artifacts) == 1
+    assert healthy.input == [media_worker._SCANNER_PROBE, _SOURCE, artifacts[0].read_bytes()]
+    with Session(c.app.state.engine) as db:
+        recovered = db.get(BusinessMediaProcessing, media_id)
+        assert recovered is not None and recovered.state == "ready"
+    assert c.get(f"/api/v1/business-media/{media_id}/bytes", headers=owner).status_code == 404

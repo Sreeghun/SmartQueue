@@ -12,6 +12,8 @@ test('customer QR decodes to a reception code and starts the appointment through
   test.setTimeout(90000);
   const contexts=[];
   const clients=[];
+  let loseArrivalReceipt=false;
+  let lostArrivalWrites=0;
   async function call(api,path,method='GET',headers={},data,expected=200){
     const res=await api.fetch(backend+'/api/v1'+path,{method,headers,maxRedirects:0,
       ...(data===undefined?{}:{data})});
@@ -44,6 +46,14 @@ test('customer QR decodes to a reception code and starts the appointment through
       const data=req.postDataBuffer();
       const res=await api.fetch(backend+url.pathname+url.search,{method:req.method(),headers,
         ...(data?{data}:{}),maxRedirects:0});
+      if(loseArrivalReceipt&&url.pathname==='/api/v1/schedule/appointment-check-in'){
+        expect(req.method()).toBe('POST');
+        expect(req.postDataJSON().start_service).toBeUndefined();
+        expect(res.status()).toBe(200);
+        lostArrivalWrites++;
+        await route.abort('failed'); // The server committed; the browser never got a receipt.
+        return;
+      }
       await route.fulfill({status:res.status(),headers:res.headers(),body:await res.body()});
     });
     return context.newPage();
@@ -175,6 +185,28 @@ test('customer QR decodes to a reception code and starts the appointment through
     await expect(reception.getByRole('alert').filter({hasText:'Appointment code unavailable'})).toBeVisible();
     const refreshed=(await call(customer.api,'/schedule/bookings','GET',customer.auth)).find(row=>row.id===future.id);
     expect(refreshed).toMatchObject({status:'confirmed',version:future.version});
+
+    const arrivalProfessional=await call(owner.api,'/schedule/professionals','POST',scoped,
+      {name:'Second synthetic professional',specialty:'Visits'},201);
+    const arrivalSlot=await call(owner.api,'/schedule/slots','POST',scoped,
+      {service_id:service.id,professional_id:arrivalProfessional.id,starts_at:new Date(Date.now()+180000).toISOString(),
+        allocation:'appointment',published:true,buffer_min:0},201);
+    const arrival=await call(customer.api,'/schedule/bookings','POST',{...customer.auth,'Idempotency-Key':randomUUID()},
+      {slot_id:arrivalSlot.id},201);
+    const arrivalCredential=await call(customer.api,'/schedule/bookings/'+arrival.id+'/check-in-code','POST',customer.auth);
+    await field.fill(arrivalCredential.code);
+    await panel.getByRole('button',{name:'Review appointment'}).click();
+    loseArrivalReceipt=true;
+    await panel.getByRole('button',{name:'Check in only'}).click();
+    const recovery=panel.getByRole('region',{name:'Check the visit status'});
+    await expect(recovery.getByRole('heading')).toBeFocused();
+    await expect(recovery).toContainText('WF-'+String(arrival.token_number).padStart(4,'0'));
+    await expect(panel.getByRole('button',{name:'Check in only'})).toHaveCount(0);
+    await recovery.getByRole('button',{name:'Check Reservations'}).click();
+    await expect(reception).toHaveURL(/tab=reservations/);
+    expect((await call(customer.api,'/schedule/bookings','GET',customer.auth)).find(row=>row.id===arrival.id))
+      .toMatchObject({status:'checked_in',actual_start:null,version:arrival.version+1});
+    expect(lostArrivalWrites).toBe(1);
   }finally{
     await Promise.all(contexts.map(context=>context.close()));
     await Promise.all(clients.map(api=>api.dispose()));

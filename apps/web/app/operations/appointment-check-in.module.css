@@ -34,3 +34,24 @@
 .panel [tabindex="-1"]:focus,
 .panel button:focus-visible,
 .panel input:focus-visible{outline:2px solid var(--sq-accent);outline-offset:3px}
+
+.unconfirmed {
+  display:grid;
+  min-inline-size:0;
+  gap:.45rem;
+  padding:clamp(10px,3vw,16px);
+  border:1px solid var(--sq-line);
+  border-inline-start:3px solid var(--sq-accent);
+  border-radius:.85rem;
+  background:color-mix(in srgb,var(--sq-accent) 6%,var(--sq-surface));
+}
+.unconfirmed :is(h4,p) {margin:0}
+.unconfirmed button {
+  min-inline-size:0;
+  max-inline-size:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+@media(max-width:520px) {
+  .panel:global(.sq-panel) {padding-inline:clamp(12px,4vw,18px)}
+}

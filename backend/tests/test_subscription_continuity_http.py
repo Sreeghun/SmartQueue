@@ -94,9 +94,7 @@ def harness(
     return app
 
 
-def test_exact_http_continuity_is_private_and_only_works_in_harness(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def require_disposable_databases() -> None:
     for name, database in (("TEST_DATABASE_URL", "smartqueue_test"), ("TEST_PLATFORM_LEDGER_URL", DATABASE)):
         value = os.environ.get(name)
         if not value:
@@ -104,6 +102,12 @@ def test_exact_http_continuity_is_private_and_only_works_in_harness(
         url = make_url(value)
         assert (url.drivername, url.database) == ("postgresql+psycopg", database)
         assert url.host in {"127.0.0.1", "::1"} and not url.query
+
+
+def test_exact_http_continuity_is_private_and_only_works_in_harness(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    require_disposable_databases()
 
     app_client = request.getfixturevalue("schedule_client")
     engine, repository = request.getfixturevalue("ledger")
@@ -186,3 +190,48 @@ def test_exact_http_continuity_is_private_and_only_works_in_harness(
         scope.setenv("SMARTQUEUE_ENV", "production")
         with pytest.raises(ValueError, match="disposable loopback test database"):
             harness(app_client, lambda: now, term_for)
+
+
+def test_post_grace_lookup_distinguishes_persisted_booking_cutoff(
+    request: pytest.FixtureRequest,
+) -> None:
+    require_disposable_databases()
+
+    app_client = request.getfixturevalue("schedule_client")
+    engine, repository = request.getfixturevalue("ledger")
+    owner, ids = setup(app_client)
+    tenant = UUID(owner["X-Tenant-ID"])
+    first_customer, next_customer = login(app_client), login(app_client)
+    start = (datetime.now(UTC) + timedelta(days=5)).replace(second=0, microsecond=0)
+    earlier = book(app_client, first_customer, slot(app_client, owner, ids, start))
+    boundary = book(app_client, next_customer, slot(app_client, owner, ids, start + timedelta(hours=1)))
+    assert earlier["status"] == boundary["status"] == "confirmed"
+    early_id, edge_id = (UUID(receipt["id"]) for receipt in (earlier, boundary))
+    with app_client.app.state.engine.connect() as db:
+        created = dict(db.execute(select(ScheduleBooking.id, ScheduleBooking.created_at).where(
+            ScheduleBooking.tenant_id == tenant, ScheduleBooking.id.in_([early_id, edge_id]),
+        )).tuples().all())
+    cutoff = created[edge_id].astimezone(UTC)
+    assert created[early_id].astimezone(UTC) < cutoff
+    term_end = cutoff - GRACE_PERIOD
+    with engine.begin() as db:
+        db.execute(entitlements.insert().values(tenant_id=tenant))
+    payment = seed(engine, tenant, expected=None, next_term=term_end)
+    assert repository.settle(payment) is SettlementDecision.ACCEPT
+    paid, captures, audits = snapshot(engine, payment)
+    assert (paid, captures, audits) == (term_end, 1, [(None, term_end)])
+    term = ContinuityTerm(tenant, True, False, True, paid.astimezone(UTC))
+    now = cutoff
+
+    with TestClient(harness(app_client, lambda: now, lambda tenant_id: term if tenant_id == tenant else None)) as http:
+        for instant in (cutoff, cutoff + timedelta(days=1)):
+            now = instant
+            eligible = http.get(f"{PATH}/{early_id}", headers=owner)
+            not_eligible = http.get(f"{PATH}/{edge_id}", headers=owner)
+            assert eligible.status_code == 200 and eligible.json() == {"status": "confirmed"}
+            assert not_eligible.status_code == 404 and not_eligible.json() == {"code": "RESOURCE_NOT_FOUND"}
+            assert eligible.headers["cache-control"] == not_eligible.headers["cache-control"] == PRIVATE["Cache-Control"]
+
+    assert app_client.get("/api/v1/schedule/bookings", headers=first_customer).json() == [earlier]
+    assert app_client.get("/api/v1/schedule/bookings", headers=next_customer).json() == [boundary]
+    assert snapshot(engine, payment) == (term_end, 1, [(None, term_end)])

@@ -7,6 +7,8 @@ type Profile={id:string;name:string};
 const endpoint="/account/dependents";
 
 const readError="Could not load dependent profiles.";
+const readTimeout=10_000;
+const timeoutMessage="The dependent profile check took too long. Retry to check again.";
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function isProfile(value:unknown):value is Profile {
@@ -32,14 +34,28 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
   useEffect(()=>()=>operation.current?.abort(),[]);
 
   async function load(signal:AbortSignal){
-    const result=await request<{items?:unknown}|null>(apiBase,endpoint,{sessionRef,signal});
-    const items=result?.items;
-    if(!Array.isArray(items)||items.length>10||!items.every(isProfile)||
-      new Set(items.map(profile=>profile.id.toLowerCase())).size!==items.length)throw new Error(readError);
-    if(signal.aborted)return;
-    if(retry.current && document.activeElement===retry.current)summary.current?.focus();
-    setRetryVisible(false);
-    setProfiles(items);
+    const read=new AbortController();
+    const abortRead=()=>read.abort();
+    let timedOut=false;
+    signal.addEventListener("abort",abortRead,{once:true});
+    if(signal.aborted)read.abort();
+    const timer=window.setTimeout(()=>{timedOut=true;read.abort();},readTimeout);
+    try{
+      const result=await request<{items?:unknown}|null>(apiBase,endpoint,{sessionRef,signal:read.signal});
+      if(read.signal.aborted)throw new Error(timeoutMessage);
+      const items=result?.items;
+      if(!Array.isArray(items)||items.length>10||!items.every(isProfile)||
+        new Set(items.map(profile=>profile.id.toLowerCase())).size!==items.length)throw new Error(readError);
+      if(retry.current && document.activeElement===retry.current)summary.current?.focus();
+      setRetryVisible(false);
+      setProfiles(items);
+    }catch(cause){
+      if(timedOut)throw new Error(timeoutMessage);
+      throw cause;
+    }finally{
+      window.clearTimeout(timer);
+      signal.removeEventListener("abort",abortRead);
+    }
   }
 
   async function run(task:(signal:AbortSignal)=>Promise<void>,write=false){
@@ -63,7 +79,7 @@ export function DependentProfiles({sessionRef,onExpired}:{sessionRef:string;onEx
           else setRetryVisible(true);
         }
       }else if(!write){
-        setProfiles(null);setReview(null);setRetryVisible(true);setError(readError);
+        setProfiles(null);setReview(null);setRetryVisible(true);setError(cause instanceof Error&&cause.message===timeoutMessage?timeoutMessage:readError);
       }else{
         setError(cause instanceof Error?cause.message:"Could not update dependent profiles.");
       }

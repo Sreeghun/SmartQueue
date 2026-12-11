@@ -134,3 +134,13 @@ A reminder worker can finish a rehearsal only with the exact live lease
 and still-eligible audited period. Completion prevents re-claim and retry
 completion. This does not represent notification delivery; sender,
 recipient selection, and provider receipt integration remain open.
+
+### Durable checklist rehearsal
+
+A separate local PostgreSQL database can resume a preparation checklist
+for one pre-bound account and application. It stores only the completion
+flags for business basics, hours, services, and staff setup plus a
+revision. Simultaneous saves from the same revision cannot overwrite each
+other. Revoking the binding blocks further reads and writes. This is
+not yet connected to the Account UI or production, stores no business
+details or payment information, and cannot submit or approve an application.

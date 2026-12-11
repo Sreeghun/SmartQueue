@@ -161,7 +161,7 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
         {ready&&<p role="status">{!ready.items.length?"No businesses match this filter.":
           term?(shown.length===0?
             `No matches on page ${query.page}. ${nextCursor?"Try the next page or clear your search.":"Clear your search to see this page."}`:
-            `${shown.length} of ${ready.items.length} ${ready.items.length===1?"business":"businesses"} match on page ${query.page}.`):
+            `${shown.length} of ${ready.items.length} ${ready.items.length===1?"business matches":"businesses match"} on page ${query.page}.`):
           `${ready.items.length} ${ready.items.length===1?"business":"businesses"} on page ${query.page}.`}</p>}
         {shown.length>0&&<ul ref={records} className={styles.list} aria-label="Verification records">
           {shown.map(item=><li key={ready?.items.indexOf(item)}>

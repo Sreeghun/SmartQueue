@@ -622,3 +622,11 @@ Reminder rehearsal completion needs the exact live lease and verified
 period, never marks a notice delivered. Mobile waitlist acceptance now
 requires a confirmed self-booked receipt matching the offered slot,
 service and time. An unverified reply uses an explicit same-key check.
+
+Business preparation has a test-only resumable checklist scoped to an
+explicit account/application binding; no UI connection or sensitive data.
+Platform Admin can find already-loaded directory rows by business name
+or category without transmitting the search term. In the separate
+synthetic reviewer workflow, inactive as well as active tenant memberships
+now count as conflicts: former staff see neither the review queue item nor
+its evidence and cannot decide it. Independent reviewers still can.

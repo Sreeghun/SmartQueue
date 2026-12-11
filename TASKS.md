@@ -658,3 +658,16 @@ Verified: 99 backend policy/PostgreSQL, Ruff/mypy (88 sources), 54 web
 units, web lint/build and 14 Chromium (two disposable PostgreSQL).
 Mobile: 99 units, lint/types, Expo web, 14 Chromium (one disposable PG).
 Real checkout, staff entitlement, delivery, and native checks remain open.
+
+## Business preparation, independent review and private My Token
+
+Test-only preparation checklist saves are versioned and account-bound.
+Inactive staff memberships continue to bar reviewing that business.
+Admin Directory Find only filters the authorized page and stays local
+to the browser. Mobile My Token clears private QR display and pending
+issuance during browser page transitions. No production changes.
+
+Verified 14 backend tests with disposable PostgreSQL, Ruff/mypy (89);
+web lint, build, 54 unit and 10 Chromium (one disposable API/PG);
+mobile 99 units, lint/types, Expo web and 7 lifecycle/QR Chromium cases.
+Native device and true browser history-cache coverage remain open.

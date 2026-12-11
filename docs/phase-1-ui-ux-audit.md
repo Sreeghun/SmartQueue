@@ -225,3 +225,17 @@ separate deadline-risk and whole-group confirmation. No physical device.
   keeps the same key and request; only a matching receipt confirms the
   visit. Expo Chromium used fixtures and a disposable real API/PG flow.
   Native-device validation was not repeated.
+
+### Admin directory find and private mobile QR lifecycle
+
+- Platform Admin: find applies to only the currently loaded directory
+  page by name/category. 320/390 px enlarged text and desktop fixtures
+  check the search controls, no-match copy, next page, focus, denial,
+  and obsolete responses. The real disposable API/PostgreSQL browser
+  test also filters a returned row without another directory request.
+- Mobile My Token: simulated browser pagehide/pageshow events within
+  Expo Chromium clear previously shown QR codes and abort pending
+  issuance. Return never issues automatically, and an explicit new
+  gesture still works. 320/390 px at 26 px text, 44 px controls and
+  reduced motion checked. Actual browser history cache traversal and
+  native/physical mobile were not verified.

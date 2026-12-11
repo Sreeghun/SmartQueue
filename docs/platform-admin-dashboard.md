@@ -168,3 +168,10 @@ OTP throttle. Limits were not changed. The integrated test served the
 real API/PG through a test browser relay and used a separate read-only
 ledger role. No production reverse proxy, customer data, charges or
 revenue calculation were involved.
+
+### Page-local verification directory find
+
+The directory can narrow its currently authorized, loaded page by business
+name or category. The status filter and pagination still run on the
+server. Find terms stay in the browser and do not broaden access. The
+summary states its page scope, including when no row matches on that page.

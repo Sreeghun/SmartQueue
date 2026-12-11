@@ -126,7 +126,21 @@ test('local Platform Admin filters and pages actual registrations only for confi
     await expect(visibleDirectory.getByText('Registered (UTC)')).toBeVisible();
     await expect(visibleDirectory.getByText('salon',{exact:true})).toBeVisible();
     await expect(visibleDirectory.getByText('Synthetic Not Submitted Business')).toHaveCount(0);
-    await visibleDirectory.screenshot({path:testInfo.outputPath('platform-admin-verification-directory.png'),animations:'disabled'});
+    const newDirectoryReads=[];
+    const trackRead=req=>{if(new URL(req.url()).pathname==='/api/v1'+businesses)newDirectoryReads.push(req.url());};
+    successful.page.on('request',trackRead);
+    const find=visibleDirectory.getByRole('searchbox',{name:'Find on this page'});
+    await find.fill('does not match');
+    await expect(visibleDirectory.getByRole('status')).toContainText('No matches on page 1.');
+    await expect(row).toHaveCount(0);
+    await find.fill('SALON');
+    await expect(visibleDirectory.getByRole('status')).toContainText('1 of 1 business matches on page 1.');
+    await expect(row).toBeVisible();
+    expect(newDirectoryReads).toEqual([]);
+    successful.page.off('request',trackRead);
+    await visibleDirectory.screenshot({path:testInfo.outputPath('platform-admin-directory-find-test-data.png'),animations:'disabled'});
+    await visibleDirectory.getByRole('button',{name:'Clear search'}).click();
+    await expect(find).toBeFocused();
 
     // Fill one complete filtered page so this uses the actual opaque server cursor.
     for (let i = 1; i <= 20; i++) await createBusiness(owner, 'Synthetic Pagination Business ' + i);

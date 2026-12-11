@@ -917,3 +917,26 @@ profile-origin sheets label it All matching services and keep the
 profile scope. The control remains focused even for one service.
 Chromium verified 320/390 px, 150%, reduced motion and no extra catalog
 read or mutation.
+
+### Web dependent-profile timeout
+The Account dependent-profile read times out after ten seconds and
+lets the user explicitly recheck before managing profiles. Forms stay
+unavailable until the correct session's result is verified. Chromium
+at 320/390 px, 150% and reduced motion checked a late response,
+read-only retry and subsequent keyboard reachability.
+
+### Rolling generation review
+Stop and Resume review the current rule inline rather than freezing
+the workspace in a browser confirmation. Keep gets keyboard focus.
+A changed rule cannot be confirmed from the older review; staff
+must close it and check the current rule. The form now wraps its
+heading controls on narrow enlarged screens. Existing bookings
+remain unchanged.
+
+### Mobile group member retry
+A stalled replacement-date lookup times out after ten seconds for the
+affected member only. Retrying keeps that member's date and sibling
+choices. The date and retry controls wrap entirely inside the member
+card at 320/390 px with 24 px text, maintaining full accessible
+appointment names. Four Expo Chromium checks tested no clipping,
+keyboard focus, and no partial moves or writes. Native runtime is open.

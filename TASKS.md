@@ -1082,3 +1082,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Separate the saved rating from a discardable draft on mobile.
 - [x] Bound private scan status reads and require deliberate verification before review.
 - [x] Reset just the chosen service without discarding valid branch or professional context.
+
+## Phase 1: Group operation recovery and explicit rolling review
+- [x] Confirm group reallocation is atomic when destination equipment fails after preview.
+- [x] Verify scoped republish does not change a separate gallery asset.
+- [x] Add a deliberate timeout retry to the web dependent-profile read.
+- [x] Allow staff to review Stop/Resume without blocking discovery of an updated rolling rule.
+- [x] Recover a stalled mobile group member independently and contain enlarged controls within the member card.

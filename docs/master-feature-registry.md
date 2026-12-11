@@ -1096,3 +1096,16 @@ A test reviewer hiding or restoring a rating updates only that
 business's public minimum-rating result. Edits while hidden do not
 count until restoration; the neighboring business remains visible.
 Verified through local HTTP and PostgreSQL, not production moderation.
+
+### Group move equipment recheck
+After a successful group-move preview, a new equipment failure on
+one destination blocks the entire move and preserves both original
+visits and their token counts. The unaffected target remains listed.
+Resolving the failure permits one deliberate atomic same-key move
+with exact replay. Verified on disposable PostgreSQL.
+
+Explicit unpublish of an approved test cover leaves it private and
+still approved; stale republish is refused and a current-version
+request can restore the sanitized cover. The separate gallery item,
+manifest and guest asset bytes remain unchanged. This does not
+verify production scanning, storage or publishing.

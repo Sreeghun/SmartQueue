@@ -1179,3 +1179,9 @@ laptop, account setting, provider or database schema changed.
 - Restored verified `38333dd`; canonical focused PostgreSQL checks: four service-mode and rating/filter checks passed, migration drift clean. Isolated workers ran nine queue/mode checks and three reviewer/discovery checks. No production change from the backend regressions.
 - Mobile 105 canonical units, isolated Expo export/types/lint and five narrow Chromium cases passed. Staff scan read fixture tested a synthetic timeout with no scanner call or review writes. Laptop, GitHub, native devices, real data and real providers untouched.
 - Canonical production webpack/TypeScript, 54 web units and 10 combined Chromium passed, including two real disposable rating and rolling-rule cases; no unexpected failures.
+
+### 2026-12-11 10:37 UTC extra cloud integration
+- Verified `dd35434`; integrated equipment recheck `4cef4f8`, cover/gallery acceptance `c25d0a0`, web dependent read `ef49e08`, mobile member retry/reflow `7fa3d5c`/`0a35872`, and rolling confirmation `e3c339f`.
+- Canonical PostgreSQL: eight group reschedule and nine cover/gallery checks passed with clean drift. Group worker's separate cross-disruption scope passed 14. Scoped lint/diff passed.
+- Expo export/types/lint, mobile units and four Chromium tests passed. The first narrow enlarged mobile evidence showed an adjacent date label clipping; fixed the actual card/button layout, then verified geometry and captured a new synthetic screenshot. No laptop, GitHub, native device, real scanner or production changes.
+- Canonical production webpack/TypeScript, 54 web and 105 mobile units, and seven combined Chromium checks passed, including real disposable rating and the updated rolling stop without moving an existing appointment.

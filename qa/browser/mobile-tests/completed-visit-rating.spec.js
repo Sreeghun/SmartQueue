@@ -168,3 +168,37 @@ for(const width of [320,390])test(`${width}px discards an unsaved rating without
   expect(fixture.reads).toHaveLength(1);
   expect(fixture.writes).toEqual([]);
 });
+
+for(const width of [320,390])test(`${width}px rating save timeout requires a fresh read without automatically replaying`,async({page},info)=>{
+  await page.setViewportSize({width,height:844});
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  const fixture=await setup(page,n=>({json:{stars:n===1?2:4}}),()=>held);
+  await page.addStyleTag({content:"html{zoom:1.25}"});
+  await page.getByRole("button",{name:"Rate completed visit",exact:true}).click();
+  const save=page.getByRole("button",{name:"Save rating",exact:true});
+  const retry=page.getByRole("button",{name:"Check rating again",exact:true});
+  await expect(save).toBeDisabled();
+  await page.getByRole("button",{name:"4 out of 5 stars",exact:true}).click();
+  await page.clock.install({time:new Date("2026-12-10T10:00:00Z")});
+  try{
+    await save.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>fixture.writes.length).toBe(1);
+    await expect(page.getByRole("button",{name:"Saving rating…",exact:true})).toBeVisible();
+    await page.clock.fastForward(10_000);
+    await expect(retry).toBeFocused();
+    await expect(page.getByText("Rating change not confirmed. Check before saving again.")).toBeVisible();
+    await expect(save).toHaveCount(0);
+    expect(fixture.reads).toHaveLength(1);
+    release({json:{stars:4}});
+    await expect(page.getByText("Verified rating saved.",{exact:true})).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if(width===390)await retry.locator("..").screenshot({path:info.outputPath("winterfell-rating-save-recheck.png"),animations:"disabled"});
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Saved rating: 4 out of 5 stars",{exact:true})).toBeVisible();
+    await expect(save).toBeDisabled();
+    expect(fixture.reads).toHaveLength(2);
+    expect(fixture.writes).toEqual([{method:"POST",body:{stars:4}}]);
+  }finally{release({json:{stars:4}});}
+});

@@ -36,6 +36,7 @@ function RatingEditor({base,token,bookingId}:Props){
   const retry=useRef<View>(null);
   const save=useRef<View>(null);
   const submittedWithFocus=useRef(false);
+  const saveDeadline=useRef<ReturnType<typeof setTimeout>|null>(null);
   const confirmed=useRef<View>(null);
   const choices=useRef<(View|null)[]>([]);
   const read=useCallback(async()=>{
@@ -58,6 +59,7 @@ function RatingEditor({base,token,bookingId}:Props){
     const timer=setTimeout(()=>void read(),0);
     return ()=>{
       clearTimeout(timer);
+      if(saveDeadline.current!==null)clearTimeout(saveDeadline.current);
       active.current?.abort();
       active.current=null;
     };
@@ -78,13 +80,23 @@ function RatingEditor({base,token,bookingId}:Props){
     active.current=controller;
     submittedWithFocus.current=Platform.OS==="web"&&document.activeElement===save.current as unknown;
     setResult({kind:"saving"});
+    const uncertain="Rating change not confirmed. Check before saving again.";
+    const deadline=setTimeout(()=>{
+      if(active.current!==controller||controller.signal.aborted)return;
+      controller.abort();
+      active.current=null;
+      setResult({kind:"failed",message:uncertain});
+    },10_000);
+    saveDeadline.current=deadline;
     try{
       const stars=readVisitStars(await request<unknown>(base,url,{method:"POST",body:{stars:draft},token,signal:controller.signal}));
       if(stars!==draft)throw new Error("Unconfirmed rating");
       if(!controller.signal.aborted)setResult({kind:"ready",stars,notice:"Verified rating saved."});
     }catch{
-      if(!controller.signal.aborted)setResult({kind:"failed",message:"Rating change not confirmed. Check before saving again."});
+      if(!controller.signal.aborted)setResult({kind:"failed",message:uncertain});
     }finally{
+      clearTimeout(deadline);
+      if(saveDeadline.current===deadline)saveDeadline.current=null;
       if(active.current===controller)active.current=null;
     }
   }

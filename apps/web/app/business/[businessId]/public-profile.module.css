@@ -145,3 +145,5 @@
   overflow-wrap: anywhere;
 }
 .ratingSummary button { justify-self: start; }
+
+.panel:focus-visible { outline: 2px solid var(--sq-accent); outline-offset: -2px; }

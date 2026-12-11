@@ -112,3 +112,57 @@ def test_default_and_custom_timing_do_not_penalize_business_delay(
     assert action(c, custom_owner, custom_booking["id"], "no_show").json()["code"] == "BUSINESS_DELAY"
     Clock.at = target + timedelta(minutes=35)
     assert action(c, custom_owner, custom_booking["id"], "no_show").json()["status"] == "no_show"
+
+
+@pytest.mark.parametrize("mode", ["hybrid", "appointment_only"])
+def test_no_show_respects_exact_business_recovery_boundary_and_staff_decision(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch, mode: str,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    reception = staff_session(c, owner, "receptionist")
+    if mode == "appointment_only":
+        changed = c.patch(
+            "/api/v1/services/" + ids["service_id"] + "/mode",
+            headers=owner,
+            json={"mode": mode, "expected_version": 1},
+        )
+        assert changed.status_code == 200, changed.text
+    assert c.put(PATH, headers=owner, json=request(5, 17)).status_code == 200
+
+    prior_customer, waiting_customer = login(c), login(c)
+    target = (datetime.now(UTC) + timedelta(hours=4)).replace(second=0, microsecond=0)
+    prior = book(c, prior_customer, slot(c, owner, ids, target - timedelta(hours=2)))
+    waiting = book(c, waiting_customer, slot(c, owner, ids, target))
+
+    class Clock(datetime):
+        at: datetime
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.at if tz is None else cls.at.astimezone(tz)
+
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    Clock.at = target - timedelta(hours=2)
+    assert action(c, reception, prior["id"], "check_in").status_code == 200
+    assert action(c, reception, prior["id"], "start", 2).status_code == 200
+    Clock.at = target + timedelta(minutes=20)
+    still_serving = action(c, reception, waiting["id"], "no_show")
+    assert (still_serving.status_code, still_serving.json()["code"]) == (409, "BUSINESS_DELAY")
+    assert action(c, reception, prior["id"], "complete", 3).status_code == 200
+    finished = c.get("/api/v1/schedule/bookings", headers=prior_customer).json()[0]
+    assert finished["status"] == "completed"
+
+    cutoff = Clock.at + timedelta(minutes=17)
+    Clock.at = cutoff - timedelta(microseconds=1)
+    too_soon = action(c, reception, waiting["id"], "no_show")
+    assert (too_soon.status_code, too_soon.json()["code"]) == (409, "BUSINESS_DELAY")
+
+    Clock.at = cutoff
+    before = c.get("/api/v1/schedule/bookings", headers=waiting_customer).json()[0]
+    assert (before["id"], before["status"], before["version"]) == (waiting["id"], "confirmed", 1)
+    decision = action(c, reception, waiting["id"], "no_show")
+    assert decision.status_code == 200, decision.text
+    assert (decision.json()["status"], decision.json()["version"]) == ("no_show", 2)
+    assert action(c, reception, waiting["id"], "no_show").status_code == 409
+    assert c.get("/api/v1/schedule/bookings", headers=prior_customer).json() == [finished]

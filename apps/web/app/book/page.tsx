@@ -68,6 +68,7 @@ export default function Book(){
   const calendarHeading=useRef<HTMLHeadingElement>(null);
   const refreshDate=useRef<HTMLButtonElement>(null);
   const detailLoading=detailError===loadingAvailability;
+  const localityField=useRef<HTMLInputElement>(null);
   const [localityDraft,setLocalityDraft]=useState("");
   const [localityFilter,setLocalityFilter]=useState("");
   const [budgetDraft,setBudgetDraft]=useState("");
@@ -159,12 +160,12 @@ export default function Book(){
       if(!signal?.aborted&&revision===catalogSequence.current)setCatalog({filter:catalogPath,slots,error:""});
     }catch(e){
       if(!signal?.aborted&&revision===catalogSequence.current)setCatalog(old=>({filter:catalogPath,
-        slots:!unreadableCatalog(e)&&budget===null&&!activeFinishClock&&old?.filter===catalogPath?old.slots:[],
+        slots:!unreadableCatalog(e)&&budget===null&&!activeFinishClock&&!localityFilter&&old?.filter===catalogPath?old.slots:[],
         error:unreadableCatalog(e)?"Appointments could not be read. Refresh to try again.":e instanceof ApiFailure&&e.code==="CATALOG_FINISH_LIMIT"
           ?"Too many appointments to estimate safely. Narrow by service or locality, or remove the finish-by filter."
-          :e instanceof Error?e.message:"Unable to load appointments."}));
+          :localityFilter?"Locality results could not be refreshed. Choose Find locality again to retry.":e instanceof Error?e.message:"Unable to load appointments."}));
     }
-  },[catalogPath,activeFinishClock,budget]);
+  },[catalogPath,activeFinishClock,budget,localityFilter]);
   useEffect(()=>{
     void refreshBookings();const timer=setInterval(()=>void refreshBookings(),20000);
     return()=>{
@@ -337,17 +338,19 @@ export default function Book(){
     <p className="wf-editorial-search-label">Search appointments</p>
     <div className="sq-search"><Search size={21}/><input ref={businessSearchField} aria-label="Search businesses and categories" placeholder="Search businesses or categories" value={query} onChange={e=>setQuery(e.target.value)}/></div><div className="wf-editorial-search-grid">
     <form className="wf-service-filter" onSubmit={e=>{e.preventDefault();setServiceFilter(serviceDraft.trim());}}><div className="sq-search"><Search size={21} aria-hidden="true"/><input aria-label="Search by service" placeholder="Search by service, e.g. haircut" maxLength={80} value={serviceDraft} onChange={e=>setServiceDraft(e.target.value)}/></div><div className="wf-service-actions"><button className="sq-outline" type="submit">Find service</button>{serviceFilter&&<button className="sq-outline" type="button" onClick={()=>{setServiceDraft("");setServiceFilter("");}}>Clear service</button>}</div></form>
-    <form className="wf-service-filter" onSubmit={e=>{e.preventDefault();setLocalityFilter(localityDraft.trim());}}>
+    <form className="wf-service-filter" onSubmit={e=>{e.preventDefault();const area=localityDraft.trim();
+      if(area&&area===localityFilter){void refreshCatalog();return;}
+      setLocalityFilter(area);}}>
       <div className="sq-search"><MapPin size={21} aria-hidden="true"/>
-        <input aria-label="Search by locality" placeholder="Search by locality, e.g. Hanamkonda" maxLength={200}
+        <input ref={localityField} aria-label="Search by locality" placeholder="Search by locality, e.g. Hanamkonda" maxLength={200}
           value={localityDraft} onChange={e=>setLocalityDraft(e.target.value)}/>
       </div>
       <div className="wf-service-actions"><button className="sq-outline" type="submit">Find locality</button>
         {localityFilter&&<button className="sq-outline" type="button"
-          onClick={()=>{setLocalityDraft("");setLocalityFilter("");}}>Clear locality</button>}
+          onClick={()=>{localityField.current?.focus();setLocalityDraft("");setLocalityFilter("");}}>Clear locality</button>}
       </div>
     </form>
-    {localityFilter&&<p>Showing appointments from businesses in localities matching &quot;{localityFilter}&quot;.</p>}
+    {localityFilter&&<p>Locality filter: {localityFilter}. Matches the locality listed by businesses, not your device location.</p>}
     <form className="wf-service-filter" onSubmit={e=>{
       e.preventDefault();
       const parsed=parseRupees(budgetDraft);

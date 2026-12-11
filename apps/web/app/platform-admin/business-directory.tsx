@@ -51,6 +51,7 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
   const active=useRef<AbortController|null>(null);
   const openedWith=useRef<HTMLButtonElement|null>(null);
   const heading=useRef<HTMLHeadingElement>(null);
+  const records=useRef<HTMLUListElement>(null);
   const moveFocus=useRef(false);
 
   useEffect(()=>()=>{active.current?.abort();active.current=null;},[]);
@@ -95,6 +96,7 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
     if(!query)return;
     const refreshVisible=()=>{
       if(document.visibilityState==="visible"){void load(query);return;}
+      if(records.current?.contains(document.activeElement))heading.current?.focus();
       active.current?.abort();active.current=null;
       setView({phase:"loading"});
     };
@@ -138,11 +140,18 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
         {view.phase==="cursorExpired"&&<p role="alert">This list page expired or changed. Return to the first page.</p>}
         {view.phase==="unavailable"&&<p role="alert">The verification records couldn’t be verified. Refresh to try again.</p>}
         {ready&&<p role="status">{ready.items.length===0?"No businesses match this filter.":`${ready.items.length} ${ready.items.length===1?"business":"businesses"} on page ${query.page}.`}</p>}
-        {Boolean(ready?.items.length)&&<ul className={styles.list} aria-label="Verification records">
+        {Boolean(ready?.items.length)&&<ul ref={records} className={styles.list} aria-label="Verification records">
           {ready?.items.map((item,index)=><li key={index}>
-            <div><strong>{item.name}</strong><p>{item.category}</p></div>
-            <div><span>Registered (UTC)</span><time dateTime={item.registeredAt}>{stamp.format(Date.parse(item.registeredAt))}</time></div>
-            <div><span>Test verification</span><strong>{labels[item.verification]}</strong></div>
+            <details>
+              <summary>
+                <strong>{item.name}</strong>
+                <span className={styles.tag}>{labels[item.verification]}</span>
+              </summary>
+              <dl className={styles.facts}>
+                <div><dt>Category</dt><dd>{item.category}</dd></div>
+                <div><dt>Registered (UTC)</dt><dd><time dateTime={item.registeredAt}>{stamp.format(Date.parse(item.registeredAt))}</time></dd></div>
+              </dl>
+            </details>
           </li>)}
         </ul>}
         <div className={styles.toolbar} role="group" aria-label="Verification list navigation">

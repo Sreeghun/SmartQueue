@@ -51,7 +51,15 @@ for(const [width,zoom] of [[320,150],[390,150],[1280,100]])test(`explicit direct
   await page.keyboard.press('Enter');
   await expect(directory.getByRole('heading',{name:'All businesses',exact:true})).toBeFocused();
   await expect(directory.getByText(long,{exact:true})).toBeVisible();
+  const details=directory.locator('summary').filter({hasText:long});
+  await expect(directory.getByText('Registered (UTC)')).toBeHidden();
+  await details.focus();
+  await page.keyboard.press('Space');
+  await expect(details).toBeFocused();
+  await expect(directory.getByText('Registered (UTC)')).toBeVisible();
+  await expect(directory.getByText('Sample category')).toBeVisible();
   await expect(directory.getByText('DO NOT DISPLAY FIXTURE DETAIL')).toHaveCount(0);
+  expect(reads).toHaveLength(1);
   expect(await directory.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   expect((await verified.boundingBox()).height).toBeGreaterThanOrEqual(44);
@@ -68,6 +76,7 @@ for(const [width,zoom] of [[320,150],[390,150],[1280,100]])test(`explicit direct
   await expect(next).toBeFocused();
   await expect(next).toBeDisabled();
   if(width===390){
+    await directory.locator('summary').click();
     await page.addStyleTag({content:'body::before{content:"Synthetic fixture — no live business data";display:block;color:white;background:#201829;padding:.5rem 4vw}'});
     await page.screenshot({path:info.outputPath('platform-admin-directory-synthetic-mobile.png'),animations:'disabled'});
   }
@@ -117,12 +126,17 @@ test('an open directory drops names while hidden and checks authorization again 
     ?pageOf([row('Previous visible business','verified')]):{status:403,json:{}});
   await directory.getByRole('button',{name:'All businesses',exact:true}).click();
   await expect(directory.getByText('Previous visible business')).toBeVisible();
+  await directory.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(directory.getByText('Registered (UTC)')).toBeVisible();
   await page.evaluate(()=>{
     Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
     document.dispatchEvent(new Event('visibilitychange'));
   });
   await expect(directory.getByText('Previous visible business')).toHaveCount(0);
   expect(reads).toHaveLength(1);
+  await expect(directory.getByRole('heading',{name:'All businesses'})).toBeFocused();
+  await expect(directory.getByText('Registered (UTC)')).toHaveCount(0);
   await page.evaluate(()=>{
     Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});
     document.dispatchEvent(new Event('visibilitychange'));

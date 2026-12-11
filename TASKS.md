@@ -1115,3 +1115,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Bound a pending mobile push settings read and make its retry explicit.
 - [x] Make admin chart gaps reflect dates with no report rather than zero registrations.
 - [x] Land shared public branch links on the appointment preview after the branch is verified, without stealing focus.
+
+## Phase 1: Waiting-room and waitlist recovery; business receipt continuity
+- [x] Separate an active waiting-room connection check from the offline retry wait.
+- [x] Bound staff offer-history reads and keep the same page on deliberate retry.
+- [x] Keep mobile keyboard focus inside waitlist entries after the last page loads.
+- [x] Verify deliberate onboarding draft conflict recovery without granting workspace access.
+- [x] Verify a local renewal rollback leaves its receipt pending until explicit successful settlement.

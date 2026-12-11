@@ -1163,3 +1163,15 @@ deletion or malware scanning.
 - Shared branch appointment links land after verified data without stealing
   existing focus. Platform Admin leaves chart gaps for missing reported
   dates without changing any metric values or access.
+
+### Waitlist and waiting-room recovery; business receipts
+- Waiting-room reconnect distinguishes checking from offline wait without
+  changing the public token projection or polling. Staff history ends a stalled
+  read without changing the page or mutating an offer. Expo web verifies
+  final-page focus stays with the entries only when its pagination control was
+  focused; native phone testing remains open.
+- Disposable two-database onboarding tests verify recovery from a stale save
+  preserves the other accepted change and sibling draft and still does not
+  grant workspace access. Synthetic ledger tests verify failed renewal
+  remains pending; exact retry records one ₹999 receipt, preserving the
+  previous and neighboring receipts. No payment or reminder was sent.

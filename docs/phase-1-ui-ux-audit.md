@@ -1007,3 +1007,15 @@ the user if they already moved focus while the data loaded, leaves
 clearance below the sticky navigation, and performs no extra lookup or
 booking action. Narrow and desktop browsers are covered separately from
 physical devices.
+
+### Waiting-room checks and waitlist recovery
+The waiting-room display now announces an active connection check separately
+from waiting to retry. Its reconnect control retains keyboard context and
+keeps stale token information hidden. Large display and narrow enlarged-text
+checks use token-only synthetic fixtures.
+
+Staff closed-offer history ends a stalled read after ten seconds and offers a
+manual refresh of that same page. The late result does not replace the error
+and there is no automatic retry or mutation. Mobile waitlist focus lands on
+the entries heading if the final page removes the currently focused Load
+older button; it leaves focus alone if the user already moved it.

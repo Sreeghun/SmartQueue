@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
 import { apiBase, tokenLabel } from "../../lib/schedule-api";
 
 import { displayTokens, type DisplayToken } from "./display-data";
@@ -26,11 +27,18 @@ export function WaitingRoom(){
     let epoch=0;
     let timer:ReturnType<typeof setTimeout>|undefined;
     let request:AbortController|undefined;
-    const reload=()=>{
-      const revision=++epoch;
+    let paused=false;
+    const invalidate=()=>{
+      epoch++;
       clearTimeout(timer);
       request?.abort();
+      request=undefined;
       retryRef.current=null;
+    };
+    const reload=()=>{
+      if(paused)return;
+      invalidate();
+      const revision=epoch;
       setChecking(false);
       moveRetryFocus();
       const key=window.location.hash.slice(1);
@@ -78,14 +86,34 @@ export function WaitingRoom(){
         if(revision!==epoch||request)return;
         void poll();
       };
-      request=undefined;
       void poll();
     };
     const first=setTimeout(reload,0);
+    const leave=()=>{
+      paused=true;
+      clearTimeout(first);
+      invalidate();
+      // Remove the displayed snapshot before the browser can freeze this page.
+      flushSync(()=>{
+        moveRetryFocus();
+        setChecking(false);
+        setBoard({status:"loading",tokens:[]});
+      });
+    };
+    const restore=()=>{
+      if(!paused)return;
+      paused=false;
+      reload();
+    };
     window.addEventListener("hashchange",reload);
+    window.addEventListener("pagehide",leave);
+    window.addEventListener("pageshow",restore);
     return()=>{
-      epoch++;retryRef.current=null;clearTimeout(first);clearTimeout(timer);request?.abort();
+      clearTimeout(first);
+      invalidate();
       window.removeEventListener("hashchange",reload);
+      window.removeEventListener("pagehide",leave);
+      window.removeEventListener("pageshow",restore);
     };
   },[]);
 

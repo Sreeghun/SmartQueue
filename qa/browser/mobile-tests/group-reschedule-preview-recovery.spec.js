@@ -1,6 +1,6 @@
 import {expect,test} from "@playwright/test";
 
-for(const width of [320,390])test("Group reschedule refuses a changed preview and keeps recovery focused at "+width,async({page})=>{
+for(const width of [320,390])test("Group reschedule refuses a changed preview and keeps recovery focused at "+width,async({page},info)=>{
   await page.setViewportSize({width,height:810});
   const day=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
   const slot=(id,name,hour)=>{
@@ -10,7 +10,7 @@ for(const width of [320,390])test("Group reschedule refuses a changed preview an
       starts_at:start,ends_at:end,estimated_start:start,estimated_finish:end,upper_finish:end,duration_min:30,
       buffer_min:0,allocation:"appointment",available:true,published:true};
   };
-  const first=slot("choice-one","First replacement professional","10"),second=slot("choice-two","Second replacement professional","11");
+  const first=slot("choice-one","First replacement professional","10"),second={...slot("choice-two","Second replacement professional","11"),timezone:"Asia/Kolkata"};
   const bookings=[slot("original-one","Original professional one","08"),slot("original-two","Original professional two","09")].map((value,index)=>({
     id:"appointment-"+index,slot:value,version:3,status:"confirmed",source:"self",deadline:null,risk:"none",token_number:21+index,
   }));
@@ -50,8 +50,20 @@ for(const width of [320,390])test("Group reschedule refuses a changed preview an
   await page.getByRole("tab",{name:"My Token",exact:true}).click();
   await page.getByRole("button",{name:/View receipt for Group Fixture Studio/}).click();
   await page.getByRole("button",{name:"Reschedule entire group",exact:true}).click();
+  await page.getByRole("button",{name:"Set a new finish-by time",exact:true}).click();
+  const date=page.getByRole("textbox",{name:"New group finish-by date",exact:true});
+  const clock=page.getByRole("textbox",{name:"New group finish-by time",exact:true});
+  await expect(date).not.toBeEditable();
   await page.getByRole("button",{name:/Appointment 1: .*First replacement professional/}).click();
+  await expect(page.getByText(/latest replacement’s timezone: UTC/)).toBeVisible();
+  await date.fill(day);
+  await clock.fill("18:00");
   await page.getByRole("button",{name:/Appointment 2: .*Second replacement professional/}).click();
+  await expect(page.getByText(/latest replacement’s timezone: Asia\/Kolkata/)).toBeVisible();
+  await expect(date).toHaveValue("");
+  await expect(clock).toHaveValue("");
+  await expect(page.getByRole("button",{name:"Review replacement appointments",exact:true})).toBeDisabled();
+  await page.getByRole("button",{name:"Keep finish-by preference",exact:true}).click();
   const review=page.getByRole("button",{name:"Review replacement appointments",exact:true});
   const heading=page.getByRole("heading",{name:"Review the whole group",exact:true});
   const confirm=page.getByRole("button",{name:"Confirm group reschedule",exact:true});
@@ -76,6 +88,13 @@ for(const width of [320,390])test("Group reschedule refuses a changed preview an
 
   await page.keyboard.press("Enter");
   await expect(heading).toBeFocused();
+  await expect(page.getByText(/^From .*\(UTC\).*Original professional two/)).toBeVisible();
+  await expect(page.getByText(/^To .*\(Asia\/Kolkata\).*Second replacement professional/)).toBeVisible();
+  await expect(page.getByText(/^With buffers .*\(Asia\/Kolkata\)$/)).toBeVisible();
+  if(width===390){
+    await heading.evaluate(node=>node.scrollIntoView({block:"start"}));
+    await page.screenshot({path:info.outputPath("winterfell-mobile-group-timezones.png"),animations:"disabled"});
+  }
   await expect(confirm).toBeDisabled();
   expect(reads).toHaveLength(2);
   expect(reads[1]).toEqual(reads[0]);

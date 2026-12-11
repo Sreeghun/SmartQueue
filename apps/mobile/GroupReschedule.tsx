@@ -112,7 +112,9 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
   useEffect(()=>()=>running.current?.abort(),[]);
   const ink={color:colors.text};
   const anchor=latestDeadlineAnchor(Object.values(picked).flatMap(slot=>slot?[slot]:[]));
-  const timezone=anchor?.timezone??group.items[0]?.slot.timezone??"UTC";
+  const originalAnchor=latestDeadlineAnchor(group.items.map(member=>member.slot));
+  const savedTimezone=originalAnchor?.timezone??"UTC";
+  const timezone=anchor?.timezone??savedTimezone;
   const chosen=deadlineMode==="edit"&&anchor&&/^\d{4}-\d{2}-\d{2}$/.test(deadlineDate)
     ?localDeadline(anchor.starts_at,timezone,{kind:"custom",clock:deadlineClock,date:deadlineDate,nextDay:false}):null;
   const validDeadline=deadlineMode!=="edit"||chosen?.ok===true;
@@ -185,11 +187,16 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
           taken={new Set(Object.entries(picked).filter(([id])=>id!==member.id).flatMap(([,slot])=>slot?[slot.id]:[]))}
           choose={slot=>{
             if(running.current||uncertain)return;
-            setPicked(previous=>({...previous,[member.id]:slot}));reset();
+            const next={...picked,[member.id]:slot};
+            const nextAnchor=latestDeadlineAnchor(Object.values(next).flatMap(value=>value?[value]:[]));
+            if(nextAnchor?.timezone!==anchor?.timezone){
+              setDeadlineDate("");setDeadlineClock("");
+            }
+            setPicked(next);reset();
           }}/>)}
         <View style={[styles.card,{borderColor:colors.border}]}>
           <Text accessibilityRole="header" style={[styles.subheading,ink]}>Group finish-by time</Text>
-          <Text style={ink}>{group.deadline?"Current preference: "+formatTime(group.deadline,timezone)+" · "+timezone:"No finish-by time is set."}</Text>
+          <Text style={ink}>{group.deadline?"Current preference: "+formatTime(group.deadline,savedTimezone)+" · "+savedTimezone:"No finish-by time is set."}</Text>
           <View style={styles.row}>
             <Action label="Keep finish-by preference" selected={deadlineMode==="keep"} disabled={busy||uncertain}
               onPress={()=>{setDeadlineMode("keep");reset();}}/>
@@ -199,12 +206,16 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
               onPress={()=>{setDeadlineMode("clear");reset();}}/>
           </View>
           {deadlineMode==="edit"&&<>
-            <Text style={ink}>Use the business timezone: {timezone}.</Text>
+            <Text style={ink}>{anchor
+              ?`Enter the date and time in the latest replacement’s timezone: ${timezone}.`
+              :"Choose replacement times to establish the finish-by timezone."}</Text>
+            <Text style={ink}>Finish-by date (YYYY-MM-DD)</Text>
             <TextInput accessibilityLabel="New group finish-by date" placeholder="YYYY-MM-DD" maxLength={10}
-              value={deadlineDate} onChangeText={value=>{setDeadlineDate(value);reset();}} editable={!busy&&!uncertain}
+              value={deadlineDate} onChangeText={value=>{setDeadlineDate(value);reset();}} editable={!!anchor&&!busy&&!uncertain}
               style={[styles.button,ink,{borderColor:colors.border}]}/>
+            <Text style={ink}>Finish-by time (24-hour HH:MM)</Text>
             <TextInput accessibilityLabel="New group finish-by time" placeholder="HH:MM" maxLength={5}
-              value={deadlineClock} onChangeText={value=>{setDeadlineClock(value);reset();}} editable={!busy&&!uncertain}
+              value={deadlineClock} onChangeText={value=>{setDeadlineClock(value);reset();}} editable={!!anchor&&!busy&&!uncertain}
               style={[styles.button,ink,{borderColor:colors.border}]}/>
             {chosen&&!chosen.ok&&deadlineClock.length===5&&<Text accessibilityRole="alert" style={ink}>{chosen.message}</Text>}
           </>}
@@ -219,14 +230,14 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
             if(!slot||!selected)return null;
             return <View key={member.id} style={styles.details}>
               <Text style={ink}>{member.slot.service} for {member.dependent?.name??"Myself"}</Text>
-              <Text style={ink}>From {formatTime(member.slot.starts_at,member.slot.timezone)} · {member.slot.professional}{member.slot.branch_name?" · "+member.slot.branch_name:""}</Text>
-              <Text style={ink}>To {formatTime(slot.starts_at,slot.timezone)} · {slot.professional}{slot.branch_name?" · "+slot.branch_name:""}</Text>
-              {selected.deadline&&<Text style={ink}>Finish by {formatTime(selected.deadline,slot.timezone)} · {selected.risk.replaceAll("_"," ")}</Text>}
+              <Text style={ink}>From {formatTime(member.slot.starts_at,member.slot.timezone)} ({member.slot.timezone}) · {member.slot.professional}{member.slot.branch_name?" · "+member.slot.branch_name:""}</Text>
+              <Text style={ink}>To {formatTime(slot.starts_at,slot.timezone)} ({slot.timezone}) · {slot.professional}{slot.branch_name?" · "+slot.branch_name:""}</Text>
+              {selected.deadline&&<Text style={ink}>Finish by {formatTime(selected.deadline,slot.timezone)} ({slot.timezone}) · {selected.risk.replaceAll("_"," ")}</Text>}
             </View>;
           })}
-          <Text style={ink}>Estimated finish {formatTime(preview.estimated_finish,timezone)}</Text>
-          <Text style={ink}>With buffers {formatTime(preview.upper_finish,timezone)}</Text>
-          {preview.deadline&&<Text style={ink}>Group deadline {formatTime(preview.deadline,timezone)} · {preview.risk.replaceAll("_"," ")}</Text>}
+          <Text style={ink}>Estimated finish {formatTime(preview.estimated_finish,timezone)} ({timezone})</Text>
+          <Text style={ink}>With buffers {formatTime(preview.upper_finish,timezone)} ({timezone})</Text>
+          {preview.deadline&&<Text style={ink}>Group deadline {formatTime(preview.deadline,timezone)} ({timezone}) · {preview.risk.replaceAll("_"," ")}</Text>}
           {preview.requires_risk_acceptance&&<>
             <Text style={ink}>One or more appointments may finish after the finish-by time.</Text>
             <Action label="Accept estimated deadline risk" selected={riskAccepted} disabled={busy||uncertain}

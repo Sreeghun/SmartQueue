@@ -18,12 +18,14 @@ from sqlalchemy.engine import Engine
 
 from app.main import app
 from app.models import AccessSession, Membership, Tenant, User
+from app.privileged_mfa_adapter import SealedSeeds, TotpVerifier
 from app.privileged_mfa_backup_codes import BackupCodes
 from app.privileged_mfa_backup_store import backup_codes
 from app.privileged_mfa_challenges import challenges
 from app.privileged_mfa_enrollment_api import install_privileged_mfa_routes
 from app.privileged_mfa_recovery_proofs import recovery_proofs
-from app.privileged_mfa_store import factors, grants
+from app.privileged_mfa_store import PostgreSQLStepUpStore, factors, grants
+from app.privileged_step_up import Action, Binding, StepUp, Transaction
 
 BASE = "/api/v1/privileged-mfa"
 FIXTURE_KEY = "58" * 32
@@ -367,6 +369,30 @@ def test_recovery_proof_requires_identity_and_spends_only_one_backup_code(
         assert conn.scalar(sa.select(sa.func.count()).select_from(AccessSession).where(
             AccessSession.user_id == unrelated.user,
         )) == 2
+
+    # Model the fresh owner sign-in in the dedicated fixture. The authenticator
+    # should now work for a normal subsequent approval, not only persist a seed.
+    fresh_session = uuid4()
+    with s.engine.begin() as conn:
+        counter = conn.scalar(sa.select(factors.c.last_counter).where(factors.c.user_id == s.user))
+        assert counter is not None
+        next_window = datetime.fromtimestamp((counter + 1) * 30, UTC)
+        conn.execute(sa.insert(AccessSession).values(
+            id=fresh_session, user_id=s.user, token_digest=fresh_session.hex * 2,
+            expires_at=datetime.now(UTC) + timedelta(minutes=10),
+        ))
+    binding = Binding(s.user, fresh_session, s.tenant, Action.MANAGE_STAFF, "b" * 64)
+    vault = SealedSeeds("test1", {"test1": bytes.fromhex(FIXTURE_KEY)})
+    step_up = StepUp(PostgreSQLStepUpStore(s.engine), TotpVerifier(vault), b"g" * 32, lambda: next_window)
+    approved = step_up.issue(binding, pyotp.TOTP(data["setup_key"]).at(next_window))
+    assert approved is not None
+    with s.engine.connect() as conn:
+        assert conn.execute(sa.select(grants.c.session_id, grants.c.factor_version).where(
+            grants.c.user_id == s.user,
+        )).one() == (fresh_session, stored.pending_version)
+    completed: list[Transaction] = []
+    assert step_up.consume(binding, approved.token, completed.append)
+    assert len(completed) == 1
 
 
 def test_expired_recovery_preserves_sessions_until_fresh_recovery_confirms(

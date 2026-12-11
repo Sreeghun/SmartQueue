@@ -74,3 +74,10 @@
   background: #37264b;
 }
 .rangeOptions button:focus-visible { outline: 2px solid var(--insight-gold); outline-offset: 2px; }
+
+.comparison { display:grid; gap:.45rem; min-inline-size:0; border-block-start:1px solid var(--insight-border); padding-block-start:.75rem; }
+.comparison dl { display:grid; gap:.4rem; margin:0; }
+.comparison dl div { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.15rem .6rem; }
+.comparison dt { min-inline-size:0; }
+.comparison small { display:block; color:var(--insight-muted); }
+.comparison dd { color:var(--insight-gold); margin:0; font-weight:650; font-variant-numeric:tabular-nums; }

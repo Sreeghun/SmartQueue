@@ -65,6 +65,41 @@ function checkedOverview(overview:PlatformAdminOverview|null){
   return {overview,trend,subscriptions};
 }
 
+// The latest UTC bucket may still be in progress. Compare only earlier full
+// calendar days, and don't substitute zero for any missing day.
+function RegistrationComparison({points,range}:{points:PlatformAdminOverview["registrationTrend"];range:RegistrationRange}){
+  const latest=points.at(-1);
+  if(!latest)return null;
+  const end=Date.parse(latest.day)-utcDayMs;
+  const buckets=new Map(points.map(point=>[Date.parse(point.day),point.count]));
+  const sum=(through:number)=>{
+    let total=0;
+    for(let i=0;i<range;i++){
+      const value=buckets.get(through-i*utcDayMs);
+      if(value===undefined)return null;
+      total+=value;
+    }
+    return total;
+  };
+  const previousEnd=end-range*utcDayMs;
+  const recent=sum(end), prior=sum(previousEnd);
+  const period=(through:number)=>`${shortDate.format(through-(range-1)*utcDayMs)}–${exactDate.format(through)}`;
+  const delta=recent===null||prior===null?null:recent-prior;
+  return <div className={styles.comparison} aria-live="polite" aria-atomic="true">
+    <p className={styles.kicker}>Period comparison</p>
+    <p className={styles.period}>UTC. Excludes the latest reported day, which may be partial.</p>
+    {recent===null||prior===null||delta===null
+      ?<p className={styles.muted}>Not enough daily data to compare two complete {range}-day periods.</p>
+      :<>
+        <dl>
+          <div><dt>Most recent full period <small>{period(end)}</small></dt><dd>{number.format(recent)}</dd></div>
+          <div><dt>Previous full period <small>{period(previousEnd)}</small></dt><dd>{number.format(prior)}</dd></div>
+        </dl>
+        <p className={styles.muted}>{delta===0?"No change in registrations.":`${number.format(Math.abs(delta))} ${delta>0?"more":"fewer"} ${Math.abs(delta)===1?"registration":"registrations"} than the previous period.`}</p>
+      </>}
+  </div>;
+}
+
 function RegistrationTrend({points,total}:{points:PlatformAdminOverview["registrationTrend"];total:number}){
   const gradient=useId();
   if(!points.length)return <p className={styles.muted}>Daily registration data is not available for this overview.</p>;
@@ -203,6 +238,7 @@ export function PlatformAdminInsights({overview,registrationRange,onRegistration
             <p className={styles.period}>Calendar days ending on the latest reported date (UTC).</p>
           </>}
           <RegistrationTrend points={registrationPoints} total={registrationsInRange}/>
+          <RegistrationComparison points={data.trend} range={registrationRange}/>
         </section>
         <section className={styles.card} aria-label="Verification breakdown">
           <h3>Verification breakdown</h3>

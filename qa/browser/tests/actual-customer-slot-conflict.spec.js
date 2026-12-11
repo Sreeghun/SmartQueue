@@ -62,7 +62,8 @@ test('competing customer gets the server slot, original sheet can explicitly cho
     await page.setViewportSize({width:390,height:844});
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.goto('/book');
-    await page.getByRole('button',{name:'Explore availability'}).click();
+    const targetBusiness=page.locator('article').filter({has:page.getByRole('heading',{name,exact:true})});
+    await targetBusiness.getByRole('button',{name:'Explore availability',exact:true}).click();
     const dialog=page.getByRole('dialog',{name:'Book your visit'});
     const confirm=dialog.getByRole('button',{name:'Confirm appointment'});
     await dialog.getByRole('button',{name:/^10:00.*Maple Stylist.*Consultation/}).click();

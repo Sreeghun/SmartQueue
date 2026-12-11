@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { SlotAssignmentFields, slotAssignment } from "./slot-assignment";
 import { apiBase, ApiFailure, formatTime, localDate, request } from "../../lib/schedule-api";
+import styles from "./recurring.module.css";
 import type { Professional, RecurringRule, Service, Session, Tenant } from "../../lib/schedule-api";
 
 const endpoint="/schedule/recurring";
@@ -35,10 +36,14 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
   const [reading,setReading]=useState(false);
+  const [checkingRevision,setCheckingRevision]=useState(false);
   const [phase,setPhase]=useState<"loading"|"ready"|"failed"|"denied">("loading");
   const [hasSnapshot,setHasSnapshot]=useState(false);
   const [first,setFirst]=useState("");
   const [editing,setEditing]=useState<RecurringRule|null>(null);
+  const [review,setReview]=useState<{rule:RecurringRule;action:"resume"|"stop"}|null>(null);
+  const reviewTrigger=useRef<HTMLButtonElement|null>(null);
+  const keep=useRef<HTMLButtonElement>(null);
   const [draftRevision,setDraftRevision]=useState(0);
   const operation=useRef<AbortController|null>(null);
   const needsReview=useRef(false);
@@ -54,7 +59,7 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
   },[session.session_id,tenant.id]);
   const failRead=useCallback((cause:unknown)=>{
     if(cause instanceof ApiFailure&&[401,403,404].includes(cause.status)){
-      setRules([]);setHasSnapshot(false);setEditing(null);setPhase("denied");
+      setRules([]);setHasSnapshot(false);setEditing(null);setReview(null);setPhase("denied");
       setError("Rolling rules are not available to this session.");
     }else{
       setPhase("failed");setError("Could not check rolling rules. Refresh rules to try again.");
@@ -64,6 +69,7 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
     if(operation.current||(!manual&&needsReview.current))return;
     const controller=new AbortController();
     operation.current=controller;
+    setCheckingRevision(true);
     if(manual)setReading(true);
     try{
       await read(controller.signal);
@@ -76,7 +82,7 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
     }catch(cause){if(!controller.signal.aborted)failRead(cause);}
     finally{
       if(operation.current===controller)operation.current=null;
-      if(manual&&!controller.signal.aborted)setReading(false);
+      if(!controller.signal.aborted){setCheckingRevision(false);if(manual)setReading(false);}
     }
   },[failRead,read,tenant.timezone]);
   useEffect(()=>{
@@ -89,6 +95,7 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
     moveFocus.current=false;
     if(document.activeElement===document.body)check.current?.focus({preventScroll:true});
   },[busy,error]);
+  useLayoutEffect(()=>{if(review)keep.current?.focus();},[review]);
   const writable=phase==="ready"&&!busy&&!reading;
   const editCurrent=!editing||rules.some(row=>revisionOf(row)===revisionOf(editing));
   async function write(path:string,method:"POST"|"PATCH",body:unknown,
@@ -140,21 +147,36 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
       row=>editing?sameRule(row,editing)&&row.active===editing.active:row.professional_id===data.get("professional")&&row.service_id===data.get("service"),
       row=>`Rule saved · ${row.created} intervals added · ${row.conflicts} conflicts preserved.`,true);
   }
-  function change(rule:RecurringRule,action:"resume"|"stop"){
-    if(!writable||operation.current||!rules.some(row=>revisionOf(row)===revisionOf(rule)))return;
-    if(!window.confirm(action==="resume"?"Resume generation with the saved policy?":
-      "Stop future automatic generation? Existing published slots and bookings will remain."))return;
+  const reviewedCurrent=!!review&&rules.some(row=>revisionOf(row)===revisionOf(review.rule));
+  function dismissReview(){
+    setReview(null);
+    if(reviewTrigger.current?.isConnected&&!reviewTrigger.current.disabled)reviewTrigger.current.focus();
+    else check.current?.focus();
+  }
+  function confirmChange(){
+    if(!review||!writable||operation.current||!reviewedCurrent)return;
+    const {rule,action}=review;
+    setReview(null);
+    check.current?.focus({preventScroll:true});
     void write(endpoint+"/"+encodeURIComponent(rule.id)+"/"+action,"POST",undefined,
       row=>sameRule(row,rule)&&row.active===(action==="resume"),
       ()=>action==="resume"?"Automatic generation resumed.":"Automatic generation stopped. Existing intervals remain.");
   }
   const candidates=professionals.filter(p=>!rules.some(r=>r.professional_id===p.id));
-  return <section className="sq-section" id="recurring-schedule"><div className="sq-section-head"><div><p className="sq-kicker">Availability / automation</p><h2>Rolling schedule</h2></div><button type="button" ref={check} className="sq-outline" aria-disabled={busy||reading} onClick={()=>void refresh(true)}>Refresh rules</button></div>
+  return <section className="sq-section" id="recurring-schedule"><div className={`sq-section-head ${styles.heading}`}><div><p className="sq-kicker">Availability / automation</p><h2>Rolling schedule</h2></div><button type="button" ref={check} className="sq-outline" aria-disabled={busy||reading} onClick={()=>void refresh(true)}>Refresh rules</button></div>
     <div className="sq-panel"><p>Set one recurring service schedule per professional. WINTERFELL replenishes the rolling window while the backend is running. Existing slots and bookings are never changed; overlapping intervals are skipped.</p>
       {error&&<p role="alert" className="sq-error">{error}</p>}{notice&&<p role="status" className="sq-positive">{notice}</p>}
       {(phase==="loading"||reading)&&<p role="status">Checking authorized rules…</p>}
       {hasSnapshot&&<>
-      {phase==="ready"&&!rules.length&&<p>No rolling rules yet.</p>}<div className="wf-rule-list">{rules.map(r=><article className="wf-rule-row" key={r.id}><div><strong>{professionals.find(p=>p.id===r.professional_id)?.name??"Professional"} · {services.find(s=>s.id===r.service_id)?.name??"Service"}</strong><p>{r.active?"Rolling availability active":"Stopped · existing intervals remain"} · {r.horizon_days}-day window · {r.opens.slice(0,5)}–{r.closes.slice(0,5)}</p><div className="wf-rule-metrics"><span>{r.created} created</span><span>{r.existing} reused</span><span>{r.conflicts} conflicts</span><span>{r.skipped_days} DST days skipped</span></div>{r.active&&<small>Next refresh due {formatTime(r.next_refresh_at,tenant.timezone)}</small>}</div><div className="sq-actions"><button type="button" className="sq-outline" disabled={!writable} onClick={()=>{setEditing(r);setFirst(r.first_date);}}>Edit rule</button>{r.active?<button type="button" className="sq-outline" disabled={!writable} onClick={()=>change(r,"stop")}>Stop generation</button>:<button type="button" className="sq-outline" disabled={!writable} onClick={()=>change(r,"resume")}>Resume generation</button>}</div></article>)}</div>
+      {phase==="ready"&&!rules.length&&<p>No rolling rules yet.</p>}<div className="wf-rule-list">{rules.map(r=><article className="wf-rule-row" key={r.id}><div><strong>{professionals.find(p=>p.id===r.professional_id)?.name??"Professional"} · {services.find(s=>s.id===r.service_id)?.name??"Service"}</strong><p>{r.active?"Rolling availability active":"Stopped · existing intervals remain"} · {r.horizon_days}-day window · {r.opens.slice(0,5)}–{r.closes.slice(0,5)}</p><div className="wf-rule-metrics"><span>{r.created} created</span><span>{r.existing} reused</span><span>{r.conflicts} conflicts</span><span>{r.skipped_days} DST days skipped</span></div>{r.active&&<small>Next refresh due {formatTime(r.next_refresh_at,tenant.timezone)}</small>}</div><div className="sq-actions"><button type="button" className="sq-outline" disabled={!writable} onClick={()=>{setEditing(r);setFirst(r.first_date);}}>Edit rule</button>{r.active?<button type="button" className="sq-outline" disabled={!writable} onClick={e=>{reviewTrigger.current=e.currentTarget;setReview({rule:r,action:"stop"});}}>Stop generation</button>:<button type="button" className="sq-outline" disabled={!writable} onClick={e=>{reviewTrigger.current=e.currentTarget;setReview({rule:r,action:"resume"});}}>Resume generation</button>}</div></article>)}</div>{review&&<section className="sq-form" aria-label="Review generation change"
+        onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();dismissReview();}}}>
+        <p><strong>{professionals.find(p=>p.id===review.rule.professional_id)?.name??"Professional"} · {services.find(s=>s.id===review.rule.service_id)?.name??"Service"}</strong></p>
+        <p>{review.action==="resume"?"Resume automatic generation with this saved policy?":
+          "Stop future automatic generation? Existing published slots and bookings will remain."}</p>
+        {!reviewedCurrent&&<p role="status">This rule changed. Close the review and check the current rule.</p>}
+        <div className="sq-actions"><button ref={keep} type="button" className="sq-outline" onClick={dismissReview}>Keep current rule</button>
+          <button type="button" className="sq-primary" disabled={!writable||checkingRevision||!reviewedCurrent} onClick={confirmChange}>
+            {review.action==="resume"?"Confirm resume":"Confirm stop"}</button></div></section>}
       <form key={(editing?.id??"new")+":"+draftRevision} className="sq-form" onSubmit={create}><h3>{editing?"Revise future generation":"New recurring rule"}</h3><p>Revisions affect newly generated capacity only. Existing published slots and bookings remain unchanged. A stopped rule stays stopped until resumed.</p>{editing&&<button type="button" className="sq-outline" onClick={()=>{setEditing(null);setFirst(localDate(new Date().toISOString(),tenant.timezone));}}>Cancel edit</button>}<div className="wf-form-grid">{!editing&&<><label>Professional<select name="professional" required><option value="">Choose</option>{candidates.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Service<select name="service" required><option value="">Choose</option>{services.filter(s=>s.active&&s.duration_min>=15).map(s=><option key={s.id} value={s.id}>{s.name} · {s.duration_min} min</option>)}</select></label></>}<SlotAssignmentFields sessionRef={session.session_id} tenant={tenant.id} initialBranch={editing?.branch_id??""} initialResource={editing?.resource_id??""}/><label>First date<input type="date" value={first} onChange={e=>setFirst(e.target.value)} required/></label><label>Rolling window (days)<input name="horizon" type="number" min={7} max={60} defaultValue={editing?.horizon_days??31} required/></label><label>Opens<input name="opens" type="time" defaultValue={editing?.opens.slice(0,5)??"09:00"} required/></label><label>Closes<input name="closes" type="time" defaultValue={editing?.closes.slice(0,5)??"17:00"} required/></label><label>Break begins<input name="break_start" type="time" defaultValue={editing?(editing.break_start?.slice(0,5)??""):"13:00"}/></label><label>Break ends<input name="break_end" type="time" defaultValue={editing?(editing.break_end?.slice(0,5)??""):"14:00"}/></label><label>Buffer (minutes)<input name="buffer" type="number" min={0} max={120} defaultValue={editing?.buffer_min??10} required/></label><label>Every Nth interval for walk-ins<input name="reserve" type="number" min={0} max={30} defaultValue={editing?.walk_in_every??4} required/></label></div><fieldset><legend>Working weekdays</legend><div className="wf-weekdays">{["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((d,i)=><label key={d} className="sq-check"><input name="weekday" type="checkbox" value={i} defaultChecked={editing?editing.weekdays.includes(i):i<5}/>{d}</label>)}</div></fieldset><label>Closure dates (optional, YYYY-MM-DD, comma-separated)<textarea name="closed" defaultValue={editing?.closed_dates.join(", ")??""} rows={2} maxLength={800} placeholder="2027-01-01, 2027-01-14"/></label>{!editCurrent&&<p role="status">The saved rule changed. Cancel this draft and open the current rule to edit again.</p>}<button className="sq-primary" disabled={!writable||!editCurrent||!first||(!editing&&(!candidates.length||!services.some(s=>s.active&&s.duration_min>=15)))}>{busy?"Saving…":editing?"Save future policy":"Save and publish rolling availability"}</button></form></>}
     </div></section>;
 }

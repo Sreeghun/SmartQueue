@@ -104,8 +104,11 @@ test('stopping a rolling rule is recovered without changing a real existing book
     await page.goto('/operations?tab=rolling-schedules');
     const studio=page.locator('#recurring-schedule');
     const stop=studio.getByRole('button',{name:'Stop generation',exact:true});
-    page.once('dialog',async dialog=>dialog.accept());
     await stop.click();
+    const review=studio.getByRole('region',{name:'Review generation change'});
+    await expect(review.getByRole('button',{name:'Keep current rule'})).toBeFocused();
+    expect(writes).toHaveLength(0);
+    await review.getByRole('button',{name:'Confirm stop',exact:true}).click();
     await expect(studio.getByRole('alert').filter({hasText:'Could not confirm the change'})).toBeVisible();
     await expect(stop).toBeDisabled();
     const check=studio.getByRole('button',{name:/refresh rules|check|retry/i});

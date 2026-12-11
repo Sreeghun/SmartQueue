@@ -1,3 +1,4 @@
+import {appointmentStatus} from "../../packages/schedule-client/appointment-history";
 import {isGroupReceiptList} from "../../packages/schedule-client/group-receipt-list";
 import { useTheme } from "@react-navigation/native";
 import { useEffect, useRef, useState } from "react";
@@ -338,11 +339,18 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
       const expanded = open === receipt.id;
       const cancelPhase=cancelLocks[receipt.id]?.phase;
       const versions=receipt.items.map(item=>item.id+":"+item.version).join("|");
+      const statusCounts = new Map<string, number>();
+      for(const item of receipt.items){
+        const label = appointmentStatus(item.status).toLowerCase();
+        statusCounts.set(label, (statusCounts.get(label) ?? 0) + 1);
+      }
+      const statusSummary = Array.from(statusCounts, ([label, count]) => `${count} ${label}`).join(" · ");
       const summary = first ? first.slot.business + " · " + tokenLabel(first.token_number) : "Group booking";
       return <View key={receipt.id} style={[styles.item, { borderColor: colors.border }]}>
         <GroupButton label={`${expanded ? "Hide" : "View"} receipt for ${summary}`} expanded={expanded}
           onPress={() => setOpen(expanded ? null : receipt.id)}/>
         <Text style={text}>{receipt.items.length} appointments in this receipt</Text>
+        <Text style={[styles.receiptStatus, { color: colors.text }]}>{statusSummary}</Text>
         {expanded&&<GroupReceiptDetails receipt={receipt}/>}
         <GroupCancellation key={versions} group={receipt} base={base} token={token} onExpired={onExpired}
           visible={expanded} phase={cancelPhase} onPhase={phase=>onCancelPhase(receipt,phase)}
@@ -373,4 +381,5 @@ const styles = StyleSheet.create({
   button: { minHeight: 44, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, justifyContent: "center" },
   heading: { fontSize: 20, fontWeight: "700" },
   emphasis: { fontWeight: "600" },
+  receiptStatus: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
 });

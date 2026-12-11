@@ -16,7 +16,7 @@ for(const [width,text] of [[320,200],[390,150],[1280,100]]){
       retryKeys.push(req.headers()['idempotency-key']);
       if(retryKeys.length===1)return route.fulfill({status:429,headers:{'Retry-After':'30'},
         json:{code:'KIOSK_COOLDOWN',message:'Server-only fixture message'}});
-      return route.fulfill({status:201,json:{token_number:73,business_date:'2030-10-10'}});
+      return route.fulfill({status:201,json:{token_number:73,business_date:'2030-10-10',reference:'r'.repeat(43)}});
     });
     await page.goto('/kiosk#'+key);
     await page.addStyleTag({content:'html{font-size:'+text+'%!important}'});

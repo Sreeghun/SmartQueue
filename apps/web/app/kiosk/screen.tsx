@@ -6,7 +6,7 @@ import "./kiosk.css";
 import { kioskCopy, kioskLanguages } from "./copy";
 import { TicketQr } from "../queue/ticket-qr";
 
-type Ticket = { token_number: number; business_date: string; reference?: string };
+type Ticket = { token_number: number; business_date: string; reference: string };
 type State = { phase: "loading" | "refreshing" | "ready" | "paused" | "closed" | "sending" | "cooldown" | "retryReady" | "retry" | "done" | "offline"; ticket?: Ticket };
 const base = apiBase.replace(/\/$/, "") + "/api/v1/kiosk";
 
@@ -141,14 +141,18 @@ export function KioskScreen() {
           return;
         }
       }
-      if (!response.ok) throw new Error("Unavailable");
-      const ticket = await response.json() as Ticket;
+      if (response.status !== 201) throw new Error("Unavailable");
+      const ticket = await response.json() as Partial<Ticket> | null;
       if (version !== generation.current) return;
-      if (!Number.isSafeInteger(ticket.token_number) || ticket.token_number < 1 ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(ticket.business_date) ||
-        new Date(ticket.business_date).toString() === "Invalid Date") throw new Error("Invalid ticket");
+      if (!ticket || typeof ticket !== "object" ||
+        typeof ticket.token_number !== "number" || !Number.isSafeInteger(ticket.token_number) || ticket.token_number < 1 ||
+        typeof ticket.business_date !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(ticket.business_date) ||
+        typeof ticket.reference !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(ticket.reference)) throw new Error("Invalid ticket");
+      const date = new Date(ticket.business_date + "T00:00:00Z");
+      if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== ticket.business_date ||
+        ticket.business_date.startsWith("0000-")) throw new Error("Invalid ticket");
       focusAfterIssue.current = document.activeElement === issue.current;
-      setState({ phase: "done", ticket });
+      setState({ phase: "done", ticket: { token_number: ticket.token_number, business_date: ticket.business_date, reference: ticket.reference } });
       clearTicket.current = setTimeout(() => {
         if (version === generation.current) refresh.current();
       }, 30000);
@@ -175,8 +179,8 @@ export function KioskScreen() {
           <p>{copy.issued}</p>
           <strong className="wf-kiosk-number">{tokenLabel(state.ticket.token_number)}</strong>
           <p>{copy.wait}</p>
-          {state.ticket.reference&&<TicketQr reference={state.ticket.reference} language={language}
-            labels={{qr:copy.qr, scan:copy.scan, link:copy.statusLink}}/>}
+          <TicketQr reference={state.ticket.reference} language={language}
+            labels={{qr:copy.qr, scan:copy.scan, link:copy.statusLink}}/>
         </> : <p>{state.phase === "done" ? "" : copy[state.phase === "refreshing" ? "loading" : state.phase]}</p>}
       </div>
       {["ready", "sending", "cooldown", "retryReady", "retry"].includes(state.phase) &&

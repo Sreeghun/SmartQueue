@@ -1133,3 +1133,18 @@ without resetting that business's historical upload allowance; a
 different business still has its independent allowance. The tests
 verify disposable storage and database behavior, not production
 deletion or malware scanning.
+
+### Calendar, queue lifecycle and mobile category acceptance
+- A Day calendar interval keeps both actions together based on its available width.
+  Mobile Explore keeps its selected category actionable if results change, and
+  resetting it leaves the service and area filters unchanged. A keyboard ticket
+  recheck reveals the focus destination without moving focus on an untouched control.
+- Disposable PostgreSQL verifies that competing staff completions of one serving
+  visit finalize it once, leaving the counter available for the next FIFO ticket
+  and a separate confirmed appointment unchanged. A waitlist exit revokes its
+  hold; rejoining does not restore priority, and a later offer still requires
+  acceptance. These two scenarios are test coverage, not new production behavior.
+- Fresh disposable PostgreSQL passed schema upgrade, downgrade to base, upgrade
+  and drift checks. Fourteen focused UTC-wire contract checks passed across
+  New York and Kolkata database sessions. This is not an exhaustive timestamp,
+  actual deployment, native, or performance acceptance result.

@@ -975,3 +975,22 @@ arbitrary server diagnostic text. Retry stays explicit and expired
 sessions retain their existing behavior. Eleven Expo Chromium fixtures
 at 320/390 px tested error, visibility and expiry behavior; real phones
 and native runtime remain unverified.
+
+### Calendar action rail and mobile Explore categories
+Calendar Day groups Reserve at reception and Review replacement inside
+the same interval. A container breakpoint uses the actual room beside
+the sidebar. Chromium at 320/390/768/1280 px with enlarged text verified
+label fit, touch target height, Tab order, and the proposal review.
+
+Explore now displays categories from the verified filtered results and
+retains an already-selected category when it has no results. The wrapped
+choices expose selection and keep separate service and area filters when
+All is selected. Synthetic Expo Chromium covered 320/390 px with
+enlarged text and reduced motion. No native device coverage.
+
+If a focused keyboard retry disappears from Ticket status, the page moves
+focus to the title and reveals it immediately when outside the viewport.
+At 320/390 px with 250% text and a short viewport, Chromium checks a
+visible title start, a visible focus ring, scroll access to remaining
+text, and no horizontal overflow. Background recovery does not move
+focus away from the language control. Ticket reads remain anonymous.

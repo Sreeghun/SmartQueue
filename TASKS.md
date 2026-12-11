@@ -1100,3 +1100,11 @@ repeating it. Physical device and live continuity remain open.
 - [x] Verify synthetic purge removes bytes but does not refill a tenant's historical allowance.
 - [x] Require exact receipt before announcing a proposal move; keep the recovery button visually separate.
 - [x] Restore the board when staff clear a reference and keep mobile QR recovery copy free of diagnostics.
+
+## Phase 1: Calendar actions, mobile categories and queue lifecycle
+- [x] Group same-interval reservation and replacement controls; exercise keyboard order and enlarged text from 320 to 1280 px.
+- [x] Keep a selected mobile Explore category actionable when a filtered result changes, without dropping other filters.
+- [x] Verify one successful concurrent counter completion and uninterrupted service for the next visit.
+- [x] Verify waitlist exit releases the held offer and rejoin falls behind an existing waiter.
+- [x] Keep the keyboard focus destination in sight after a public ticket recheck.
+- [x] Rehearse all local schema migrations in both directions and verify non-UTC session timestamp parity.

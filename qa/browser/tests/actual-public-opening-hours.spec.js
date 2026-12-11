@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 
-test('an owner can list and remove hours that a guest can see on the business profile',async({page,playwright},testInfo)=>{
+test('an owner can publish public hours and verify changed and unchanged branch-hours receipts',async({page,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   const base='http://127.0.0.1:8188/api/v1';
   const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
@@ -68,5 +68,41 @@ test('an owner can list and remove hours that a guest can see on the business pr
     owner=false;
     await page.goto('/business/'+business);
     await expect(hours.getByText(/hasn’t published opening hours/)).toBeVisible();
-  }finally{await Promise.all([api.dispose(),guest.dispose()]);}
+
+    owner=true;
+    const scoped={...web,Cookie:cookie,'X-Winterfell-Session':session.session_id,'X-Tenant-ID':business};
+    const newBranch=await api.post(base+'/branches',{headers:scoped,
+      data:{name:'Opening Hours QA Branch',timezone:'Asia/Kolkata'}});
+    expect(newBranch.status()).toBe(201);
+    const branch=await newBranch.json();
+    await page.goto('/operations?tab=locations');
+    await page.locator('#locations-inventory > summary').click();
+    await page.getByText('Branch opening hours',{exact:true}).click();
+    const branchHours=page.getByRole('form',{name:'Opening hours for Opening Hours QA Branch'});
+    await branchHours.getByRole('checkbox',{name:'List Monday hours'}).check();
+    await branchHours.getByLabel('Monday opens').fill('09:00');
+    await branchHours.getByLabel('Monday closes').fill('12:30');
+    const write=()=>page.waitForResponse(response=>response.request().method()==='PATCH'&&
+      new URL(response.url()).pathname==='/api/v1/branches/'+branch.id);
+    const firstResponse=write();
+    await branchHours.getByRole('button',{name:'Save branch opening hours'}).click();
+    const first=await firstResponse;
+    expect(first.status()).toBe(200);
+    const changed=await first.json();
+    expect(changed.version).toBe(branch.version+1);
+    expect(changed.opening_hours).toEqual([{weekday:0,opens_at:'09:00',closes_at:'12:30'}]);
+    await expect(page.getByText('Branch opening hours saved.',{exact:true})).toBeVisible();
+    // The updated revision remounts the branch row and closes its editor.
+    if(!await branchHours.isVisible())await page.getByText('Branch opening hours',{exact:true}).click();
+    await expect(branchHours.getByLabel('Monday closes')).toHaveValue('12:30');
+    const sameResponse=write();
+    await branchHours.getByRole('button',{name:'Save branch opening hours'}).click();
+    const same=await sameResponse;
+    expect(same.status()).toBe(200);
+    expect(await same.json()).toEqual(changed);
+    await expect(page.getByText('Branch opening hours saved.',{exact:true})).toBeVisible();
+  }finally{
+    try {if(!page.isClosed())await page.unrouteAll({behavior:'wait'});}
+    finally {await Promise.all([api.dispose(),guest.dispose()]);}
+  }
 });

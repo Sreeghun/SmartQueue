@@ -330,6 +330,18 @@ function BranchDirectory({businessId}:{businessId:string}){
 export function BranchProfile({businessId,branchName}:{businessId:string;branchName:string}){
   const {result,retry}=useBusinessProfile(businessId);
   const business=result.phase==="ready"?result.data:null;
+  // The fragment target is absent until the scoped branch response is verified.
+  const arrived=useRef(false);
+  const arriveAtPreview=useCallback((title:HTMLHeadingElement)=>{
+    if(arrived.current||window.location.hash!=="#branch-appointment-preview")return;
+    arrived.current=true;
+    const active=document.activeElement;
+    if(active&&active!==document.body&&active!==document.documentElement)return;
+    title.focus({preventScroll:true});
+    const header=title.closest("main")?.previousElementSibling;
+    const inset=header?.getBoundingClientRect().height??0;
+    window.scrollTo({top:window.scrollY+title.getBoundingClientRect().top-inset-16,behavior:"instant"});
+  },[]);
   return <ProfileShell>
     <Link className={styles.back} href={`/business/${businessId}`}><ArrowLeft aria-hidden="true" size={17}/> Back to business profile</Link>
     {result.phase==="loading"&&<section className={"sq-panel "+styles.panel}><h1>Branch profile</h1><p role="status">Loading business details.</p></section>}
@@ -338,11 +350,11 @@ export function BranchProfile({businessId,branchName}:{businessId:string;branchN
       <h1>Branch profile</h1><p role="alert" className="sq-error">Could not load this business right now.</p>
       <RetryProfile retry={retry}/>
     </section>}
-    {business&&<PublicBranchDetails business={business} branchName={branchName}/>}
+    {business&&<PublicBranchDetails business={business} branchName={branchName} arriveAtPreview={arriveAtPreview}/>}
   </ProfileShell>;
 }
 
-function PublicBranchDetails({business,branchName}:{business:Profile;branchName:string}){
+function PublicBranchDetails({business,branchName,arriveAtPreview}:{business:Profile;branchName:string;arriveAtPreview:(title:HTMLHeadingElement)=>void}){
   const {panel,clearFocus}=usePreviewExpiryFocus(true);
   const {result,retry}=useBranchPreview(business.id,branchName,clearFocus);
   const branch=result.phase==="ready"?visibleBranches(result.data,result.receivedAt).find(item=>item.name===branchName):null;
@@ -380,12 +392,14 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
         <a className={"sq-outline "+styles.profileRetry} href="#branch-appointment-preview">See appointment times</a>
       </div>
     }/>
-    <BranchAppointments business={business} branch={branch} branchReceivedAt={result.receivedAt}/>
+    <BranchAppointments business={business} branch={branch} branchReceivedAt={result.receivedAt} arriveAtPreview={arriveAtPreview}/>
   </section>;
 }
 
 
-function BranchAppointments({business,branch,branchReceivedAt}:{business:Profile;branch:PublicBranch;branchReceivedAt:number}){
+function BranchAppointments({business,branch,branchReceivedAt,arriveAtPreview}:{business:Profile;branch:PublicBranch;branchReceivedAt:number;arriveAtPreview:(title:HTMLHeadingElement)=>void}){
+  const title=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{if(title.current)arriveAtPreview(title.current);},[arriveAtPreview]);
   const {panel,clearFocus}=usePreviewExpiryFocus<HTMLDivElement>();
   const {result,retry}=useAppointmentPreview(profilePaths(business.id).appointments,business.id,clearFocus);
   const slots=result.phase==="ready"?publishedAppointments(result.data,business.id,result.receivedAt)
@@ -398,7 +412,7 @@ function BranchAppointments({business,branch,branchReceivedAt}:{business:Profile
   const publishedDay=projectedLink?tenantDay(Date.parse(branch.next_appointment),business.timezone):null;
   const hasBranchContext=href!=="/book#discover";
   return <div id="branch-appointment-preview" className={styles.branchPreview} data-preview-focus tabIndex={-1} ref={panel}>
-    <h2>Professionals and services at this branch</h2>
+    <h2 tabIndex={-1} ref={title}>Professionals and services at this branch</h2>
     <p className={styles.muted}>This limited preview shows times in the branch timezone. Use booking to check more availability.</p>
     {result.phase==="loading"&&<p role="status">Checking published times…</p>}
     {result.phase==="failed"||result.phase==="missing"||result.phase==="expired"?<>

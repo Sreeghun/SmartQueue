@@ -55,3 +55,46 @@ for(const [width,zoom,withHours] of [[320,175,true],[390,175,true],[1280,150,fal
   expect(writes).toEqual([]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 });
+
+for(const [width,zoom,moveFocus] of [[320,175,false],[390,175,true],[1280,150,false]])test(`shared branch appointment link respects focus at ${width}px`,async({page},info)=>{
+  await page.setViewportSize({width,height:600});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.clock.setFixedTime(new Date('2026-12-11T10:00:00Z'));
+  const reads=[],writes=[];
+  let allowBranch;
+  const gate=new Promise(resolve=>{allowBranch=resolve;});
+  await page.route('**/api/v1/**',async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=='GET')writes.push(path);
+    if(path.endsWith('/auth/web/session'))return route.fulfill({status:401,json:{}});
+    if(path.endsWith('/profile'))return route.fulfill({json:profile});
+    if(path.endsWith('/branches')){
+      reads.push('branch');
+      await gate;
+      return route.fulfill({json:[{name,timezone:'America/Los_Angeles',next_appointment:starts_at,opening_hours:[]}]});
+    }
+    if(path.endsWith('/schedule/catalog')){reads.push('times');return route.fulfill({json:[slot]});}
+    return route.fulfill({json:[]});
+  });
+  await page.goto('/business/'+id+'/branches/'+Buffer.from(name).toString('hex')+'#branch-appointment-preview');
+  const heading=page.getByRole('heading',{name:'Professionals and services at this branch'});
+  const back=page.getByRole('link',{name:'Back to business profile'});
+  try{
+    await expect(page.getByText('Checking branch availability.',{exact:true})).toBeVisible();
+    await expect(heading).toHaveCount(0);
+    await page.addStyleTag({content:`html{font-size:${zoom}% !important}`});
+    if(moveFocus){await back.focus();await expect(back).toBeFocused();}
+  }finally{allowBranch();}
+  await expect(page.locator('#branch-appointment-preview').getByText(slot.service,{exact:true})).toBeVisible();
+  if(moveFocus)await expect(back).toBeFocused();
+  else{
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+    expect(await heading.evaluate(node=>node.getBoundingClientRect().top>=document.querySelector('header').getBoundingClientRect().bottom+8)).toBe(true);
+    if(width===320)await heading.screenshot({path:info.outputPath('branch-appointment-link.png'),animations:'disabled'});
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(writes).toEqual([]);
+  expect(reads).toEqual(['branch','times']);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+});

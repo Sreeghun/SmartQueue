@@ -1458,3 +1458,23 @@ laptop, account setting, provider or database schema changed.
 - Exact same mobile tree passed 110 units, scoped lint/types, Expo web
   export and 6 browser checks. No physical/native, production, billing,
   provider, laptop or remote changes.
+
+### 2026-12-11 17:13 UTC extra five-worker Phase 1 integration
+
+- Integrated from `0445e65`: reception arrival/service guidance
+  `96831ff`, preparation eligibility race `6c0b6ff`, held counter
+  handoff regression `f40aa5a`, mobile Explore sorting `686952c`,
+  and public professional service preview `2451b5d`.
+- Combined production Next webpack/TypeScript, scoped ESLint, 54 units
+  and 25 Chromium tests passed. Actual local API/PostgreSQL check
+  used a simulated camera stream to decode and start one appointment,
+  not a physical camera. Public profile tests begin only after the
+  clean build writes its marker; the earlier fixture server attempted
+  to start while a rebuild was still writing it.
+- 12 integrated disposable PostgreSQL queue/counter and four separate
+  preparation API/repository checks passed. Scoped Ruff and the
+  22-operation contract checker passed. No backend runtime/schema,
+  billing, production role or provider change.
+- Same mobile tree passed 110 units, scoped lint/types, Expo web export
+  and three browser cases. No native runtime, screen reader, laptop
+  sync or remote push. Previews use synthetic values only.

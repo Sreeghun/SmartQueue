@@ -1519,3 +1519,21 @@ unchanged. The parallel first-evidence/independent-review case requires
 a new explicit decision if approval arrived before evidence. Reading an
 updated request does not itself approve it. No production modes or
 external providers were enabled.
+
+### Arrival clarity and scoped preparation
+
+Public professional pages list separate service names from the currently
+published preview; they are not a full menu, evidence of credentials or
+a booking. Reception describes which QR action records Checked in vs
+starts Serving, and confirms when service has not started. Mobile
+Explore exposes limited sort options alongside search without changing
+which results or availability qualify.
+
+Disposable PostgreSQL verified that a held queue transfer is blocked
+while paused, lane resume does not move or call the held ticket, and
+staff must explicitly transfer and resume the call while the booking,
+neighbor and FIFO remain distinct. The anonymous display reveals only
+fixture token/counter state. In the separate test-only onboarding
+stack, a pending draft save is denied after the tenant becomes active;
+the previous saved revision stays intact. Production grants, checkout
+and actual phone-camera acceptance are not implied.

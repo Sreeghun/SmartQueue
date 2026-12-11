@@ -1305,3 +1305,16 @@ including focus, no horizontal overflow and no booking writes.
   use the same terminology as My Token after expansion. Expo Chromium
   covered 320/390 px at 125% zoom, reduced motion and keyboard, with
   no new GET or write. Native-device acceptance remains open.
+
+### Professional preview, reception states and mobile sorting
+
+- Public professional service preview: 320/390 px with enlarged text
+  verified distinct labels, no right-edge clipping, scoped service data
+  and unchanged keyboard booking handoff.
+- Reception QR: 320/390 px with enlarged text and reduced motion
+  verified associated descriptions for Checked in and Serving, exact
+  explicit action payloads and matching records. Physical scanner
+  and screen-reader acceptance remain open.
+- Mobile Explore sorting: 320/390 px Expo Chromium with 29 px text
+  and reduced motion verified keyboard/radio semantics, wrapping and
+  reachability before detailed filters, with no booking writes.

@@ -1308,3 +1308,15 @@ repeating it. Physical device and live continuity remain open.
 - [x] Show the verified status breakdown of mobile group receipts at a glance.
 - [x] Verify suspended tenant media visibility, no neighboring effect, and
   explicit independent verification when first evidence is concurrent.
+
+### Dec 11 extra batch: clear arrival and fair handoff
+
+- [x] Show distinct service names from the verified published professional
+  preview without calling it a complete menu or verified credentials.
+- [x] Explain the different states created by QR arrival vs starting service.
+- [x] Keep mobile Explore sort near the business search and reachable with
+  larger text and keyboard, retaining existing filters and selection.
+- [x] Verify the held-token handoff requires explicit transfer and resume
+  after a lane pause.
+- [x] Verify a test preparation save cannot alter the draft once pending
+  eligibility has been lost.

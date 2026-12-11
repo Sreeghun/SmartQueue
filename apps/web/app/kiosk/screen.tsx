@@ -7,7 +7,7 @@ import { kioskCopy, kioskLanguages } from "./copy";
 import { TicketQr } from "../queue/ticket-qr";
 
 type Ticket = { token_number: number; business_date: string; reference?: string };
-type State = { phase: "loading" | "ready" | "paused" | "closed" | "sending" | "retry" | "done" | "offline"; ticket?: Ticket };
+type State = { phase: "loading" | "ready" | "paused" | "closed" | "sending" | "cooldown" | "retryReady" | "retry" | "done" | "offline"; ticket?: Ticket };
 const base = apiBase.replace(/\/$/, "") + "/api/v1/kiosk";
 
 export function KioskScreen() {
@@ -18,6 +18,7 @@ export function KioskScreen() {
   const attempt = useRef("");
   const generation = useRef(0);
   const active = useRef<AbortController | null>(null);
+  const cooldown = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const clearTicket = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -49,6 +50,7 @@ export function KioskScreen() {
       const version = advance();
       active.current?.abort();
       clearTimeout(clearTicket.current);
+      clearTimeout(cooldown.current);
       attempt.current = "";
       key.current = window.location.hash.slice(1);
       if (!/^[A-Za-z0-9_-]{43}$/.test(key.current)) {
@@ -86,13 +88,14 @@ export function KioskScreen() {
       advance();
       clearTimeout(initial);
       clearTimeout(clearTicket.current);
+      clearTimeout(cooldown.current);
       active.current?.abort();
       window.removeEventListener("hashchange", load);
     };
   }, []);
 
   async function checkIn() {
-    if (active.current || !key.current || (state.phase !== "ready" && state.phase !== "retry")) return;
+    if (active.current || !key.current || !["ready", "retry", "retryReady"].includes(state.phase)) return;
     if (!attempt.current) attempt.current = crypto.randomUUID();
     const version = generation.current;
     const { controller, timeout } = startRequest();
@@ -108,6 +111,18 @@ export function KioskScreen() {
         focusAfterIssue.current = document.activeElement === issue.current;
         setState({ phase: "closed" });
         return;
+      }
+      if (response.status === 429) {
+        const reason = await response.json() as { code?: string };
+        if (version !== generation.current) return;
+        const wait = response.headers.get("Retry-After");
+        if (reason.code === "KIOSK_COOLDOWN" && wait && /^[1-9]\d?$/.test(wait)) {
+          setState({ phase: "cooldown" });
+          cooldown.current = setTimeout(() => {
+            if (version === generation.current) setState({ phase: "retryReady" });
+          }, Number(wait) * 1000);
+          return;
+        }
       }
       if (!response.ok) throw new Error("Unavailable");
       const ticket = await response.json() as Ticket;
@@ -147,9 +162,11 @@ export function KioskScreen() {
             labels={{qr:copy.qr, scan:copy.scan, link:copy.statusLink}}/>}
         </> : <p>{state.phase === "done" ? "" : copy[state.phase]}</p>}
       </div>
-      {(state.phase === "ready" || state.phase === "sending" || state.phase === "retry") &&
-        <button ref={issue} type="button" className="sq-primary" aria-disabled={state.phase === "sending"} onClick={() => void checkIn()}>
-          {state.phase === "retry" ? copy.again : copy.get}
+      {["ready", "sending", "cooldown", "retryReady", "retry"].includes(state.phase) &&
+        <button ref={issue} type="button" className="sq-primary" aria-disabled={state.phase === "sending" || state.phase === "cooldown"}
+          onKeyDown={event=>{if(event.repeat&&(event.key==="Enter"||event.key===" "))event.preventDefault();}}
+          onClick={() => void checkIn()}>
+          {state.phase === "cooldown" || state.phase === "retryReady" || state.phase === "retry" ? copy.again : copy.get}
         </button>}
       {state.phase === "done" && <button ref={next} type="button" className="sq-primary"
         onKeyDown={event=>{if(event.repeat&&(event.key==="Enter"||event.key===" "))event.preventDefault();}}

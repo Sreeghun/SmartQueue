@@ -1,0 +1,84 @@
+import {expect,test} from "@playwright/test";
+
+const start="2026-12-12T10:00:00Z",end="2026-12-12T10:30:00Z";
+const booking={id:"sample-visit",token_number:34,status:"confirmed",version:1,source:"self",risk:"none",deadline:null,ahead:null,
+  slot:{id:"sample-visit-slot",tenant_id:"synthetic-clinic",business:"Private Sample Clinic",service:"Synthetic private visit",
+    professional:"Sample practitioner",service_id:"sample-service",timezone:"Asia/Kolkata",allocation:"appointment",
+    starts_at:start,ends_at:end,estimated_start:start,estimated_finish:null,upper_finish:null,
+    category:"salon",specialty:"Styling",duration_min:30,buffer_min:0,available:true,published:true}};
+const listing={...booking.slot,id:"public-availability",tenant_id:"synthetic-public",business:"Independent Demo Studio",
+  estimated_finish:end,upper_finish:end};
+const session={access_token:"sample-appointment-session",user_id:"fixture-user",expires_at:"2026-12-14T09:00:00Z"};
+test.use({reducedMotion:"reduce",hasTouch:true});
+
+for(const width of [320,390]){
+  test(`${width}px Home hides an unverified private appointment and offers read-only recovery`,async({page},info)=>{
+    await page.setViewportSize({width,height:790});
+    await page.clock.install({time:new Date("2026-12-11T09:00:00Z")});
+    let phase="initial",reads=0,finish;
+    const waiting=new Promise(resolve=>{finish=resolve;});
+    const writes=[];
+    await page.route("**/api/v1/**",async route=>{
+      const req=route.request(),path=new URL(req.url()).pathname;
+      if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture-challenge"}});
+      if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:session});
+      if(req.method()!=="GET")writes.push(path);
+      if(path.endsWith("/schedule/catalog"))return route.fulfill({json:[listing]});
+      if(path.endsWith("/schedule/bookings")){
+        expect(req.headers().authorization).toBe("Bearer "+session.access_token);
+        reads++;
+        if(phase==="failed")return route.fulfill({status:503,json:{}});
+        if(phase==="held")await waiting;
+        return route.fulfill({json:[booking]});
+      }
+      return route.fulfill({json:[]});
+    });
+    await page.goto("/");
+    await page.getByRole("tab",{name:"Profile",exact:true}).click();
+    await page.getByRole("textbox",{name:"Email",exact:true}).fill("home-test@example.test");
+    await page.getByRole("button",{name:"Request code",exact:true}).click();
+    await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+    await page.getByRole("button",{name:"Verify",exact:true}).click();
+    await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+    await page.getByRole("tab",{name:"Home",exact:true}).click();
+    await page.addStyleTag({content:"html{zoom:1.25}"});
+    await expect(page.getByRole("heading",{name:"Active appointment",exact:true})).toBeVisible();
+    const reference=page.getByText("WF-0034",{exact:true});
+    await expect(reference).toBeVisible();
+    await expect(page.getByText("Estimated finish unavailable",{exact:true})).toBeVisible();
+    await expect(page.getByText(/1970/)).toHaveCount(0);
+
+    phase="failed";
+    await page.clock.fastForward(21_000);
+    const failure=page.getByText("Could not confirm your active appointment. Check again for the latest status.",{exact:true});
+    await expect(failure).toBeVisible();
+    await expect(reference).toHaveCount(0);
+    await expect(page.getByText("Synthetic private visit",{exact:true})).toHaveCount(0);
+    await expect(page.getByRole("button",{name:"View booking",exact:true})).toHaveCount(0);
+    await expect(page.getByRole("button",{name:"Explore appointments for Independent Demo Studio",exact:true})).toBeVisible();
+    const retry=page.getByRole("button",{name:"Check active appointment",exact:true});
+    await retry.evaluate(node=>node.scrollIntoView({block:"center"}));
+    expect((await retry.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+    if(width===390)await page.screenshot({path:info.outputPath("winterfell-home-active-appointment-recovery.png"),animations:"disabled"});
+
+    phase="held";
+    const previousReads=reads;
+    try{
+      if(width===320){await retry.focus();await page.keyboard.press("Enter");}
+      else await retry.tap();
+      await expect(retry).toHaveAttribute("aria-busy","true");
+      await expect(reference).toHaveCount(0);
+      if(width===320){
+        await expect(retry).toBeFocused();
+        await page.keyboard.press("Enter");
+      }
+      await expect.poll(()=>reads).toBe(previousReads+1);
+      expect(writes).toEqual([]);
+    }finally{finish();}
+    await expect(reference).toBeVisible();
+    await expect(failure).toHaveCount(0);
+    await expect(page.getByText("Estimated finish unavailable",{exact:true})).toBeVisible();
+    if(width===320)await expect(retry).toBeFocused();
+  });
+}

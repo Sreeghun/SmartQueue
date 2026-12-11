@@ -179,7 +179,7 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
       const status=proposal.status==="pending"&&Date.parse(proposal.expires_at)<=clock?"expired":proposal.status;
       const reviewing=review===proposal.id;
       return <article className={styles.row} key={proposal.id}><div className={styles.content}>
-        <p className="sq-kicker">{labels[status]??"No longer available"}</p>
+        <p className="sq-kicker">{uncertainDecline?.id===proposal.id?"Decision unconfirmed":labels[status]??"No longer available"}</p>
         <h3>{proposal.current.business} · {proposal.current.service}</h3>
         <p>Current: {at(proposal.current)} · {proposal.current.professional}{proposal.current.branch_name?" · "+proposal.current.branch_name:""}</p>
         <p>Proposed: {at(proposal.replacement)} · {proposal.replacement.professional}{proposal.replacement.branch_name?" · "+proposal.replacement.branch_name:""}</p>

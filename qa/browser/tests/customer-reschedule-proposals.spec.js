@@ -161,6 +161,7 @@ for (const [width,zoom,ambiguous] of [[320,200,'wrong-receipt'],[390,175,'networ
     const session={session_id:'decline-recovery',user_id:'fixture-user',
       expires_at:'2026-12-13T00:00:00Z',can_use_operations:false,can_use_queue:false};
     const {booking,proposal}=fixture('Extended appointment and follow-up consultation',42,'2026-12-12',session);
+    const other=fixture('Another studio appointment',43,'2026-12-12',session);
     const writes=[];
     let recoveryReads=0;
     await page.route('**/api/v1/**',route=>{
@@ -172,11 +173,11 @@ for (const [width,zoom,ambiguous] of [[320,200,'wrong-receipt'],[390,175,'networ
       }
       if(req.method()!=='GET'){writes.push(path);return route.fulfill({status:405,json:{}});}
       if(path==='/auth/web/session')return route.fulfill({json:session});
-      if(path==='/schedule/bookings')return route.fulfill({json:[booking]});
+      if(path==='/schedule/bookings')return route.fulfill({json:[booking,other.booking]});
       if(path===endpoint){
-        if(!writes.length)return route.fulfill({json:[proposal]});
-        if(++recoveryReads===1)return route.fulfill({json:[{...proposal,booking_id:'wrong-booking',status:'declined'}]});
-        return route.fulfill({json:[{...proposal,status:'declined'}]});
+        if(!writes.length)return route.fulfill({json:[proposal,other.proposal]});
+        if(++recoveryReads===1)return route.fulfill({json:[{...proposal,booking_id:'wrong-booking',status:'declined'},other.proposal]});
+        return route.fulfill({json:[{...proposal,status:'declined'},other.proposal]});
       }
       if(path.startsWith('/appointment-waitlist'))return route.fulfill({json:{items:[]}});
       return route.fulfill({json:[]});
@@ -185,11 +186,15 @@ for (const [width,zoom,ambiguous] of [[320,200,'wrong-receipt'],[390,175,'networ
     await page.addStyleTag({content:`html{font-size:${zoom}%}`});
     const region=page.getByRole('region',{name:'Proposed appointment changes'});
     const feedback=region.getByRole('group',{name:'Proposal decision result'});
-    const decline=region.getByRole('button',{name:'Decline and keep current appointment'});
+    const affected=region.getByRole('article').filter({hasText:'Extended appointment'});
+    const unaffected=region.getByRole('article').filter({hasText:'Another studio appointment'});
+    const decline=affected.getByRole('button',{name:'Decline and keep current appointment'});
     const check=region.getByRole('button',{name:'Check decline status'});
     await decline.press('Enter');
     await expect(feedback).toBeFocused();
     await expect(feedback.getByRole('alert')).toContainText('did not confirm the decline');
+    await expect(affected.getByText('Decision unconfirmed',{exact:true})).toBeVisible();
+    await expect(unaffected.getByText('Awaiting your decision',{exact:true})).toBeVisible();
     await expect(decline).toBeDisabled();
     await page.keyboard.press('Tab');
     await expect(check).toBeFocused();
@@ -209,6 +214,8 @@ for (const [width,zoom,ambiguous] of [[320,200,'wrong-receipt'],[390,175,'networ
     await page.keyboard.press('Enter');
     await expect(feedback.getByRole('status')).toContainText('Your current appointment stays booked.');
     await expect(feedback).toBeFocused();
+    await expect(affected.getByText('Declined',{exact:true})).toBeVisible();
+    await expect(unaffected.getByText('Awaiting your decision',{exact:true})).toBeVisible();
     await expect(page.locator('#my-bookings').getByText('WF-0042',{exact:true})).toBeVisible();
     expect(writes).toEqual([endpoint+'/'+proposal.id+'/decline']);
   });

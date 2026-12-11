@@ -50,3 +50,10 @@ The outage check now also confirms a **new** appointment for Marigold's spare sl
 The fixed-instance rehearsal also blocks connections to the disposable Coral database and terminates only its existing database sessions. Both HTTP processes and the PostgreSQL cluster remain running. Coral stays live at `/healthz`, but its readiness reports `503 DATABASE_UNAVAILABLE` and its configured public catalog route reports unavailable without trying Marigold. Marigold keeps a pre-existing PostgreSQL connection, publishes its own spare slot to customers and confirms a new appointment during the outage. Restoring Coral connectivity brings back readiness, exact booking history and the still-unbooked spare slot without restarting its HTTP process.
 
 For parallel local runs, set `--pg-port` to a free unprivileged loopback port; the script still initializes and owns a fresh cluster, never an existing database. This exercise is not a full cluster loss or native portable restore. The native restore gate remains open until compatible `pg_dump` and `pg_restore` tooling is available and a separate-cluster restore with scoped runtime roles, recovered schema and data, and an unaffected neighboring business is verified.
+
+The same-cluster snapshot rehearsal verifies the source is actually idle, not
+just that its HTTP process has stopped. With a separate Coral session still
+connected, PostgreSQL refuses the copy and leaves no recovery database. Both
+existing sessions and Marigold's confirmed bookings survive. After the Coral
+session closes, the same copy succeeds and the usual recovery checks run.
+This exercises PostgreSQL template-copy safety, not a native portable backup.

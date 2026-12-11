@@ -398,13 +398,36 @@ def run() -> None:
         recovery_db = sql.Identifier(restore.db)
         recovery_role = sql.Identifier(restore.runtime)
         source_runtime = sql.Identifier(source.runtime)
+        copy_database = sql.SQL("CREATE DATABASE {} OWNER {} TEMPLATE {} ALLOW_CONNECTIONS false").format(
+            recovery_db, sql.Identifier(restore.owner), sql.Identifier(source.db),
+        )
+        # A stopped API does not prove all source sessions are gone. Confirm
+        # PostgreSQL refuses the rehearsal snapshot while another source
+        # connection remains open, without touching either active session.
+        with DB() as admin, DB(source.db, source.runtime, source.runtime_password) as source_session, DB(
+            instances[1].db, instances[1].runtime, instances[1].runtime_password,
+        ) as neighbor_session:
+            source_pid = source_session.info.backend_pid
+            neighbor_pid = neighbor_session.info.backend_pid
+            try:
+                admin.execute(copy_database)
+            except psycopg.errors.ObjectInUse:
+                pass
+            else:
+                raise RuntimeError("Expected a busy source to prevent the recovery snapshot")
+            confirm(admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (restore.db,)).fetchone() is None,
+                    "Failed snapshot left a recovery database behind")
+            for session, pid in ((source_session, source_pid), (neighbor_session, neighbor_pid)):
+                confirm(session.execute("SELECT pg_backend_pid()").fetchone() == (pid,),
+                        "Refused snapshot interrupted an existing session")
+            assert_history(ports[1], result[1], outage_booking)
+            print("PASS: busy Coral source refused snapshot without creating a recovery DB or interrupting Marigold")
+
         with DB() as admin:
             admin.execute(sql.SQL(
                 "CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD {}"
             ).format(recovery_role, sql.Literal(restore.runtime_password)))
-            admin.execute(sql.SQL("CREATE DATABASE {} OWNER {} TEMPLATE {} ALLOW_CONNECTIONS false").format(
-                recovery_db, sql.Identifier(restore.owner), sql.Identifier(source.db),
-            ))
+            admin.execute(copy_database)
             admin.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(recovery_db))
             admin.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(recovery_db, recovery_role))
             admin.execute(sql.SQL("ALTER DATABASE {} ALLOW_CONNECTIONS true").format(recovery_db))

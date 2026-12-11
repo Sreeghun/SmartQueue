@@ -1332,3 +1332,23 @@ laptop, account setting, provider or database schema changed.
   Expo web export and eight browser checks. Two synthetic images show
   the changed branch date and mobile appointment instructions. No
   physical checks, live notifications, provider, laptop, or remote changes.
+
+### 2026-12-11 16:06 UTC extra five-worker Phase 1 integration
+
+- Integrated from `04ca189`: exact grace-cutoff sign-out check
+  `80b1cb2`, test-only purge readiness `8294e35`, customer offers
+  timeout `0996a6a`, mobile date navigation `01e3736`, and staff
+  proposal read recovery `fc3bb0e`.
+- Final production Next webpack/TypeScript, scoped ESLint, 54 units and
+  23 Chromium tests passed. Actual local API/PostgreSQL browser cases
+  included calendar proposal customer consent and live offer handoff
+  and withdrawal. An initial synthetic staff test omitted an estimated
+  finish; the corrected fixture passed without weakening assertions.
+- Identical mobile tree passed 110 units, lint, typecheck, Expo web
+  export, and six browser checks; 320/390 px with enlarged type verified.
+  No physical or native runtime claim.
+- Integrated disposable PostgreSQL and media/continuity verification:
+  55 passed, one optional real scanner case skipped. Scoped Ruff,
+  Alembic drift, and the 22-operation contract checker passed.
+  No real deletion, billing, paid provider, deployment or laptop/remote
+  change. Test-only continuity did not grant production access.

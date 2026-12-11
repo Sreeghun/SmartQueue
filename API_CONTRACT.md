@@ -202,7 +202,9 @@ can be removed only from private anchored POSIX storage on the opted-in loopback
 test database. Audit records, review references, and quota charges remain intact.
 
 Owner-only `GET` on the same test purge path reports `ready`, `pending`, or
-`complete` and a nullable completion timestamp; it does not touch the filesystem.
+`complete` and a nullable completion timestamp; it does not touch the filesystem. For a withdrawn photo with an
+active processing claim, both GET and POST return `409 MEDIA_PURGE_CONFLICT`
+until the claim settles.
 
 
 The existing staff issuance POST may return `409 WAITLIST_ELIGIBILITY_CHANGED` if the next eligible entry changes while the transaction acquires its customer lock. Refresh eligibility and retry. No hold is issued for that attempt. The internal replacement transaction does not add a public API.

@@ -1240,3 +1240,15 @@ repeating it. Physical device and live continuity remain open.
   under automatic walk-in allocation with disposable PostgreSQL.
 - [x] Verify that a staff affiliation narrows the test-only professional
   review queue without deciding the request.
+
+### Dec 11 extra batch: readable dates and reversible recovery
+
+- [x] Bound manual Appointment Offers refresh; remove stale actions,
+  retain keyboard focus, require explicit retry and existing consent.
+- [x] Reflow the mobile visit date above its two navigation buttons.
+- [x] Make local test media deletion status agree with the active
+  processing guard; preserve explicit owner confirmation.
+- [x] Verify that receptionist sign-out immediately ends private
+  test-only appointment lookup at the exact subscription grace cutoff.
+- [x] Make stale staff reschedule availability retryable after ten
+  seconds without sending a proposal or changing the original booking.

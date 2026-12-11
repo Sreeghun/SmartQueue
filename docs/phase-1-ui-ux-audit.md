@@ -1218,3 +1218,17 @@ including focus, no horizontal overflow and no booking writes.
   status from a booked visit's reception instructions. Unverified
   history hides the appointment-specific guidance. No queue or booking
   write, physical phone test or live provider was involved.
+
+### Manual offer refresh and narrow mobile date navigation
+
+- Appointment Offers: after eight seconds the manual read times out
+  without exposing stale actions. At 320/390 px with enlarged text and
+  reduced motion, Refresh retains keyboard focus and allows an explicit
+  read-only retry. Offer acceptance still requires separate review.
+- Mobile Explore: the selected date is announced in its own row above
+  Previous and Next, which can wrap with large type. At 320/390 px in
+  Expo Chromium (29 px test text), keyboard navigation changes the date
+  only, keeps the branch-selection workflow and sends no booking write.
+- Staff reschedule proposal: 320/390/768 px with 150% text and reduced
+  motion, verified ten-second timeout, heading focus on retry, ignoring
+  a late prior result and no writes before fresh review and explicit Send.

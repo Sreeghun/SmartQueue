@@ -1395,3 +1395,24 @@ either confirmed appointment. Test-only professional review removes
 an affiliated business from the reviewer's queue only after invitation
 acceptance, without deciding its request. These checks do not activate
 production verification or replace physical-device acceptance.
+
+### Customer offers, date navigation and local production prerequisites
+
+Stalled manual Appointment Offers refreshes time out after eight seconds.
+An unverified list cannot expose an old offer for acceptance; refresh
+retains keyboard focus and no booking action is replayed. Mobile shows
+the selected visit date on a separate live-labelled row, preserving
+date-only Previous/Next even when large text wraps.
+
+Local test photo deletion does not advertise readiness while a withdrawn
+item's processing claim is active. After it settles, late sanitized
+bytes are discarded and only an explicit owner confirmation deletes
+the files. The subscription continuity HTTP harness verifies that actual
+staff sign-out ends access at the exact 72-hour grace cutoff without
+changing the owner's lookup, the customer's appointment, or settlement.
+These are guarded development checks, not active production processes.
+
+Staff reschedule availability also times out with a keyboard-friendly
+retry. A retry resets selection and requires a new explicit review;
+an unverified snapshot cannot send a proposal. The original booking
+is unaffected, and customer acceptance is still required.

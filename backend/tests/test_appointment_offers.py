@@ -491,3 +491,69 @@ def test_cancelling_conflicting_appointment_restores_waitlist_seniority_without_
                            json={"expected_version": offer["version"]})
         assert confirmed.status_code == 201, confirmed.text
         assert confirmed.json()["slot"]["id"] == offer["slot_id"]
+
+
+def test_reoffer_waits_for_archived_equipment_without_staging_an_alert(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.appointment_reoffer_worker import sweep_due_reoffers
+    from app.models import MobilePushAlert
+    from test_mobile_push import enable, enroll
+
+    c = schedule_client
+    sends = enable(monkeypatch)
+    owner, ids = setup(c, timezone="UTC")
+    manager = _member(c, owner, "manager")
+    first, second, third = (login(c) for _ in range(3))
+    branch = _branch(c, owner, "Synthetic equipment clinic")
+    station = _resource(c, owner, branch["id"], "Service station")
+    start = datetime.now(UTC) + timedelta(days=1)
+    slot = _slot(c, owner, ids | {"branch_id": branch["id"], "resource_id": station["id"]}, start)
+    for actor in (first, second, third):
+        enroll(c, actor)
+        _join(c, actor, ids, start)
+    key = {"Idempotency-Key": uuid4().hex}
+    payload = {"slot_id": slot, "auto_reoffer": True}
+    issued = c.post(STAFF, headers=owner | key, json=payload)
+    assert issued.status_code == 201, issued.text
+    prior = issued.json()
+    prior_id = UUID(prior["id"])
+    declined = c.patch(f"{OFFERS}/{prior_id}/decline", headers=first, json={"expected_version": 1})
+    assert declined.status_code == 200, declined.text
+
+    def staged() -> set[UUID]:
+        with Session(c.app.state.engine) as db:
+            return set(db.scalars(select(MobilePushAlert.source_id).join(
+                AppointmentOffer, AppointmentOffer.id == MobilePushAlert.source_id,
+            ).where(MobilePushAlert.kind == "waitlist", AppointmentOffer.slot_id == UUID(slot))))
+
+    inventory = "/api/v1/resources/" + station["id"]
+    archive = c.patch(inventory, headers=manager, json={"active": False, "expected_version": 1})
+    assert archive.status_code == 200, archive.text
+    preview = c.get(STAFF + "/preview", headers=owner, params={"slot_id": slot})
+    assert preview.status_code == 200 and preview.json()["status"] == "unavailable"
+    assert _issue(c, owner, slot).json()["code"] == "SLOT_UNAVAILABLE"
+    replay = c.post(STAFF, headers=owner | key, json=payload)
+    assert replay.status_code == 201 and replay.json() == declined.json(), replay.text
+
+    status = f"{STAFF}/{prior_id}/status"
+    cursor = UUID(int=prior_id.int - 1)
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    assert c.get(status, headers=owner).json() == {"status": "declined", "replacement_status": None}
+    assert staged() == {prior_id}
+    assert c.get(OFFERS, headers=second).json()["items"] == []
+    assert c.get(OFFERS, headers=third).json()["items"] == []
+
+    reopen = c.patch(inventory, headers=manager, json={"active": True, "expected_version": archive.json()["version"]})
+    assert reopen.status_code == 200, reopen.text
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    replacement, = c.get(OFFERS, headers=second).json()["items"]
+    assert replacement["slot_id"] == slot and replacement["status"] == "offered"
+    assert staged() == {prior_id, UUID(replacement["id"])}
+    assert c.get(OFFERS, headers=third).json()["items"] == []
+    assert c.get("/api/v1/schedule/bookings", headers=second).json() == []
+    assert sends == []  # Exercise only the private durable outbox, not delivery.
+    # Revoke only this test’s synthetic enrollment so global outbox tests start empty.
+    for actor in (first, second, third):
+        assert c.post("/api/v1/auth/logout", headers=actor).status_code == 200

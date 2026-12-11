@@ -100,31 +100,41 @@ function RegistrationComparison({points,range}:{points:PlatformAdminOverview["re
   </div>;
 }
 
-function RegistrationTrend({points,total}:{points:PlatformAdminOverview["registrationTrend"];total:number}){
+function RegistrationTrend({points,total,range}:{points:PlatformAdminOverview["registrationTrend"];total:number;range:RegistrationRange}){
   const gradient=useId();
   if(!points.length)return <p className={styles.muted}>Daily registration data is not available for this overview.</p>;
   const first=points[0].day, last=points[points.length-1].day;
-  const firstAt=Date.parse(first), span=Date.parse(last)-firstAt;
+  const lastAt=Date.parse(last), span=(range-1)*utcDayMs;
+  const firstAt=lastAt-span, missing=range-points.length;
   const largest=Math.max(1,...points.map(point=>point.count));
-  const plot=points.map(point=>({
-    x:span?12+288*(Date.parse(point.day)-firstAt)/span:156,
-    y:100-80*point.count/largest,
-  }));
-  const line=plot.map(({x,y},index)=>`${index?"L":"M"} ${x} ${y}`).join(" ");
-  const fill=`${line} L ${plot.at(-1)?.x} 100 L ${plot[0].x} 100 Z`;
+  const runs:{x:number;y:number;at:number}[][]=[];
+  for(const point of points){
+    const at=Date.parse(point.day);
+    const position={at,x:12+288*(at-firstAt)/span,y:100-80*point.count/largest};
+    const previous=runs.at(-1);
+    if(previous&&at-previous[previous.length-1].at===utcDayMs)previous.push(position);
+    else runs.push([position]);
+  }
   return <>
     <p className={styles.muted}>{number.format(total)} {total===1?"registration":"registrations"} across {number.format(points.length)} reported {points.length===1?"day":"days"}.</p>
-    {total===0?<p className={styles.empty}>No registrations on the reported dates.</p>:
+    {missing>0&&<p className={styles.muted}>{number.format(missing)} {missing===1?"day has":"days have"} no reported data. Missing days are not counted as zero.</p>}
+    {total===0&&<p className={styles.empty}>No registrations on the reported dates.</p>}
       <svg className={styles.trend} viewBox="0 0 312 112" aria-hidden="true" focusable="false">
         <defs><linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox">
           <stop stopColor="#e9cb97" stopOpacity=".26"/><stop offset="1" stopColor="#e9cb97" stopOpacity="0"/>
         </linearGradient></defs>
         {[20,46,73,100].map(y=><path key={y} d={`M 12 ${y} H 300`} stroke="#665677" strokeWidth=".8"/>)}
-        {plot.length>1&&<path d={fill} fill={`url(#${gradient})`}/>}
-        <path d={line} fill="none" stroke="#efd4a4" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/>
-        {plot.length===1&&<circle cx={plot[0].x} cy={plot[0].y} r="4" fill="#efd4a4"/>}
-        {plot.length>1&&<circle cx={plot.at(-1)?.x} cy={plot.at(-1)?.y} r="3.5" fill="#efd4a4"/>}
-      </svg>}
+        {runs.map(run=>{
+          const start=run[0], end=run[run.length-1];
+          if(run.length===1)return <circle key={start.at} cx={start.x} cy={start.y} r="3.5" fill="#efd4a4"/>;
+          const line=run.map(({x,y},index)=>`${index?"L":"M"} ${x} ${y}`).join(" ");
+          return <g key={start.at}>
+            <path d={`${line} L ${end.x} 100 L ${start.x} 100 Z`} fill={`url(#${gradient})`}/>
+            <path d={line} fill="none" stroke="#efd4a4" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/>
+            <circle cx={end.x} cy={end.y} r="3.5" fill="#efd4a4"/>
+          </g>;
+        })}
+      </svg>
     <p className={styles.period}>{first===last?exactDate.format(Date.parse(first)):
       `${shortDate.format(Date.parse(first))} to ${exactDate.format(Date.parse(last))}`}</p>
     <details className={styles.table}>
@@ -237,7 +247,7 @@ export function PlatformAdminInsights({overview,registrationRange,onRegistration
             </div>
             <p className={styles.period}>Calendar days ending on the latest reported date (UTC).</p>
           </>}
-          <RegistrationTrend points={registrationPoints} total={registrationsInRange}/>
+          <RegistrationTrend points={registrationPoints} total={registrationsInRange} range={registrationRange}/>
           <RegistrationComparison points={data.trend} range={registrationRange}/>
         </section>
         <section className={styles.card} aria-label="Verification breakdown">

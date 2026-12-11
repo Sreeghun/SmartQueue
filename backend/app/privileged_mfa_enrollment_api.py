@@ -13,6 +13,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, ConfigDict, SecretStr
+from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
 from app.environment import runtime_environment
@@ -68,10 +69,15 @@ def _error(status: int, message: str) -> HTTPException:
     return HTTPException(status, message, headers=PRIVATE)
 
 
-def _settings() -> TestSettings:
+def _settings(url: URL) -> TestSettings:
     # This adapter is deliberately unavailable in production even if variables are set.
     if runtime_environment() not in {"test", "development"} or (
         os.environ.get("SMARTQUEUE_ENABLE_PRIVILEGED_MFA_TEST") != "true"
+    ) or (
+        url.drivername != "postgresql+psycopg"
+        or url.host not in {"127.0.0.1", "::1"}
+        or url.database not in {"smartqueue_test", "winterfell_privileged_mfa_test"}
+        or url.query
     ):
         raise _error(404, "Not found")
     code = os.environ.get("SMARTQUEUE_MFA_TEST_IDENTITY_CODE", "")
@@ -191,7 +197,7 @@ def install_privileged_mfa_routes(app: FastAPI) -> None:
     def begin(
         request: Request, payload: Begin, db: Database, tenant: TenantSelector, credentials: Auth,
     ) -> JSONResponse:
-        _settings()
+        _settings(request.app.state.engine.url)
         scope = authenticated(request, db, credentials, tenant)
         if payload.purpose == "enroll":
             _unavailable_factor(db, scope)
@@ -220,7 +226,7 @@ def install_privileged_mfa_routes(app: FastAPI) -> None:
     def identity(
         request: Request, payload: Proof, db: Database, tenant: TenantSelector, credentials: Auth,
     ) -> JSONResponse:
-        settings = _settings()
+        settings = _settings(request.app.state.engine.url)
         scope = authenticated(request, db, credentials, tenant)
         row = _challenge(db, scope, payload.challenge_id)
         if row.verified_at is not None or row.identity_attempts >= MAX_ATTEMPTS:
@@ -251,7 +257,7 @@ def install_privileged_mfa_routes(app: FastAPI) -> None:
     def recover_proof(
         request: Request, payload: Proof, db: Database, tenant: TenantSelector, credentials: Auth,
     ) -> JSONResponse:
-        settings = _settings()
+        settings = _settings(request.app.state.engine.url)
         if settings.backup_codes is None:
             raise _error(404, "Not found")
         scope = authenticated(request, db, credentials, tenant)
@@ -299,7 +305,7 @@ def install_privileged_mfa_routes(app: FastAPI) -> None:
     def replacement_setup(
         request: Request, payload: SetupRequest, db: Database, tenant: TenantSelector, credentials: Auth,
     ) -> JSONResponse:
-        settings = _settings()
+        settings = _settings(request.app.state.engine.url)
         if settings.backup_codes is None:
             raise _error(404, "Not found")
         scope = authenticated(request, db, credentials, tenant)
@@ -336,7 +342,7 @@ def install_privileged_mfa_routes(app: FastAPI) -> None:
     def replacement_confirm(
         request: Request, payload: Proof, db: Database, tenant: TenantSelector, credentials: Auth,
     ) -> JSONResponse:
-        settings = _settings()
+        settings = _settings(request.app.state.engine.url)
         if settings.backup_codes is None:
             raise _error(404, "Not found")
         scope = authenticated(request, db, credentials, tenant, lock_account_sessions=True)
@@ -384,7 +390,7 @@ def install_privileged_mfa_routes(app: FastAPI) -> None:
     def confirm(
         request: Request, payload: Proof, db: Database, tenant: TenantSelector, credentials: Auth,
     ) -> JSONResponse:
-        settings = _settings()
+        settings = _settings(request.app.state.engine.url)
         scope = authenticated(request, db, credentials, tenant)
         row = _challenge(db, scope, payload.challenge_id)
         if (

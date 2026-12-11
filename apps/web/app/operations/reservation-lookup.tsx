@@ -11,7 +11,7 @@ function positiveReference(value:string):number|null{
   return reference>0&&Number.isSafeInteger(reference)?reference:null;
 }
 
-type Lookup = {phase:"idle"|"editing"|"loading"|"failed"}|{phase:"ready";booking:Booking|null};
+type Lookup = {phase:"idle"|"editing"|"loading"|"failed"|"timedOut"}|{phase:"ready";booking:Booking|null};
 
 export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boardAvailable}:{
   bookings:Booking[];renderBooking:(row:Booking,readOnly:boolean)=>ReactNode;tenant:string;sessionRef?:string;boardAvailable:boolean;
@@ -25,7 +25,7 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
   const submit=useRef<HTMLButtonElement>(null);
   const resultHeading=useRef<HTMLHeadingElement>(null);
   const focusFrom=useRef<Element|null>(null);
-  useEffect(()=>()=>activeRequest.current?.abort(),[]);
+  useEffect(()=>()=>{activeRequest.current?.abort();activeRequest.current=null;},[]);
   useEffect(()=>{
     const origin=focusFrom.current;
     focusFrom.current=null;
@@ -45,16 +45,23 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
     const {signal}=controller;
     activeRequest.current=controller;
     setLookup({phase:"loading"});
+    const timer=window.setTimeout(()=>{
+      if(activeRequest.current!==controller)return;
+      activeRequest.current=null;
+      controller.abort();
+      setLookup({phase:"timedOut"});
+    },10000);
     try{
       const rows=await request<Booking[]>(apiBase,`/schedule/reception-bookings?token_number=${number}`,{sessionRef,tenant,signal});
-      if(signal.aborted)return;
+      if(signal.aborted||activeRequest.current!==controller)return;
       if(!Array.isArray(rows)||rows.length>1||rows.some(row=>row?.slot?.tenant_id!==tenant||row.token_number!==number))
         throw new Error("Invalid lookup response");
       if(rows.length===1&&(origin===input.current||origin===submit.current))focusFrom.current=origin;
       setLookup({phase:"ready",booking:rows[0]??null});
     }catch{
-      if(!signal.aborted)setLookup({phase:"failed"});
+      if(!signal.aborted&&activeRequest.current===controller)setLookup({phase:"failed"});
     }finally{
+      window.clearTimeout(timer);
       if(activeRequest.current===controller)activeRequest.current=null;
     }
   }
@@ -87,6 +94,9 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
     {lookup.phase==="editing"&&!invalid&&<p role="status">Select Find booking to check the new reference.</p>}
     {lookup.phase==="loading"&&<p role="status">Looking up the booking…</p>}
     {lookup.phase==="failed"&&<p role="alert" className="sq-error">Could not look up this booking. Try again.</p>}
+    {lookup.phase==="timedOut"&&<p role="alert" className={`sq-error ${styles.timeout}`}>
+      Booking lookup timed out. Your reference is still entered. Select Find booking to try again.
+    </p>}
     {lookup.phase==="ready"&&<p role="status">{lookup.booking?"1 matching booking.":"No matching reference for this business."}</p>}
     {lookup.phase==="idle"&&boardAvailable&&!bookings.length&&<p>No appointments recorded.</p>}
     {found&&<h3 ref={resultHeading} className={styles.resultHeading} tabIndex={-1}>

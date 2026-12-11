@@ -8,6 +8,8 @@ test('actual staff reference lookup retains exact business scope and keyboard fo
   const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
   const writes=[];
   const reads=[];
+  let release;
+  const delayed=new Promise(resolve=>{release=resolve;});
   async function call(path,method='GET',headers={},data,status=200){
     const r=await api.fetch(path,{method,headers,data,maxRedirects:0});
     expect(r.status(),path).toBe(status);
@@ -44,10 +46,17 @@ test('actual staff reference lookup retains exact business scope and keyboard fo
       const headers={...owner};
       const tenant=request.headers()['x-tenant-id'];
       if(tenant)headers['X-Tenant-ID']=tenant;
-      if(url.pathname.endsWith('/schedule/reception-bookings')&&url.searchParams.has('token_number')){
+      const lookup=url.pathname.endsWith('/schedule/reception-bookings')&&url.searchParams.has('token_number');
+      if(lookup){
         reads.push({tenant,token:url.searchParams.get('token_number')});
       }
+      const hold=lookup&&reads.length===1;
       const resp=await api.get(url.pathname.slice('/api/v1/'.length)+url.search,{headers,maxRedirects:0});
+      if(hold){
+        expect(resp.status()).toBe(200);
+        await delayed;
+        return route.fulfill({status:resp.status(),contentType:'application/json',body:await resp.body()}).catch(()=>{});
+      }
       return route.fulfill({status:resp.status(),contentType:'application/json',body:await resp.body()});
     });
     await page.goto('/operations?tab=reservations');
@@ -58,8 +67,16 @@ test('actual staff reference lookup retains exact business scope and keyboard fo
     await business.selectOption(a.tenant.id);
     await expect(business).toHaveValue(a.tenant.id);
     await expect(input).toBeVisible();
+    await page.clock.install();
     await input.fill(String(a.receipt.token_number));
     await input.press('Enter');
+    await expect.poll(()=>reads.length).toBe(1);
+    await page.clock.fastForward(10_100);
+    await expect(board.getByRole('alert').filter({hasText:'Booking lookup timed out.'})).toBeVisible();
+    await expect(input).toHaveValue(String(a.receipt.token_number));
+    await expect(input).toBeFocused();
+    await input.press('Enter');
+    release();
     await expect(board.getByRole('heading',{name:'Booking result'})).toBeFocused();
     await expect(board.getByText(/Coral reference visit/)).toBeVisible();
     await expect(board.getByText(/Marigold reference visit/)).toHaveCount(0);
@@ -70,12 +87,13 @@ test('actual staff reference lookup retains exact business scope and keyboard fo
     await expect(board.getByRole('heading',{name:'Booking result'})).toBeFocused();
     await expect(board.getByText(/Marigold reference visit/)).toBeVisible();
     await expect(board.getByText(/Coral reference visit/)).toHaveCount(0);
-    expect(reads).toEqual([a,b].map(x=>({tenant:x.tenant.id,token:String(x.receipt.token_number)})));
+    expect(reads).toEqual([a,a,b].map(x=>({tenant:x.tenant.id,token:String(x.receipt.token_number)})));
     expect(writes).toEqual([]);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     expect(await call('schedule/bookings','GET',customerA)).toEqual([a.receipt]);
     expect(await call('schedule/bookings','GET',customerB)).toEqual([b.receipt]);
   }finally{
+    release();
     await page.unrouteAll({behavior:'wait'});
     await api.dispose();
   }

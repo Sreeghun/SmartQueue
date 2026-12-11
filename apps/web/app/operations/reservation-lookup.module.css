@@ -9,3 +9,25 @@
 .resultHeading {
   scroll-margin-block-start: 7rem;
 }
+
+.timeout {
+  min-inline-size:0;
+  padding:clamp(10px,3vw,16px);
+  border:1px solid currentColor;
+  border-inline-start-width:3px;
+  border-radius:.65rem;
+  overflow-wrap:anywhere;
+}
+
+@media(max-width:480px) {
+  .reservations > :global(.sq-section-head) {
+    min-inline-size:0;
+    flex-wrap:wrap;
+    align-items:flex-start;
+    overflow-wrap:anywhere;
+  }
+  .reservations > :global(.sq-section-head) > * {
+    min-inline-size:0;
+    max-inline-size:100%;
+  }
+}

@@ -153,8 +153,15 @@ for (const width of [320, 390]) test('Expo web reviews two attendees and recover
     await expect(page.getByText('WF-0053 · confirmed', { exact:true })).toHaveCount(0);
     await expect(retry).toBeEnabled();
     if (width===390 && count===2) {
-      const panel=retry.locator('xpath=ancestor::*[.//*[@role="alert"]][1]');
-      await panel.screenshot({path:testInfo.outputPath('mobile-group-receipt-retry.png'),animations:'disabled'});
+      await retry.evaluate(node=>node.scrollIntoView({block:'center'}));
+      const retryBox=await retry.boundingBox();
+      const noteBox=await page.getByRole('alert').filter({hasText:"We couldn't confirm the result"}).boundingBox();
+      expect(retryBox.y+retryBox.height).toBeLessThanOrEqual(noteBox.y);
+      const x=Math.max(0,Math.min(retryBox.x,noteBox.x)-8);
+      const y=Math.max(0,retryBox.y-8);
+      await page.screenshot({path:testInfo.outputPath('mobile-group-receipt-retry.png'),animations:'disabled',
+        clip:{x,y,width:Math.min(width-x,Math.max(retryBox.x+retryBox.width,noteBox.x+noteBox.width)-x+8),
+          height:Math.min(844-y,noteBox.y+noteBox.height-y+8)}});
     }
   }
   await retry.click();

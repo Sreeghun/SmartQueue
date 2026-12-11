@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import media_purge_api
+from app import media_intake_api, media_purge_api
+from app.media_processing import Raster, _encode_png
 from app.models import BusinessMedia, BusinessMediaProcessing, BusinessTestMediaPurge, WorkspaceAudit
 
 from test_media_cover import _approved
@@ -213,3 +214,41 @@ def test_withdraw_and_purge_leave_other_published_gallery_photo_intact(
     assert tuple(path.read_bytes() for path in paths[retained]) == originals[retained]
     assert c.put(_OWNER, headers=owner, json=_payload(withdrawn, retained, version=1)).status_code == 409
     assert_public_state()
+
+
+def test_test_purge_keeps_intake_byte_accounting_scoped_to_original_business(
+    schedule_client: TestClient, purge_stores: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    other, _ = setup(c)
+    photo = _encode_png(Raster("png", 1, 1, b"\x14\x50\x8c\xff"), "png")
+    monkeypatch.setattr(media_intake_api, "MAX_TENANT_BYTES", len(photo))
+
+    def upload(actor: dict[str, str]):
+        return c.post("/api/v1/business-media?purpose=gallery",
+                      headers=actor | {"Content-Type": "image/png"}, content=photo)
+
+    created = upload(owner)
+    assert created.status_code == 201, created.text
+    mid = UUID(created.json()["id"])
+    with Session(c.app.state.engine) as db:
+        media = db.get(BusinessMedia, mid)
+        assert media and media.byte_count == len(photo)
+        source = purge_stores[0] / media.object_id
+    assert source.read_bytes() == photo
+    _withdraw(c, owner, mid)
+    endpoint = _path(mid) + "/test-purge"
+    purged = c.post(endpoint, headers=owner, json={"confirmed": True})
+    assert purged.status_code == 200, purged.text
+    assert not source.exists()
+    # The test-only purge removes verified bytes, not the historical intake charge.
+    denied = upload(owner)
+    assert denied.status_code == 409 and denied.json()["code"] == "MEDIA_QUOTA_EXCEEDED"
+    independent = upload(other)
+    assert independent.status_code == 201, independent.text
+    with Session(c.app.state.engine) as db:
+        rows = db.scalars(select(BusinessMedia).where(
+            BusinessMedia.tenant_id == UUID(owner["X-Tenant-ID"]),
+        )).all()
+        assert [(row.id, row.status, row.byte_count) for row in rows] == [(mid, "withdrawn", len(photo))]

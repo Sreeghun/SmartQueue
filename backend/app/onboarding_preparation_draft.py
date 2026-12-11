@@ -1,8 +1,8 @@
 """Durable non-financial draft rehearsal on a separate synthetic PostgreSQL DB.
 
 Only an explicit, pre-provisioned account/request binding can open or edit the
-draft. Authentication and importing bindings are future integration concerns;
-this module exposes no endpoint and cannot change onboarding or business state.
+draft. The test-only HTTP adapter reads existing drafts and cannot open or save
+them. Neither module can change onboarding or business state.
 """
 
 import os

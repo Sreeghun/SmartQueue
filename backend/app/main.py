@@ -677,6 +677,7 @@ def configure_schedule() -> None:
     from .business_verification_review_api import install_business_verification_review_routes
     from .professional_verification_api import install_professional_verification_routes
     from .platform_admin_businesses_api import install_platform_admin_businesses
+    from .onboarding_preparation_api import install_onboarding_preparation_routes
     from .platform_admin_overview_api import install_platform_admin_overview
     from .platform_admin_subscription_status_api import install_platform_admin_subscription_status
     from .service_mode_api import install_service_mode_routes
@@ -709,6 +710,7 @@ def configure_schedule() -> None:
     install_business_verification_review_routes(app)
     install_platform_admin_overview(app)
     install_platform_admin_businesses(app)
+    install_onboarding_preparation_routes(app)
     install_platform_admin_subscription_status(app)
     install_professional_verification_routes(app)
     install_service_mode_routes(app)

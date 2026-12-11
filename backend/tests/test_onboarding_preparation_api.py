@@ -1,0 +1,148 @@
+"""Disposable real-auth, two-database checks for the preparation snapshot."""
+
+import os
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, inspect, select, update
+from sqlalchemy.engine import make_url
+
+from app.main import app
+from app.models import Membership, OtpChallenge, Tenant
+from app.onboarding_preparation_draft import (
+    DATABASE,
+    DisposablePreparationDrafts,
+    DraftScope,
+    PreparationStep,
+    bindings,
+    drafts,
+    metadata,
+)
+
+
+def test_preparation_snapshot_privacy_and_gate(monkeypatch):
+    main_url = os.environ.get("TEST_DATABASE_URL")
+    draft_url = os.environ.get("TEST_ONBOARDING_DRAFT_URL")
+    if not main_url or not draft_url:
+        pytest.skip("Requires two disposable test databases")
+    for raw, expected in ((main_url, "smartqueue_test"), (draft_url, DATABASE)):
+        url = make_url(raw)
+        assert url.drivername == "postgresql+psycopg" and url.host == "127.0.0.1"
+        assert url.port == 55541 and url.database == expected and not url.query
+    flag = "SMARTQUEUE_ENABLE_ONBOARDING_DRAFT_TEST"
+    dsn = "SMARTQUEUE_ONBOARDING_DRAFT_TEST_DATABASE_URL"
+    for key, value in {
+        "DATABASE_URL": main_url, "SMARTQUEUE_ENV": "test",
+        "SMARTQUEUE_SECRET": "synthetic_test_key_not_for_application_usage",
+        "SMARTQUEUE_ENABLE_MOCK_OTP": "true", "SMARTQUEUE_MOCK_OTP_CODE": "654123",
+        dsn: draft_url,
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    main_engine = create_engine(main_url, hide_parameters=True)
+    draft_engine = create_engine(draft_url, hide_parameters=True)
+    try:
+        with TestClient(app, base_url="https://winterfell.test") as client:
+            def auth():
+                identifier = f"draft-{uuid4()}@example.com"
+                challenge = client.post("/api/v1/auth/register", json={
+                    "channel": "email", "identifier": identifier,
+                })
+                assert challenge.status_code == 202
+                signed = client.post("/api/v1/auth/verify-otp", json={
+                    "challenge_id": challenge.json()["challenge_id"], "code": "654123",
+                })
+                assert signed.status_code == 200
+                return UUID(challenge.json()["challenge_id"]), identifier, UUID(signed.json()["user_id"]), {
+                    "Authorization": "Bearer " + signed.json()["access_token"],
+                }
+
+            owner_challenge, owner_identifier, owner_id, owner = auth()
+            _, _, other_id, other = auth()
+            created = client.post("/api/v1/business-applications", headers=owner, json={
+                "slug": f"test-{uuid4()}", "name": "Synthetic preparation studio",
+                "category": "salon", "timezone": "UTC",
+            })
+            assert created.status_code == 201
+            application_id = UUID(created.json()["id"])
+            path = f"/api/v1/business-applications/{application_id}/preparation-draft"
+            assert client.get(path, headers=owner).status_code == 404
+            monkeypatch.setenv(flag, "true")
+            assert client.get(path).status_code == 401
+            # The fresh isolated runner also exercises the unprovisioned database.
+            if not inspect(draft_engine).has_table(bindings.name):
+                not_ready = client.get(path, headers=owner)
+                assert not_ready.status_code == 503
+                assert not_ready.headers["Cache-Control"] == "private, no-store"
+                assert not_ready.json()["code"] == "DATABASE_UNAVAILABLE"
+                assert not_ready.json()["message"] == "Database operation unavailable."
+            metadata.create_all(draft_engine)
+            assert client.get(path, headers=owner).status_code == 404
+            scope = DraftScope(owner_id, application_id)
+            with draft_engine.begin() as conn:
+                conn.execute(bindings.insert().values(account_id=owner_id, request_id=application_id))
+            assert client.get(path, headers=owner).status_code == 404
+            repo = DisposablePreparationDrafts(draft_engine)
+            assert repo.read(scope) is None
+            assert repo.open(scope) is not None
+            assert repo.save(scope, expected_revision=1, completed_steps=(PreparationStep.SERVICES,)) is not None
+            existing = client.get(path, headers=owner)
+            assert existing.status_code == 200
+            assert existing.headers["Cache-Control"] == "private, no-store"
+            assert existing.json() == {"application_id": str(application_id), "revision": 2,
+                                       "completed_steps": ["services"]}
+
+            browser = {"X-Winterfell-Web": "1", "Origin": "https://winterfell.test"}
+            # Model a later login without waiting out the real resend interval.
+            with main_engine.begin() as conn:
+                conn.execute(update(OtpChallenge).where(OtpChallenge.id == owner_challenge).values(
+                    created_at=datetime.now(UTC) - timedelta(seconds=31),
+                ))
+            challenge = client.post("/api/v1/auth/login", json={
+                "channel": "email", "identifier": owner_identifier,
+            })
+            assert challenge.status_code == 202
+            signed = client.post("/api/v1/auth/web/verify-otp", headers=browser, json={
+                "challenge_id": challenge.json()["challenge_id"], "code": "654123",
+            })
+            assert signed.status_code == 200
+            assert client.get(path, headers=browser).status_code == 401
+            browser["X-Winterfell-Session"] = signed.json()["session_id"]
+            assert client.get(path, headers=browser).json() == existing.json()
+            assert client.get(path, headers={**browser, "Origin": "https://invalid.example"}).status_code == 403
+
+            with main_engine.begin() as conn:
+                conn.execute(Membership.__table__.insert().values(
+                    user_id=other_id, tenant_id=application_id, status="active", role="manager",
+                ))
+            for denied in (
+                client.get(path, headers=other),
+                client.get(path.replace(str(application_id), str(uuid4())), headers=owner),
+            ):
+                assert denied.status_code == 404
+                assert denied.headers["Cache-Control"] == "private, no-store"
+                assert denied.json()["code"] == "RESOURCE_NOT_FOUND"
+            with main_engine.begin() as conn:
+                conn.execute(update(Membership).where(Membership.user_id == owner_id).values(status="inactive"))
+            assert client.get(path, headers=owner).status_code == 404
+            with main_engine.begin() as conn:
+                conn.execute(update(Membership).where(Membership.user_id == owner_id).values(status="active"))
+                conn.execute(update(Tenant).where(Tenant.id == application_id).values(status="active"))
+            assert client.get(path, headers=owner).status_code == 404
+            with main_engine.begin() as conn:
+                conn.execute(update(Tenant).where(Tenant.id == application_id).values(status="pending"))
+            with draft_engine.begin() as conn:
+                conn.execute(update(bindings).where(bindings.c.request_id == application_id).values(active=False))
+            assert client.get(path, headers=owner).status_code == 404
+            monkeypatch.setenv(dsn, main_url)
+            assert client.get(path, headers=owner).status_code == 404
+            monkeypatch.setenv(dsn, draft_url)
+            monkeypatch.setenv("SMARTQUEUE_ENV", "production")
+            assert client.get(path).status_code == 404
+            with draft_engine.connect() as conn:
+                assert conn.scalar(select(drafts.c.revision).where(drafts.c.request_id == application_id)) == 2
+    finally:
+        main_engine.dispose()
+        draft_engine.dispose()

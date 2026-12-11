@@ -324,3 +324,7 @@ Assigned counter reads may include `active.expected_end` for service in progress
 ### Closed waitlist offer history
 
 `GET /api/v1/appointment-waitlist/staff/offers/history?limit=20&offset=0` gives authorized staff a read-only, paginated history for their selected business. Results show status (accepted, declined, expired or revoked) and direct replacement status, when present. No recipient, booking, waitlist-entry or slot IDs are returned. Limit is at most 50 and offset at most 1000.
+
+### Disposable Business application preparation snapshot
+
+`GET /api/v1/business-applications/{application_id}/preparation-draft` is excluded from the production contract. It works only in explicitly enabled test mode with local `smartqueue_test` and a separately configured loopback `winterfell_onboarding_draft_test` database. It requires an authenticated active owner of a still-pending application, a pre-provisioned active account/application binding, and an existing draft. Returns only the exact `application_id`, `revision` and fixed enum `completed_steps` with private/no-store caching. No draft or schema is created and no checklist, payment, permission, or onboarding status is changed. Disabled or out-of-scope requests are not found. Database setup or connection failures return a redacted `503 DATABASE_UNAVAILABLE`.

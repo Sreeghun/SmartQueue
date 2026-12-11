@@ -58,7 +58,7 @@ test("malformed public previews retry independently without reporting empty or r
 
 test("malformed branch appointment times never hide valid branch facts or become bookable",async({page})=>{
   const {reads,writes}=await setup(page,{branches:[[branch]],
-    appointments:[[{...time,timezone:"Invalid/Zone"}],[]]});
+    appointments:[[{...time,timezone:"Invalid/Zone"}],[],[]]});
   await page.goto(`/business/${id}/branches/${Buffer.from(branch.name).toString("hex")}`);
   await expect(page.getByRole("heading",{name:branch.name})).toBeVisible();
   await expect(page.getByText("Branch appointment preview unavailable or expired.")).toBeVisible();
@@ -68,7 +68,7 @@ test("malformed branch appointment times never hide valid branch facts or become
   await page.getByRole("button",{name:"Refresh branch appointments"}).click();
   await expect(page.getByText(/No matching branch times/)).toBeVisible();
   await expect(page.getByRole("heading",{name:branch.name})).toBeVisible();
-  expect(reads).toEqual({profile:1,branches:1,appointments:2});
+  expect(reads).toEqual({profile:1,branches:1,appointments:3});
   expect(writes).toEqual([]);
 });
 

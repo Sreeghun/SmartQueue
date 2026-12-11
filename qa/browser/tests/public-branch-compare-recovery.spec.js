@@ -17,12 +17,12 @@ const row=(branch,idValue,start,professional)=>{
     estimated_finish:end,upper_finish:end};
 };
 
-async function setup(page){
+async function setup(page,{publishedDayFails=false}={}){
   await page.clock.install({time:new Date("2026-12-10T10:00:00Z")});
   const reads=[],writes=[];
   const entries=[{name,timezone:"America/Los_Angeles",next_appointment:central},
     {name:otherName,timezone:profile.timezone,next_appointment:other}];
-  let centralListed=true;
+  let centralListed=true,seenPublishedDate=0;
   await page.route("**/api/v1/**",route=>{
     const req=route.request(),url=new URL(req.url()),pathname=url.pathname;
     if(req.method()!=="GET")writes.push(pathname);
@@ -36,8 +36,14 @@ async function setup(page){
     if(pathname.endsWith("/schedule/catalog")){
       const params=Object.fromEntries(url.searchParams);
       reads.push(params);
-      return route.fulfill({json:params.day?[row(name,"central",central,"Central stylist")]:
-        [row(otherName,"south",other,"South stylist")]});
+      if(params.day&&params.limit!=="20")return route.fulfill({json:[row(name,"central",central,"Central stylist")]});
+      if(params.day&&publishedDayFails&&++seenPublishedDate===1)return route.fulfill({status:503,json:{}});
+      return route.fulfill({json:params.day?[
+        row(name,"central",central,"Central stylist"),
+        row(otherName,"same-day-south",central,"Same-day South stylist"),
+        row(name,"other-day-central",other,"Wrong-day Central stylist"),
+        {...row(name,"not-published",central,"Unpublished Central stylist"),published:false},
+      ]:[row(otherName,"south",other,"South stylist")]});
     }
     return route.fulfill({status:404,json:{}});
   });
@@ -54,7 +60,11 @@ test("320px branch comparison preserves the verified branch and business-local d
   await expect(directory.getByRole("link",{name:otherName})).toBeVisible();
   await directory.getByRole("link",{name}).click();
   await expect(page.getByRole("heading",{name,exact:true})).toBeVisible();
-  await expect(page.getByText(/No matching branch times in this limited preview/)).toBeVisible();
+  await page.addStyleTag({content:"html{font-size:150% !important}"});
+  const published=page.locator("[data-preview-focus]").filter({hasText:"More times at this branch"}).last();
+  await expect(published.getByText("Central stylist",{exact:true})).toBeVisible();
+  for(const hidden of ["Same-day South stylist","Wrong-day Central stylist","Unpublished Central stylist"])
+    await expect(published.getByText(hidden,{exact:true})).toHaveCount(0);
   await expect(page.getByText("South stylist",{exact:true})).toHaveCount(0);
   const link=page.getByRole("link",{name:"Go to appointment booking"});
   const query=new URLSearchParams({business:id,day:businessDay,branch:name}).toString();
@@ -85,4 +95,23 @@ test("390px archived or expired branch projection offers no scoped booking link"
   await page.getByRole("button",{name:"Refresh branch",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Branch not currently listed"})).toBeVisible();
   await expect(page.getByRole("link",{name:"Go to appointment booking"})).toHaveCount(0);
+});
+
+
+for(const width of [390,1280])test(`published-date retry keeps the branch scope at ${width}px`,async({page},info)=>{
+  await page.setViewportSize({width,height:844});
+  const {reads,writes}=await setup(page,{publishedDayFails:true});
+  await page.goto(path+"/branches/"+reference(name));
+  await page.addStyleTag({content:`html{font-size:${width===390?175:150}% !important}`});
+  const retry=page.getByRole("button",{name:"Retry published date"});
+  await expect(retry).toBeVisible();
+  await retry.press("Enter");
+  const recovered=page.locator("[data-preview-focus]").filter({hasText:"More times at this branch"}).last();
+  await expect(recovered.getByText("Central stylist",{exact:true})).toBeVisible();
+  await expect(recovered).toBeFocused();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  expect(reads.filter(params=>params.day)).toEqual(Array.from({length:2},()=>({tenant_id:id,day:businessDay,limit:"20"})));
+  expect(writes).toEqual([]);
+  if(width===390)await recovered.screenshot({path:info.outputPath("branch-published-date.png"),animations:"disabled",
+    style:"nextjs-portal{display:none}header.sq-nav{visibility:hidden}"});
 });

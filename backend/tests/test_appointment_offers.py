@@ -760,3 +760,81 @@ def test_reoffer_rechecks_exact_authorization_deadline_after_customer_lock(
     assert confirmed.json()["slot"]["id"] == neighbor_slot
     assert [row["id"] for row in c.get(bookings, headers=neighbor_customer).json()] == [confirmed.json()["id"]]
     assert c.get(bookings, headers=second).json() == []
+
+
+def test_opted_in_reoffer_waits_for_exact_slot_to_be_released_by_customer_move(
+    schedule_client: TestClient,
+) -> None:
+    from app.appointment_reoffer_worker import sweep_due_reoffers
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    first, next_customer, later, booked = (login(c) for _ in range(4))
+    start = datetime.now(UTC) + timedelta(days=2)
+    original_slot = _slot(c, owner, ids, start)
+    alternate_slot = _slot(c, owner, ids, start + timedelta(hours=3))
+    for actor in (first, next_customer, later):
+        _join(c, actor, ids, start)
+
+    issued = c.post(STAFF, headers=owner | {"Idempotency-Key": uuid4().hex},
+                    json={"slot_id": original_slot, "auto_reoffer": True})
+    assert issued.status_code == 201, issued.text
+    prior = issued.json()
+    declined = c.patch(f"{OFFERS}/{prior['id']}/decline", headers=first,
+                       json={"expected_version": prior["version"]})
+    assert declined.status_code == 200, declined.text
+    cursor = UUID(int=UUID(prior["id"]).int - 1)
+    bookings = "/api/v1/schedule/bookings"
+    taken = c.post(bookings, headers=booked | {"Idempotency-Key": uuid4().hex},
+                   json={"slot_id": original_slot})
+    assert taken.status_code == 201, taken.text
+    original = taken.json()
+
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    assert c.get(f"{STAFF}/{prior['id']}/status", headers=owner).json() == {
+        "status": "declined", "replacement_status": None,
+    }
+    assert c.get(OFFERS, headers=next_customer).json()["items"] == []
+    assert c.get(bookings, headers=booked).json() == [original]
+    assert c.get(WAITLIST, headers=next_customer).json()["items"][0]["status"] == "waiting"
+
+    moved = c.post(f"{bookings}/{original['id']}/reschedule",
+                   headers=booked | {"Idempotency-Key": uuid4().hex},
+                   json={"slot_id": alternate_slot, "expected_version": original["version"]})
+    assert moved.status_code == 201, moved.text
+    moved_history = c.get(bookings, headers=booked).json()
+    moved_by_id = {item["id"]: item for item in moved_history}
+    assert moved_by_id[original["id"]]["status"] == "cancelled"
+    assert moved_by_id[moved.json()["id"]]["status"] == "confirmed"
+    assert moved_by_id[moved.json()["id"]]["slot"]["id"] == alternate_slot
+
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    replacement, = c.get(OFFERS, headers=next_customer).json()["items"]
+    assert replacement["slot_id"] == original_slot and replacement["status"] == "offered"
+    assert c.get(OFFERS, headers=later).json()["items"] == []
+    assert c.get(bookings, headers=next_customer).json() == []
+    with Session(c.app.state.engine) as db:
+        rows = db.scalars(select(AppointmentOffer).where(
+            AppointmentOffer.slot_id == UUID(original_slot),
+        )).all()
+        assert {str(row.id): row.status for row in rows} == {
+            prior["id"]: "declined", replacement["id"]: "offered",
+        }
+
+    accepted = c.post(f"{OFFERS}/{replacement['id']}/accept",
+                      headers=next_customer | {"Idempotency-Key": uuid4().hex},
+                      json={"expected_version": replacement["version"]})
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["slot"]["id"] == original_slot
+    final_by_id = {item["id"]: item for item in c.get(bookings, headers=booked).json()}
+    assert set(final_by_id) == set(moved_by_id)
+    assert final_by_id[moved.json()["id"]] == moved_by_id[moved.json()["id"]]
+    # The old slot projection can change as someone else books it; the
+    # cancelled record and its original scheduled interval must not.
+    old_before, old_after = moved_by_id[original["id"]], final_by_id[original["id"]]
+    assert old_before["slot"]["available"] is True
+    assert old_after["slot"]["available"] is False
+    for key in ("id", "token_number", "status", "version", "source", "deadline", "actual_start", "actual_finish"):
+        assert old_after[key] == old_before[key]
+    for key in ("id", "starts_at", "ends_at", "tenant_id", "professional_id", "service_id"):
+        assert old_after["slot"][key] == old_before["slot"][key]

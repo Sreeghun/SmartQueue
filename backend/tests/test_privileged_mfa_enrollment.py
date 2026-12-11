@@ -367,3 +367,58 @@ def test_recovery_proof_requires_identity_and_spends_only_one_backup_code(
         assert conn.scalar(sa.select(sa.func.count()).select_from(AccessSession).where(
             AccessSession.user_id == unrelated.user,
         )) == 2
+
+
+def test_expired_pending_recovery_does_not_replace_factor_or_sign_out_devices(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    s = setup
+    monkeypatch.setenv("SMARTQUEUE_MFA_TEST_BACKUP_KEY", "7d" * 32)
+    enrollment = s.challenge()
+    identity = s.client.post(BASE + "/identity", headers=s.headers, json={
+        "challenge_id": enrollment, "code": FIXTURE_IDENTITY_CODE,
+    })
+    assert identity.status_code == 200
+    enrolled = s.client.post(BASE + "/confirm", headers=s.headers, json={
+        "challenge_id": enrollment, "code": pyotp.TOTP(identity.json()["setup_key"]).now(),
+    })
+    assert enrolled.status_code == 200
+    with s.engine.begin() as conn:
+        conn.execute(sa.update(challenges).where(challenges.c.id == enrollment).values(
+            created_at=datetime.now(UTC) - timedelta(seconds=31),
+        ))
+        original_factor = conn.execute(sa.select(factors.c.version, factors.c.sealed_payload).where(
+            factors.c.user_id == s.user,
+        )).one()
+
+    recovery = {"challenge_id": s.challenge("reverify")}
+    assert s.client.post(BASE + "/identity", headers=s.headers, json={
+        **recovery, "code": FIXTURE_IDENTITY_CODE,
+    }).status_code == 200
+    assert s.client.post(BASE + "/recover-proof", headers=s.headers, json={
+        **recovery, "code": enrolled.json()["backup_codes"][0],
+    }).status_code == 200
+    replacement = s.client.post(BASE + "/replacement-setup", headers=s.headers, json=recovery)
+    assert replacement.status_code == 200
+    with s.engine.begin() as conn:
+        # Let only the pending proof expire in the synthetic clock fixture;
+        # the account, session, challenge and original factor stay active.
+        now = conn.scalar(sa.select(sa.func.clock_timestamp()))
+        conn.execute(sa.update(recovery_proofs).where(
+            recovery_proofs.c.challenge_id == recovery["challenge_id"],
+        ).values(authorized_at=now - timedelta(seconds=2), pending_expires_at=now - timedelta(seconds=1)))
+    confirm = s.client.post(BASE + "/replacement-confirm", headers=s.headers, json={
+        **recovery, "code": pyotp.TOTP(replacement.json()["setup_key"]).now(),
+    })
+    assert confirm.status_code == 401
+    assert "no-store" in confirm.headers["Cache-Control"] and "set-cookie" not in confirm.headers
+    with s.engine.connect() as conn:
+        assert conn.execute(sa.select(factors.c.version, factors.c.sealed_payload).where(
+            factors.c.user_id == s.user,
+        )).one() == original_factor
+        assert set(conn.scalars(sa.select(AccessSession.id).where(AccessSession.user_id == s.user))) == {
+            s.session, s.other_session,
+        }
+        assert conn.scalar(sa.select(sa.func.count()).select_from(backup_codes).where(
+            backup_codes.c.user_id == s.user, backup_codes.c.used_at.is_not(None),
+        )) == 1

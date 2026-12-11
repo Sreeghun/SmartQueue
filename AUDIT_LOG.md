@@ -625,3 +625,19 @@ Account fixture; a fresh database with the Admin case alone passed
 without changing its assertion. Mobile lint/types, Expo web export,
 99 units and five Chromium cases passed. No deployment, native/mobile
 hardware test, real billing, laptop sync, or push.
+
+### 2026-12-11 IST: Integrated setup preview and waitlist cooldown
+
+Opt-in and default Next production-mode builds, TypeScript, lint and
+54 web unit tests passed. Seven Chromium checks on the enabled build
+included two real API and disposable PostgreSQL flows; three explicitly
+checked the disabled build and seven adjacent default application cases
+passed. Four revision/read/authorization PostgreSQL tests passed with
+Ruff and mypy (90 modules); two simultaneous saves at one revision
+yielded 200/409 and invalid or unauthorized requests did not save.
+Mobile repeatedly reproduced the old early waitlist refresh against the
+previous export. After correcting test-only async timestamp sampling,
+all 15 Expo Chromium regressions passed, including unresolved acceptance
+after expiry; test assertions were preserved. Mobile lint/types, 99
+units and web export passed. No billing, production, physical device,
+laptop or GitHub action was performed.

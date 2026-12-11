@@ -638,3 +638,15 @@ returns saved setup progress for the active owner of the exact pending
 application and a pre-provisioned binding in the separate draft database.
 It does not create a draft, recognize payment, or grant workspace
 access. Account integration and live checkout are not yet available.
+
+The opt-in Account preview now reads saved setup on demand only for the
+chosen pending owner application. It clears private progress on page
+hide and refuses a mismatched or malformed snapshot. The separate
+test-only save API updates existing checklist flags with an exact
+revision precondition; duplicate concurrent revisions cannot both save.
+The UI remains read-only. No live workflow uses this path to verify
+business credentials, take a payment, or enable workspace access.
+
+Mobile Explore now defers waitlist offer reads until the server's
+Retry-After interval has elapsed, including repeat clicks and reopening
+the same panel. It does not change eligibility, acceptance or billing.

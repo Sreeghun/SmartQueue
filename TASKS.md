@@ -687,3 +687,18 @@ mypy (90 source files); Web production Webpack/types and 54 units,
 17 focused Account/directory Chromium checks plus the isolated real
 admin overview journey; mobile Expo web, lint/types, 99 units and five
 My Token Chromium checks. No production or device changes.
+
+## Opt-in setup view and conflict-safe draft saves
+
+Account can show an existing saved Business setup for an exact pending
+owner application in the test build only; the normal build shows no
+control or request. Test-only saves are revision checked: a concurrent
+same-revision pair gets one success and one conflict. Account does not
+offer editing yet. Mobile Explore respects the server's waitlist read
+cooldown after leaving and revisiting the panel.
+
+Verified PostgreSQL (4), Ruff/mypy (90), both web builds, lint and 54
+units, 7 opt-in integrated Chromium cases (two real API and disposable
+PostgreSQL), 3 default-disabled checks and 7 existing application
+regressions; Mobile lint/types, 99 units, Expo web and 15 Chromium.
+Live verification, subscriptions and native checks remain open.

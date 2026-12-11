@@ -257,3 +257,21 @@ Explore without booking. Expo web Chromium exercised 320/390 px,
 keyboard, reduced motion and 26 px controls; the new action fit without
 horizontal overflow and met the 44 px hit-target minimum. No native
 device check ran.
+
+### Saved business setup preview
+
+At 320/390 px with 150% text and 1280 px, the opt-in Account disclosure
+shows four checklist steps for the selected synthetic pending owner
+application. Keyboard focus stays on the disclosure button, which
+retains a 44 px minimum touch height. It does not preload progress.
+Leaving the page cancels an in-flight read; a late result does not
+restore progress or cause a repeat request. Invalid responses show no
+saved steps. A real loopback API and two disposable PostgreSQL databases
+verified the populated preview and unchanged workspace access.
+
+Mobile Explore shows a refresh-delay message when the offer list is
+temporarily rate limited. The focused refresh button stays reachable but
+does not send early duplicate reads. Baseline reproduced both 320/390 px
+fixtures; the fix honors 60 seconds even after leaving and returning.
+The new state fits 26 px controls without horizontal overflow and is
+read-only. Fifteen targeted Expo Chromium checks passed. Native untested.

@@ -1,0 +1,86 @@
+import {expect,test} from "@playwright/test";
+
+for(const width of [320,390])test("Group reschedule refuses a changed preview and keeps recovery focused at "+width,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  const day=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
+  const slot=(id,name,hour)=>{
+    const start=day+"T"+hour+":00:00Z",end=day+"T"+hour+":30:00Z";
+    return {id,tenant_id:"group-fixture-tenant",service_id:"fixture-service",professional_id:id+"-prof",business:"Group Fixture Studio",
+      category:"salon",timezone:"UTC",branch_name:"Synthetic North Branch",service:"Consultation",professional:name,specialty:"Fixture",
+      starts_at:start,ends_at:end,estimated_start:start,estimated_finish:end,upper_finish:end,duration_min:30,
+      buffer_min:0,allocation:"appointment",available:true,published:true};
+  };
+  const first=slot("choice-one","First replacement professional","10"),second=slot("choice-two","Second replacement professional","11");
+  const bookings=[slot("original-one","Original professional one","08"),slot("original-two","Original professional two","09")].map((value,index)=>({
+    id:"appointment-"+index,slot:value,version:3,status:"confirmed",source:"self",deadline:null,risk:"none",token_number:21+index,
+  }));
+  const summary={estimated_finish:second.estimated_finish,upper_finish:second.upper_finish,deadline:null,risk:"none"};
+  const receipt={id:"fixture-group",items:bookings,...summary};
+  const preview={slots:[first,second],...summary,requires_risk_acceptance:false,members:bookings.map((booking,index)=>({
+    booking_id:booking.id,slot_id:[first.id,second.id][index],deadline:null,risk:"none",
+  }))};
+  const session={access_token:"fixture-group-token",user_id:"fixture-customer",expires_at:new Date(Date.now()+3600000).toISOString()};
+  const reads=[],writes=[];
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),url=new URL(req.url()),path=url.pathname;
+    if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture-login"}});
+    if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:session});
+    if(path==="/api/v1/schedule/bookings")return route.fulfill({json:bookings});
+    if(path==="/api/v1/schedule/booking-groups")return route.fulfill({json:[receipt]});
+    if(path==="/api/v1/schedule/catalog")return route.fulfill({json:[first,second]});
+    if(path.endsWith("/reschedule/preview")){
+      reads.push(req.postDataJSON());
+      if(reads.length===1){
+        await pending;
+        return route.fulfill({json:{...preview,slots:[{...first,starts_at:day+"T10:15:00Z"},second]}});
+      }
+      return route.fulfill({json:preview});
+    }
+    if(req.method()!=="GET")writes.push(path);
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Profile",exact:true}).click();
+  await page.getByLabel("Email",{exact:true}).fill("synthetic@example.test");
+  await page.getByRole("button",{name:"Request code",exact:true}).click();
+  await page.getByLabel("Six-digit verification code", {exact:true}).fill("123456");
+  await page.getByRole("button",{name:"Verify",exact:true}).click();
+  await page.getByRole("tab",{name:"My Token",exact:true}).click();
+  await page.getByRole("button",{name:/View receipt for Group Fixture Studio/}).click();
+  await page.getByRole("button",{name:"Reschedule entire group",exact:true}).click();
+  await page.getByRole("button",{name:/Appointment 1: .*First replacement professional/}).click();
+  await page.getByRole("button",{name:/Appointment 2: .*Second replacement professional/}).click();
+  const review=page.getByRole("button",{name:"Review replacement appointments",exact:true});
+  const heading=page.getByRole("heading",{name:"Review the whole group",exact:true});
+  const confirm=page.getByRole("button",{name:"Confirm group reschedule",exact:true});
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  await review.focus();
+  const box=await review.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  try{
+    await page.keyboard.press("Enter");
+    await expect(review).toBeFocused();
+    await expect(review).toHaveAttribute("aria-busy","true");
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>reads.length).toBe(1);
+  }finally{release();}
+  await expect(page.getByText(/Could not verify this group review/)).toBeVisible();
+  await expect(review).toBeFocused();
+  await expect(heading).toHaveCount(0);
+  await expect(confirm).toHaveCount(0);
+  expect(writes).toEqual([]);
+
+  await page.keyboard.press("Enter");
+  await expect(heading).toBeFocused();
+  await expect(confirm).toBeDisabled();
+  expect(reads).toHaveLength(2);
+  expect(reads[1]).toEqual(reads[0]);
+  await page.getByRole("button",{name:"Close group rescheduling",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Reschedule entire group",exact:true})).toBeVisible();
+  await expect(page.getByText(/Original appointment /).first()).toBeVisible();
+  expect(writes).toEqual([]);
+});

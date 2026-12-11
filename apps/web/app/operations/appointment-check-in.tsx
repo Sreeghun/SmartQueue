@@ -168,17 +168,18 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
         <h4 ref={review} tabIndex={-1}>{preview.service}</h4></div><span className={styles.token}>{tokenLabel(preview.token_number)}</span>
         <p><Clock3 size={16} aria-hidden="true"/> Scheduled {formatTime(preview.starts_at,preview.timezone)}</p>
       </div>
-      <div className={styles.choices}>
-        <div><button type="button" className="sq-primary" disabled={busy} onClick={()=>void submit("start")}>Start appointment</button>
-          <p>Begin service when the appointment is due and the professional is ready.</p></div>
-        <div><button type="button" className="sq-outline" disabled={busy} onClick={()=>void submit("check_in")}>Check in only</button>
-          <p>Record arrival now. Start service later from Reservations.</p></div>
+      <div role="group" aria-labelledby={id+"-arrival-action"} className={styles.choices}>
+        <h5 id={id+"-arrival-action"} className={styles.choiceHeading}>Is the professional ready?</h5>
+        <div><button type="button" className="sq-primary" aria-describedby={id+"-serving"} disabled={busy} onClick={()=>void submit("start")}>Start appointment</button>
+          <p id={id+"-serving"}>Marks the visit <strong>Serving</strong>. Use when the appointment is due and the professional is ready.</p></div>
+        <div><button type="button" className="sq-outline" aria-describedby={id+"-checked-in"} disabled={busy} onClick={()=>void submit("check_in")}>Check in only</button>
+          <p id={id+"-checked-in"}>Marks the customer <strong>Checked in</strong>, not Serving. Start the visit later from Reservations.</p></div>
       </div>
       <button type="button" className="sq-outline" disabled={busy} onClick={reset}>Clear code</button>
     </div>}
     {result&&<div className={styles.receipt}><CheckCircle2 size={23} aria-hidden="true"/><div className={styles.entry}>
       <p role="status" ref={success} tabIndex={-1}><strong>{tokenLabel(result.token_number)} {result.status==="serving"?"appointment started.":"checked in."}</strong></p>
-      <p>{result.status==="serving"?"This visit is now Serving. Track or complete it in Reservations.":"Arrival recorded. Start the visit from Reservations when the professional is ready."}</p>
+      <p>{result.status==="serving"?"This visit is now Serving. Track or complete it in Reservations.":"Arrival recorded. Service hasn’t started. Start the visit from Reservations when the professional is ready."}</p>
       <div className={styles.intro}><button type="button" className="sq-primary" onClick={onOpenReservations}>Open Reservations</button>
         <button type="button" className="sq-outline" onClick={reset}>Scan next</button></div>
     </div></div>}

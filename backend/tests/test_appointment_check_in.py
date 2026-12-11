@@ -306,3 +306,53 @@ def test_closing_booking_date_after_scan_preserves_existing_arrival_and_service(
         existing["id"], existing["slot"]["id"], "completed", existing["version"] + 3,
     )
     assert c.get(f"{SCHEDULE}/appointment-closures", headers=owner).json()["days"] == [day]
+
+
+def test_two_receptionists_start_checked_in_visit_once_at_scheduled_time(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, _, customer, booking, path = appointment(c)
+    first, second = [staff_session(c, owner, "receptionist") for _ in range(2)]
+    qr = {"code": issue(c, customer, path)["code"]}
+    checked = c.post(REDEEM, headers=first, json=qr)
+    assert checked.status_code == 200
+    visit = checked.json()
+    assert (visit["status"], visit["actual_start"], visit["version"]) == (
+        "checked_in", None, booking["version"] + 1,
+    )
+    starts = datetime.fromisoformat(booking["slot"]["starts_at"])
+    at = starts - timedelta(microseconds=1)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz)
+
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    endpoint = f"{SCHEDULE}/reception-bookings/{booking['id']}"
+    payload = {"action": "start", "expected_version": visit["version"]}
+    early = c.patch(endpoint, headers=second, json=payload)
+    assert early.status_code == 409 and early.json()["code"] == "INVALID_TRANSITION"
+    assert c.get(f"{SCHEDULE}/bookings", headers=customer).json() == [visit]
+
+    at = starts
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda headers: c.patch(endpoint, headers=headers, json=payload), (first, second)))
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    served = next(response.json() for response in responses if response.status_code == 200)
+    assert next(response.json()["code"] for response in responses if response.status_code == 409) == "STALE_VERSION"
+    assert (served["status"], served["version"]) == ("serving", visit["version"] + 1)
+    assert datetime.fromisoformat(served["actual_start"]) == starts
+    assert c.post(REDEEM, headers=second, json=qr | {"start_service": True}).status_code == 409
+    assert c.get(f"{SCHEDULE}/bookings", headers=customer).json() == [served]
+
+    with Session(app.state.engine) as db:
+        booking_id = UUID(booking["id"])
+        row = db.get(ScheduleBooking, booking_id)
+        assert row is not None and row.check_in_digest is None and row.status == "serving"
+        assert row.expected_end == starts + timedelta(minutes=booking["slot"]["duration_min"])
+        actions = list(db.scalars(select(ScheduleEvent.action).where(
+            ScheduleEvent.booking_id == booking_id, ScheduleEvent.action.in_(("check_in", "start")),
+        )))
+        assert sorted(actions) == ["check_in", "start"]

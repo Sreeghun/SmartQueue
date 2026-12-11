@@ -102,8 +102,8 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
         style={[styles.ink,{left:run.column*cell,top:run.row*cell,width:run.length*cell,height:cell}]}/>)}
     </View>}
     {fresh&&qr&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{mode==="appointment-day"
-      ?`Show this one-time code at reception on your appointment day. Valid from ${safeAppointmentTime(fresh.valid_from,timezone)} until ${safeAppointmentTime(fresh.expires_at,timezone)} (${timezone}). Getting another code replaces this one.`
-      :`Show reception this one-time code. Expires at ${safeAppointmentTime(fresh.expires_at,timezone)} (${timezone}).`}</Text>}
+      ?`Show this one-time code at reception on your appointment day. Staff will confirm your arrival. Valid from ${safeAppointmentTime(fresh.valid_from,timezone)} until ${safeAppointmentTime(fresh.expires_at,timezone)} (${timezone}). Getting another code replaces this one.`
+      :`Show reception this one-time code. Staff will confirm your arrival. Expires at ${safeAppointmentTime(fresh.expires_at,timezone)} (${timezone}).`}</Text>}
     <Pressable accessibilityRole="button" accessibilityState={{disabled:busy,busy}} aria-busy={busy} aria-disabled={busy}
       onPress={()=>{if(!busy){if(qr)setCredential(null);else void issue();}}} style={[styles.button,{borderColor:colors.border,opacity:busy?.55:1}]}>
       <Text style={{color:colors.text,fontWeight:"600"}}>{qr?"Hide check-in QR":busy?"Generating code…":mode==="appointment-day"?"Get QR for appointment day":"Show check-in QR"}</Text>

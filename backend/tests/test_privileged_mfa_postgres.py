@@ -144,6 +144,35 @@ def test_session_deletion_invalidates_outstanding_grant(setup: Setup) -> None:
     assert not s.count("mfa_test_effect")
 
 
+@pytest.mark.parametrize(("offset", "eligible"), [
+    (timedelta(microseconds=-1), True),
+    (timedelta(0), False),
+    (timedelta(microseconds=1), False),
+], ids=["just-before-expiry", "at-expiry", "after-expiry"])
+def test_grant_expiry_boundary_requires_fresh_proof(
+    setup: Setup, offset: timedelta, eligible: bool,
+) -> None:
+    s = setup
+    original = s.service.issue(s.binding, s.code)
+    assert original is not None
+
+    s.now = original.expires_at + offset
+    assert s.service.consume(s.binding, original.token, s.effect) is eligible
+    assert s.count("mfa_test_effect") == s.count("privileged_step_up_used") == int(eligible)
+    if eligible:
+        assert not s.service.consume(s.binding, original.token, s.effect)
+        assert s.count("mfa_test_effect") == s.count("privileged_step_up_used") == 1
+        return
+
+    totp = pyotp.TOTP(base64.b32encode(_SYNTHETIC_SEED).decode())
+    renewed = s.service.issue(s.binding, totp.at(s.now))
+    assert renewed is not None and renewed.expires_at > original.expires_at
+    assert not s.service.consume(s.binding, original.token, s.effect)
+    assert s.service.consume(s.binding, renewed.token, s.effect)
+    assert not s.service.consume(s.binding, renewed.token, s.effect)
+    assert s.count("mfa_test_effect") == s.count("privileged_step_up_used") == 1
+
+
 def test_failed_attempts_persist_across_tenants(setup: Setup) -> None:
     s = setup
     bad = next(code for code in ("000000", "111111", "222222") if code not in {

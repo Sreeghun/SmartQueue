@@ -359,3 +359,19 @@ pending review on leaving Profile. Tested with enlarged phone text and
 reduced motion. Staff waitlist retries preserve focus/filters and avoid
 displaying a misleading zero from invalid rows. No extra decision,
 archive or booking occurs as part of these recovery controls.
+
+### Booking date, waiting-room reconnect and rating save feedback
+
+The date above customer availability remains business-local and explicit
+while the calendar's visible month changes. Tests at 320/390 enlarged
+text and desktop checked the date heading, clearing stale time selection
+on date change, and zero booking writes during browsing. The waiting
+room provides one reachable Try again action during a transient outage,
+drops stale tokens and only moves keyboard focus when it still owns it.
+320/390 enlarged text and reduced motion were checked.
+
+Mobile Visit Rating presents saved and unsaved stars separately and
+returns keyboard orientation to the verified saved message. Editing
+again clears the old confirmation. Checked 320/390 touch/keyboard,
+including a real Expo browser/API/disposable PostgreSQL uncertain save.
+No physical-device behavior was verified.

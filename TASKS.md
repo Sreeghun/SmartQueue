@@ -775,3 +775,17 @@ repeating it. Physical device and live continuity remain open.
 - The local verification and privileged MFA regression covered 22
   cases. Real identity delivery and mandatory production recovery
   remain separate acceptance gates.
+
+## Physical test preparation, queue capacity, and display recovery
+
+- Collected a repeatable physical-device checklist for future local
+  Android/iOS and camera verification. No device was accessed.
+- A standalone real decoder produced metadata-free PNG using an
+  available system Pillow. Integrated decoder storage and scanning
+  still need the compatible backend and production acceptance.
+- Seven PostgreSQL queue/scheduling checks include two professionals
+  sharing equipment and a confirmed appointment with buffer. The
+  competing reserve uses only safe capacity and one unpublished slot.
+- Customer booking shows the selected business-local availability date.
+  Waiting-room retry keeps stale tokens off screen. Mobile rating labels
+  saved vs unsaved changes and focuses the verified outcome.

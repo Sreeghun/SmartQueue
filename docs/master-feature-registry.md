@@ -733,3 +733,24 @@ wrong-filter rows before showing a count, and can recheck the same
 filters using the keyboard. Mobile dependent archive review names the
 profile, focuses Keep profile first and clears pending review when
 leaving Profile. None of these change booking or authorization rules.
+
+The added zero-reserve acceptance scenario uses two professionals
+sharing equipment and a confirmed appointment with buffer. It denies
+a window that would consume that capacity and verifies that two
+concurrent eligible requests create only one unpublished reserve.
+The confirmed appointment, general waiting ticket and receptionist
+restrictions remain unchanged. No runtime dispatch change.
+
+The existing real image decoder and PNG encoder successfully converted
+a synthetic JPEG into a metadata-free PNG in a standalone local
+check. The fully integrated decoder, scanner and publication path was
+not rerun. Physical browser and native-device acceptance steps are
+now collected in a runbook, separate from browser simulation evidence.
+
+Customer booking displays the full selected availability date even
+when paging another calendar month. A new date discards the previous
+chosen time; paging alone does not run a booking. Mobile Visit Rating
+distinguishes the saved stars from another unsaved selection and
+confirms only a verified save. The waiting-room display offers a
+read-only reconnect on transient failure; old tokens stay hidden
+and the normal anonymous output and viewer grant scope are unchanged.

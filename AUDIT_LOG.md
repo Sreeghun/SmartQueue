@@ -731,3 +731,25 @@ warning and no errors, types and 101 unit tests passed, Expo web export,
 six fixtures and one real Chromium/API/disposable PostgreSQL family
 profile flow passed. No live security checks, paid services, physical
 device, GitHub push or laptop changes.
+
+### 2026-12-11 IST: Device acceptance prep, selected date, reconnect and rating
+
+Restored exact dcd0241 from the private verified cumulative bundle,
+fast-forward only, then combined five independent workstreams. A
+standalone Pillow 11.1.0 smoke successfully re-encoded a clean 6×4
+synthetic JPEG to metadata-free PNG. The Python 3.12 PostgreSQL test
+environment still cannot run the real decoder suite without a compatible
+build; no production scanning, storage or publication was tested. Seven
+PostgreSQL queue/scheduling tests and Ruff passed, including one safe
+reserve under simultaneous requests and unchanged confirmed booking.
+
+The combined production Webpack/TypeScript build and six Chromium cases
+passed, including actual API/PostgreSQL customer discovery; an
+independent actual Waiting Room call/hold/resume and tenant-safe display
+case passed on the exact waiting-room worker build. Both web packages
+passed 54 units, lint and seven fixtures each. Mobile 101 units, types,
+Expo export, three rating fixtures and one actual PostgreSQL/browser
+uncertain rating save passed. Removed a prior unused-variable lint
+warning with no behavior change. Added a physical-device checklist; no
+hardware, live customer data, paid services, deployment, laptop sync or
+GitHub push.

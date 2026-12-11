@@ -21,7 +21,7 @@ export function WalkInGapPreview({service,tenant,sessionRef,timezone,disabled,ca
   const [notice,setNotice]=useState("");
   const [loading,setLoading]=useState(false);
   const active=useRef<AbortController|null>(null);
-  useEffect(()=>()=>active.current?.abort(),[]);
+  useEffect(()=>()=>{const controller=active.current;active.current=null;controller?.abort();},[]);
   function payload(form:HTMLFormElement){
     const data=new FormData(form);
     const start=new Date(String(data.get("gap_window_start")));
@@ -41,7 +41,15 @@ export function WalkInGapPreview({service,tenant,sessionRef,timezone,disabled,ca
     setReview(null);setError("");setNotice("");
     if(!body){setError("Choose a professional and enter the working window first.");return;}
     const controller=new AbortController();
+    const signature=JSON.stringify(body);
     active.current=controller;setLoading(true);
+    const timer=window.setTimeout(()=>{
+      if(active.current!==controller)return;
+      active.current=null;
+      controller.abort();
+      setLoading(false);
+      setError("The opening check timed out. Your inputs are still here. Preview again.");
+    },10000);
     try{
       const gap=await request<Gap>(apiBase,"/schedule/walk-in-gap-preview",{
         method:"POST",tenant,sessionRef,body,signal:controller.signal,
@@ -53,12 +61,17 @@ export function WalkInGapPreview({service,tenant,sessionRef,timezone,disabled,ca
         !Number.isFinite(Date.parse(gap.starts_at))||!Number.isFinite(Date.parse(gap.ends_at))||
         Date.parse(gap.starts_at)<Date.parse(body.window_start)||Date.parse(gap.ends_at)>Date.parse(body.window_end)||
         Date.parse(gap.ends_at)<=Date.parse(gap.starts_at)))throw new Error("Could not verify the suggested time.");
-      setReview({gap,signature:JSON.stringify(body)});
+      if(JSON.stringify(payload(form))!==signature){
+        setError("The inputs changed. Preview the opening again.");
+        return;
+      }
+      setReview({gap,signature});
     }catch(e){
       if(controller.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401)onExpired();
       setError(e instanceof Error?e.message:"Could not check this working window.");
     }finally{
+      window.clearTimeout(timer);
       if(active.current===controller&&!controller.signal.aborted){active.current=null;setLoading(false);}
     }
   }

@@ -1,6 +1,6 @@
 import {useTheme} from "@react-navigation/native";
 import {useEffect,useMemo,useRef,useState} from "react";
-import {AppState,Pressable,StyleSheet,Text,useWindowDimensions,View} from "react-native";
+import {AppState,Platform,Pressable,StyleSheet,Text,useWindowDimensions,View} from "react-native";
 import {ApiFailure,request} from "../../packages/schedule-client/index";
 import {qrRuns,readCheckInCredential} from "./lib/appointment-check-in";
 import type {AppointmentQrCredential,AppointmentQrMode} from "../../packages/schedule-client/appointment-qr";
@@ -17,6 +17,7 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
   const [credential,setCredential]=useState<AppointmentQrCredential|null>(null);
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
+  const pageHidden=useRef(false);
   const pending=useRef<PendingIssue|null>(null);
   const fresh=credential&&Date.parse(credential.expires_at)>Date.now()?credential:null;
   const qr=useMemo(()=>fresh?qrRuns(fresh.code):null,[fresh]);
@@ -27,14 +28,28 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
       pending.current=null;
       if(issue){clearTimeout(issue.timer);issue.controller.abort();}
     }
-    const sub=AppState.addEventListener("change",state=>{
-      if(state==="active")return;
+    function clearPrivateCode(){
       stopPending();
       setCredential(null);
       setNotice("");
       setBusy(false);
-    });
-    return ()=>{sub.remove();stopPending();};
+    }
+    const sub=AppState.addEventListener("change",state=>{if(state!=="active")clearPrivateCode();});
+    // Do not preserve a private credential or pending request in the browser's history cache.
+    const pageLeave=()=>{pageHidden.current=true;clearPrivateCode();};
+    const pageReturn=()=>{pageHidden.current=false;};
+    if(Platform.OS==="web"){
+      window.addEventListener("pagehide",pageLeave);
+      window.addEventListener("pageshow",pageReturn);
+    }
+    return ()=>{
+      sub.remove();
+      stopPending();
+      if(Platform.OS==="web"){
+        window.removeEventListener("pagehide",pageLeave);
+        window.removeEventListener("pageshow",pageReturn);
+      }
+    };
   },[]);
   useEffect(()=>{
     if(!credential)return;
@@ -49,7 +64,7 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
     return ()=>clearTimeout(timer);
   },[credential]);
   async function issue(){
-    if(pending.current)return;
+    if(pending.current||pageHidden.current||AppState.currentState!=="active")return;
     const controller=new AbortController();
     const timer=setTimeout(()=>{
       if(pending.current?.controller!==controller)return;

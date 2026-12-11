@@ -1171,3 +1171,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Verify that a pending test onboarding draft stays unchanged after a write timeout and can be saved once after an explicit retry.
 - [x] Clear private appointment QR data when Android loses focus without a general background event; require an explicit reload after focus returns.
 - [x] Distinguish a professional-specific booking handoff from browsing all times when eligibility is uncertain; preserve focus on expiry.
+
+## Phase 1: Calendar review, dependent recovery and mobile branch context
+- [x] Prevent sending a pending calendar proposal if a fresh snapshot removes or changes the reviewed booking or replacement; require a new explicit review.
+- [x] Require a read-only profile check after an uncertain write instead of retaining the old draft or consent.
+- [x] Preserve service and professional filters across a mobile branch change; clear the old time and never silently broaden the search.
+- [x] Verify two independent same-business counter lanes dispatch concurrently and preserve a confirmed appointment.
+- [x] Pause a private media batch after a scanner outage, leaving later queued uploads for explicit recovery.

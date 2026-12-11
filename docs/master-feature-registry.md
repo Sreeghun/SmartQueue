@@ -1265,3 +1265,20 @@ On public professional profiles, a generic browse action is distinct
 from selecting this specific professional. Changed or expired data
 cannot imply a verified reservation or credential. Current verified
 availability can restore only the exact scoped handoff after recheck.
+
+### Calendar conflicts, dependent changes and independent lanes
+The staff calendar keeps a stale move review open for explanation and close,
+but never reactivates its expired choice or sends it after the authoritative
+booking or replacement changes. Starting a fresh review requires explicit
+staff action. Dependent profile writes have a bounded wait; an uncertain or
+mismatched receipt requires a read-only review of the current list before
+any new write and does not preserve old consent. Switching a branch on
+mobile keeps the service and professional filters, clears old time, and
+offers explicit broadening if the chosen service is not available.
+
+Disposable PostgreSQL verifies two separate same-business lanes can each
+call their own FIFO head concurrently without consuming a confirmed
+appointment. The local private media worker stops claiming further files
+if the scanner fails during a batch; earlier derivatives and the currently
+failed claim remain private. This does not certify production scanner or
+storage behavior.

@@ -1102,3 +1102,18 @@ the old action without losing keyboard context; a deliberate fresh
 read can restore the correct professional, business and day. Production
 Chromium fixtures verified 320/390 px at 150% text and reduced motion,
 including focus, no horizontal overflow and no booking writes.
+
+### Calendar review conflicts, dependent list and mobile branch selection
+- Staff calendar keeps the stale proposal dialog closeable and keyboard focus
+  reachable when authoritative refresh removes a reviewed interval. No
+  stale write or automatic reactivation; a deliberate fresh review is needed.
+  Chromium verifies 320/390 px enlarged text and adjacent responsive review.
+- Dependent profile writes time out after 10 seconds; a contradictory or
+  ambiguous receipt clears unverified rows and prior draft consent. Explicit
+  read-only refresh restores a verified list before more actions. Chromium
+  fixtures include narrow keyboards, large text, delayed results and no
+  automatic replay.
+- Mobile branch changes retain the selected service and professional but clear
+  the old time. Unavailable services remain selected until the user chooses
+  Any service. At 320/390 px, Expo Chromium used 125% zoom and reduced motion
+  and verified no overflow or booking writes. Physical/native behavior is open.

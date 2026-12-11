@@ -266,7 +266,7 @@ function Store({children}:{children:ReactNode}){
   return <Context.Provider value={{session,setSession,signOut,restoreState,restoreSession,sessionNotice,slots,catalogReady,catalogFailure,bookings,historyReady:!!history&&history.session===session&&history.ready,historyFailed:!!history&&history.session===session&&history.failed,historyRefreshing:!!session&&manualHistory===session,refreshHistory,refresh,loading,error,setError,reduced,book,cancel,moved,expire}}>{children}</Context.Provider>;
 }
 function Copy({children,muted=false,size=15,weight="400"}:{children:ReactNode;muted?:boolean;size?:number;weight?:"400"|"600"|"700"}){const {colors}=useTheme();return <Text style={{color:muted?colors.border===paletteDark.border?paletteDark.muted:paletteLight.muted:colors.text,fontSize:size,fontWeight:weight,lineHeight:size*1.38}}>{children}</Text>}
-function Button({children,onPress,disabled=false,secondary=false}:{children:ReactNode;onPress:()=>void;disabled?:boolean;secondary?:boolean}){const {colors}=useTheme();const {reduced}=useApp();const tone=useEditorialPalette();return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={({pressed})=>[styles.button,{backgroundColor:secondary?(pressed?tone.tint:colors.card):(pressed?"#503293":"#5E3BAB"),borderColor:secondary?tone.edge:(pressed?"#503293":"#5E3BAB"),opacity:disabled?.45:1,transform:[{scale:pressed && !reduced ? .98 : 1}]}]}><Text style={{color:secondary?colors.text:"white",fontWeight:"600",textAlign:"center"}}>{children}</Text></Pressable>}
+function Button({children,onPress,disabled=false,secondary=false,busy=false,buttonRef}:{children:ReactNode;onPress:()=>void;disabled?:boolean;secondary?:boolean;busy?:boolean;buttonRef?:React.Ref<View>}){const {colors}=useTheme();const {reduced}=useApp();const tone=useEditorialPalette();return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityState={{disabled:disabled||busy}} aria-busy={busy||undefined} disabled={disabled} onPress={()=>{if(!busy)onPress();}} style={({pressed})=>[styles.button,{backgroundColor:secondary?(pressed?tone.tint:colors.card):(pressed?"#503293":"#5E3BAB"),borderColor:secondary?tone.edge:(pressed?"#503293":"#5E3BAB"),opacity:disabled||busy?.45:1,transform:[{scale:pressed && !reduced ? .98 : 1}]}]}><Text style={{color:secondary?colors.text:"white",fontWeight:"600",textAlign:"center"}}>{children}</Text></Pressable>}
 function Field({label,value,onChange,placeholder,keyboardType="default",maxLength,onSubmit,inputRef}:{label:string;value:string;onChange:(s:string)=>void;placeholder?:string;keyboardType?:"default"|"email-address"|"number-pad"|"decimal-pad";maxLength?:number;onSubmit?:()=>void;inputRef?:React.Ref<TextInput>}){const {colors}=useTheme();return <View style={styles.stack}><Copy muted size={13}>{label}</Copy><TextInput ref={inputRef} accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} keyboardType={keyboardType} maxLength={maxLength} onSubmitEditing={onSubmit} returnKeyType={onSubmit?"search":undefined} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor="#88839a" style={[styles.input,{color:colors.text,backgroundColor:colors.background,borderColor:colors.border}]}/></View>}
 function Panel({children}:{children:ReactNode}){const {colors}=useTheme();return <View style={[styles.panel,{backgroundColor:colors.card,borderColor:colors.border}]}>{children}</View>}
 function Screen({heading,kicker,detail,children,refreshExtra,masthead,privateHistory=false}:{privateHistory?:boolean;heading?:string;kicker?:string;detail?:string;children:ReactNode;refreshExtra?:()=>void;masthead?:ReactNode}){const {colors}=useTheme();const a=useApp();return <SafeAreaView edges={["top"]} style={{flex:1,backgroundColor:colors.background}}><ScrollView refreshControl={<RefreshControl refreshing={privateHistory?a.historyRefreshing:a.loading} onRefresh={()=>{if(privateHistory)void a.refreshHistory();else void a.refresh();refreshExtra?.();}}/>} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.screen}>{masthead??(heading&&kicker?<PremiumHeading eyebrow={kicker} title={heading} detail={detail}/>:null)}{!privateHistory&&a.error!==""&&<Copy muted>Connection: {a.error}. Last fetched data may be stale.</Copy>}{children}</ScrollView></SafeAreaView>}
@@ -683,6 +683,10 @@ function MyTokenContent(){const a=useApp();const focused=useIsFocused(); const t
   const [cancelling,setCancelling]=useState(false);
   const [cancelIssue,setCancelIssue]=useState<{text:string;at:Booking[]}|null>(null);
   const cancelRequest=useRef<AbortController|null>(null);
+  const appointmentRefresh=useRef<View>(null);
+  const confirmButton=useRef<View>(null);
+  const cancelFocus=useRef<{id:string;target:"keep"|"cancel";from:Element}|null>(null);
+  const refreshFocus=useRef<Element|null>(null);
   useEffect(()=>()=>{const request=cancelRequest.current;cancelRequest.current=null;request?.abort();},[]);
   const {expire}=a;
   const expireGroupSession=useCallback(()=>{if(token)expire(token);},[expire,token]);
@@ -690,11 +694,31 @@ function MyTokenContent(){const a=useApp();const focused=useIsFocused(); const t
   const [notice,setNotice]=useState<{token:string;text:string}|null>(null);
   const [asOf,setAsOf]=useState(Date.now);
   useEffect(()=>{const timer=setInterval(()=>setAsOf(Date.now()),20000);return()=>clearInterval(timer);},[]);
-  const actionsReady=a.historyReady&&!a.historyFailed;
+  const actionsReady=a.historyReady&&!a.historyFailed&&!a.historyRefreshing;
   const cancelReady=actionsReady&&(!cancelIssue||cancelIssue.at!==a.bookings);
   const activeCancel=focused&&actionsReady&&confirm&&a.bookings.some(row=>row.id===confirm.id
     &&row.version===confirm.version&&["confirmed","checked_in"].includes(row.status))?confirm:null;
   useEffect(()=>{if(confirm&&!activeCancel)setConfirm(null);},[confirm,activeCancel]);
+  function moveCancelReview(booking:Booking,open:boolean){
+    if(cancelling||!cancelReady)return;
+    const from=Platform.OS==="web"?document.activeElement:null;
+    cancelFocus.current=from?.getAttribute("role")==="button"||from?.tagName==="BUTTON"
+      ?{id:booking.id,target:open?"keep":"cancel",from}:null;
+    if(open)setCancelIssue(null);
+    setConfirm(open?{id:booking.id,version:booking.version}:null);
+  }
+  function followCancelFocus(id:string,target:"keep"|"cancel",node:View|null){
+    const next=cancelFocus.current;
+    if(Platform.OS!=="web"||!node||next?.id!==id||next.target!==target)return;
+    cancelFocus.current=null;
+    if(document.activeElement===document.body||document.activeElement===next.from)node.focus();
+  }
+  useEffect(()=>{
+    const from=refreshFocus.current;
+    if(!focused||!cancelIssue||!from||Platform.OS!=="web")return;
+    refreshFocus.current=null;
+    if(document.activeElement===document.body||document.activeElement===from)appointmentRefresh.current?.focus();
+  },[focused,cancelIssue]);
   async function confirmCancel(booking:Booking){
     if(!token||!cancelReady||cancelRequest.current||activeCancel?.id!==booking.id||activeCancel.version!==booking.version)return;
     const controller=new AbortController();
@@ -713,6 +737,8 @@ function MyTokenContent(){const a=useApp();const focused=useIsFocused(); const t
     }catch(cause){
       if(cancelRequest.current!==controller)return;
       if(cause instanceof ApiFailure&&cause.status===401){a.expire(token);return;}
+      if(Platform.OS==="web"&&document.activeElement===(confirmButton.current as unknown as Element))
+        refreshFocus.current=document.activeElement;
       setConfirm(null);
       setCancelIssue({at:a.bookings,text:cause instanceof ApiFailure&&cause.status===409
         ?"This appointment changed. Refresh your appointments and review its current status."
@@ -734,7 +760,7 @@ function MyTokenContent(){const a=useApp();const focused=useIsFocused(); const t
   {base&&a.session&&<RescheduleProposals key={"reschedule-proposals:"+a.session.access_token} base={base} token={a.session.access_token} bookings={a.bookings} onExpired={()=>a.expire(a.session?.access_token??"")} onChanged={(id,next)=>a.moved(id,next,a.session?.access_token??"")}/>}
   {activeChange&&<RescheduleBooking key={activeChange.booking.id} booking={activeChange.booking} base={base}
     token={activeChange.token} reduced={a.reduced} onClose={()=>setChange(null)} onExpired={()=>a.expire(activeChange.token)}
-    onChanged={next=>{a.moved(activeChange.booking.id,next,activeChange.token);setNotice({token:activeChange.token,text:"Appointment changed. Your new reference is "+tokenLabel(next.token_number)+"."});setChange(null);}}/>}{!a.session?<SignIn/>:<>{cancelIssue&&<Panel><Text accessibilityRole="alert"><Copy>{cancelIssue.text}</Copy></Text></Panel>}<AppointmentHistory bookings={a.bookings} now={asOf} ready={a.historyReady} failed={a.historyFailed} loading={a.historyRefreshing} onRefresh={()=>void a.refreshHistory()} renderBooking={b=>{const qrMode=appointmentQrMode(b,asOf);return <Panel key={b.id}><View style={styles.tokenHeader}><Copy muted size={12}>{appointmentStatus(b.status).toUpperCase()}</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(b.token_number)}</Text></View></View><Copy size={23} weight="700">{b.slot.service}</Copy>{b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}<Copy>{b.slot.business} · {b.slot.professional}</Copy>{b.slot.branch_name&&<Copy>{b.slot.branch_name}</Copy>}<Copy>Original appointment {safeAppointmentTime(b.slot.starts_at,b.slot.timezone)??"Time unavailable"} · {b.slot.timezone}</Copy>{b.ahead!=null&&<Copy weight="600">{b.ahead} earlier active reservations</Copy>}{finishLabel(b)!==""&&<Copy>{finishLabel(b)}</Copy>}{deadlineLabel(b)&&<Copy muted>Finish by {safeAppointmentTime(b.deadline,b.slot.timezone)??"Time unavailable"} · {deadlineLabel(b)}</Copy>}{base&&focused&&token&&actionsReady&&qrMode&&<AppointmentCheckIn key={token+":"+b.id+":"+b.version+":"+qrMode} bookingId={b.id} token={token} base={base} mode={qrMode} startsAt={b.slot.starts_at} timezone={b.slot.timezone} onExpired={()=>a.expire(token)}/>}{base&&a.session&&actionsReady&&canReschedule(b,asOf)&&<Button secondary onPress={()=>{const token=a.session?.access_token;if(token&&canReschedule(b,Date.now()))setChange({booking:b,token});}}>Change appointment time</Button>}
+    onChanged={next=>{a.moved(activeChange.booking.id,next,activeChange.token);setNotice({token:activeChange.token,text:"Appointment changed. Your new reference is "+tokenLabel(next.token_number)+"."});setChange(null);}}/>}{!a.session?<SignIn/>:<>{cancelIssue&&<Panel><Text accessibilityRole="alert"><Copy>{cancelIssue.text}</Copy></Text></Panel>}<AppointmentHistory bookings={a.bookings} now={asOf} ready={a.historyReady} failed={a.historyFailed} loading={a.historyRefreshing} refreshRef={appointmentRefresh} onRefresh={()=>void a.refreshHistory()} renderBooking={b=>{const qrMode=appointmentQrMode(b,asOf);return <Panel key={b.id}><View style={styles.tokenHeader}><Copy muted size={12}>{appointmentStatus(b.status).toUpperCase()}</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(b.token_number)}</Text></View></View><Copy size={23} weight="700">{b.slot.service}</Copy>{b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}<Copy>{b.slot.business} · {b.slot.professional}</Copy>{b.slot.branch_name&&<Copy>{b.slot.branch_name}</Copy>}<Copy>Original appointment {safeAppointmentTime(b.slot.starts_at,b.slot.timezone)??"Time unavailable"} · {b.slot.timezone}</Copy>{b.ahead!=null&&<Copy weight="600">{b.ahead} earlier active reservations</Copy>}{finishLabel(b)!==""&&<Copy>{finishLabel(b)}</Copy>}{deadlineLabel(b)&&<Copy muted>Finish by {safeAppointmentTime(b.deadline,b.slot.timezone)??"Time unavailable"} · {deadlineLabel(b)}</Copy>}{base&&focused&&token&&actionsReady&&qrMode&&<AppointmentCheckIn key={token+":"+b.id+":"+b.version+":"+qrMode} bookingId={b.id} token={token} base={base} mode={qrMode} startsAt={b.slot.starts_at} timezone={b.slot.timezone} onExpired={()=>a.expire(token)}/>}{base&&a.session&&actionsReady&&canReschedule(b,asOf)&&<Button secondary onPress={()=>{const token=a.session?.access_token;if(token&&canReschedule(b,Date.now()))setChange({booking:b,token});}}>Change appointment time</Button>}
   {base&&focused&&token&&actionsReady&&b.status==="completed"&&<VisitRating key={b.id+":"+b.version} bookingId={b.id} token={token} base={base}/>}
   {actionsReady&&["confirmed","checked_in"].includes(b.status)&&(activeCancel?.id===b.id
     ?<Panel><Copy size={18} weight="700">Cancel this visit?</Copy>
@@ -742,10 +768,10 @@ function MyTokenContent(){const a=useApp();const focused=useIsFocused(); const t
       <Copy muted>{safeAppointmentTime(b.slot.starts_at,b.slot.timezone)??"Time unavailable"} · {b.slot.timezone}</Copy>
       {b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}
       <Copy muted>This only cancels this appointment. Other appointments in a group are unchanged.</Copy>
-      <Button secondary disabled={cancelling} onPress={()=>setConfirm(null)}>Keep appointment</Button>
-      <Button secondary disabled={cancelling||!cancelReady} onPress={()=>void confirmCancel(b)}>{cancelling?"Cancelling…":"Confirm cancellation"}</Button>
+      <Button secondary disabled={cancelling} buttonRef={node=>followCancelFocus(b.id,"keep",node)} onPress={()=>moveCancelReview(b,false)}>Keep appointment</Button>
+      <Button secondary busy={cancelling} disabled={!cancelReady} buttonRef={confirmButton} onPress={()=>void confirmCancel(b)}>{cancelling?"Cancelling…":"Confirm cancellation"}</Button>
     </Panel>
-    :<Button secondary disabled={cancelling||!cancelReady} onPress={()=>{setCancelIssue(null);setConfirm({id:b.id,version:b.version});}}>Cancel booking</Button>)}</Panel>;}}/></>}</Screen>}
+    :<Button secondary disabled={cancelling||!cancelReady} buttonRef={node=>followCancelFocus(b.id,"cancel",node)} onPress={()=>moveCancelReview(b,true)}>Cancel booking</Button>)}</Panel>;}}/></>}</Screen>}
 function NotificationDeadlineWarnings(){
   const a=useApp();
   const {colors}=useTheme();

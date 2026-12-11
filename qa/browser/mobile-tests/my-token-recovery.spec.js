@@ -12,7 +12,7 @@ const second={...session,access_token:"mobile-fixture-two",user_id:"mobile-user-
 const path="/api/v1/schedule/bookings";
 const history=page=>page.getByRole("button",{name:"Refresh appointments",exact:true}).locator("..");
 
-async function setup(page,respond){
+async function setup(page,respond,mutate){
   await page.clock.install({time:new Date("2026-12-10T10:00:00Z")});
   const writes=[],reads=[];
   let login=0,catalogReads=0;
@@ -21,7 +21,10 @@ async function setup(page,respond){
     if(endpoint==="/api/v1/auth/login")return route.fulfill({json:{challenge_id:"fixture-challenge"}});
     if(endpoint==="/api/v1/auth/verify-otp")return route.fulfill({json:++login===1?session:second});
     if(endpoint==="/api/v1/auth/logout")return route.fulfill({status:204});
-    if(request.method()!=="GET")writes.push(endpoint);
+    if(request.method()!=="GET"){
+      writes.push(endpoint);
+      if(mutate&&endpoint===path+"/"+booking.id)return route.fulfill(await mutate(request));
+    }
     if(endpoint===path){
       const auth=request.headers().authorization;
       expect(["Bearer "+session.access_token,"Bearer "+second.access_token]).toContain(auth);
@@ -113,4 +116,64 @@ test("signing out cancels older history and second account cannot see the first 
   await expect(page.getByText(booking.slot.service,{exact:true})).toHaveCount(0);
   expect(fixture.reads).toEqual(["Bearer "+session.access_token,"Bearer "+session.access_token,"Bearer "+second.access_token]);
   expect(fixture.writes).toEqual([]);
+});
+
+for(const width of [320,390])test("My Token pauses stale actions during verification and keeps single-cancel review safe at "+width,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  let settleHistory,settleCancel;
+  const historyPending=new Promise(resolve=>{settleHistory=resolve;});
+  const cancellationPending=new Promise(resolve=>{settleCancel=resolve;});
+  const fixture=await setup(page,n=>n===2?historyPending:{json:[booking]},req=>{
+    expect(req.method()).toBe("PATCH");
+    expect(req.postDataJSON()).toEqual({action:"cancel",expected_version:booking.version});
+    return cancellationPending;
+  });
+  await signIn(page);
+  const cancel=page.getByRole("button",{name:"Cancel booking",exact:true});
+  const refresh=page.getByRole("button",{name:"Refresh appointments",exact:true});
+  const keep=page.getByRole("button",{name:"Keep appointment",exact:true});
+  const confirm=page.getByRole("button",{name:"Confirm cancellation",exact:true});
+  await expect(cancel).toBeVisible();
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  await refresh.focus();
+  try{
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button",{name:"Refreshing appointments…",exact:true})).toBeFocused();
+    await expect(cancel).toHaveCount(0);
+    await expect(page.getByRole("button",{name:/Get QR|Change appointment time/})).toHaveCount(0);
+    await expect(page.getByText(/^Original appointment /)).toBeVisible();
+    expect(fixture.writes).toEqual([]);
+  }finally{settleHistory({status:503,json:{}});}
+  await expect(page.getByText(/Last loaded visits are read-only/)).toBeVisible();
+  await expect(cancel).toHaveCount(0);
+  await expect(refresh).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(cancel).toBeVisible();
+  await cancel.focus();
+  await page.keyboard.press("Enter");
+  await expect(keep).toBeFocused();
+  const box=await confirm.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  await page.keyboard.press("Enter");
+  await expect(cancel).toBeFocused();
+  expect(fixture.writes).toEqual([]);
+  await page.keyboard.press("Enter");
+  await confirm.focus();
+  try{
+    await page.keyboard.press("Enter");
+    const busy=page.getByRole("button",{name:"Cancelling…",exact:true});
+    await expect(busy).toBeFocused();
+    await expect(busy).toHaveAttribute("aria-busy","true");
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>fixture.writes.length).toBe(1);
+  }finally{settleCancel({status:503,json:{}});}
+  await expect(page.getByText(/Could not verify the cancellation/)).toBeVisible();
+  await expect(refresh).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  await expect(cancel).toBeDisabled();
+  await page.keyboard.press("Enter");
+  await expect(cancel).toBeEnabled();
+  expect(fixture.writes).toEqual([path+"/"+booking.id]);
 });

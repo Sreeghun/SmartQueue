@@ -59,11 +59,22 @@ export function SubscriptionStatus({sessionRef,onExpired}:{sessionRef:string;onE
   const active=useRef<AbortController|null>(null);
   useEffect(()=>{
     const clear=()=>{active.current?.abort();active.current=null;};
+    const reset=()=>{clear();setView({phase:"idle"});};
     const onVisibility=()=>{
-      if(document.visibilityState!=="visible"){clear();setView({phase:"idle"});}
+      if(document.visibilityState!=="visible")reset();
+    };
+    const onPageShow=(event:PageTransitionEvent)=>{
+      if(event.persisted)reset();
     };
     document.addEventListener("visibilitychange",onVisibility);
-    return ()=>{clear();document.removeEventListener("visibilitychange",onVisibility);};
+    window.addEventListener("pagehide",reset);
+    window.addEventListener("pageshow",onPageShow);
+    return ()=>{
+      clear();
+      document.removeEventListener("visibilitychange",onVisibility);
+      window.removeEventListener("pagehide",reset);
+      window.removeEventListener("pageshow",onPageShow);
+    };
   },[]);
 
   const load=useCallback(async()=>{

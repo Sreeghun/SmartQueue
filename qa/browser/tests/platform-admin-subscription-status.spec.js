@@ -14,7 +14,7 @@ async function setup(page,replies){
       expect(req.headers()['x-winterfell-session']).toBe('subscription-fixture');
       expect(req.headers()['x-tenant-id']).toBeUndefined();
       expect(url.search).toBe('');
-      return route.fulfill(replies[count-1]??{json:payload});
+      return route.fulfill(await (replies[count-1]??{json:payload}));
     }
     return route.fulfill({status:403,json:{}});
   });
@@ -109,4 +109,50 @@ test('subscription composition includes grace and distinguishes measured zero fr
   await expect(card.getByText('0% active or in grace',{exact:true})).toHaveCount(0);
   await expect(card.getByRole('heading',{name:'Renewal workload'})).toHaveCount(0);
   expect(methods).toEqual(['GET','GET','GET']);
+});
+
+for(const [width,text] of [[320,200],[390,150],[1280,100]]){
+  test(`restored page clears old subscription figures and requires a fresh read at ${width}px`,async({page})=>{
+    await page.setViewportSize({width,height:840});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    const fresh={...payload,asOf:'2030-02-12T11:42:03Z',active:2,activeExpiringWithinSevenDays:0};
+    const {card,methods}=await setup(page,[{json:payload},{json:fresh}]);
+    await page.addStyleTag({content:`html{font-size:${text}%!important}`});
+    const button=card.getByRole('button',{name:'Show subscription status'});
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(card.locator('time')).toHaveAttribute('datetime',payload.asOf);
+    await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+    await expect(card.locator('dd')).toHaveCount(0);
+    await expect(card.locator('time')).toHaveCount(0);
+    await expect(card.getByRole('heading',{name:'Renewal workload'})).toHaveCount(0);
+    await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+    await expect(button).toBeFocused();
+    expect(methods).toEqual(['GET']);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.keyboard.press('Enter');
+    await expect(card.locator('time')).toHaveAttribute('datetime',fresh.asOf);
+    await expect(card.locator('dd')).toHaveText(['2','0','8','2']);
+    expect(methods).toEqual(['GET','GET']);
+  });
+}
+
+test('a response suspended with the page cannot replace the post-restore snapshot',async({page})=>{
+  let finishStale;
+  const stale=new Promise(resolve=>{finishStale=resolve;});
+  const fresh={...payload,asOf:'2030-02-12T11:42:03Z',active:3};
+  const {card,methods}=await setup(page,[stale,{json:fresh}]);
+  const firstRequest=page.waitForRequest(req=>new URL(req.url()).pathname.endsWith(path));
+  await card.getByRole('button',{name:'Show subscription status'}).click();
+  await firstRequest;
+  await expect(card.getByRole('status')).toHaveText('Checking subscription status…');
+  await page.evaluate(()=>{
+    window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+  });
+  await card.getByRole('button',{name:'Show subscription status'}).click();
+  await expect(card.locator('time')).toHaveAttribute('datetime',fresh.asOf);
+  finishStale({json:payload});
+  await expect(card.locator('dd')).toHaveText(['3','0','8','2']);
+  expect(methods).toEqual(['GET','GET']);
 });

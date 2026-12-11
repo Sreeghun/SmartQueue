@@ -120,6 +120,10 @@ export function WaitingRoom(){
   const statusMessage={loading:"Connecting to the queue…",ready:board.tokens.length?"Live queue display":"No tokens called yet.",
     closed:"This display link is unavailable. Ask reception for a new one.",
     offline:checking?"Checking the queue connection…":"Connection interrupted. This display will retry."}[board.status];
+  // Keep complete call announcements separate from visual card updates. A stable
+  // order avoids moving (and re-announcing) unchanged calls when the API reorders rows.
+  const calls=board.tokens.filter(t=>t.state==="Called"||t.state==="Called again")
+    .sort((a,b)=>a.token_number-b.token_number);
   return <main id="wf-main" className="wf-display wf-public-queue" tabIndex={-1}>
     <header className="wf-display-head">
       <div><p className="sq-kicker wf-floor-brand">WINTERFELL / SERVICE FLOOR</p>
@@ -130,7 +134,12 @@ export function WaitingRoom(){
         <span className="wf-display-indicator" aria-hidden="true"/>{statusMessage}
       </div>
     </header>
-    <section aria-label="Current calls" aria-live="polite" aria-relevant="additions text" className="wf-display-grid">
+    <div aria-live="polite" aria-relevant="additions" className="wf-display-announcements">
+      {calls.map(t=><p key={`${t.token_number}:${t.state}:${t.counter}`}>
+        {tokenLabel(t.token_number)}: {t.state}. Go to {t.counter}.
+      </p>)}
+    </div>
+    <section aria-label="Current calls" className="wf-display-grid">
       {board.tokens.map(t=>{
         const token=tokenLabel(t.token_number);
         const widthHints={

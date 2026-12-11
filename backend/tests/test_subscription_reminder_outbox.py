@@ -137,3 +137,38 @@ def test_rehearsal_completion_rechecks_expiry_and_renewal_under_lock(outbox):
         assert db.scalar(select(func.count()).select_from(jobs).where(
             jobs.c.tenant_id == payment.tenant_id, jobs.c.rehearsal_completed_at.is_not(None),
         )) == 0
+
+
+def test_final_reminder_is_due_at_utc_boundary_and_stops_at_paid_through(outbox):
+    engine, repository, outbox = outbox
+    payment = seed(engine)
+    assert repository.settle(payment) is SettlementDecision.ACCEPT
+    renewal = VerifiedRenewal(payment.tenant_id, True, True, END)
+    final_due = END - timedelta(days=1)
+    tick = timedelta(microseconds=1)
+    before = outbox.enqueue(renewal, final_due - tick)
+    assert before is not None
+    stale_lease = outbox.claim(before, renewal, final_due - tick)
+    assert stale_lease is not None and stale_lease.expires_at == final_due
+    assert outbox.claim(before, renewal, final_due) is None
+    assert not outbox.complete_rehearsal(before, stale_lease.token, renewal, final_due)
+
+    final_job = outbox.enqueue(renewal, final_due)
+    assert final_job is not None and final_job != before
+    assert outbox.enqueue(renewal, final_due) is None
+    assert outbox.claim(final_job, renewal, final_due - tick) is None
+    last_tick = END - tick
+    lease = outbox.claim(final_job, renewal, last_tick)
+    assert lease is not None and lease.expires_at == END
+    assert lease.notice.reminder.days_before == 1
+    cancelled = replace(renewal, active=False)
+    assert not outbox.complete_rehearsal(final_job, lease.token, cancelled, last_tick)
+    assert not outbox.complete_rehearsal(final_job, lease.token, renewal, END)
+    assert outbox.claim(final_job, renewal, END) is None
+    assert outbox.enqueue(renewal, END) is None
+
+    with engine.connect() as db:
+        rows = db.execute(select(jobs.c.days_before, jobs.c.due_at, jobs.c.rehearsal_completed_at).where(
+            jobs.c.tenant_id == payment.tenant_id,
+        ).order_by(jobs.c.due_at)).all()
+    assert rows == [(3, END - timedelta(days=3), None), (1, final_due, None)]

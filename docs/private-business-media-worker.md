@@ -17,7 +17,9 @@ requires a clean response to a fixed harmless control scan. A startup outage or
 inconclusive response leaves jobs queued, with no processing reservation or
 derivative. Restart explicitly after fixing the scanner. This probe does not
 certify signatures or replace either real job scan; scanner failure after a
-claim still follows the existing terminal-failure policy.
+claim records a terminal failure for that claim only and stops the batch. A
+healthy explicit restart can process unclaimed uploads; it does not retry the
+failed claim or publish anything.
 
 The scanner must run in its own restricted
 local service with current signatures; never expose its port outside loopback.

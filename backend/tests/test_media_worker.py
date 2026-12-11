@@ -110,6 +110,55 @@ def test_infection_or_unavailable_scanner_never_writes_derivative(
         assert row.charged_bytes == 0 and row.artifact_sha256 is None
 
 
+@pytest.mark.parametrize("failed_scan", [3, 4], ids=["source", "derivative"])
+def test_mid_batch_scanner_outage_preserves_unclaimed_private_jobs(
+    schedule_client: TestClient, stores: tuple[Path, Path], failed_scan: int,
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    neighbor, _ = setup(c)
+    completed, interrupted, waiting = [received(c, owner) for _ in range(3)]
+    other = received(c, neighbor)
+
+    class InterruptedScanner(FixtureScanner):
+        def scan(self, data: bytes) -> ScanVerdict:
+            super().scan(data)
+            return ScanVerdict.CLEAN if len(self.input) < failed_scan else ScanVerdict.UNKNOWN
+
+    scanner = InterruptedScanner()
+    tenant_id = UUID(owner["X-Tenant-ID"])
+    worker = media_worker.MediaWorker(c.app.state.engine, *stores, tenant_id=tenant_id,
+                                      scanner=scanner, decoder=FixtureDecoder())
+    assert worker.drain(max_jobs=5) == {"ready": 1, "failed": 1}
+    assert len(scanner.input) == failed_scan
+    assert len(list(stores[1].iterdir())) == 1
+    with Session(c.app.state.engine) as db:
+        first = db.get(BusinessMediaProcessing, completed)
+        failed = db.get(BusinessMediaProcessing, interrupted)
+        assert first is not None and first.state == "ready"
+        assert failed is not None and failed.state == "failed" and failed.failure_reason == "scanner_unavailable"
+        assert failed.charged_bytes == 0 and failed.artifact_sha256 is None
+        failure_claim = failed.claim_id
+        assert db.get(BusinessMediaProcessing, waiting) is None
+        assert db.get(BusinessMediaProcessing, other) is None
+
+    healthy = FixtureScanner()
+    restarted = media_worker.MediaWorker(c.app.state.engine, *stores, tenant_id=tenant_id,
+                                         scanner=healthy, decoder=FixtureDecoder())
+    assert restarted.drain(max_jobs=5) == {"ready": 1}
+    assert len(healthy.input) == 2 and healthy.input[0] == _SOURCE and healthy.input[1].startswith(PNG_SIGNATURE)
+    with Session(c.app.state.engine) as db:
+        failed = db.get(BusinessMediaProcessing, interrupted)
+        recovered = db.get(BusinessMediaProcessing, waiting)
+        assert failed is not None and failed.state == "failed" and failed.claim_id == failure_claim
+        assert recovered is not None and recovered.state == "ready"
+        assert db.get(BusinessMediaProcessing, other) is None
+    assert len(list(stores[1].iterdir())) == 2
+    for media_id in (completed, interrupted, waiting):
+        assert c.get(f"/api/v1/business-media/{media_id}", headers=owner).json()["status"] == "quarantined"
+        assert c.get(f"/api/v1/business-media/{media_id}/bytes", headers=owner).status_code == 404
+
+
 def test_changed_source_bytes_fail_digest_before_scanning(
     schedule_client: TestClient, stores: tuple[Path, Path],
 ) -> None:

@@ -198,6 +198,10 @@ class MediaWorker:
             except ProcessingError:
                 result = "image_rejected"
             outcomes[self._finish(claim, result)] += 1
+            if result == "scanner_unavailable":
+                # The current claim stays terminal, but a dependency outage
+                # must not turn the rest of the queued uploads into failures.
+                break
         return outcomes
 
 

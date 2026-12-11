@@ -1072,3 +1072,15 @@ confirming deletion of one removed it from the manifest and both public
 asset paths without changing the still-published sibling. The deleted
 photo could not be republished. Real antivirus scanning and production
 storage and deletion remain unverified.
+
+### Test-only scanner recovery and independent applications
+A local synthetic scanner outage leaves the failed upload private when
+the scanner adapter returns. A separately submitted fresh upload
+requires a new review. Neither original file is publicly served.
+This does not verify a real malware scanner.
+
+Two drafts from the same test owner stay independent. Completing one
+does not change the other draft. Separate activation in the test
+fixture closes only the activated application's draft; the other
+remains editable but cannot access operations. No real activation,
+payment or provider integration was exercised.

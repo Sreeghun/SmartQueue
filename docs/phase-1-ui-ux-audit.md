@@ -879,3 +879,20 @@ directs a previously enrolled test owner to test recovery instead of
 saying no recovery exists. Chromium used 320/390 px, 150% text and
 reduced motion. No real identity proof is sent and production enrollment
 and recovery remain disabled.
+
+### Waitlist recovery, opening-hour range focus and Updates
+An unconfirmed web waitlist join or cancellation disables further
+changes until a deliberate, successful read. Customer service/date
+choices survive. Chromium at 320 px/200% and 390 px/175% covered a
+failed first read and no replay of either operation.
+
+In the staff hours editor, adding a second range focuses its opening
+time; removing restores the Add button and preserves the first range.
+Chromium checked keyboard access, reduced motion and no draft writes
+at 320/390 px and 150%. Public hours display is unchanged.
+
+Mobile Updates distinguishes first loading from verified empty and
+keeps last verified results during routine background polling. Eight
+Expo Chromium fixtures, including 320/390 px at 125% and reduced
+motion, checked no mutation. Native and notification delivery
+remain untested.

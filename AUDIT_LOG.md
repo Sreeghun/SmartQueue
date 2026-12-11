@@ -1168,3 +1168,9 @@ laptop, account setting, provider or database schema changed.
 - Canonical disposable PostgreSQL: one renewed recovery acceptance and eight gallery/purge checks passed; Ruff and media migration drift passed. Worker broader enrollment suite passed 11. No real scanner binary/signatures were available in this cloud run; synthetic gallery processing is not malware scanning.
 - Canonical 105 mobile units, isolated Expo export/types/lint and eight Chromium fixtures including decoded QR at 200% zoom passed. Browser layout evidence masks the synthetic QR. Web worker targeted lint/production build/TypeScript and fixtures passed; MFA was intentionally classified as test-only. No native devices, production, real data, payments or identity delivery.
 - Canonical production webpack/TypeScript with explicit local MFA fixture flag, 54 web units and 12 combined Chromium passed, including real disposable staff offer recovery and withdrawal. No production flag changes.
+
+### 2026-12-11 10:15 UTC extra cloud integration
+- Verified base `3f0de4a`; integrated scanner-outage privacy `192801b`, same-owner application isolation `b89bb19`, web waitlist read recovery `5a9dc1e`, staff hours field focus `41fbba6` and mobile Updates state `6321871`.
+- Canonical disposable PostgreSQL: five media review and four onboarding draft/HTTP checks passed. Scoped Ruff and media migration drift passed. Synthetic scanner and activation are local only.
+- Canonical 105 mobile units and isolated eight Expo Chromium fixtures, Expo export/types/lint passed. Isolated web builds, 54 units and scoped lint passed for both worker slices. No production, laptop, actual billing or provider delivery.
+- Canonical Next webpack/TypeScript, 54 web units and 6 combined Chromium passed, including real disposable public hours publication/removal and appointment waitlist with no booking.

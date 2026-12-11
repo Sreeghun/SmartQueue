@@ -1070,3 +1070,8 @@ repeating it. Physical device and live continuity remain open.
 - [x] Verify fresh test authenticator recovery after an expired setup and preserve the other published gallery photo during a test purge.
 - [ ] Production identity, mandatory MFA, real scanner/deletion path and physical device acceptance remain open.
 - [x] Keep keyboard context through the test-only owner authenticator flow and describe the available test recovery accurately.
+
+## Phase 1: Waitlist recovery and setup/scan isolation
+- [x] Require deliberate entry refresh after an unconfirmed waitlist write.
+- [x] Preserve keyboard focus when changing draft hours ranges and announce first mobile Updates read.
+- [x] Verify independent same-owner test onboarding drafts and scan-outage privacy without enabling production.

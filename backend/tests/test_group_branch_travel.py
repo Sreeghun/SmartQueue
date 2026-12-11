@@ -1,12 +1,15 @@
 """Opt-in group travel integration checks on disposable PostgreSQL."""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
+
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 
+from test_appointment_recovery import _slot
 from test_booking_groups import BOOKINGS, GROUPS, counts, dependent, items
 from test_branch_travel_api import TRAVEL, settings
-from test_customer_reschedule import key, slot
+from test_customer_reschedule import book, key, slot
 from test_group_reschedule import group, move
 from test_locations import BRANCHES, _branch
 from test_schedule_api import login, schedule_client as booking_fixture, setup
@@ -163,3 +166,53 @@ def test_changed_travel_rejects_risk_consent_without_moving_any_group_member(sch
     assert moved.status_code == 201, moved.text
     assert [member["slot"]["id"] for member in moved.json()["items"]] == slots[2:]
     assert counts(c, owner) == (4, 1, 4)
+
+
+def test_local_day_finish_by_route_quote_does_not_hold_capacity(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c, timezone="Asia/Kolkata")
+    customer, other = login(c), login(c)
+    east, west = [_branch(c, owner, name)["id"] for name in ("East", "West")]
+    local = ZoneInfo("Asia/Kolkata")
+    day = datetime.now(local).date() + timedelta(days=3)
+    east_at = datetime.combine(day, time(4, 50), local)
+    west_at = datetime.combine(day, time(5, 50), local)
+    deadline = datetime.combine(day, time(6, 30), local)
+    assert east_at.astimezone(UTC).date() < west_at.astimezone(UTC).date()
+    east_slot = str(_slot(c, owner, ids | {"branch_id": east}, east_at, buffer=10))
+    west_slot = str(_slot(c, owner, ids | {"branch_id": west}, west_at, buffer=10))
+    path = f"{TRAVEL}/{east}/{west}"
+    configured = c.put(path, headers=owner, json=settings(minutes=20))
+    assert configured.status_code == 200, configured.text
+
+    catalog = "/api/v1/schedule/catalog"
+    filters = {"tenant_id": owner["X-Tenant-ID"], "visit_day": day.isoformat(), "finish_by": "06:30"}
+    returned = c.get(catalog, params=filters)
+    assert returned.status_code == 200, returned.text
+    assert [row["id"] for row in returned.json()] == [east_slot, west_slot]
+    assert datetime.fromisoformat(returned.json()[-1]["upper_finish"]) == deadline
+    before_boundary = c.get(catalog, params=filters | {"finish_by": "06:29"})
+    assert [row["id"] for row in before_boundary.json()] == [east_slot]
+
+    payload = items(east_slot, west_slot) | {"deadline": deadline.isoformat()}
+    quote = c.post(GROUPS + "/preview", headers=customer, json=payload)
+    assert quote.status_code == 200, quote.text
+    assert quote.json()["risk"] == "on_track"
+    assert counts(c, owner) == (0, 0, 0)
+
+    reserved = book(c, other, west_slot)
+    assert [row["id"] for row in c.get(catalog, params=filters).json()] == [east_slot]
+    checkout = key(customer)
+    refused = c.post(GROUPS, headers=checkout, json=payload)
+    assert (refused.status_code, refused.json()["code"]) == (409, "SLOT_UNAVAILABLE")
+    assert counts(c, owner) == (1, 0, 1)
+    assert c.get(BOOKINGS, headers=customer).json() == []
+
+    cancelled = c.patch(f"{BOOKINGS}/{reserved['id']}", headers=other,
+                        json={"action": "cancel", "expected_version": reserved["version"]})
+    assert cancelled.status_code == 200, cancelled.text
+    saved = c.post(GROUPS, headers=checkout, json=payload)
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["risk"] == "on_track"
+    assert [row["slot"]["id"] for row in saved.json()["items"]] == [east_slot, west_slot]
+    assert counts(c, owner) == (3, 1, 3)

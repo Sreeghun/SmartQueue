@@ -112,10 +112,17 @@ export function BusinessOnboardingChecklist(){
           <p>{step.prepare}</p>
 
         </details>
-        {(active===0||active===steps.length-1)&&<p className={styles.handoff}>
+        {(active===0||active===steps.length-1)&&<section className={styles.handoff} aria-labelledby={id+"-account-heading"}>
+          <h4 id={id+"-account-heading"}>What you can do today</h4>
+          <dl className={styles.handoffOptions}>
+            <div><dt>Starting an application?</dt>
+              <dd>Sign in to apply. This won’t start a subscription or open the workspace.</dd></div>
+            <div><dt>Already applied?</dt>
+              <dd>Use the same account to check your application. If it’s pending, don’t apply again.</dd></div>
+          </dl>
+          <p>Verification and checkout aren’t live here. Don’t send money to activate access.</p>
           <Link className={styles.account} href="/account#business-application">Open business application in Account</Link>
-          <span>Check an existing application or apply for a workspace.</span>
-        </p>}
+        </section>}
         <div className={styles.actions}>
           {active>0&&<button type="button" onClick={()=>select(active-1)}>Previous step</button>}
           <button type="button" className={styles.next} onClick={advance}>

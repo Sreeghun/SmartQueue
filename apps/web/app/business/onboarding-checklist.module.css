@@ -105,10 +105,22 @@
   display: inline-flex;
   align-items: center;
   min-block-size: 44px;
+  justify-self: start;
   margin-inline: min(.45rem,2vw);
   text-decoration: underline;
   text-underline-offset: .2em;
 }
 
-.handoff { display: grid; gap: .3rem; }
-.handoff .account { display: inline-flex; align-items: center; justify-self: start; min-block-size: 44px; }
+.handoff { display: grid; gap: .55rem; min-inline-size: 0; border-block-start: 1px solid var(--check-line); padding-block-start: .65rem; }
+
+.handoff h4 { margin: 0; }
+.handoff p { margin: 0; }
+.handoffOptions { display: grid; gap: .7rem; margin: 0; }
+.handoffOptions div { display: grid; gap: .2rem; min-inline-size: 0; }
+.handoffOptions dt { color: var(--sq-text, #f7f2fc); font-weight: 650; }
+.handoffOptions dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Avoid multiplying three layers of side padding as system text gets larger. */
+@media (max-width: 520px) {
+  .checklist, .preview { padding-inline: clamp(8px, 2.5vw, 14px); }
+}

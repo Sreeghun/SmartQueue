@@ -30,6 +30,10 @@ const subscriptionStatuses = [
   {key:"grace",label:"In grace period",color:"#b398e9"},
   {key:"expired",label:"Expired",color:"#f0a6a5"},
 ] as const;
+export type RegistrationRange=7|30|90;
+const registrationRanges=[7,30,90] as const;
+const utcDayMs=86_400_000;
+
 type Segment={key:string;label:string;color:string;value:number};
 
 const number = new Intl.NumberFormat("en-IN");
@@ -58,7 +62,7 @@ function checkedOverview(overview:PlatformAdminOverview|null){
   const subscriptions=subscriptionSegments?.every(segment=>count(segment.value))&&
     Number.isSafeInteger(subscriptionSegments.reduce((sum,segment)=>sum+segment.value,0))
     ?subscriptionSegments:null;
-  return {overview,trend,registrationTotal,subscriptions};
+  return {overview,trend,subscriptions};
 }
 
 function RegistrationTrend({points,total}:{points:PlatformAdminOverview["registrationTrend"];total:number}){
@@ -161,9 +165,20 @@ function Workload({value}:{value:VerificationWorkload|null}){
   </section>;
 }
 
-export function PlatformAdminInsights({overview}:{overview:PlatformAdminOverview|null}){
+export function PlatformAdminInsights({overview,registrationRange,onRegistrationRangeChange}:{
+  overview:PlatformAdminOverview|null;
+  registrationRange:RegistrationRange;
+  onRegistrationRangeChange:(range:RegistrationRange)=>void;
+}){
   const heading=useId();
   const data=checkedOverview(overview);
+  const lastReportedDay=data?.trend.at(-1)?.day;
+  const registrationCutoff=lastReportedDay
+    ?Date.parse(lastReportedDay)-(registrationRange-1)*utcDayMs
+    :null;
+  const registrationPoints=registrationCutoff===null?[]:
+    (data?.trend??[]).filter(point=>Date.parse(point.day)>=registrationCutoff);
+  const registrationsInRange=registrationPoints.reduce((sum,point)=>sum+point.count,0);
   return <section className={styles.insights} aria-labelledby={heading}>
     <header className={styles.header}>
       <p className={styles.kicker}>Platform overview</p>
@@ -180,7 +195,14 @@ export function PlatformAdminInsights({overview}:{overview:PlatformAdminOverview
       <div className={styles.charts}>
         <section className={styles.card} aria-label="Registration trend">
           <h3>Registration trend</h3>
-          <RegistrationTrend points={data.trend} total={data.registrationTotal}/>
+          {lastReportedDay&&<>
+            <div role="group" aria-label="Registration trend period" className={styles.rangeOptions}>
+              {registrationRanges.map(range=><button key={range} type="button" aria-pressed={registrationRange===range}
+                onClick={()=>onRegistrationRangeChange(range)}>Last {range} days</button>)}
+            </div>
+            <p className={styles.period}>Calendar days ending on the latest reported date (UTC).</p>
+          </>}
+          <RegistrationTrend points={registrationPoints} total={registrationsInRange}/>
         </section>
         <section className={styles.card} aria-label="Verification breakdown">
           <h3>Verification breakdown</h3>

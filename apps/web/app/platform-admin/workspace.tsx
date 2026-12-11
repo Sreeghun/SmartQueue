@@ -3,7 +3,7 @@
 import Link from "next/link";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {ShieldCheck} from "lucide-react";
-import {PlatformAdminInsights,type PlatformAdminOverview,type VerificationWorkload} from "../../components/platform-admin-insights";
+import {PlatformAdminInsights,type PlatformAdminOverview,type RegistrationRange,type VerificationWorkload} from "../../components/platform-admin-insights";
 import {ApiFailure,request} from "../../lib/schedule-api";
 import {useSession} from "../session-provider";
 import styles from "./workspace.module.css";
@@ -81,6 +81,7 @@ export function PlatformAdminWorkspace(){
 
 function Overview({sessionRef,onExpired}:{sessionRef:string;onExpired:(reference:string)=>void}){
   const [view,setView]=useState<View>({phase:"loading"});
+  const [registrationRange,setRegistrationRange]=useState<RegistrationRange>(90);
   const active=useRef<AbortController|null>(null);
   const load=useCallback(async()=>{
     if(active.current)return;
@@ -134,7 +135,8 @@ function Overview({sessionRef,onExpired}:{sessionRef:string;onExpired:(reference
       {view.phase==="unavailable"&&<p role="alert">The overview couldn’t be verified. Refresh to try again.</p>}
       {view.phase==="ready"&&view.data.registeredBusinesses===0&&<p role="status">No businesses are registered.</p>}
     </div>
-    {view.phase==="ready"&&<PlatformAdminInsights overview={view.data}/>}
+    {view.phase==="ready"&&<PlatformAdminInsights overview={view.data} registrationRange={registrationRange}
+      onRegistrationRangeChange={setRegistrationRange}/>}
     <BusinessDirectory sessionRef={sessionRef} onExpired={onExpired}/>
   </>;
 }

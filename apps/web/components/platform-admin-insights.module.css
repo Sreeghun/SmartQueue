@@ -53,3 +53,24 @@
 .workloadMetrics { grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); }
 .workloadMetrics > div { background: #191322; }
 .workloadMetrics dd { margin-block-start: .22rem; font-size: clamp(1rem,2.5vw,1.5rem); line-height: 1.28; }
+
+.rangeOptions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.rangeOptions button {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  padding: .35rem .6rem;
+  border: 1px solid var(--insight-border);
+  border-radius: .5rem;
+  background: #191322;
+  color: #fbf5ff;
+  font: inherit;
+  font-size: .8rem;
+  line-height: 1.25;
+  text-align: start;
+}
+.rangeOptions button[aria-pressed="true"] {
+  border-color: var(--insight-gold);
+  color: var(--insight-gold);
+  background: #37264b;
+}
+.rangeOptions button:focus-visible { outline: 2px solid var(--insight-gold); outline-offset: 2px; }

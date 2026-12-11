@@ -644,9 +644,22 @@ chosen pending owner application. It clears private progress on page
 hide and refuses a mismatched or malformed snapshot. The separate
 test-only save API updates existing checklist flags with an exact
 revision precondition; duplicate concurrent revisions cannot both save.
-The UI remains read-only. No live workflow uses this path to verify
-business credentials, take a payment, or enable workspace access.
+The opt-in Account preview also supports explicit editing and saving of
+existing setup items. It recognizes an exact next-revision receipt only;
+a conflict or uncertain result requires an explicit fresh read before
+further edits. No live workflow uses this path to verify credentials,
+take a payment, or enable workspace access.
 
 Mobile Explore now defers waitlist offer reads until the server's
 Retry-After interval has elapsed, including repeat clicks and reopening
 the same panel. It does not change eligibility, acceptance or billing.
+
+Platform Admin compares recent and previous equal-length registration
+periods when both are complete. It excludes the newest potentially
+partial UTC date, distinguishes a measured zero from a missing day,
+and uses only the authorized snapshot. It does not report revenue.
+
+Mobile Account clears device sessions and any revoke prompt on browser
+page history transitions. A late response cannot bring private rows
+back, and the user must recheck before revoking a session. Physical/native
+behavior and actual history-cache restoration remain open.

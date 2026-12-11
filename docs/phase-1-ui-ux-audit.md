@@ -275,3 +275,25 @@ does not send early duplicate reads. Baseline reproduced both 320/390 px
 fixtures; the fix honors 60 seconds even after leaving and returning.
 The new state fits 26 px controls without horizontal overflow and is
 read-only. Fifteen targeted Expo Chromium checks passed. Native untested.
+
+### Setup editing, registration comparison and mobile session privacy
+
+The test-only Business checklist accepts explicit selections and Save.
+The read/saved status, checkboxes and actions fit at phone widths with
+enlarged text and at desktop width. Confirmed saves require a matching
+receipt; conflicts clear the stale controls and provide an explicit
+reload. Real Chromium/API and disposable PostgreSQL verified reopening
+a saved state, one genuine stale write conflict and deliberate recovery
+without changing workspace access.
+
+The admin registration panel compares two complete UTC periods using
+the existing allowed snapshot. Missing daily data does not become zero,
+and the latest possibly partial day is not used in the comparison.
+Layouts and interaction were exercised at 320/390/1280 px. No new API
+calls or permissions were added.
+
+Mobile Account browser history checks (320/390 px, 26 px controls,
+reduced motion) showed a baseline stale session and then verified it
+clears. No revoked session, automatic refresh, or restored stale read.
+Tests dispatch lifecycle events; actual browser cache and native device
+checks are not claimed.

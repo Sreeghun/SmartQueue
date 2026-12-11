@@ -641,3 +641,19 @@ all 15 Expo Chromium regressions passed, including unresolved acceptance
 after expiry; test assertions were preserved. Mobile lint/types, 99
 units and web export passed. No billing, production, physical device,
 laptop or GitHub action was performed.
+
+### 2026-12-11 IST: Recovery, conflict-safe setup edit and registration comparison
+
+The cloud checkout started at b5baf51. Verified the exact cumulative
+Library backup 44389d7 with SHA-256 and fast-forwarded without replacing
+changes; all previously verified commits were recovered. Both opt-in and
+combined default Next webpack builds/types, scoped lint and 54 web units
+passed. Account: 13 fixture Chromium checks, one environment-gated
+skip in that run; two separate real disposable PostgreSQL/Chromium
+journeys verified explicit save, persistence, conflict, deliberate reload,
+and unchanged access. Admin: 11 focused fixtures, plus combined default
+smoke with 10 passed (including actual Admin API/PG) and five intentional
+test-editor flag-off skips. Mobile: 99 units, lint/types, Expo web,
+seven Chromium cases; baseline retained a stale session on simulated
+pagehide, candidate cleared it without a write. No physical/native,
+production, payment, laptop or GitHub work.

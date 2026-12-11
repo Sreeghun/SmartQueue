@@ -702,3 +702,18 @@ units, 7 opt-in integrated Chromium cases (two real API and disposable
 PostgreSQL), 3 default-disabled checks and 7 existing application
 regressions; Mobile lint/types, 99 units, Expo web and 15 Chromium.
 Live verification, subscriptions and native checks remain open.
+
+## Account setup edit, admin period comparison, and mobile session privacy
+
+Owners can explicitly save the four setup flags on an existing draft in
+the opt-in test Account build. Only an exact next-revision receipt
+confirms a save. A conflict or uncertain result requires an explicit
+reload before editing; neither checklist makes a business verified,
+paid, or active. The real disposable PostgreSQL browser scenario verified
+save, reopen, stale-version rejection and recovery.
+
+Platform Admin compares complete equal-length UTC registration windows
+from the allowed snapshot, showing actual zero or unavailable rather
+than guessing. Mobile Account prevents history transitions from
+restoring private device rows or a stale revocation review. Native-device,
+live verification, billing and entitlement checks remain open.

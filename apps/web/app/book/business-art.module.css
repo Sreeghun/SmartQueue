@@ -1,0 +1,15 @@
+.unavailable {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  padding: .65rem;
+  align-content: center;
+  justify-items: center;
+  gap: .4rem;
+  background: radial-gradient(ellipse at 55% 8%, #423154, transparent 80%), #21182c;
+  color: #f1e7da;
+  font-size: .8rem;
+  line-height: 1.3;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

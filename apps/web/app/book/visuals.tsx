@@ -1,7 +1,8 @@
 "use client";
 import Image from "next/image";
-import { ChevronLeft, ChevronRight, CalendarDays } from "lucide-react";
+import { ChevronLeft, ChevronRight, CalendarDays, ImageOff } from "lucide-react";
 import { useState } from "react";
+import artStyles from "./business-art.module.css";
 import { categoryScene, monthCells, monthShift } from "../../../../packages/premium-ui/index";
 import care from "../../../mobile/assets/wf-care-illustration.jpg";
 import salon from "../../../mobile/assets/wf-salon-illustration.jpg";
@@ -10,7 +11,21 @@ import lab from "../../../mobile/assets/wf-lab-illustration.jpg";
 import general from "../../../mobile/assets/wf-general-illustration.jpg";
 const scenes={care,salon,spa,lab,general};
 export function BusinessArt({category}:{category:string}) {
-  return <div className="wf-editorial-art"><Image src={scenes[categoryScene(category)]} alt="" width={720} height={432} unoptimized/><span>Illustration · {category}</span></div>;
+  const scene=categoryScene(category);
+  return <BusinessScene key={scene} scene={scene} category={category}/>;
+}
+
+function BusinessScene({scene,category}:{scene:keyof typeof scenes;category:string}){
+  const [failed,setFailed]=useState(false);
+  return <div className="wf-editorial-art">
+    {failed?<div className={artStyles.unavailable}>
+      <ImageOff size={24} aria-hidden="true"/>
+      <span>Illustration unavailable</span>
+    </div>:<>
+      <Image src={scenes[scene]} alt="" width={720} height={432} unoptimized onError={()=>setFailed(true)}/>
+      <span>Illustration · {category}</span>
+    </>}
+  </div>;
 }
 export function VisitCalendar({day,days,onChange,disabled}:{day:string;days:string[];onChange:(day:string)=>void;disabled:boolean}) {
   // Navigation is independent of the selected appointment date; no date is silently chosen.

@@ -136,3 +136,12 @@
   from { opacity: .86; translate: 0 5px; }
   to { opacity: 1; translate: 0 0; }
 }
+
+.ratingSummary {
+  display: grid;
+  gap: .45rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.ratingSummary button { justify-self: start; }

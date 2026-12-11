@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowLeft, CalendarDays, MapPin, Moon, Sun } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { apiBase, ApiFailure, formatTime, request } from "../../../lib/schedule-api";
 import { useSession } from "../../session-provider";
@@ -131,6 +131,60 @@ function ProfileShell({children}:{children:ReactNode}){
   </div>;
 }
 
+const ratingFreshnessMs=60_000;
+
+function BusinessRatings({profile,receivedAt}:{profile:Profile;receivedAt:number}){
+  const [snapshot,setSnapshot]=useState({rating:profile.rating,count:profile.rating_count,receivedAt});
+  const [outdated,setOutdated]=useState(false);
+  const [state,setState]=useState<"idle"|"loading"|"failed">("idle");
+  const requestRef=useRef<AbortController|null>(null);
+  const container=useRef<HTMLDivElement>(null);
+
+  useEffect(()=>()=>requestRef.current?.abort(),[]);
+  useEffect(()=>{
+    const markOutdated=()=>{
+      if(Date.now()-snapshot.receivedAt>=ratingFreshnessMs)setOutdated(true);
+    };
+    const timer=setTimeout(markOutdated,Math.max(0,snapshot.receivedAt+ratingFreshnessMs-Date.now()));
+    document.addEventListener("visibilitychange",markOutdated);
+    return()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",markOutdated);};
+  },[snapshot.receivedAt]);
+
+  async function refresh(){
+    if(requestRef.current)return;
+    if(container.current?.contains(document.activeElement))
+      container.current.focus({preventScroll:true});
+    const controller=new AbortController();
+    requestRef.current=controller;
+    const timeout=setTimeout(()=>{
+      setState("failed");
+      controller.abort();
+    },12_000);
+    setState("loading");
+    try{
+      const raw=await request<unknown>(apiBase,profilePaths(profile.id).profile,{signal:controller.signal});
+      if(controller.signal.aborted)return;
+      const fresh=publicBusinessResponse(raw,profile.id);
+      setSnapshot({rating:fresh.rating,count:fresh.rating_count,receivedAt:Date.now()});
+      setOutdated(false);setState("idle");
+    }catch{
+      if(!controller.signal.aborted)setState("failed");
+    }finally{
+      clearTimeout(timeout);
+      if(requestRef.current===controller)requestRef.current=null;
+    }
+  }
+
+  return <div className={styles.ratingSummary} tabIndex={-1} ref={container} role="group" aria-label="Business ratings">
+    <p className={styles.rating} role="status">{state==="loading"?"Checking ratings…":state==="failed"
+      ?"Could not refresh ratings right now.":outdated?"Ratings may have changed. Refresh to see the current summary.":
+      snapshot.rating===null?"No verified ratings yet.":
+      `${snapshot.rating.toFixed(1)} out of 5 from ${snapshot.count} verified ${snapshot.count===1?"rating":"ratings"}`}</p>
+    {state!=="loading"&&(outdated||state==="failed")&&<button className={"sq-outline "+styles.profileRetry}
+      type="button" onClick={()=>void refresh()}>Refresh ratings</button>}
+  </div>;
+}
+
 export function BusinessProfile({businessId}:{businessId:string}){
   const {session,checking,unavailable,logoutPending}=useSession();
   const paths=profilePaths(businessId);
@@ -154,9 +208,8 @@ export function BusinessProfile({businessId}:{businessId:string}){
             <p className="sq-kicker">{data.category}</p>
             <h1>{data.name}</h1>
             {data.locality&&<p className={styles.locality}><MapPin size={18} aria-hidden="true"/><span>{data.locality} <small>(business-provided)</small></span></p>}
-            <p className={styles.rating}>{data.rating_count>0&&typeof data.rating==="number"
-              ?`${data.rating.toFixed(1)} out of 5 from ${data.rating_count} verified ${data.rating_count===1?"rating":"ratings"}`
-              :"No verified ratings yet."}</p>
+            {result.phase==="ready"&&<BusinessRatings key={data.id+":"+result.receivedAt}
+              profile={data} receivedAt={result.receivedAt}/>}
             {session&&!checking&&!unavailable&&!logoutPending&&<div className="sq-actions">
               <BusinessFavorite key={session.session_id+":"+businessId} business={businessId} session={session}/>
             </div>}

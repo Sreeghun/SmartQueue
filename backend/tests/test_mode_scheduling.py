@@ -73,3 +73,20 @@ def test_mode_switch_keeps_existing_booking_and_filters_new_capacity(schedule_cl
     rows = c.get(schedule, headers=owner, params={"day":later}).json()
     assert {s["allocation"] for s in rows} == {"appointment"}
     assert c.get(booking_path, headers=customer).json()[0]["status"] == "confirmed"
+
+    # Returning to hybrid restores only genuinely unsold appointment capacity.
+    # An existing receipt is never reopened or replaced by the mode change.
+    switch("hybrid", 3)
+    public = c.get(catalog, params={"tenant_id": owner["X-Tenant-ID"]}).json()
+    visible_ids = {row["id"] for row in public}
+    assert unsold["id"] in visible_ids and reservation["id"] not in visible_ids
+    assert c.post(booking_path, headers=retry, json={"slot_id": reservation["id"]}).json() == booked.json()
+
+    second = login(c) | {"Idempotency-Key": uuid4().hex}
+    occupied = c.post(booking_path, headers=second, json={"slot_id": reservation["id"]})
+    assert occupied.status_code == 409, occupied.text
+    assert c.get(booking_path, headers=second).json() == []
+    restored = created(booking_path, {"slot_id": unsold["id"]}, second)
+    assert restored["id"] != booked.json()["id"] and restored["status"] == "confirmed"
+    assert restored["slot"]["id"] == unsold["id"]
+    assert c.get(booking_path, headers=customer).json() == [booked.json()]

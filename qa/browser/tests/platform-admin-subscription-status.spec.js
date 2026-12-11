@@ -33,6 +33,8 @@ for(const width of [320,390,1280])test(`manual subscription status is independen
   await expect(card.locator('time')).toHaveAttribute('datetime',payload.asOf);
   await expect(card.getByText('Expiring in the next 7 days: 2 of 4 active subscriptions.')).toBeVisible();
   await expect(card.locator('dd')).toHaveText(['4','0','8','2']);
+  await expect(card.getByText('28.6% active or in grace')).toBeVisible();
+  await expect(card.getByText('4 of 14 businesses tracked in the test ledger at the time above.')).toBeVisible();
   const refresh=card.getByRole('button',{name:'Refresh subscription status'});
   await expect(refresh).toBeFocused();
   await expect(card.getByText('Do not show')).toHaveCount(0);
@@ -45,6 +47,7 @@ for(const width of [320,390,1280])test(`manual subscription status is independen
   await refresh.click();
   await expect(card.getByRole('alert')).toHaveText('This account cannot view subscription status.');
   await expect(card.locator('dd')).toHaveCount(0);
+  await expect(card.getByText('28.6% active or in grace')).toHaveCount(0);
   expect(methods).toEqual(['GET','GET']);
 });
 test('malformed and failing reports show no numbers, retries can recover and hidden summaries clear',async({page})=>{
@@ -76,4 +79,23 @@ test('unauthenticated subscription response expires the current workspace sessio
   await card.getByRole('button',{name:'Show subscription status'}).click();
   await expect(page.getByRole('heading',{name:'Sign in required'})).toBeVisible();
   await expect(card).toHaveCount(0);
+});
+
+test('subscription composition includes grace and distinguishes measured zero from an empty ledger',async({page})=>{
+  const {card,methods}=await setup(page,[
+    {json:{...payload,active:3,grace:1,expired:2,noPaidPeriod:4,activeExpiringWithinSevenDays:1}},
+    {json:{...payload,active:0,grace:0,activeExpiringWithinSevenDays:0}},
+    {json:{...payload,active:0,grace:0,expired:0,noPaidPeriod:0,activeExpiringWithinSevenDays:0}},
+  ]);
+  await card.getByRole('button',{name:'Show subscription status'}).click();
+  const refresh=card.getByRole('button',{name:'Refresh subscription status'});
+  await expect(card.getByText('40% active or in grace')).toBeVisible();
+  await expect(card.getByText('4 of 10 businesses tracked in the test ledger at the time above.')).toBeVisible();
+  await refresh.click();
+  await expect(card.getByText('0% active or in grace',{exact:true})).toBeVisible();
+  await expect(card.getByText('0 of 10 businesses tracked in the test ledger at the time above.')).toBeVisible();
+  await refresh.click();
+  await expect(card.getByText('No businesses are tracked in the test ledger at this snapshot.')).toBeVisible();
+  await expect(card.getByText('0% active or in grace',{exact:true})).toHaveCount(0);
+  expect(methods).toEqual(['GET','GET','GET']);
 });

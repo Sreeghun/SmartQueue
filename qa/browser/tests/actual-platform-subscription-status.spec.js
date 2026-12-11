@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test';
 
-test('billing-only administrator reads separate test ledger counts; overview-only administrator cannot',async({browser,playwright},info)=>{
+test('billing-only administrator reads separate test ledger counts; overview-only administrator cannot',async({browser,playwright,baseURL},info)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_PLATFORM_SUBSCRIPTION_STATUS!=='1','Requires fresh separate test tenant and billing PostgreSQL databases.');
   const port=Number(process.env.SMARTQUEUE_GROUP_API_PORT??8188);
   expect(Number.isInteger(port)&&port>=1024&&port<=65535).toBe(true);
@@ -23,7 +23,7 @@ test('billing-only administrator reads separate test ledger counts; overview-onl
     }finally{await auth.dispose();}
   }
   async function dashboard(headers){
-    const context=await browser.newContext({baseURL:'http://127.0.0.1:3198',viewport:{width:390,height:850},reducedMotion:'reduce'});
+    const context=await browser.newContext({baseURL,viewport:{width:390,height:850},reducedMotion:'reduce'});
     contexts.push(context);
     const page=await context.newPage();
     const requests=[];
@@ -60,6 +60,8 @@ test('billing-only administrator reads separate test ledger counts; overview-onl
     expect(await accepted.json()).toEqual({asOf:expect.stringMatching(/Z$|\+00:00$/),active:3,grace:1,expired:2,noPaidPeriod:4,activeExpiringWithinSevenDays:1});
     const counts=allowed.section.locator('dd');
     await expect(counts).toHaveText(['3','1','2','4']);
+    await expect(allowed.section.getByText('40% active or in grace')).toBeVisible();
+    await expect(allowed.section.getByText('4 of 10 businesses tracked in the test ledger at the time above.')).toBeVisible();
     await expect(allowed.section.getByText('Expiring in the next 7 days: 1 of 3 active subscriptions.')).toBeVisible();
     expect(allowed.requests).toEqual([subscriptions]);
     expect(await allowed.page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

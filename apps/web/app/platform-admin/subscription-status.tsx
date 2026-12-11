@@ -14,6 +14,7 @@ type Snapshot={asOf:string;activeExpiringWithinSevenDays:number}&Record<(typeof 
 type View={phase:"idle"|"loading"|"denied"|"unsupported"|"unavailable"}|{phase:"ready";data:Snapshot};
 const stamp=new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"});
 const number=new Intl.NumberFormat("en-IN");
+const percent=new Intl.NumberFormat("en-IN",{style:"percent",maximumFractionDigits:1});
 
 function decode(value:unknown):Snapshot|null{
   if(!value||typeof value!=="object"||Array.isArray(value))return null;
@@ -25,6 +26,20 @@ function decode(value:unknown):Snapshot|null{
     !count(activeExpiringWithinSevenDays)||activeExpiringWithinSevenDays>active||
     !Number.isSafeInteger(active+grace+expired+noPaidPeriod))return null;
   return {asOf,active,grace,expired,noPaidPeriod,activeExpiringWithinSevenDays};
+}
+
+function LedgerComposition({snapshot}:{snapshot:Snapshot}){
+  const total=snapshot.active+snapshot.grace+snapshot.expired+snapshot.noPaidPeriod;
+  if(total===0)return <p className={styles.ledgerComposition}>No businesses are tracked in the test ledger at this snapshot.</p>;
+  const current=snapshot.active+snapshot.grace;
+  const fraction=current/total;
+  const share=fraction>0&&fraction<.001?"less than 0.1%":
+    fraction>.999&&current<total?"more than 99.9%":percent.format(fraction);
+  return <div className={styles.ledgerComposition}>
+    <p><strong>{share}</strong> active or in grace</p>
+    <div className={styles.ledgerTrack} aria-hidden="true"><div style={{inlineSize:`${fraction*100}%`}}/></div>
+    <p>{number.format(current)} of {number.format(total)} businesses tracked in the test ledger at the time above.</p>
+  </div>;
 }
 
 export function SubscriptionStatus({sessionRef,onExpired}:{sessionRef:string;onExpired:(reference:string)=>void}){
@@ -75,9 +90,9 @@ export function SubscriptionStatus({sessionRef,onExpired}:{sessionRef:string;onE
         {view.phase==="idle"?"Show subscription status":"Refresh subscription status"}
       </button>
     </div>
-    <p>Local test only. These counts show platform subscription access, not revenue, payments or registrations.</p>
+    <p>Local test only. These counts describe subscription periods in the test ledger, not workspace access, revenue, payments or registrations.</p>
     <div aria-live="polite" aria-atomic="true">
-      {loading&&"Checking subscription access…"}
+      {loading&&"Checking subscription status…"}
       {ready&&<>As of (UTC): <time dateTime={ready.asOf}>{stamp.format(Date.parse(ready.asOf))}</time></>}
     </div>
     {view.phase==="denied"&&<p role="alert">This account cannot view subscription status.</p>}
@@ -87,6 +102,7 @@ export function SubscriptionStatus({sessionRef,onExpired}:{sessionRef:string;onE
     <dl className={styles.subscriptionMetrics}>
       {fields.map(([key,label])=><div key={key}><dt>{label}</dt><dd>{number.format(ready[key])}</dd></div>)}
     </dl>
+    <LedgerComposition snapshot={ready}/>
     <p className={styles.renewalNote}>Expiring in the next 7 days: <strong>{number.format(ready.activeExpiringWithinSevenDays)}</strong> of {number.format(ready.active)} active subscriptions.</p>
     </>}
   </section>;

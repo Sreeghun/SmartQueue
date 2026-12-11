@@ -54,3 +54,11 @@
 
 .renewalNote { border-inline-start: 2px solid var(--admin-gold); padding-inline-start: .65rem; }
 .renewalNote strong { color: var(--admin-gold); font-variant-numeric: tabular-nums; }
+
+.ledgerComposition {
+  display: grid; gap: .35rem; min-inline-size: 0;
+  border-block-start: 1px solid var(--admin-border); padding-block-start: .65rem;
+}
+.ledgerComposition strong { color: var(--admin-gold); font-variant-numeric: tabular-nums; }
+.ledgerTrack { block-size: .5rem; border-radius: .5rem; overflow: hidden; background: #191322; }
+.ledgerTrack > div { block-size: 100%; background: var(--admin-gold); }

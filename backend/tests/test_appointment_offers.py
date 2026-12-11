@@ -557,3 +557,66 @@ def test_reoffer_waits_for_archived_equipment_without_staging_an_alert(
     # Revoke only this test’s synthetic enrollment so global outbox tests start empty.
     for actor in (first, second, third):
         assert c.post("/api/v1/auth/logout", headers=actor).status_code == 200
+
+
+@pytest.mark.parametrize("manual_supersession", [False, True])
+def test_reoffer_respects_business_local_closure_and_newer_staff_decision(
+    schedule_client: TestClient, manual_supersession: bool,
+) -> None:
+    from datetime import time
+    from zoneinfo import ZoneInfo
+
+    from app.appointment_reoffer_worker import sweep_due_reoffers
+
+    c = schedule_client
+    local = ZoneInfo("Asia/Kolkata")
+    owner, ids = setup(c, timezone="Asia/Kolkata")
+    first, second, third = (login(c) for _ in range(3))
+    day = datetime.now(local).date() + timedelta(days=2)
+    start = datetime.combine(day, time(1, 30), local)
+    assert start.astimezone(UTC).date() != day
+    slot = _slot(c, owner, ids, start)
+    for actor in (first, second, third):
+        _join(c, actor, ids, start)
+
+    issued = c.post(STAFF, headers=owner | {"Idempotency-Key": uuid4().hex},
+                    json={"slot_id": slot, "auto_reoffer": True})
+    assert issued.status_code == 201, issued.text
+    prior_id = UUID(issued.json()["id"])
+    status_url = f"{STAFF}/{prior_id}/status"
+    cursor = UUID(int=prior_id.int - 1)
+    closures = "/api/v1/schedule/appointment-closures"
+    assert c.put(closures, headers=owner, json={"day": day.isoformat()}).status_code == 200
+    decline = c.patch(f"{OFFERS}/{prior_id}/decline", headers=first, json={"expected_version": 1})
+    assert decline.status_code == 200, decline.text
+
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    assert c.get(status_url, headers=owner).json() == {"status": "declined", "replacement_status": None}
+    assert c.get(OFFERS, headers=second).json() == {"items": []}
+    assert c.get(OFFERS, headers=third).json() == {"items": []}
+
+    assert c.delete(f"{closures}/{day}", headers=owner).status_code == 200
+    if manual_supersession:
+        manual = _issue(c, owner, slot)
+        assert manual.status_code == 201, manual.text
+        newer = manual.json()
+        declined = c.patch(f"{OFFERS}/{newer['id']}/decline", headers=second,
+                           json={"expected_version": newer["version"]})
+        assert declined.status_code == 200, declined.text
+        # A newer staff offer took over this slot. The older automatic
+        # predecessor cannot issue a third hold even when no hold remains.
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    sweep_due_reoffers(c.app.state.engine, cursor)
+    latest, = c.get(OFFERS, headers=second).json()["items"]
+    assert latest["slot_id"] == slot
+    if manual_supersession:
+        assert latest["id"] == newer["id"] and latest["status"] == "declined"
+        assert c.get(status_url, headers=owner).json() == {"status": "declined", "replacement_status": None}
+    else:
+        assert latest["status"] == "offered"
+        assert c.get(status_url, headers=owner).json() == {
+            "status": "declined", "replacement_status": "offered",
+        }
+    assert c.get(OFFERS, headers=third).json() == {"items": []}
+    for actor in (first, second, third):
+        assert c.get("/api/v1/schedule/bookings", headers=actor).json() == []

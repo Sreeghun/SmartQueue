@@ -1027,3 +1027,11 @@ explicit cancellation. Verified with synthetic group records.
 Mobile requires a deliberate confirmation before releasing a
 waitlist offer. Reception QR lookup can now recover from a timeout;
 neither UI automatically repeats a write.
+
+### Overnight public hours versus appointment closures
+
+Local PostgreSQL verified that a Kolkata business-date closure hides an
+affected appointment even when UTC and the Los Angeles branch calendar
+still show the previous day. The branch preview and limit-one catalog
+show the next available visit without changing overnight published hours;
+reopening restores the original visit. No production code changed.

@@ -1043,3 +1043,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Recover a stalled QR preview without clearing the code or submitting a write.
 - [x] Keep public profile keyboard focus on expiry and confirm declined offers on mobile.
 - [x] Verify independent booking receipts after tenant restore and group move rollback after archival.
+
+## Phase 1: Directory, history and saved-property navigation
+- [x] Return to a previously visited verification page through a fresh scoped read.
+- [x] Keep keyboard focus during waitlist history pagination.
+- [x] Cancel a pending mobile availability lookup if its saved business is removed.
+- [x] Verify overnight branch hours do not override business-day appointment closures.
+- [x] Recover a stalled reschedule lookup without changing the selected date or existing appointment.

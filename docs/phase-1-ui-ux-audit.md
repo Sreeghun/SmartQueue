@@ -782,3 +782,28 @@ keyboard focus first; abandoning the review does not release it. The
 authorized real disposable API flow confirmed actual accept and decline,
 and seven other Expo Chromium fixtures covered narrow enlarged layouts,
 focus and uncertain replies. Native hardware remains unverified.
+
+### Directory and staff offer history paging
+The verification directory can go back to a recently visited page in
+the same filter using a fresh GET. It stores only a bounded list of
+cursors and discards it on filter change or close. Chromium covered
+320/390 px at 175%, keyboard focus, and the exact sequence of page reads.
+Staff offer history now retains focus on its numbered heading when a
+page loads or fails. A read-only refresh retries that page. Chromium
+covered 320/390 px at 150% and reduced motion; neither flow writes data.
+
+### Mobile saved business availability
+A pending read belongs to one saved business. Removing that business
+cancels its read, preventing late data from opening a booking sheet.
+A failed lookup keeps the focused retry action. Expo Chromium tested
+320/390 px at 125%, reduced motion and a synthetic 503, with no new
+write except the customer's explicit saved-list removal. Native
+runtime remains unverified.
+
+### Customer reschedule read timeout
+An unanswered availability lookup now times out after ten seconds.
+The chosen business date stays selected, keyboard users can reach
+the explicit retry, and late results cannot replace a newer review.
+No appointment changes until explicit confirmation. Production-build
+Chromium exercised 320/390 px at 200%/175%, reduced motion and
+adjacent tablet and desktop layouts.

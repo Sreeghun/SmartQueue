@@ -1144,3 +1144,9 @@ laptop, account setting, provider or database schema changed.
 - Canonical local database rehearsal 11 checkpoints; targeted test-enrollment/recovery 4 and focused group suite 7 passed on disposable PostgreSQL. Worker broader group/booking/travel suite 26 passed. Ruff/drift clean on touched test scope. The database restore check is a disposable same-cluster snapshot only.
 - Canonical production webpack/TypeScript, 54 web and 105 mobile units passed. Mobile Expo export/types/lint and 8 Chromium checks (one real disposable waitlist scenario) passed in the isolated worker. Focused web lint passed. No production, phone, paid provider or live payment/notification change.
 - Combined Chromium: 13 passed, including real loopback profile booking and customer-consent recovery, plus explicit QR timeout at 320/390 px.
+
+### 2026-12-11 09:42 UTC extra cloud integration
+- Verified base `ed47398` and integrated catalog regression `6dd898c`, mobile saved lookup `83693c7`, staff offer pagination `a8bddbb`, admin directory navigation `ed69048`, and customer reschedule timeout `98ddd40`.
+- Canonical disposable PostgreSQL: 12 related verification/history checks and 3 public branch checks passed; broader worker discovery suite 8 passed. Ruff and migration drift passed for the touched regression.
+- Canonical Next webpack/TypeScript, 54 web and 105 mobile units passed. Focused web lint passed separately; Mobile Expo export/types/lint and 5 Chromium fixtures passed. No laptop, production, phone, payments or provider changes.
+- Combined Chromium: 20 passed, including three real disposable PostgreSQL scenarios for staff proposals and customer self-rescheduling.

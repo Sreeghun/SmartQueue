@@ -1,6 +1,7 @@
 """Group checkout, lifecycle and race coverage on disposable PostgreSQL."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 from uuid import UUID
 
 from fastapi.testclient import TestClient
@@ -236,6 +237,48 @@ def test_single_and_group_share_attendee_overlap_across_tenants(schedule_client:
     other_attendee = c.post(BOOKINGS, headers=key(customer),
                             json={"slot_id": c_slot, "dependent_id": attendee["id"]})
     assert other_attendee.status_code == 201, other_attendee.text
+
+
+def test_dependent_archive_racing_group_checkout_is_atomic(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    customer = login(c)
+    profile = dependent(c, customer)
+    start = datetime.now(UTC) + timedelta(days=3)
+    first, second = [slot(c, owner, ids, start + timedelta(hours=i)) for i in range(2)]
+    body = items(first, second)
+    body["items"][1]["dependent_id"] = profile["id"]
+    checkout_headers = key(customer)
+    start_together = Barrier(2)
+    profile_url = f"{PROFILES}/{profile['id']}"
+
+    def archive() -> int:
+        start_together.wait(timeout=10)
+        return c.delete(profile_url, headers=customer).status_code
+
+    def checkout():
+        start_together.wait(timeout=10)
+        return c.post(GROUPS, headers=checkout_headers, json=body)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        archiving = pool.submit(archive)
+        booking = pool.submit(checkout)
+        assert archiving.result(timeout=20) == 204
+        result = booking.result(timeout=20)
+
+    assert c.get(PROFILES, headers=customer).json() == {"items": []}
+    retry = c.post(GROUPS, headers=checkout_headers, json=body)
+    if result.status_code == 201:
+        receipt = result.json()
+        assert receipt["items"][1]["dependent"] == profile
+        assert retry.status_code == 201 and retry.json() == receipt
+        assert counts(c, owner) == (2, 1, 2)
+    else:
+        assert result.status_code == retry.status_code == 404, result.text
+        assert result.json()["code"] == retry.json()["code"] == "RESOURCE_NOT_FOUND"
+        assert counts(c, owner) == (0, 0, 0)
+        assert c.post(BOOKINGS, headers=key(customer), json={"slot_id": first}).status_code == 201
+        assert counts(c, owner) == (1, 0, 1)
 
 
 def test_competing_groups_commit_once_and_retry_once(schedule_client: TestClient) -> None:

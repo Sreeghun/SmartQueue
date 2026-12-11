@@ -318,8 +318,13 @@ def test_late_counter_start_respects_buffer_for_unbooked_published_appointment(
     assert create(booking_path, {"slot_id": unbooked["id"]}, customer)["status"] == "confirmed"
 
 
-def test_paused_service_retains_existing_call_and_does_not_stop_adjacent_staff_counter(
-    schedule_client: TestClient,
+@pytest.mark.parametrize(("already_serving", "action", "terminal"), [
+    (False, "cancel", "cancelled"),
+    (True, "complete", "completed"),
+], ids=["called", "serving"])
+def test_paused_service_keeps_existing_work_and_does_not_stop_adjacent_staff_counter(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+    already_serving: bool, action: str, terminal: str,
 ) -> None:
     c = schedule_client
     now = datetime.now(UTC)
@@ -367,6 +372,21 @@ def test_paused_service_retains_existing_call_and_does_not_stop_adjacent_staff_c
     east_key, next_key, west_key = (uuid4().hex for _ in range(3))
     original = command(0, east_tokens[0], east_reserves[0], east_key)
     assert original.status_code == 201, original.text
+    booking_url = f"/api/v1/schedule/reception-bookings/{original.json()['id']}"
+    active = original.json()
+    if already_serving:
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return (now + timedelta(minutes=21)).astimezone(tz)
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(schedule_api, "datetime", Clock)
+            started = c.patch(booking_url, headers=operator,
+                              json={"action": "start", "expected_version": active["version"]})
+        assert started.status_code == 200 and started.json()["status"] == "serving", started.text
+        active = started.json()
+
     paused = c.patch(lanes[0], headers=owner, json={"action": "pause", "expected_version": 1})
     assert paused.status_code == 200, paused.text
     east_options = c.get(lanes[0] + "/dispatch-options", headers=operator)
@@ -381,9 +401,26 @@ def test_paused_service_retains_existing_call_and_does_not_stop_adjacent_staff_c
     assert western.json()["token_number"] == west_token["token_number"]
     assert c.get(lanes[0] + "/tokens", headers=owner).json() == [east_tokens[1]]
 
-    end = c.patch(f"/api/v1/schedule/reception-bookings/{original.json()['id']}", headers=operator,
-                  json={"action": "cancel", "expected_version": original.json()["version"]})
-    assert end.status_code == 200 and end.json()["status"] == "cancelled"
+    assigned = c.get(queue + "/my-counters", headers=operator)
+    assert assigned.status_code == 200
+    east_station = next(row for row in assigned.json() if row["id"] == counters[0])
+    west_station = next(row for row in assigned.json() if row["id"] == counters[1])
+    assert east_station["session_status"] == "paused"
+    assert east_station["next_token"]["id"] == east_tokens[1]["id"]
+    east_active = east_station["active"]
+    assert east_active["id"] == active["id"]
+    assert east_active["number"] == east_tokens[0]["token_number"]
+    assert east_active["version"] == active["version"]
+    assert east_active["status"] == active["status"]
+
+    end = c.patch(booking_url, headers=operator,
+                  json={"action": action, "expected_version": active["version"]})
+    assert end.status_code == 200 and end.json()["status"] == terminal, end.text
+    assert end.json()["token_number"] == east_tokens[0]["token_number"]
+    assert c.get(lanes[0] + "/tokens", headers=owner).json() == [east_tokens[1]]
+    final_stations = {row["id"]: row for row in c.get(queue + "/my-counters", headers=operator).json()}
+    assert final_stations[counters[0]] == east_station | {"active": None}
+    assert final_stations[counters[1]] == west_station
     still_paused = command(0, east_tokens[1], east_reserves[1], next_key)
     assert (still_paused.status_code, still_paused.json()["code"]) == (409, "QUEUE_NOT_DISPATCHABLE")
     resumed = c.patch(lanes[0], headers=owner, json={"action": "resume", "expected_version": paused.json()["version"]})

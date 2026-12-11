@@ -3,9 +3,28 @@ import {useEffect,useRef,useState} from "react";
 import {ApiFailure,apiBase,catalogDayPath,formatTime,localDate,request,serviceKey,tokenLabel} from "../../lib/schedule-api";
 import type {Booking,Session,Slot} from "../../lib/schedule-api";
 import {deadlineFieldValue,resolveBookingDeadline} from "./business-local-deadline";
+import {readBookingHistory} from "./booking-history-response";
 import styles from "./reschedule.module.css";
 
 const availabilityTimeoutMs=10_000;
+const submissionTimeoutMs=12_000;
+const uncertainMessage="The change is not confirmed. Check the same request, or close and review My bookings.";
+
+function verifiedMove(payload:unknown,booking:Booking,replacement:Slot,deadline:string|null):Booking|null {
+  const row=readBookingHistory([payload])?.[0];
+  if(!row||row.status!=="confirmed"||row.version!==1||row.source!=="self"||
+    row.id===booking.id||row.token_number===booking.token_number||
+    row.slot.id!==replacement.id||row.slot.tenant_id!==booking.slot.tenant_id||
+    serviceKey(row.slot)!==serviceKey(replacement)||row.slot.allocation!=="appointment"||
+    Date.parse(row.slot.starts_at)!==Date.parse(replacement.starts_at)||
+    row.slot.timezone!==replacement.timezone||row.slot.professional!==replacement.professional||
+    row.slot.professional_id!==replacement.professional_id||
+    (row.slot.branch_name??null)!==(replacement.branch_name??null)||
+    (row.dependent?.id??null)!==(booking.dependent?.id??null)||
+    (row.dependent?.name??null)!==(booking.dependent?.name??null)||
+    (deadline===null?row.deadline!==null:Date.parse(row.deadline??"")!==Date.parse(deadline)))return null;
+  return row;
+}
 
 type DeadlineParts={date:string;time:string};
 type DeadlineDraft={kind:"edit";parts:DeadlineParts}|{kind:"clear"};
@@ -21,6 +40,8 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
   const [editedDeadline,setEditedDeadline]=useState<DeadlineDraft|null>(null);
   const [risk,setRisk]=useState(false);
   const [busy,setBusy]=useState(false);
+  const [uncertain,setUncertain]=useState(false);
+  const submission=useRef<AbortController|null>(null);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const [loadError,setLoadError]=useState("");
@@ -30,7 +51,7 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
   const deadlineDate=useRef<HTMLInputElement>(null);
   const requestKey=useRef<{body:string;key:string}|null>(null);
   const submitLock=useRef(false);
-  useEffect(()=>{const el=modal.current;el?.showModal();return()=>el?.close();},[]);
+  useEffect(()=>{const el=modal.current;el?.showModal();return()=>{const pending=submission.current;submission.current=null;pending?.abort();el?.close();};},[]);
   useEffect(()=>{
     if(!day||day<today)return;
     const ctrl=new AbortController();
@@ -73,16 +94,28 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
     const body={slot_id:next.id,expected_version:booking.version,deadline:deadlineInstant===null?null:new Date(deadlineInstant).toISOString(),accept_risk:hasDeadline&&risk};
     const fingerprint=JSON.stringify(body);
     if(requestKey.current?.body!==fingerprint)requestKey.current={body:fingerprint,key:crypto.randomUUID()};
+    const controller=new AbortController();
+    submission.current=controller;
+    const timeout=window.setTimeout(()=>controller.abort(),submissionTimeoutMs);
     submitLock.current=true;setBusy(true);
     try{
-      const updated=await request<Booking>(apiBase,`/schedule/bookings/${encodeURIComponent(booking.id)}/reschedule`,{
-        sessionRef:session.session_id,method:"POST",key:requestKey.current.key,body,
+      const payload=await request<unknown>(apiBase,`/schedule/bookings/${encodeURIComponent(booking.id)}/reschedule`,{
+        sessionRef:session.session_id,method:"POST",key:requestKey.current.key,body,signal:controller.signal,
       });
+      if(submission.current!==controller)return;
+      const updated=controller.signal.aborted?null:verifiedMove(payload,booking,next,body.deadline);
+      if(!updated){setUncertain(true);setError(uncertainMessage);return;}
       onChanged(updated);
     }catch(e){
+      if(submission.current!==controller)return;
       if(e instanceof ApiFailure&&e.status===401){onExpired();onClose();return;}
-      setError(e instanceof Error?e.message:"Could not confirm the change. Try again with the same selection.");
-    }finally{submitLock.current=false;setBusy(false);}
+      if(uncertain||!(e instanceof ApiFailure)||e.status===408||e.status>=500){
+        setUncertain(true);setError(uncertainMessage);
+      }else setError(e.message);
+    }finally{
+      window.clearTimeout(timeout);
+      if(submission.current===controller){submission.current=null;submitLock.current=false;setBusy(false);}
+    }
   }
   function close(){
     if(busy)return;
@@ -100,7 +133,7 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
       <p>Current booking {tokenLabel(booking.token_number)}: {formatTime(original.starts_at,original.timezone)}{original.branch_name?" at "+original.branch_name:""}.</p>
       <p>Your current time stays booked unless a new time is confirmed. A successful change issues a new booking reference.</p>
       <form className="sq-form" onSubmit={e=>{e.preventDefault();void submit();}}>
-        <label>New appointment date<input type="date" required min={today} value={day} disabled={busy} onChange={e=>{
+        <label>New appointment date<input type="date" required min={today} value={day} disabled={busy||uncertain} onChange={e=>{
           const value=e.target.value;setDay(value);setSelected("");setOptions([]);setEditedDeadline(null);setError("");setLoadError("");setLoading(!!value&&value>=today);setRisk(false);
         }}/></label>
         {loading?<p role="status">Loading available times.</p>:loadError?<p role="alert">{loadError}</p>:
@@ -108,11 +141,11 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
         {(loadError||retryFocused)&&<button type="button" className="sq-outline" aria-disabled={busy||loading}
           onFocus={()=>setRetryFocused(true)} onBlur={()=>setRetryFocused(false)}
           onClick={()=>{if(!busy&&!loading){setLoadError("");setLoading(true);setReload(n=>n+1);}}}>Retry availability</button>}
-        {!loading&&options.length>0&&<label>New appointment time<select required value={selected} disabled={busy} onChange={e=>{setSelected(e.target.value);setEditedDeadline(null);setRisk(false);setError("");}}>
+        {!loading&&options.length>0&&<label>New appointment time<select required value={selected} disabled={busy||uncertain} onChange={e=>{setSelected(e.target.value);setEditedDeadline(null);setRisk(false);setError("");}}>
           <option value="">Select a time</option>
           {options.map(s=><option key={s.id} value={s.id}>{formatTime(s.starts_at,s.timezone)} · {s.professional}{s.branch_name?" · "+s.branch_name:""}</option>)}
         </select></label>}
-        <fieldset className={styles.deadlineFields} disabled={busy||!next}>
+        <fieldset className={styles.deadlineFields} disabled={busy||uncertain||!next}>
           <legend>Optional finish-by deadline</legend>
           <p>Business time: {timezone.replaceAll("_"," ")}</p>
           <div className={styles.deadlineInputs}>
@@ -122,9 +155,9 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
           {deadlineIncomplete&&<p role="status">Enter both a date and a time, or clear the deadline.</p>}
           {hasDeadline&&<button type="button" className="sq-outline" onClick={()=>{deadlineDate.current?.focus();setEditedDeadline({kind:"clear"});setRisk(false);setError("");}}>Clear finish-by time</button>}
         </fieldset>
-        {next&&hasDeadline&&!deadlineIncomplete&&<label className="sq-check"><input type="checkbox" checked={risk} disabled={busy} onChange={e=>setRisk(e.target.checked)}/>Accept that the visit may finish after my deadline</label>}
+        {next&&hasDeadline&&!deadlineIncomplete&&<label className="sq-check"><input type="checkbox" checked={risk} disabled={busy||uncertain} onChange={e=>setRisk(e.target.checked)}/>Accept that the visit may finish after my deadline</label>}
         {error&&<p role="alert" className="sq-error">{error}</p>}
-        <button type="submit" className="sq-primary" disabled={busy||loading||!next||deadlineIncomplete}>{busy?"Confirming...":"Confirm new time"}</button>
+        <button type="submit" className="sq-primary" aria-disabled={busy} disabled={loading||!next||deadlineIncomplete}>{busy?"Confirming...":uncertain?"Check same change":"Confirm new time"}</button>
       </form>
     </section>
   </dialog>;

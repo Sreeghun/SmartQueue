@@ -30,6 +30,11 @@ export function CounterWorkspace({session,tenant,onExpired}:{
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
   const [refreshing,setRefreshing]=useState(false);
+  const [unconfirmed,setUnconfirmed]=useState(false);
+  const unsettled=useRef(false);
+  const recoveryHeading=useRef<HTMLHeadingElement>(null);
+  const refreshButton=useRef<HTMLButtonElement>(null);
+  const pageHeading=useRef<HTMLHeadingElement>(null);
   const [asOf,setAsOf]=useState<number|null>(null);
   const guidancePrefix=useId();
   const updating=useRef(false);
@@ -37,16 +42,23 @@ export function CounterWorkspace({session,tenant,onExpired}:{
   const generation=useRef(0);
   const invalidate=useCallback(()=>{generation.current++;},[]);
   const key=useRef<{command:string;value:string}|null>(null);
-  const refresh=useCallback(async(signal?:AbortSignal)=>{
+  const refresh=useCallback(async(signal?:AbortSignal, recover=false)=>{
     const epoch=++generation.current;
     reading.current=true;
     setRefreshing(true);
     try{
       const rows=await request<Station[]>(apiBase,"/queue/my-counters",{sessionRef:session.session_id,tenant:tenant.id,signal});
       if(signal?.aborted||epoch!==generation.current)return;
+      if(!Array.isArray(rows))throw new Error("Counter status could not be verified.");
       setStations(rows);
       setChoices(review=>review?.data&&!rows.some(row=>matchesReview(review,row))?{...review,data:null}:review);
       setError("");setAsOf(Date.now());
+      if(recover&&unsettled.current){
+        unsettled.current=false;
+        if(document.activeElement===refreshButton.current||document.activeElement===document.body)pageHeading.current?.focus();
+        setUnconfirmed(false);
+        setNotice("Counter status refreshed. Review the current token before taking another action.");
+      }
     }catch(e){
       if(signal?.aborted||epoch!==generation.current)return;
       setStations(null);setChoices(null);setAsOf(null);
@@ -59,18 +71,27 @@ export function CounterWorkspace({session,tenant,onExpired}:{
   useEffect(()=>{
     const controller=new AbortController();
     const first=setTimeout(()=>void refresh(controller.signal),0);
-    const timer=setInterval(()=>{if(!updating.current)void refresh(controller.signal);},10000);
+    const timer=setInterval(()=>{if(!updating.current&&!unsettled.current)void refresh(controller.signal);},10000);
     return()=>{clearTimeout(first);clearInterval(timer);controller.abort();invalidate();};
   },[refresh,invalidate]);
 
+  useEffect(()=>{
+    if(unconfirmed)recoveryHeading.current?.focus();
+  },[unconfirmed]);
+
   async function perform(work:()=>Promise<string|void>, after:boolean){
-    if(updating.current)return;
+    if(updating.current||unsettled.current)return;
     updating.current=true;generation.current++;reading.current=false;setRefreshing(false);setBusy(true);setError("");setNotice("");
     try{
       const note=await work();
       if(after){setChoices(null);await refresh();}
       if(note)setNotice(note);
     }catch(e){
+      if(after&&(!(e instanceof ApiFailure)||e.status>=500)){
+        unsettled.current=true;
+        setUnconfirmed(true);setChoices(null);setStations(null);setAsOf(null);
+        return;
+      }
       const message=e instanceof Error?e.message:"The request could not be confirmed. Try again.";
       if(e instanceof ApiFailure){
         if(e.status===401)onExpired();
@@ -150,13 +171,19 @@ export function CounterWorkspace({session,tenant,onExpired}:{
   }
   return <>
     <div className="wf-command-head"><div><p className="sq-kicker">Assigned stations</p>
-      <h1>Your counters</h1><p>Call walk-ins and manage service.</p></div>
-      <button className="sq-outline" disabled={busy} onClick={()=>void refresh()}>Refresh counters</button>
+      <h1 ref={pageHeading} tabIndex={-1}>Your counters</h1><p>Call walk-ins and manage service.</p></div>
+      {!unconfirmed&&<button className="sq-outline" disabled={busy} onClick={()=>void refresh()}>Refresh counters</button>}
     </div>
+    {unconfirmed&&<section className={styles.recovery} aria-labelledby={guidancePrefix+"-refresh"}>
+      <h2 id={guidancePrefix+"-refresh"} ref={recoveryHeading} tabIndex={-1}>Counter action not confirmed</h2>
+      <p>The action may have gone through. Refresh to read the current counter status; nothing will be sent again.</p>
+      <button ref={refreshButton} type="button" className="sq-primary" aria-disabled={refreshing}
+        onClick={()=>{if(!reading.current)void refresh(undefined,true);}}>Refresh counters</button>
+    </section>}
     {error&&<p className="sq-error" role="alert">{error}</p>}
     {choices?.data===null&&<p role="status">The reviewed queue token or counter changed. Find walk-in reserves again before calling.</p>}
     {notice&&<p className="sq-positive" role="status">{notice}</p>}
-    {stations===null&&!error&&<p role="status">Loading your counters.</p>}
+    {stations===null&&!error&&!unconfirmed&&<p role="status">Loading your counters.</p>}
     {stations?.length===0&&<p role="status">No counters assigned to you for this business.</p>}
     {stations?.map(row=>{
       const active=row.active;

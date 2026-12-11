@@ -59,3 +59,31 @@
     gap:8px;
   }
 }
+
+.recovery {
+  display:grid;
+  gap:.55rem;
+  min-inline-size:0;
+  padding:clamp(.75rem,2vw,1rem);
+  border:1px solid currentColor;
+  border-inline-start-width:3px;
+  border-radius:.75rem;
+  overflow-wrap:anywhere;
+}
+
+.recovery :is(h2,p) {
+  margin:0;
+}
+
+.recovery button {
+  min-block-size:44px;
+  max-inline-size:100%;
+  justify-self:start;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+
+.recovery h2:focus {
+  outline:2px solid currentColor;
+  outline-offset:3px;
+}

@@ -1,7 +1,7 @@
 "use client";
 import styles from "./reschedule-proposal.module.css";
 
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {ApiFailure,apiBase,catalogDayPath,formatTime,localDate,request,serviceKey,tokenLabel} from "../../lib/schedule-api";
 import type {Booking,Session,Slot} from "../../lib/schedule-api";
 import {CalendarSelectionPreview} from "./calendar-selection";
@@ -33,9 +33,9 @@ export function RescheduleProposalAction({booking,tenant,session,disabled,onExpi
   </>;
 }
 
-export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,recovery,disabled,calendarMove=false}:{
+export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,recovery,disabled,calendarMove=false,invalidated=false}:{
   booking:Booking;tenant:string;session:Session;onClose:()=>void;onExpired:()=>void;onSent:(proposal:Proposal)=>void;
-  recovery?:RecoveryProposalSelection|null;disabled:boolean;calendarMove?:boolean;
+  recovery?:RecoveryProposalSelection|null;disabled:boolean;calendarMove?:boolean;invalidated?:boolean;
 }){
   const current=booking.slot;
   const [today]=useState(()=>localDate(new Date().toISOString(),current.timezone));
@@ -48,6 +48,15 @@ export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,
   const [error,setError]=useState("");
   const modal=useRef<HTMLDialogElement>(null);
   const write=useRef<AbortController|null>(null);
+  const blocked=useRef(disabled||invalidated);
+  const recoveryNotice=useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(()=>{blocked.current=disabled||invalidated;},[disabled,invalidated]);
+  useLayoutEffect(()=>{
+    if(!invalidated)return;
+    const active=document.activeElement;
+    if(active===document.body||active===modal.current||active?.matches(":disabled"))
+      recoveryNotice.current?.focus({preventScroll:true});
+  },[invalidated]);
   const idempotency=useRef<{signature:string;key:string}|null>(null);
   const originalId=current.id;
   const service=serviceKey(current);
@@ -63,7 +72,7 @@ export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,
     return()=>clearTimeout(timer);
   },[recovery]);
   useEffect(()=>{
-    if(!day||day<today||expired)return;
+    if(!day||day<today||expired||invalidated)return;
     const controller=new AbortController();
     const path=catalogDayPath(tenant,day)+"&"+new URLSearchParams({service:serviceText});
     void request<Slot[]>(apiBase,path,{signal:controller.signal}).then(rows=>{
@@ -76,9 +85,9 @@ export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,
       if(!controller.signal.aborted)setSnapshot({day,revision,slots:[],error:e instanceof Error?e.message:"Could not load replacement times."});
     });
     return()=>controller.abort();
-  },[day,today,revision,tenant,originalId,service,serviceText,current.timezone,recovery,booking,expired]);
+  },[day,today,revision,tenant,originalId,service,serviceText,current.timezone,recovery,booking,expired,invalidated]);
 
-  const loaded=!expired&&snapshot?.day===day&&snapshot.revision===revision?snapshot:null;
+  const loaded=!expired&&!invalidated&&snapshot?.day===day&&snapshot.revision===revision?snapshot:null;
   const source={id:booking.id,version:booking.version,label:formatTime(current.starts_at,current.timezone)};
   // The catalog has opaque slot IDs but no version field. This revision scopes
   // the review to the loaded UI snapshot; the server still validates the slot.
@@ -88,10 +97,10 @@ export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,
     selectable:true}))??[];
   const reviewed=currentCalendarCandidate(source,candidates,selection);
   const selected=loaded?.slots.find(slot=>slot.id===reviewed?.id);
-  const validDay=Boolean(day&&day>=today&&!expired);
+  const validDay=Boolean(day&&day>=today&&!expired&&!invalidated);
 
   async function submit(){
-    if(!selected||write.current||disabled||expired||!session.can_use_operations||!(Date.parse(session.expires_at)>Date.now()))return;
+    if(!selected||write.current||blocked.current||expired||!session.can_use_operations||!(Date.parse(session.expires_at)>Date.now()))return;
     if(recovery&&(recovery.tenant!==tenant||recovery.sessionRef!==session.session_id||
       !replacementMatchesRecovery(selected,recovery,booking,Date.now()))){
       setExpired(true);setSelection(null);setError("This recovery suggestion expired or changed. Close and check alternatives again.");return;
@@ -120,7 +129,7 @@ export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,
           setError("The reviewed replacement is no longer available or changed. Review fresh availability before sending.");return;
         }
       }
-      if(controller.signal.aborted)return;
+      if(controller.signal.aborted||blocked.current)return;
       postStarted=true;
       const proposal=await request<Proposal>(apiBase,"/schedule/reception-bookings/"+encodeURIComponent(booking.id)+"/proposals",{
         method:"POST",tenant,sessionRef:session.session_id,key:attempt.key,body,signal:controller.signal,
@@ -153,9 +162,10 @@ export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,
     <section className="sq-section">
       <h2 id="wf-propose-heading">Propose a new time</h2>
       <p className={styles.context}>{tokenLabel(booking.token_number)} · {current.service} · {formatTime(current.starts_at,current.timezone)}</p>
-      <p>Only the customer can accept this proposal. Their current booking stays confirmed. The new time is not held and will be checked again when they accept.</p>
-      {recovery&&<p>{calendarMove?"Calendar move · Review the freshly checked replacement before sending. No appointment has moved.":"Recovery suggestion · Review the freshly checked replacement before sending. No appointment has moved."}</p>}
-      {expired&&<p role="alert" className="sq-error">Recovery suggestion expired or changed. Close this proposal and check alternatives again.</p>}
+      {!invalidated&&<p>Only the customer can accept this proposal. Their current booking stays confirmed. The new time is not held and will be checked again when they accept.</p>}
+      {recovery&&!invalidated&&<p>{calendarMove?"Calendar move · Review the freshly checked replacement before sending. No appointment has moved.":"Recovery suggestion · Review the freshly checked replacement before sending. No appointment has moved."}</p>}
+      {invalidated&&<p ref={recoveryNotice} tabIndex={-1} role="alert" className="sq-error">This calendar review is no longer current. Close it, check the latest calendar and review a replacement again.</p>}
+      {expired&&!invalidated&&<p role="alert" className="sq-error">Recovery suggestion expired or changed. Close this proposal and check alternatives again.</p>}
       <form className="sq-form" onSubmit={event=>{event.preventDefault();void submit();}}>
         <label>New appointment date ({current.timezone})<input type="date" min={today} required value={day} disabled={busy||Boolean(recovery)||disabled}
           onChange={event=>{setDay(event.target.value);setSelection(null);setRevision(n=>n+1);setError("");}}/></label>
@@ -168,7 +178,7 @@ export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,
         {loaded&&loaded.slots.length>0&&<CalendarSelectionPreview key={JSON.stringify([day,revision])}
           source={source} candidates={candidates} initialCandidateId={calendarMove?recovery?.slotId:undefined} disabled={busy||disabled||expired} onReview={next=>{setSelection(next);setError("");}}/>}
         {error&&<p role="alert" className="sq-error">{error}</p>}
-        <button type="submit" className="sq-primary" disabled={busy||disabled||expired||!selected}>{busy?"Sending...":"Send proposal to customer"}</button>
+        <button type="submit" className="sq-primary" disabled={busy||disabled||expired||invalidated||!selected}>{busy?(invalidated?"Checking request…":"Sending..."):"Send proposal to customer"}</button>
         <button type="button" className="sq-outline" disabled={busy} onClick={onClose}>Cancel proposal</button>
       </form>
     </section>

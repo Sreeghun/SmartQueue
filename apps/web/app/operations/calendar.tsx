@@ -8,7 +8,7 @@ import styles from "./calendar.module.css";
 import {businessDay, calendarIntervals, intervalState, shiftCalendarDay, timeBand} from "./calendar-grid-model";
 import {calendarMoveHint,moveSource} from "./calendar-move-model";
 import type {MoveSource} from "./calendar-move-model";
-import {currentRecoveryBooking} from "./recovery-proposal-selection";
+import {currentRecoveryBooking,replacementMatchesRecovery} from "./recovery-proposal-selection";
 import type {RecoveryProposalSelection} from "./recovery-proposal-selection";
 import {ProposalDialog} from "./reschedule-proposal";
 
@@ -44,7 +44,7 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
     ?"No matches for this capacity filter on this page."
     :offset>0?"No intervals on this page. Check an earlier page.":"No loaded intervals for this date.";
   const [source,setSource]=useState<MoveSource|null>(null);
-  const [proposal,setProposal]=useState<RecoveryProposalSelection|null>(null);
+  const [proposal,setProposal]=useState<{hint:RecoveryProposalSelection;booking:Booking;target:Slot;invalidated:boolean}|null>(null);
   const [notice,setNotice]=useState("");
   const drag=useRef<MoveSource|null>(null);
   const result=useRef<HTMLParagraphElement>(null);
@@ -73,13 +73,24 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
   const active=moveSource(source,scope,bookings,asOf);
   const displayed=loaded?bookings.filter(row=>moveSource(row,scope,bookings,asOf)
     &&businessDay(row.slot.starts_at,timezone)===selectedDate):[];
-  const proposalBooking=proposal&&loaded&&!busy
-    ?currentRecoveryBooking(proposal,{...scope,bookings},Math.max(proposal.receivedAt,asOf)):null;
+  const currentProposalBooking=proposal&&loaded
+    ?currentRecoveryBooking(proposal.hint,{...scope,bookings},Math.max(proposal.hint.receivedAt,asOf)):null;
+  const currentTargets=proposal&&loaded?slots.filter(slot=>slot.id===proposal.hint.slotId):[];
+  const reviewedTarget=currentTargets[0];
+  // A later snapshot must not re-enable a review that has already been invalidated.
+  // Keep the dialog mounted so the user can read the recovery message and close it.
+  const invalidated=Boolean(proposal&&(proposal.invalidated||loadStatus==="unavailable"||
+    proposal.hint.day!==selectedDate||(loaded&&(!currentProposalBooking||currentTargets.length!==1||
+      !replacementMatchesRecovery(reviewedTarget,proposal.hint,currentProposalBooking,Math.max(proposal.hint.receivedAt,asOf))||
+      reviewedTarget.professional_id!==proposal.target.professional_id||
+      reviewedTarget.professional!==proposal.target.professional||reviewedTarget.branch_name!==proposal.target.branch_name))));
+  if(proposal&&invalidated&&!proposal.invalidated)setProposal({...proposal,invalidated:true});
 
   function chooseSlot(slot:Slot,origin:MoveSource|null,now:number,trigger:HTMLButtonElement|null=null) {
     if(busy||!loaded||slots.filter(row=>row.id===slot.id).length!==1)return;
-    const hint=calendarMoveHint(origin,scope,bookings,slot,selectedDate,now);
-    if(hint){opener.current=trigger;setProposal(hint);setNotice("");}
+    const booking=moveSource(origin,scope,bookings,now);
+    const hint=booking&&calendarMoveHint(origin,scope,bookings,slot,selectedDate,now);
+    if(booking&&hint){opener.current=trigger;setProposal({hint,booking,target:slot,invalidated:false});setNotice("");}
     else setNotice("That interval can’t replace this booking. Select a fresh time for the same service.");
   }
 
@@ -227,12 +238,12 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
           </button>}
         </div>
       </article>;})}</div>}
-    {proposal&&proposalBooking&&<ProposalDialog key={proposal.bookingId+":"+proposal.receivedAt}
-      booking={proposalBooking} tenant={tenant.id} session={session} recovery={proposal} calendarMove
+    {proposal&&<ProposalDialog key={proposal.hint.bookingId+":"+proposal.hint.receivedAt}
+      booking={proposal.booking} tenant={tenant.id} session={session} recovery={proposal.hint} calendarMove invalidated={invalidated}
       disabled={busy} onExpired={onExpired} onClose={()=>{
         const trigger=opener.current;opener.current=null;setProposal(null);
         requestAnimationFrame(()=>{
-          if(trigger?.isConnected&&!trigger.disabled)trigger.focus();
+          if(!invalidated&&trigger?.isConnected&&!trigger.disabled)trigger.focus();
           else heading.current?.focus();
         });
       }} onSent={()=>{

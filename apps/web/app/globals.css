@@ -93,3 +93,5 @@ tr:last-child td { border-bottom: none; }
 .wf-customer .sq-results>.wf-business:only-child,.wf-customer .sq-results>.sq-booking-card:only-child{width:100%;max-width:34rem}
 
 .wf-service-filter,.wf-service-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem}.wf-service-filter{margin-top:.75rem}.wf-service-filter .sq-search{flex:1 1 16rem}.wf-service-actions p{margin:.4rem 0;color:var(--sq-muted)}
+
+.wf-availability-date{font-size:1rem;font-weight:700;margin:0 0 .7rem;line-height:1.4;overflow-wrap:anywhere}

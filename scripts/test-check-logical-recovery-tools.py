@@ -1,0 +1,77 @@
+"""Exercise the offline CLI with synthetic tool responses, never with a database."""
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).with_name("check-logical-recovery-tools.py")
+TOOLS = ("pg_dump", "pg_restore", "psql")
+
+
+@unittest.skipUnless(os.name == "posix", "synthetic executable fixtures require POSIX")
+class RecoveryToolsTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.bin_dir = Path(directory.name)
+
+    def tool(self, name, action=None):
+        if action is None:
+            action = f"printf '%s\\n' '{name} (PostgreSQL) 17.12 (test package)'"
+        path = self.bin_dir / name
+        path.write_text(
+            '#!/bin/sh\n'
+            '[ "$#" = 1 ] && [ "$1" = "--version" ] || exit 20\n'
+            '[ "${PGPASSWORD+x}" != x ] && [ "${PGHOST+x}" != x ] || exit 21\n'
+            f'{action}\n',
+            encoding="ascii",
+        )
+        path.chmod(0o700)
+
+    def invoke(self, *, ambient_path=None):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), "--expected-major", "17", "--pg-bin", str(self.bin_dir)],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, PGPASSWORD="synthetic", PGHOST="fixture", PATH=ambient_path or os.defpath),
+            check=False,
+            timeout=15,
+        )
+
+    def test_all_matching_only_checks_versions(self):
+        for name in TOOLS:
+            self.tool(name)
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("pg_restore 17.12", result.stdout)
+        self.assertIn("Backup and restore were not run.", result.stdout)
+
+    def test_missing_executable_does_not_fall_back_to_path(self):
+        self.tool("pg_dump")
+        self.tool("psql")
+        with tempfile.TemporaryDirectory() as other:
+            path = Path(other) / "pg_restore"
+            path.write_text("#!/bin/sh\necho 'pg_restore (PostgreSQL) 17.12'\n", encoding="ascii")
+            path.chmod(0o700)
+            result = self.invoke(ambient_path=other)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("pg_restore: missing executable", result.stderr)
+        self.assertNotIn("passed", result.stdout)
+
+    def test_reports_mismatch_and_unrecognized_output_without_echoing_raw_data(self):
+        self.tool("pg_dump", "echo 'pg_dump (PostgreSQL) 16.9'")
+        self.tool("pg_restore", "echo 'synthetic diagnostic'")
+        self.tool("psql", "exit 2")
+        result = self.invoke()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("pg_dump: expected major 17, got 16.9", result.stderr)
+        self.assertIn("pg_restore: unrecognized PostgreSQL version output", result.stderr)
+        self.assertIn("psql: version check failed", result.stderr)
+        self.assertNotIn("synthetic diagnostic", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Check local PostgreSQL client versions without connecting to a database."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+TOOLS = ("pg_dump", "pg_restore", "psql")
+
+
+def check_tools(pg_bin: Path | None, major: int) -> tuple[dict[str, str], list[str]]:
+    """Require all three genuine-looking version responses from the expected major."""
+    versions: dict[str, str] = {}
+    issues: list[str] = []
+    # Don't forward ambient connection settings or credentials to client processes.
+    env = {"LC_ALL": "C", "PATH": os.defpath}
+    for name in TOOLS:
+        found = shutil.which(name) if pg_bin is None else shutil.which(name, path=str(pg_bin))
+        if not found:
+            issues.append(f"{name}: missing executable")
+            continue
+        try:
+            result = subprocess.run(
+                [str(Path(found).absolute()), "--version"],
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="ascii",
+                errors="replace",
+                timeout=5,
+                check=True,
+            )
+        except (OSError, subprocess.SubprocessError):
+            issues.append(f"{name}: version check failed")
+            continue
+
+        match = re.fullmatch(
+            rf"{name} \(PostgreSQL\) ([1-9][0-9]*\.[0-9]+)(?: \([^\r\n]*\))?",
+            result.stdout.rstrip("\r\n"),
+        )
+        if match is None or result.stderr:
+            issues.append(f"{name}: unrecognized PostgreSQL version output")
+            continue
+        version = match[1]
+        if version.split(".", 1)[0] != str(major):
+            issues.append(f"{name}: expected major {major}, got {version}")
+            continue
+        versions[name] = version
+    return versions, issues
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pg-bin", type=Path, help="Trusted client directory; defaults to PATH.")
+    parser.add_argument("--expected-major", type=int, required=True, help="Planned same-major drill (10 or later).")
+    options = parser.parse_args()
+    if options.expected_major < 10:
+        parser.error("--expected-major must be 10 or later")
+    directory = options.pg_bin.resolve() if options.pg_bin is not None else None
+    versions, issues = check_tools(directory, options.expected_major)
+    if issues:
+        for issue in issues:
+            print(issue, file=sys.stderr)
+        print("Logical recovery drill prerequisites not met; no database was opened.", file=sys.stderr)
+        return 1
+    print(", ".join(f"{tool} {version}" for tool, version in versions.items()))
+    print("Client version checks passed only. Backup and restore were not run.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

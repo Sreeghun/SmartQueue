@@ -190,3 +190,68 @@ def test_recovery_rechecks_exact_incident_before_sending(schedule_client: TestCl
     accept = c.post(accept_path, headers=headers, json={})
     assert accept.status_code == 201, accept.text
     assert accept.json()["slot"]["id"] == str(new)
+
+
+def test_restoring_one_equipment_fault_does_not_clear_other_fault_or_infer_consent(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    owner, fields = setup(c, timezone="Asia/Kolkata")
+    desk = _member(c, owner, "receptionist")
+    customer = login(c)
+    branch = _branch(c, owner, "Recovery clinic")
+    primary = _resource(c, owner, branch["id"], "Primary treatment chair")
+    backup = _resource(c, owner, branch["id"], "Backup treatment chair")
+    starts = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    original_slot = _slot(c, owner, fields | {"branch_id": branch["id"], "resource_id": primary["id"]}, starts)
+    backup_start = starts + timedelta(hours=1)
+    backup_slot = _slot(c, owner, fields | {"branch_id": branch["id"], "resource_id": backup["id"]},
+                        backup_start)
+    original_booking = _booking(c, customer, original_slot)
+
+    def report(resource: str, start: datetime, end: datetime) -> str:
+        incident = str(uuid4())
+        response = c.put(f"{PATH}/{incident}", headers=owner, json=window(start, end) | {
+            "cause": "equipment_failure", "branch_id": branch["id"], "resource_id": resource,
+            "blocks_appointments": True,
+        })
+        assert response.status_code == 200, response.text
+        return incident
+
+    original_fault = report(primary["id"], starts, starts + timedelta(hours=2))
+    proposed = c.post(f"/api/v1/schedule/reception-bookings/{original_booking}/proposals", headers=desk, json={
+        "expected_version": 1, "slot_id": str(backup_slot), "incident_id": original_fault,
+    })
+    assert proposed.status_code == 201, proposed.text
+    proposal_id = proposed.json()["id"]
+    proposals = "/api/v1/schedule/reschedule-proposals"
+    bookings = "/api/v1/schedule/bookings"
+    original_receipt, = c.get(bookings, headers=customer).json()
+    assert (original_receipt["id"], original_receipt["status"], original_receipt["slot"]["id"]) == (
+        str(original_booking), "confirmed", str(original_slot),
+    )
+
+    first_backup_fault = report(backup["id"], backup_start, backup_start + timedelta(hours=1))
+    second_backup_fault = report(backup["id"], backup_start + timedelta(minutes=10),
+                                 backup_start + timedelta(hours=2))
+    accept = f"{proposals}/{proposal_id}/accept"
+    consent = customer | {"Idempotency-Key": uuid4().hex}
+    for resolved in (original_fault, first_backup_fault):
+        assert c.put(f"{PATH}/{resolved}/resolve", headers=owner).status_code == 200
+        refused = c.post(accept, headers=consent, json={})
+        assert (refused.status_code, refused.json()["code"]) == (409, "SLOT_UNAVAILABLE")
+        assert c.get(bookings, headers=customer).json() == [original_receipt]
+        pending, = c.get(proposals, headers=customer).json()
+        assert pending["id"] == proposal_id and pending["status"] == "pending"
+
+    assert c.put(f"{PATH}/{second_backup_fault}/resolve", headers=owner).status_code == 200
+    # Restoration is not consent and failed accepts must not apply after capacity returns.
+    assert c.get(bookings, headers=customer).json() == [original_receipt]
+    pending, = c.get(proposals, headers=customer).json()
+    assert pending["id"] == proposal_id and pending["status"] == "pending"
+    declined = c.post(f"{proposals}/{proposal_id}/decline", headers=customer, json={})
+    assert declined.status_code == 200 and declined.json()["status"] == "declined"
+    refused = c.post(accept, headers=consent, json={})
+    assert (refused.status_code, refused.json()["code"]) == (409, "PROPOSAL_NOT_ACTIVE")
+    assert c.get(bookings, headers=customer).json() == [original_receipt]
+    assert _booking(c, login(c), backup_slot)  # Restored capacity is no longer blocked or held.

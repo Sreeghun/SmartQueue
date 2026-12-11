@@ -47,6 +47,7 @@ export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const modal=useRef<HTMLDialogElement>(null);
+  const heading=useRef<HTMLHeadingElement>(null);
   const write=useRef<AbortController|null>(null);
   const blocked=useRef(disabled||invalidated);
   const recoveryNotice=useRef<HTMLParagraphElement>(null);
@@ -75,6 +76,10 @@ export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,
     if(!day||day<today||expired||invalidated)return;
     const controller=new AbortController();
     const path=catalogDayPath(tenant,day)+"&"+new URLSearchParams({service:serviceText});
+    const timer=window.setTimeout(()=>{
+      controller.abort();
+      setSnapshot({day,revision,slots:[],error:"Replacement times took too long to load. Retry availability to check again."});
+    },10000);
     void request<Slot[]>(apiBase,path,{signal:controller.signal}).then(rows=>{
       if(controller.signal.aborted)return;
       setSnapshot({day,revision,error:"",slots:rows.filter(slot=>slot.tenant_id===tenant&&slot.id!==originalId&&
@@ -83,8 +88,8 @@ export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,
         (!recovery||replacementMatchesRecovery(slot,recovery,booking,Date.now())))});
     }).catch(e=>{
       if(!controller.signal.aborted)setSnapshot({day,revision,slots:[],error:e instanceof Error?e.message:"Could not load replacement times."});
-    });
-    return()=>controller.abort();
+    }).finally(()=>window.clearTimeout(timer));
+    return()=>{window.clearTimeout(timer);controller.abort();};
   },[day,today,revision,tenant,originalId,service,serviceText,current.timezone,recovery,booking,expired,invalidated]);
 
   const loaded=!expired&&!invalidated&&snapshot?.day===day&&snapshot.revision===revision?snapshot:null;
@@ -160,7 +165,7 @@ export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,
     onCancel={event=>{event.preventDefault();if(!write.current)onClose();}}>
     <button type="button" className="sq-close" aria-label="Close proposal" onClick={onClose} disabled={busy}>×</button>
     <section className="sq-section">
-      <h2 id="wf-propose-heading">Propose a new time</h2>
+      <h2 id="wf-propose-heading" ref={heading} tabIndex={-1}>Propose a new time</h2>
       <p className={styles.context}>{tokenLabel(booking.token_number)} · {current.service} · {formatTime(current.starts_at,current.timezone)}</p>
       {!invalidated&&<p>Only the customer can accept this proposal. Their current booking stays confirmed. The new time is not held and will be checked again when they accept.</p>}
       {recovery&&!invalidated&&<p>{calendarMove?"Calendar move · Review the freshly checked replacement before sending. No appointment has moved.":"Recovery suggestion · Review the freshly checked replacement before sending. No appointment has moved."}</p>}
@@ -172,7 +177,7 @@ export function ProposalDialog({booking,tenant,session,onClose,onExpired,onSent,
         {validDay&&!loaded&&<p role="status">Loading replacement times.</p>}
         {loaded?.error&&<>
           <p role="alert" className="sq-error">{loaded.error}</p>
-          <button type="button" className="sq-outline" onClick={()=>{setSelection(null);setRevision(n=>n+1);}}>Retry availability</button>
+          <button type="button" className="sq-outline" onClick={()=>{heading.current?.focus();setSelection(null);setRevision(n=>n+1);}}>Retry availability</button>
         </>}
         {loaded&&!loaded.error&&loaded.slots.length===0&&<p>{recovery?"The suggested replacement is no longer available. Close and check alternatives again.":"No available times for this service on that date. Choose another date."}</p>}
         {loaded&&loaded.slots.length>0&&<CalendarSelectionPreview key={JSON.stringify([day,revision])}

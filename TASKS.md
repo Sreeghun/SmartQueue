@@ -646,3 +646,15 @@ mypy (87 files); 54 web and 98 mobile units; Next build; 9 integrated
 Chromium cases plus 6 adjacent reception cases and 8 mobile Chromium
 cases in isolated checks. The latter include one real disposable
 PostgreSQL decline. Expo web export passed; native device not rerun.
+
+## Existing business application and exact receipts
+
+The public guide links to the private pending application, and the
+private test ledger exposes a read-only scoped receipt to server code.
+Reminder rehearsal completion is exclusive and does not send notifications.
+Mobile acceptance distinguishes an ambiguous reply from a confirmed visit.
+
+Verified: 99 backend policy/PostgreSQL, Ruff/mypy (88 sources), 54 web
+units, web lint/build and 14 Chromium (two disposable PostgreSQL).
+Mobile: 99 units, lint/types, Expo web, 14 Chromium (one disposable PG).
+Real checkout, staff entitlement, delivery, and native checks remain open.

@@ -609,3 +609,16 @@ Reception recognizes an unrelated QR and lets staff continue scanning
 without showing or sending its contents; a matching code still only
 opens review. Mobile Waitlist Updates checks the exact decline receipt
 and hides stale decisions until refresh when the response is uncertain.
+
+Business setup's public guide now hands off to Account and prioritizes
+checking an existing pending application before showing a different
+business's form. Real disposable auth/database tests found the pending
+item without creating another or granting staff permissions.
+
+The separate test ledger exposes an owner-scoped receipt read to server
+code only; issued and settled are distinct and prior paid-through is
+preserved after renewal. Receipt reads do not route or take payments.
+Reminder rehearsal completion needs the exact live lease and verified
+period, never marks a notice delivered. Mobile waitlist acceptance now
+requires a confirmed self-booked receipt matching the offered slot,
+service and time. An unverified reply uses an explicit same-key check.

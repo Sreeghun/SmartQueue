@@ -211,3 +211,17 @@ separate deadline-risk and whole-group confirmation. No physical device.
   and one disposable API/PostgreSQL journey passed, including 320/390 px
   with large text and a real versioned decline that didn't book a slot.
   No native-device or live-notification claim.
+
+### Business application handoff and mobile acceptance verification
+
+- Business → Account opens the contextual sign-in or focuses the private
+  application panel. Existing pending applications are listed, and a
+  different business is a deliberate action. At 390 px/150% text actual
+  pending data from disposable PostgreSQL reflowed with a measured gap
+  between actions. 320/390/1280 fixtures and two real application journeys
+  passed; no public submission or workspace access was granted.
+- Mobile Updates: 320/390 px with enlarged text verifies that a wrong
+  slot or malformed token cannot show confirmation. Explicit recheck
+  keeps the same key and request; only a matching receipt confirms the
+  visit. Expo Chromium used fixtures and a disposable real API/PG flow.
+  Native-device validation was not repeated.

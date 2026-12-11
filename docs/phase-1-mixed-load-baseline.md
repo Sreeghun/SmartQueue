@@ -125,3 +125,24 @@ the batch. Both latency acceptance targets remain unmet (500 ms reads and
 1000 ms bookings). This single synthetic run does not establish a regression,
 production throughput, or a long-run error guarantee; repeat on an otherwise
 idle, representative host before interpreting changes across revisions.
+
+### Integrated checkpoint `aa4d71e`: isolated repeatability rerun
+
+The same unchanged 100-request script ran twice against freshly initialized
+loopback API processes and separate disposable PostgreSQL 17.12 data
+directories (Node 24.24.0, the same ports reused after shutdown). Each
+instance passed `/readyz`; both Alembic schema-drift checks passed after
+migration. No admission, pool, rate-limit, locking or security settings changed.
+
+| Run | Elapsed | Catalog p95 | Staff queue p95 | All reads p95 | Booking p95 | Unexpected / confirmed / duplicate tokens |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 1,623 ms | 1,018.1 ms | 1,128.4 ms | 1,097.6 ms | 1,545.6 ms | 0 / 20 / 0 |
+| 2 | 1,747 ms | 1,122.7 ms | 1,221.6 ms | 1,196.7 ms | 1,661.8 ms | 0 / 20 / 0 |
+
+The project's other builds and test jobs had finished before measurement.
+The local host exposed nine CPUs; its one-minute load average just before
+the runs was 1.62 and 1.50, respectively. Load average is not CPU
+utilization or evidence of a dedicated host. Both repeats exceeded the
+500 ms read and 1,000 ms booking targets. These are bounded synthetic cloud
+measurements, not a controlled across-revision comparison, production
+capacity, or performance acceptance.

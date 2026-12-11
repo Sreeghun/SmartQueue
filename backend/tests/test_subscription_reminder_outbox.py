@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, event, func, select
 
 from app.subscription_reconciliation import SettlementDecision
 from app.subscription_reminder_dispatch import VerifiedRenewal
@@ -172,3 +172,51 @@ def test_final_reminder_is_due_at_utc_boundary_and_stops_at_paid_through(outbox)
             jobs.c.tenant_id == payment.tenant_id,
         ).order_by(jobs.c.due_at)).all()
     assert rows == [(3, END - timedelta(days=3), None), (1, final_due, None)]
+
+
+def test_rolled_back_renewal_keeps_reminder_and_committed_renewal_is_tenant_local(outbox):
+    engine, repository, outbox = outbox
+    first, neighbor = seed(engine), seed(engine)
+    for payment in (first, neighbor):
+        assert repository.settle(payment) is SettlementDecision.ACCEPT
+    current = VerifiedRenewal(first.tenant_id, True, True, END)
+    independent = replace(current, tenant_id=neighbor.tenant_id)
+    due = END - timedelta(days=1)
+    first_job = outbox.enqueue(current, due)
+    neighbor_job = outbox.enqueue(independent, due)
+    assert first_job is not None and neighbor_job is not None and first_job != neighbor_job
+    first_claim = outbox.claim(first_job, current, due)
+    neighbor_claim = outbox.claim(neighbor_job, independent, due)
+    assert first_claim is not None and neighbor_claim is not None
+
+    next_end = END + timedelta(days=30)
+    renewed = replace(current, paid_through=next_end)
+    receipt = seed(engine, first.tenant_id, expected=END, next_term=next_end)
+
+    def interrupt_audit(_, __, statement, *args):
+        if statement.startswith("INSERT INTO platform_settlement_audit "):
+            raise RuntimeError("Synthetic renewal audit unavailable")
+
+    event.listen(engine, "before_cursor_execute", interrupt_audit)
+    try:
+        with pytest.raises(RuntimeError, match="Synthetic renewal audit unavailable"):
+            repository.settle(receipt)
+    finally:
+        event.remove(engine, "before_cursor_execute", interrupt_audit)
+
+    assert outbox.enqueue(renewed, next_end - timedelta(days=1)) is None
+    assert outbox.complete_rehearsal(first_job, first_claim.token, current, due)
+    assert repository.settle(receipt) is SettlementDecision.ACCEPT
+    assert outbox.complete_rehearsal(neighbor_job, neighbor_claim.token, independent, due)
+    assert outbox.enqueue(current, due) is None
+    replacement_job = outbox.enqueue(renewed, next_end - timedelta(days=1))
+    assert replacement_job is not None and replacement_job not in {first_job, neighbor_job}
+    with engine.connect() as db:
+        rows = db.execute(select(
+            jobs.c.job_id, jobs.c.tenant_id, jobs.c.paid_through, jobs.c.completion_kind,
+        ).where(jobs.c.tenant_id.in_([first.tenant_id, neighbor.tenant_id]))).all()
+    assert set(rows) == {
+        (first_job, first.tenant_id, END, "rehearsal_only"),
+        (neighbor_job, neighbor.tenant_id, END, "rehearsal_only"),
+        (replacement_job, first.tenant_id, next_end, None),
+    }

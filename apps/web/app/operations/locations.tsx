@@ -12,11 +12,22 @@ type Branch = {opening_hours?: OpeningInterval[]; public_address?: string | null
 type Resource = {id: string; branch_id: string; name: string; kind: string; active: boolean; version: number};
 type Page<T> = {items: T[]; next_cursor: string | null};
 type Props = {tenant: Tenant; session: Session; onExpired: () => void};
-type Save = (path: string, method: "POST" | "PATCH", body: unknown, notice: string) => Promise<boolean>;
+type Save = (path: string, method: "POST" | "PATCH", body: unknown, notice: string,
+  verifyBranch?: (value: Branch) => boolean) => Promise<boolean>;
 
 const text = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
 const merged = <T extends {id: string},>(previous: T[], incoming: T[]) =>
   [...new Map([...previous, ...incoming].map(item => [item.id, item])).values()];
+
+function hoursKey(value: unknown): string | null {
+  if (!Array.isArray(value) || value.length > 14 || !value.every((row: unknown) => {
+    if (!row || typeof row !== "object") return false;
+    const item = row as OpeningInterval;
+    return typeof item.opens_at === "string" && typeof item.closes_at === "string" && typeof item.weekday === "number";
+  }) || !listedHoursValid(value)) return null;
+  return JSON.stringify(value.map(({weekday, opens_at, closes_at}) => [weekday, opens_at, closes_at])
+    .sort((a,b) => Number(a[0])-Number(b[0]) || String(a[1]).localeCompare(String(b[1]))));
+}
 
 function InventoryForm({label, submitLabel, disabled, onSubmit, children}: {
   label: string; submitLabel: string; disabled: boolean; onSubmit: (data: FormData) => Promise<boolean>; children: ReactNode;
@@ -41,8 +52,13 @@ function BranchHoursForm({branch,disabled,save}:{branch:Branch;disabled:boolean;
     e.preventDefault();
     if(disabled)return;
     if(!listedHoursValid(hours)){setInvalid(true);return;}
+    const expectedHours=hoursKey(hours);
+    const expectedVersion=branch.version+(expectedHours===hoursKey(branch.opening_hours??[])?0:1);
     void save("/branches/"+encodeURIComponent(branch.id),"PATCH",
-      {expected_version:branch.version,opening_hours:hours},"Branch opening hours saved.");
+      {expected_version:branch.version,opening_hours:hours},"Branch opening hours saved.",value=>
+        Boolean(value && value.id===branch.id && value.active===branch.active && value.timezone===branch.timezone &&
+          value.name===branch.name && (value.public_address??null)===(branch.public_address??null) &&
+          value.version===expectedVersion && expectedHours!==null && hoursKey(value.opening_hours)===expectedHours));
   }}>
     <p>Use the branch’s local time ({branch.timezone}). These hours don’t change appointments or staff schedules.</p>
     <fieldset disabled={disabled}>
@@ -247,13 +263,15 @@ function Inventory({tenant, session, onExpired}: Props) {
     });
   }
 
-  const save: Save = (path, method, body, message) => {
+  const save: Save = (path, method, body, message, verifyBranch) => {
     if (needsInventoryCheck || inFlight.current) return Promise.resolve(false);
     setNotice("");
     return run(async signal => {
       const scope = {method, body, tenant: tenant.id, sessionRef: session.session_id, signal};
       if (path.startsWith("/branches")) {
         const value = await request<Branch>(apiBase, path, scope);
+        if (signal.aborted) return;
+        if (verifyBranch && !verifyBranch(value)) throw new Error("Branch save receipt could not be verified.");
         if (!signal.aborted) setBranches(previous => previous ? {...previous, items: merged(previous.items, [value])} : {items: [value], next_cursor: null});
       } else {
         const value = await request<Resource>(apiBase, path, scope);

@@ -369,7 +369,7 @@ def test_recovery_proof_requires_identity_and_spends_only_one_backup_code(
         )) == 2
 
 
-def test_expired_pending_recovery_does_not_replace_factor_or_sign_out_devices(
+def test_expired_recovery_preserves_sessions_until_fresh_recovery_confirms(
     setup: Setup, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     s = setup
@@ -422,3 +422,42 @@ def test_expired_pending_recovery_does_not_replace_factor_or_sign_out_devices(
         assert conn.scalar(sa.select(sa.func.count()).select_from(backup_codes).where(
             backup_codes.c.user_id == s.user, backup_codes.c.used_at.is_not(None),
         )) == 1
+
+    with s.engine.begin() as conn:
+        # Advance only the expired recovery's synthetic cooldown.
+        conn.execute(sa.update(challenges).where(challenges.c.id == recovery["challenge_id"]).values(
+            created_at=datetime.now(UTC) - timedelta(seconds=31),
+        ))
+    retry = {"challenge_id": s.challenge("reverify")}
+    assert retry != recovery
+    assert s.client.post(BASE + "/identity", headers=s.headers, json={
+        **retry, "code": FIXTURE_IDENTITY_CODE,
+    }).status_code == 200
+    proof = s.client.post(BASE + "/recover-proof", headers=s.headers, json={
+        **retry, "code": enrolled.json()["backup_codes"][1],
+    })
+    assert proof.status_code == 200 and proof.json() == {"status": "replacement_authorized"}
+    fresh = s.client.post(BASE + "/replacement-setup", headers=s.headers, json=retry)
+    assert fresh.status_code == 200
+    assert fresh.json()["setup_key"] != replacement.json()["setup_key"]
+    with s.engine.connect() as conn:
+        assert conn.scalar(sa.select(factors.c.version).where(factors.c.user_id == s.user)) == original_factor.version
+        assert set(conn.scalars(sa.select(AccessSession.id).where(AccessSession.user_id == s.user))) == {
+            s.session, s.other_session,
+        }
+        assert conn.scalar(sa.select(sa.func.count()).select_from(backup_codes).where(
+            backup_codes.c.user_id == s.user, backup_codes.c.used_at.is_not(None),
+        )) == 2
+        pending_version = conn.scalar(sa.select(recovery_proofs.c.pending_version).where(
+            recovery_proofs.c.challenge_id == retry["challenge_id"],
+        ))
+    assert pending_version is not None and pending_version != original_factor.version
+    confirmed = s.client.post(BASE + "/replacement-confirm", headers=s.headers, json={
+        **retry, "code": pyotp.TOTP(fresh.json()["setup_key"]).now(),
+    })
+    assert confirmed.status_code == 200
+    assert confirmed.json() == {"status": "replaced", "sign_in_required": True}
+    assert "no-store" in confirmed.headers["Cache-Control"] and "set-cookie" not in confirmed.headers
+    with s.engine.connect() as conn:
+        assert conn.scalar(sa.select(factors.c.version).where(factors.c.user_id == s.user)) == pending_version
+        assert list(conn.scalars(sa.select(AccessSession.id).where(AccessSession.user_id == s.user))) == []

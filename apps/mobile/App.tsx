@@ -368,19 +368,28 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   useEffect(()=>{
     if(!filtered||!base)return;
     let active:AbortController|undefined;
+    let timeout:ReturnType<typeof setTimeout>|undefined;
+    let pausedAfterTimeout=false;
     const update=()=>{
-      active?.abort();
+      if(pausedAfterTimeout)return;
+      active?.abort();clearTimeout(timeout);
       const controller=new AbortController();
       active=controller;
+      timeout=setTimeout(()=>{
+        if(active!==controller||controller.signal.aborted)return;
+        pausedAfterTimeout=true;
+        controller.abort();
+        setSearchResult({query:searchPath,sequence:refreshSequence,rows:[],error:"Search took too long. Retry with the same filters."});
+      },12000);
       void request<unknown>(base,searchPath,{signal:controller.signal}).then(payload=>{
         const rows=readMobileCatalog(payload,{budget});
         if(!controller.signal.aborted)setSearchResult({query:searchPath,sequence:refreshSequence,rows:visitFinish?rows.filter(slot=>matchesDiscoveryFinish(slot,visitDay,visitFinish)):rows,error:""});
       }).catch(e=>{
         if(!controller.signal.aborted)setSearchResult({query:searchPath,sequence:refreshSequence,rows:[],error:e instanceof ApiFailure&&e.code==="CATALOG_FINISH_LIMIT"?"Too many appointments to estimate safely. Try a more specific area or service.":discoveryFailure(e)});
-      });
+      }).finally(()=>{if(active===controller)clearTimeout(timeout);});
     };
     update();const timer=setInterval(update,visitFinish?60000:20000);
-    return()=>{active?.abort();clearInterval(timer);};
+    return()=>{active?.abort();clearTimeout(timeout);clearInterval(timer);};
   },[budget,filtered,refreshSequence,searchPath,visitDay,visitFinish]);
   const applyService=()=>{setServiceQuery(serviceFilterText(serviceDraft));setRefreshSequence(n=>n+1);};
   const applyLocality=()=>{setLocalityQuery(localityFilterText(localityDraft));setRefreshSequence(n=>n+1);};

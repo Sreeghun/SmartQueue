@@ -91,3 +91,54 @@ for(const width of [320,390])test("Explore no-match recheck and focused clearing
   await expect(priceOrder).toBeChecked();
   expect(writes).toEqual([]);
 });
+
+for(const width of [320,390])test("stalled Explore search waits for retry with the same filters at "+width,async({page},testInfo)=>{
+  await page.setViewportSize({width,height:790});
+  await page.clock.install();
+  const filtered=[],writes=[];
+  let release;
+  const deferred=new Promise(resolve=>{release=resolve;});
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(req.method()!=="GET")writes.push(url.pathname);
+    if(url.pathname.endsWith("/schedule/catalog")){
+      if(url.searchParams.has("service")){
+        filtered.push(url.searchParams.get("service"));
+        if(filtered.length===1)await deferred;
+      }
+      return route.fulfill({json:[]}).catch(()=>{});
+    }
+    return route.fulfill({status:401,json:{}});
+  });
+  try{
+    await page.goto("/");
+    await page.getByRole("tab",{name:"Explore"}).click();
+    await page.addStyleTag({content:'[role="button"] > [dir], [role="alert"]{font-size:24px!important;line-height:1.35!important}'});
+    const field=page.getByRole("textbox",{name:"Search by service",exact:true});
+    await field.fill("Consultation");
+    await page.getByRole("button",{name:"Find service",exact:true}).press("Enter");
+    await expect.poll(()=>filtered).toEqual(["Consultation"]);
+    await expect(page.getByText("Finding matching appointments.",{exact:true})).toBeVisible();
+    await page.clock.fastForward(12001);
+    const alert=page.getByText("Search took too long. Retry with the same filters.",{exact:true});
+    const retry=page.getByRole("button",{name:"Retry search",exact:true});
+    await expect(alert).toBeVisible();
+    await expect(field).toHaveValue("Consultation");
+    await retry.focus();
+    const box=await retry.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+    release();
+    await page.clock.fastForward(21000);
+    expect(filtered).toEqual(["Consultation"]);
+    await expect(alert).toBeVisible();
+    if(width===390)await alert.locator("..").screenshot({path:testInfo.outputPath("winterfell-mobile-search-retry.png")});
+    await retry.press("Enter");
+    await expect.poll(()=>filtered).toEqual(["Consultation","Consultation"]);
+    await expect(retry).toBeFocused();
+    await expect(page.getByText("No available appointments found.",{exact:true})).toBeVisible();
+    expect(writes).toEqual([]);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }finally{release();}
+});

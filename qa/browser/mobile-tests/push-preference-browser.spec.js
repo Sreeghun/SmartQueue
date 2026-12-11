@@ -38,7 +38,7 @@ async function setup(page,width){
 }
 
 for(const width of [320,390]){
-  test(`${width}px Updates explains browser push without requesting permissions or settings`,async({page})=>{
+  test(`${width}px Updates explains browser push without requesting permissions or settings`,async({page},testInfo)=>{
     const fixture=await setup(page,width);
     const info=page.getByText(note,{exact:true});
     await expect(page.getByRole("heading",{name:"Push notifications",exact:true})).toBeVisible();
@@ -62,6 +62,21 @@ for(const width of [320,390]){
     await expect(page.getByRole("button",{name:"Request code",exact:true})).toBeVisible();
     await page.getByRole("tab",{name:"Notifications",exact:true}).tap();
     await expect(info).toHaveCount(0);
+    await expect(page.getByRole("heading",{name:"Your private updates",exact:true})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Deadline warnings",exact:true})).toHaveCount(0);
+    await expect(page.getByText("No pending appointment changes.",{exact:true})).toHaveCount(0);
+    const signIn=page.getByRole("button",{name:"Go to sign in",exact:true});
+    await page.addStyleTag({content:"html{zoom:1.25}"});
+    await signIn.evaluate(node=>node.scrollIntoView({block:"center"}));
+    expect((await signIn.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+    if(width===320){
+      await page.screenshot({path:testInfo.outputPath("winterfell-updates-private-sign-in.png"),animations:"disabled"});
+      await signIn.focus();
+      await page.keyboard.press("Enter");
+    }else await signIn.tap();
+    await expect(page.getByRole("tab",{name:"Profile",exact:true})).toHaveAttribute("aria-selected","true");
+    await expect(page.getByRole("textbox",{name:"Email",exact:true})).toBeVisible();
     expect(fixture.requests).toEqual([]);
     expect(fixture.permissionRequests()).toBe(0);
   });

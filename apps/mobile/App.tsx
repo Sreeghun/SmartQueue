@@ -871,14 +871,36 @@ function NotificationDeadlineWarnings(){
   </Panel>;
 }
 
-function Notifications({navigation}:BottomTabScreenProps<AppTabs,"Notifications">){const a=useApp();const token=a.session?.access_token;return <Screen heading="Updates" kicker="Appointment monitoring" detail="Find time changes, waitlist offers, and alerts about upcoming visits.">{base&&token&&<AppointmentOffers key={token} base={base} token={token}
-  expanded={false} onOpen={()=>navigation.navigate("Explore",{openOffers:true})}/>}
-  {base&&token&&<ProposalUpdate key={"proposal-update:"+token} base={base} token={token}>{expiresAt=>
-    <Panel><Copy weight="700">A business proposed a new time</Copy>
-      <Copy>Your current appointment is still booked. Review the proposed time in My Token.</Copy>
-      <Button onPress={()=>{if(Date.now()<expiresAt)navigation.navigate("My Token");}}>Review appointment change</Button>
-    </Panel>}</ProposalUpdate>}
-  <NotificationDeadlineWarnings/>{base&&token&&<PushPreference key={"mobile-push:"+token} base={base} token={token}/>}<Copy muted>In-app estimates refresh while the app is open.</Copy></Screen>}
+function Notifications({navigation}:BottomTabScreenProps<AppTabs,"Notifications">){
+  const a=useApp();
+  const {colors}=useTheme();
+  const token=a.session?.access_token;
+  return <Screen heading="Updates" kicker="Appointment monitoring" detail="Find time changes, waitlist offers, and alerts about upcoming visits.">
+    {!token?<Panel>
+      <Text accessibilityRole="header" style={{color:colors.text,fontSize:20,fontWeight:"700"}}>Your private updates</Text>
+      {a.restoreState==="checking"?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking your sign-in…</Text>
+        :a.restoreState==="retry"?<>
+          <Copy>We couldn’t check your saved sign-in. Your updates are hidden until it’s verified.</Copy>
+          <Button onPress={()=>a.restoreSession()}>Check sign-in again</Button>
+        </>:<>
+          <Copy>Sign in to check deadline warnings.</Copy>
+          <Copy muted>Time changes and waitlist offers are also available after you sign in.</Copy>
+          <Button onPress={()=>navigation.navigate("Profile")}>Go to sign in</Button>
+        </>}
+    </Panel>:<>
+      {base&&<AppointmentOffers key={token} base={base} token={token}
+        expanded={false} onOpen={()=>navigation.navigate("Explore",{openOffers:true})}/>}
+      {base&&<ProposalUpdate key={"proposal-update:"+token} base={base} token={token}>{expiresAt=>
+        <Panel><Copy weight="700">A business proposed a new time</Copy>
+          <Copy>Your current appointment is still booked. Review the proposed time in My Token.</Copy>
+          <Button onPress={()=>{if(Date.now()<expiresAt)navigation.navigate("My Token");}}>Review appointment change</Button>
+        </Panel>}</ProposalUpdate>}
+      <NotificationDeadlineWarnings/>
+      {base&&<PushPreference key={"mobile-push:"+token} base={base} token={token}/>}
+      <Copy muted>In-app estimates refresh while the app is open.</Copy>
+    </>}
+  </Screen>;
+}
 function ProfileDependents({token}:{token:string}){
   const {colors}=useTheme();
   const a=useApp();

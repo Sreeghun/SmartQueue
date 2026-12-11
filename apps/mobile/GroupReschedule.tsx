@@ -267,5 +267,5 @@ export function GroupReschedule({group,base,token,onChanged,onExpired,onClose}:{
 const styles=StyleSheet.create({
   screen:{padding:18,gap:12},heading:{fontSize:26,fontWeight:"700"},subheading:{fontSize:16,fontWeight:"700"},
   card:{padding:14,gap:9,borderWidth:1,borderRadius:16},details:{gap:4,paddingVertical:4},row:{flexDirection:"row",flexWrap:"wrap",gap:7},
-  button:{minHeight:44,paddingVertical:10,paddingHorizontal:12,justifyContent:"center",borderWidth:1,borderRadius:14},
+  button:{maxWidth:"100%",minWidth:0,minHeight:44,paddingVertical:10,paddingHorizontal:12,justifyContent:"center",borderWidth:1,borderRadius:14},
 });

@@ -168,6 +168,21 @@ for(const width of [320,390])test("Group member availability times out independe
     expect(box.height).toBeGreaterThanOrEqual(44);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+    const card=retry.locator("..");
+    for(const label of ["Apply date","Previous date","Next date","Retry availability"]){
+      const action=card.getByRole("button",{name:`${label} for appointment 2`,exact:true});
+      const geometry=await action.evaluate((button, isDirect)=>{
+        const card=isDirect?button.parentElement:button.parentElement.parentElement;
+        const outer=card.getBoundingClientRect(), inner=button.getBoundingClientRect();
+        const range=document.createRange();range.selectNodeContents(button);
+        const lines=[...range.getClientRects()];
+        return {left:inner.left-outer.left,right:outer.right-inner.right,
+          textClipped:lines.some(line=>line.left<inner.left-1||line.right>inner.right+1)};
+      },label==="Retry availability");
+      expect(geometry.left).toBeGreaterThanOrEqual(14);
+      expect(geometry.right).toBeGreaterThanOrEqual(14);
+      expect(geometry.textClipped).toBe(false);
+    }
     await retry.locator("..").screenshot({path:info.outputPath("mobile-group-member-retry.png"),animations:"disabled"});
     await page.keyboard.press("Enter");
     await expect(page.getByRole("button",{name:/Appointment 2: .*Replacement professional 2/})).toBeVisible();

@@ -108,3 +108,58 @@ def test_businesses_filters_and_tied_timestamps_page_without_exposing_identifier
     monkeypatch.setenv("SMARTQUEUE_PLATFORM_BUSINESSES_TEST_ACCOUNT_ID", str(account_id(c, current_holder)))
     mismatched = c.get(PATH, headers=current_holder, params=params | {"cursor": first["nextCursor"]})
     assert (mismatched.status_code, mismatched.json()["code"]) == (422, "INVALID_CURSOR")
+
+
+def test_review_decisions_update_directory_filters_without_changing_workspace_access(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    directory, reviewer = login(c), login(c)
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_PLATFORM_BUSINESSES_TEST", "true")
+    monkeypatch.setenv("SMARTQUEUE_PLATFORM_BUSINESSES_TEST_ACCOUNT_ID", str(account_id(c, directory)))
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_BUSINESS_REVIEW_TEST", "true")
+    with Session(c.app.state.engine) as db, db.begin():
+        db.execute(verification_reviewers.insert().values(user_id=account_id(c, reviewer)))
+
+    prefix = f"QA {uuid4().hex}"
+    applications = {}
+    for outcome in ("verified", "rejected", "pending"):
+        owner = login(c)
+        name = f"{prefix} {outcome}"
+        tenant = c.post("/api/v1/tenants", headers=owner, json={
+            "name": name, "slug": f"qa-{uuid4().hex}", "category": "salon", "timezone": "UTC",
+        })
+        assert tenant.status_code == 201, tenant.text
+        tenant_id = tenant.json()["id"]
+        owner |= {"X-Tenant-ID": tenant_id}
+        root = "/api/v1/business-verification"
+        requested = c.post(f"{root}/request", headers=owner, json={"attested": True})
+        assert requested.status_code == 200, requested.text
+        evidence = c.post(f"{root}/test-evidence", headers=owner, json={"registry_reference": "TEST-ABC12345"})
+        assert evidence.status_code == 200, evidence.text
+        applications[outcome] = (name, tenant_id, owner, requested.json())
+
+    def names(stage: str) -> set[str]:
+        response = c.get(PATH, headers=directory, params={"status": stage, "limit": 50})
+        assert response.status_code == 200, response.text
+        return {row["name"] for row in response.json()["items"] if row["name"].startswith(prefix)}
+
+    assert names("pending") == {app[0] for app in applications.values()}
+    assert not names("verified") and not names("rejected")
+    for outcome, decision, reason in (
+        ("verified", "approved", "details_confirmed"),
+        ("rejected", "rejected", "details_mismatch"),
+    ):
+        name, tenant_id, owner, original_request = applications[outcome]
+        receipt = c.post(f"/api/v1/platform/business-verification/requests/{tenant_id}/decision",
+                         headers=reviewer, json={"decision": decision, "reason": reason})
+        assert receipt.status_code == 200, receipt.text
+        assert names(outcome) == {name}
+        assert name not in names("pending")
+        assert c.get(f"{root}/test-result", headers=owner).json() == {"result": receipt.json()}
+        assert c.get(f"{root}/request", headers=owner).json() == original_request
+
+    assert names("pending") == {applications["pending"][0]}
+    assert c.get(f"{root}/test-result", headers=applications["pending"][2]).json() == {"result": None}
+    for _, _, owner, _ in applications.values():
+        assert c.get("/api/v1/services", headers=owner).status_code == 200

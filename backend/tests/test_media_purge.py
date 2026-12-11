@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app import media_intake_api, media_purge_api
 from app.media_processing import Raster, _encode_png
-from app.models import BusinessMedia, BusinessMediaProcessing, BusinessTestMediaPurge, WorkspaceAudit
+from app.models import BusinessMedia, BusinessMediaProcessing, BusinessTestMediaPurge, Tenant, WorkspaceAudit
 
 from test_media_cover import _approved
 from test_media_gallery import _OWNER, _gallery, _payload, _upload
@@ -116,9 +116,22 @@ def test_partial_failure_resumes_only_on_original_storage(
         assert c.post(endpoint, headers=owner, json={"confirmed": True}).status_code == 503
     assert source.exists() and not derivative.exists()
     assert c.get(endpoint, headers=owner).json() == {"status": "pending", "completed_at": None}
+    remaining_bytes = source.read_bytes()
+    tenant_id = UUID(owner["X-Tenant-ID"])
     with Session(c.app.state.engine) as db:
-        receipt = db.get(BusinessTestMediaPurge, (UUID(owner["X-Tenant-ID"]), mid))
+        receipt = db.get(BusinessTestMediaPurge, (tenant_id, mid))
         assert receipt and receipt.completed_at is None
+        tenant = db.get(Tenant, tenant_id)
+        assert tenant
+        tenant.status = "suspended"
+        db.commit()
+        assert c.get(endpoint, headers=owner).status_code == 404
+        assert c.post(endpoint, headers=owner, json={"confirmed": True}).status_code == 404
+        assert source.read_bytes() == remaining_bytes and not derivative.exists()
+        tenant.status = "active"
+        db.commit()
+    assert c.get(endpoint, headers=owner).json() == {"status": "pending", "completed_at": None}
+    assert c.get(_path(mid) + "/preview", headers=owner).status_code == 404
     wrong = tmp_path / "replacement-root"
     wrong.mkdir(mode=0o700)
     with monkeypatch.context() as scoped:
@@ -127,6 +140,10 @@ def test_partial_failure_resumes_only_on_original_storage(
     assert source.exists()
     assert c.post(endpoint, headers=owner, json={"confirmed": True}).status_code == 200
     assert not source.exists()
+    with Session(c.app.state.engine) as db:
+        events = db.scalars(select(WorkspaceAudit.action).where(WorkspaceAudit.subject_id == mid)).all()
+        assert events.count("test_business_media_purge_requested") == 1
+        assert events.count("test_business_media_purged") == 1
 
 
 def test_purge_does_not_remove_mismatched_links_or_unverified_files(

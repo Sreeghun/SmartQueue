@@ -97,3 +97,19 @@ grant access to the workspace. It also does not override an administrative
 business suspension. Customer, manager, unrelated owner, and platform-admin
 roles cannot use a different business's owner membership. The policy isn't
 wired into any live route and never records or confirms a payment.
+
+### Reminder queue and upcoming renewals rehearsal
+
+The opt-in disposable ledger persists reminder jobs with one record per
+tenant, paid-through instant and milestone. A claim must match the current
+audited settlement. Concurrency tests permit one insert and one lease at a
+time. A renewed, expired or superseded job cannot be claimed; a lease does
+not last into the next milestone's eligibility window. There is no sender,
+delivery acknowledgment, recipient routing, retention job or production
+configuration.
+
+The separately authorized Subscription status panel counts how many active
+terms end in the next seven elapsed days. This is a subset of active, not
+another subscription status, a predicted payment, or a revenue metric.
+The database uses one snapshot for all counts, with an inclusive upper
+cutoff. It exposes no business identity or recipient details.

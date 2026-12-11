@@ -54,7 +54,12 @@ for(const width of [320,390,1280])test(`reception recognizes another QR without 
   const panel=page.getByRole('region',{name:'Appointment QR at reception'});
   const open=panel.getByRole('button',{name:'Open camera'});
   const close=panel.getByRole('button',{name:'Close camera'});
+  const skip=page.getByRole('link',{name:'Skip to main content'});
+  await skip.focus();
+  await expect(skip).toBeFocused();
+  await expect(skip).toHaveCSS('clip-path','none');
   await open.focus();
+  await expect(skip).toHaveCSS('clip-path','inset(50%)');
   await page.keyboard.press('Enter');
   await expect(close).toBeFocused();
   const wrong=panel.getByRole('status').filter({hasText:'That wasn’t an appointment QR.'});

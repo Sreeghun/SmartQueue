@@ -631,3 +631,18 @@ are implemented. Thirty-two targeted PostgreSQL/policy, 54 web and
 across separate invocations, including both actual admin journeys.
 Two mobile Chromium fixtures and one real disposable PostgreSQL group
 move passed. Native-device and production rollout gates remain open.
+
+## Renewal workload, reminder claims and ambiguous offer recovery
+
+Added upcoming renewal counts in the protected test report, a durable
+opt-in reminder outbox with exclusive claims, and an unwired owner-only
+billing policy. No provider, production route, access change or messages.
+Reception handles unrelated QR frames without sending contents or checking
+in a customer. Mobile declines verify the exact receipt before showing
+success. Keep delivery, provider verification, native and rollout gates open.
+
+Verified: 91 backend policy and disposable PostgreSQL tests; Ruff and
+mypy (87 files); 54 web and 98 mobile units; Next build; 9 integrated
+Chromium cases plus 6 adjacent reception cases and 8 mobile Chromium
+cases in isolated checks. The latter include one real disposable
+PostgreSQL decline. Expo web export passed; native device not rerun.

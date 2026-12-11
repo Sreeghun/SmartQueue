@@ -192,3 +192,22 @@ review receives it and does not submit. Two 320/390 px enlarged Expo
 Chromium fixtures and a real disposable PostgreSQL group reschedule
 passed. The actual check confirmed a single atomic change only after
 separate deadline-risk and whole-group confirmation. No physical device.
+
+### Reception camera, renewal workload and mobile offer decline
+
+- Reception: real Chromium QR decoder with generated camera frames;
+  unrelated then correct QR at 320/390 px with 150% text and at 1280 px.
+  Wrong code neither leaves the device nor closes the scanner. Correct
+  code stops the video and focuses review, without check-in. The global
+  skip link now clips out when not focused and remains keyboard reachable.
+  Rehearsal uses synthetic camera input, not another physical scan.
+- Platform Admin: renewal workload label reflows at 320/390 px with
+  150% text and at 1280 px. Zero, malformed counts, and lost visibility
+  remain distinct. One real browser/API/disposable PostgreSQL test checked
+  counts and independent grants. This is not production billing evidence.
+- Mobile Updates: a mismatched or uncertain decline receipt removes stale
+  actions until a fresh read. Focus moves from the retired control to
+  Refresh if the user hasn't moved elsewhere. Seven Expo Chromium fixtures
+  and one disposable API/PostgreSQL journey passed, including 320/390 px
+  with large text and a real versioned decline that didn't book a slot.
+  No native-device or live-notification claim.

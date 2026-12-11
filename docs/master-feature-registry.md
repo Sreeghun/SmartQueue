@@ -596,3 +596,16 @@ subscription gating, checkout and provider/revenue integrations remain open.
 Mobile group move requires a verified, matching preview before showing
 consent. Retry does not send a booking write, and the actual disposable
 group workflow verified the single intentional atomic move.
+
+The subscription rehearsal persists unique, exclusively leased reminder
+jobs in a disposable ledger and rechecks the current audited term before
+claiming. The admin dashboard shows the upcoming seven-day renewal workload
+as a subset of active subscriptions. An owner-only renewal policy keeps
+billing eligibility distinct from expired workspace access. Production
+staff gates, payment provider, notification delivery, and detailed billing
+operations remain open.
+
+Reception recognizes an unrelated QR and lets staff continue scanning
+without showing or sending its contents; a matching code still only
+opens review. Mobile Waitlist Updates checks the exact decline receipt
+and hides stale decisions until refresh when the response is uncertain.

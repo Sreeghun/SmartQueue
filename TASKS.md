@@ -1320,3 +1320,15 @@ repeating it. Physical device and live continuity remain open.
   after a lane pause.
 - [x] Verify a test preparation save cannot alter the draft once pending
   eligibility has been lost.
+
+### Dec 11 scheduled batch: accessible controls and exact mode transitions
+
+- [x] Preserve focus when clearing just one customer booking filter.
+- [x] Verify queue-only cutover revokes pending offers while retaining
+  existing bookings and exact receipts.
+- [x] Check coverage of recorded physical observations separately from
+  Expo Go, desktop emulation and export. Physical checks remain pending.
+- [x] Announce complete waiting-room calls and avoid repeating equivalent
+  snapshot rows on poll or reorder.
+- [x] Require fresh mobile permission when a dependent name changes,
+  without a write until explicit submission.

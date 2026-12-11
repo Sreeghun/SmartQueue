@@ -1318,3 +1318,19 @@ including focus, no horizontal overflow and no booking writes.
 - Mobile Explore sorting: 320/390 px Expo Chromium with 29 px text
   and reduced motion verified keyboard/radio semantics, wrapping and
   reachability before detailed filters, with no booking writes.
+
+### Clearing visit filters, public call announcements and dependent consent
+
+- Discover and the booking sheet: at 320/390 px, 175% text and keyboard,
+  clearing only one filter returns focus to a relevant input or the
+  availability heading. Remaining filters survive and no time becomes
+  selected automatically.
+- Waiting-room display: Chromium verified a 36-ticket board at 320,
+  390 and 1280 px, with enlarged text and reduced motion. The ARIA
+  structure announces full new calls while unchanged or reordered
+  polls do not replace those announcement entries. No physical
+  screen-reader output is claimed.
+- Mobile dependent editor: Expo Chromium at 320/390 px with enlargement
+  and reduced motion verified name change and reversion require
+  fresh consent, whitespace-only edits do not, and one exact payload
+  follows only an explicit Add. No physical device or real personal data.

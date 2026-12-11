@@ -1478,3 +1478,25 @@ laptop, account setting, provider or database schema changed.
 - Same mobile tree passed 110 units, scoped lint/types, Expo web export
   and three browser cases. No native runtime, screen reader, laptop
   sync or remote push. Previews use synthetic values only.
+
+### 2026-12-11 17:30 UTC scheduled five-worker Phase 1 integration
+
+- Integrated from `cb6a3a6`: queue-only pending offer cutover
+  `03856761`, offline physical evidence checker `4eb1e4d6`, filter
+  focus `ff2d74eb`, complete waiting-room call announcements
+  `c3491264` and exact mobile dependent consent `954a33f6`.
+- Combined production Next webpack/TypeScript, scoped ESLint and all
+  54 web units passed. 15 unique Chromium cases passed on initial
+  integration, including real API/disposable PostgreSQL service
+  discovery and anonymous waiting-room lifecycle. Two page-restore
+  fixtures had an ambiguous token text locator due to the new aria
+  live region; fixture now separately verifies visual token removal
+  and removal of the announcement during restore. Both corrected
+  cases passed, for 17 unique verified cases. No runtime change was
+  needed for the fixture repair.
+- All 25 targeted disposable PostgreSQL offer and service-mode tests,
+  scoped Ruff and 22-operation contract check passed. Six offline
+  evidence checker fixtures passed; none is physical acceptance.
+- Exact same mobile tree passed 110 units, scoped lint/types, Expo web
+  export and 12 browser checks. No laptop/remote, runtime backend
+  schema, external provider, actual screen reader or device verification.

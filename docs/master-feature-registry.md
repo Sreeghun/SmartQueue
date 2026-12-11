@@ -1537,3 +1537,24 @@ fixture token/counter state. In the separate test-only onboarding
 stack, a pending draft save is denied after the tenant becomes active;
 the previous saved revision stays intact. Production grants, checkout
 and actual phone-camera acceptance are not implied.
+
+### Scoped filter controls and physical acceptance evidence
+
+Clearing a service, budget or finish-by constraint returns keyboard
+focus to a relevant date heading or input. It does not reset unrelated
+filters or select another appointment. In disposable PostgreSQL,
+switching to queue-only revoked the pending offer without changing the
+confirmed booking. Returning to hybrid released eligible capacity,
+but did not reactivate the revoked offer.
+
+The offline physical-acceptance checker summarizes manually recorded
+cases for an exact candidate and exact installed artifacts. It does not
+treat Expo Go, export or emulation as physical evidence, and separates
+QR arrival from Start → Serving. No native checks or notification delivery
+were claimed by the checker itself.
+
+Waiting-room calls announce the anonymized token, call state and counter
+as one message. Equivalent polls and reordering do not repeat it.
+Mobile dependent consent binds to the exact trimmed name; changing
+it, including reverting after an edit, requires fresh confirmation.
+The existing Add action and authorization checks remain explicit.

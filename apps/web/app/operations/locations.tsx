@@ -12,12 +12,41 @@ type Branch = {opening_hours?: OpeningInterval[]; public_address?: string | null
 type Resource = {id: string; branch_id: string; name: string; kind: string; active: boolean; version: number};
 type Page<T> = {items: T[]; next_cursor: string | null};
 type Props = {tenant: Tenant; session: Session; onExpired: () => void};
-type Save = (path: string, method: "POST" | "PATCH", body: unknown, notice: string,
+type InventoryMutation = {expected_version?: number; branch_id?: string; name?: string; kind?: string;
+  timezone?: string; active?: boolean; opening_hours?: OpeningInterval[]; public_address?: string | null};
+type Save = (path: string, method: "POST" | "PATCH", body: InventoryMutation, notice: string,
   verifyBranch?: (value: Branch) => boolean) => Promise<boolean>;
 
 const text = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
 const merged = <T extends {id: string},>(previous: T[], incoming: T[]) =>
   [...new Map([...previous, ...incoming].map(item => [item.id, item])).values()];
+
+const resourceId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function isResource(value: unknown, branchId: string): value is Resource {
+  if (!value || typeof value !== "object" || !branchId) return false;
+  const row = value as Partial<Resource>;
+  return typeof row.id === "string" && resourceId.test(row.id) && row.branch_id === branchId
+    && typeof row.name === "string" && row.name.trim().length > 0 && Array.from(row.name).length <= 120
+    && typeof row.kind === "string" && row.kind.trim().length > 0 && Array.from(row.kind).length <= 60
+    && typeof row.active === "boolean" && typeof row.version === "number"
+    && Number.isSafeInteger(row.version) && row.version >= 1 && row.version <= 2147483647;
+}
+
+function resourceReceipt(value: unknown, branchId: string, changes: InventoryMutation,
+  current: Resource | undefined, existing: Resource[]): Resource {
+  const name = changes.name?.normalize("NFKC") ?? current?.name;
+  const kind = changes.kind?.normalize("NFKC") ?? current?.kind;
+  const active = changes.active ?? current?.active ?? true;
+  const changed = current && (name !== current.name || kind !== current.kind || active !== current.active);
+  const version = current ? current.version + (changed ? 1 : 0) : 1;
+  if (!isResource(value, branchId) || value.name !== name || value.kind !== kind
+    || value.active !== active || value.version !== version
+    || (current ? value.id !== current.id : existing.some(row => row.id.toLowerCase() === value.id.toLowerCase()))) {
+    throw new Error("Resource save receipt could not be verified.");
+  }
+  return value;
+}
 
 function hoursKey(value: unknown): string | null {
   if (!Array.isArray(value) || value.length > 14 || !value.every((row: unknown) => {
@@ -215,10 +244,19 @@ function Inventory({tenant, session, onExpired}: Props) {
     return request<Page<Branch>>(apiBase, "/branches?" + params, {tenant: tenant.id, sessionRef: session.session_id, signal});
   }
 
-  function resourcePage(id: string, cursor: string | null, signal: AbortSignal) {
+  async function resourcePage(id: string, cursor: string | null, signal: AbortSignal): Promise<Page<Resource>> {
     const params = new URLSearchParams({limit: "25", branch_id: id});
     if (cursor) params.set("cursor", cursor);
-    return request<Page<Resource>>(apiBase, "/resources?" + params, {tenant: tenant.id, sessionRef: session.session_id, signal});
+    const page = await request<Partial<Page<Resource>> | null>(
+      apiBase, "/resources?" + params, {tenant: tenant.id, sessionRef: session.session_id, signal});
+    if (!page || !Array.isArray(page.items) || page.items.length > 25
+      || !page.items.every(item => isResource(item, id))
+      || new Set(page.items.map(item => item.id.toLowerCase())).size !== page.items.length
+      || !(page.next_cursor === null || (typeof page.next_cursor === "string" && page.next_cursor.length > 0
+        && page.next_cursor.length <= 64))) {
+      throw new Error("Resources could not be verified for this branch.");
+    }
+    return {items: page.items, next_cursor: page.next_cursor};
   }
 
   function loadBranches(cursor: string | null = null) {
@@ -274,8 +312,17 @@ function Inventory({tenant, session, onExpired}: Props) {
         if (verifyBranch && !verifyBranch(value)) throw new Error("Branch save receipt could not be verified.");
         if (!signal.aborted) setBranches(previous => previous ? {...previous, items: merged(previous.items, [value])} : {items: [value], next_cursor: null});
       } else {
-        const value = await request<Resource>(apiBase, path, scope);
-        if (!signal.aborted) setResources(previous => previous ? {...previous, items: merged(previous.items, [value])} : {items: [value], next_cursor: null});
+        const existing = resources?.items ?? [];
+        const current = method === "PATCH"
+          ? existing.find(item => path === "/resources/" + encodeURIComponent(item.id)) : undefined;
+        if ((method === "PATCH" && (!current || current.version !== body.expected_version))
+          || (method === "POST" && body.branch_id !== branchId)) {
+          throw new Error("Resource change could not be verified.");
+        }
+        const reply = await request<unknown>(apiBase, path, scope);
+        if (signal.aborted) return;
+        const value = resourceReceipt(reply, branchId, body, current, existing);
+        setResources(previous => previous ? {...previous, items: merged(previous.items, [value])} : {items: [value], next_cursor: null});
       }
       if (!signal.aborted) setNotice(message);
     }, true);

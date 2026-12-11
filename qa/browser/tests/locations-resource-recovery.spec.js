@@ -33,7 +33,7 @@ test('phone staff can retry a branch equipment outage without changing branch or
       if(resourceReads.length===1)return route.fulfill({status:503,json:{code:'UNAVAILABLE'}});
       if(resourceReads.length===2){received();await retryReply;}
       return route.fulfill({json:{items:branch===first?[
-        {id:'cameras',name:'Consultation camera',kind:'Equipment',active:true,version:4,branch_id:first},
+        {id:'33333333-3333-4333-8333-333333333333',name:'Consultation camera',kind:'Equipment',active:true,version:4,branch_id:first},
       ]:[],next_cursor:null}});
     }
     return route.fulfill({status:404,json:{code:'NOT_FOUND'}});

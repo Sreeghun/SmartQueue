@@ -202,3 +202,49 @@ def test_gallery_fails_closed_on_flag_environment_storage_and_review_changes(
     ]
     assert c.put(_OWNER, headers=owner, json=_payload(revoked, withdrawn, version=1)).status_code == 409
     assert c.put(_OWNER, headers=owner, json=_payload(version=1)).status_code == 200
+
+
+def test_cover_unpublish_and_republish_do_not_change_published_gallery(
+    schedule_client: TestClient, gallery_stores: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    cover_owner = "/api/v1/business-cover-publication"
+    public_cover = _public_path(c, owner)
+    galleries = (_gallery(c, owner), f"/api/v1/businesses/{owner['X-Tenant-ID']}/test-gallery")
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_TEST_MEDIA_COVER_PUBLICATION", "true")
+    cover, gallery = _upload(c, owner, "cover"), _upload(c, owner)
+    assert _worker(c, owner, gallery_stores).drain(max_jobs=2)["ready"] == 2
+    cover_png, gallery_png = _approved(c, owner, cover), _approved(c, owner, gallery)
+    assert c.get(public_cover).status_code == 404
+    assert all(c.get(path).json() == [] for path in galleries)
+
+    payload = {"media_id": str(cover), "expected_version": 0, "review_revision": 1}
+    published = c.post(cover_owner, headers=owner, json=payload)
+    assert published.status_code == 200 and published.json()["version"] == 1
+    assert c.put(_OWNER, headers=owner, json=_payload(gallery)).status_code == 200
+    gallery_state = c.get(_OWNER, headers=owner).json()
+
+    def assert_gallery_unchanged() -> None:
+        assert c.get(_OWNER, headers=owner).json() == gallery_state
+        for path in galleries:
+            listing = c.get(path)
+            assert listing.status_code == 200 and listing.json() == [{"media_id": str(gallery)}]
+            asset = c.get(f"{path}/{gallery}")
+            assert asset.status_code == 200 and asset.content == gallery_png
+            assert asset.headers["cache-control"] == "no-store"
+
+    assert_gallery_unchanged()
+    assert c.get(public_cover).content == cover_png
+    unpublish = c.post(f"{cover_owner}/revoke", headers=owner, json={"expected_version": 1})
+    assert unpublish.status_code == 200 and unpublish.json()["version"] == 2
+    assert c.get(public_cover).status_code == 404
+    assert c.get(f"{_path(cover)}/review", headers=owner).json()["review"] == "approved"
+    assert_gallery_unchanged()
+
+    assert c.post(cover_owner, headers=owner, json=payload).status_code == 409
+    assert c.get(public_cover).status_code == 404
+    republish = c.post(cover_owner, headers=owner, json=payload | {"expected_version": 2})
+    assert republish.status_code == 200 and republish.json()["version"] == 3
+    assert c.get(public_cover).content == cover_png
+    assert_gallery_unchanged()

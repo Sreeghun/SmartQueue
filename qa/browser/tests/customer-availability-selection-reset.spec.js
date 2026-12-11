@@ -41,16 +41,23 @@ for(const [width,zoom] of [[320,175],[390,175],[1280,150]])test(`returned availa
   await dialog.getByRole('button',{name:'+30 min',exact:true}).press('Enter');
   const deadline=dialog.getByLabel(/Optional finish-by deadline/);
   await expect(deadline).not.toHaveValue('');
+  // Only recover focus if the removed time, not an independent control, held it.
+  const timeHeading=dialog.getByRole("heading",{name:"Choose an available time"});
+  const closeBooking=dialog.getByRole("button",{name:"Close booking"});
+  if(width===390)await closeBooking.focus();
+  else await maple.focus();
   availability="missing";
   await page.clock.fastForward(15_100);
   const cleared=dialog.getByText('Your earlier time choice was cleared when availability changed.',{exact:false});
   await expect(cleared).toBeVisible();
+  await expect(width===390?closeBooking:timeHeading).toBeFocused();
   await expect(confirm).toBeHidden();
   availability="normal";
   await page.clock.fastForward(15_100);
   await expect(service).toHaveAttribute('aria-pressed','true');
   await expect(maple).toHaveAttribute('aria-pressed','false');
   await expect(aster).toBeHidden();
+  await expect(width===390?closeBooking:timeHeading).toBeFocused();
   await expect(confirm).toBeHidden();
   if(width===390){
     await cleared.scrollIntoViewIfNeeded();

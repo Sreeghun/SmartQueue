@@ -147,11 +147,11 @@ function RecoveryDialog({booking,tenant,timezone,session,onExpired,onClose,onRev
           {Object.entries(causes).map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select></label>}
         <button type="submit" className="sq-primary" aria-disabled={loading} aria-busy={loading}>{loading?"Looking for options…":"Check alternatives"}</button>
+        {error&&<p role="alert" className="sq-error">{error}</p>}
         <button type="button" className="sq-outline" onClick={onClose}>Close recovery options</button>
       </form>
       <p>{explanation[cause]}</p>
       {loading&&<p role="status">Checking eligible appointments.</p>}
-      {error&&<p role="alert" className="sq-error">{error}</p>}
       {options?.length===0&&<p role="status">No eligible options found. No appointment has changed. Try a manual availability check.</p>}
       {!!options?.length&&<ol aria-label="Suggested appointments">
         {options.map(option=><li key={option.slot_id}>

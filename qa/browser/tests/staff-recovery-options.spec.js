@@ -132,7 +132,10 @@ for (const width of [320,390]) test(`staff explicitly retries a stalled recovery
     await expect(modal.getByRole('alert')).toContainText('Checking alternatives took too long.');
     expect(reads).toEqual(['staff_absence']);
     expect(await modal.evaluate(el=>el.scrollWidth)).toBeLessThanOrEqual(await modal.evaluate(el=>el.clientWidth));
-    if(width===390)await modal.screenshot({path:info.outputPath('staff-recovery-read-retry.png'),animations:'disabled'});
+    if(width===390){
+      await expect(modal.getByRole('alert')).toBeInViewport({ratio:1});
+      await modal.screenshot({path:info.outputPath('staff-recovery-read-retry.png'),animations:'disabled'});
+    }
     await page.keyboard.press('Enter');
     await expect(modal.getByRole('list',{name:'Suggested appointments'})).toContainText('Backup Stylist');
     await expect(modal.getByText('Later Stylist')).toHaveCount(0);

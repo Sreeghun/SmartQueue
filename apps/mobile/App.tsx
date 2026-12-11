@@ -383,7 +383,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   };
   const [business,setBusiness]=useState<string|null>(null);const [businessInfo,setBusinessInfo]=useState<DiscoveryBusiness|null>(null);const [browseDay,setBrowseDay]=useState("");const [browseDays,setBrowseDays]=useState<string[]>([]);const [detail,setDetail]=useState<Slot[]>([]);const [detailError,setDetailError]=useState("");
   const [service,setService]=useState("");const [professional,setProfessional]=useState("");const [location,setLocation]=useState("");
-  const [selectedId,setSelectedId]=useState<string|null>(null);const [deadlineChoice,setDeadlineChoice]=useState<DeadlineChoice>(null);const [acceptedReview,setAcceptedReview]=useState<string|null>(null);const bookingWrite=useRef(false);const [bookingBusy,setBusy]=useState(false);const [message,setMessage]=useState("");
+  const [selectedId,setSelectedId]=useState<string|null>(null);const [timeWithdrawn,setTimeWithdrawn]=useState(false);const [deadlineChoice,setDeadlineChoice]=useState<DeadlineChoice>(null);const [acceptedReview,setAcceptedReview]=useState<string|null>(null);const bookingWrite=useRef(false);const [bookingBusy,setBusy]=useState(false);const [message,setMessage]=useState("");
   type Attempt={token:string;slot:Slot;deadline:string;riskAccepted:boolean;key:string;dependentId?:string};
   const [unverified,setUnverified]=useState<Attempt|null>(null);
   const [confirmed,setConfirmed]=useState<{token:string}|null>(null);
@@ -463,7 +463,13 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const finishCutoff=finishClock&&businessInfo?estimatedFinishCutoff(browseDay,finishClock,businessInfo.timezone):null;
   const safeDetail=!detailError&&detailFreshness?.path===detailPath?detail:[];
   const matchingDetail=finishClock?safeDetail.filter(slot=>finishCutoff!==null&&fitsEstimatedFinish(slot,finishCutoff)):safeDetail;
-  const locations=availableLocations(safeDetail);const hoursLocation=(location?locations.find(item=>item.value===location):locations.length===1?locations[0]:null);const hoursBranch=hoursLocation&&hoursLocation.value!=="null"?hoursLocation.label:null;const localSlots=slotsAtLocation(safeDetail,location);const services=[...new Map(localSlots.map(s=>[serviceKey(s),s])).entries()];const eligible=choices(localSlots,service,"","");const professionals=[...new Map(eligible.map(s=>[professionalKey(s),s])).entries()];const times=choices(eligible,"",professional,"");const visible=finishClock?times.filter(s=>finishCutoff!==null&&fitsEstimatedFinish(s,finishCutoff)):times;
+  const locations=availableLocations(safeDetail);const hoursLocation=(location?locations.find(item=>item.value===location):locations.length===1?locations[0]:null);const hoursBranch=hoursLocation&&hoursLocation.value!=="null"?hoursLocation.label:null;const localSlots=slotsAtLocation(safeDetail,location);const services=[...new Map(localSlots.map(s=>[serviceKey(s),s])).entries()];const eligible=choices(localSlots,service,"","");
+  const professionalSlots=finishClock?eligible.filter(s=>finishCutoff!==null&&fitsEstimatedFinish(s,finishCutoff)):eligible;
+  const professionals=[...new Map(professionalSlots.map(s=>[professionalKey(s),s])).entries()];
+  const visible=choices(professionalSlots,"",professional,"");
+  const availabilityReady=!!detailFreshness&&detailFreshness.path===detailPath&&!detailError;
+  const professionalUnavailable=availabilityReady&&!!professional&&!professionals.some(([id])=>id===professional);
+
   const selected=visible.find(s=>s.id===selectedId)??null;
   const deadlineResult=selected?localDeadline(selected.starts_at,selected.timezone,deadlineChoice):null;
   const valid=deadlineResult?.ok===true;
@@ -473,7 +479,12 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const riskReview=selected&&valid?appointmentRiskReview(selected,deadline,account,dependentId):null;
   const riskAccepted=riskReview!==null&&riskReview===acceptedReview;
   if(acceptedReview!==null&&!riskAccepted)setAcceptedReview(null);
-  const clearChoice=()=>{setAttendee(null);setAttendeeRetryFocused(null);setSelectedId(null);setDeadlineChoice(null);setAcceptedReview(null);};
+  useEffect(()=>{
+    if(!availabilityReady||!selectedId||selected)return;
+    setSelectedId(null);setAttendee(null);setAttendeeRetryFocused(null);
+    setDeadlineChoice(null);setAcceptedReview(null);setTimeWithdrawn(true);
+  },[availabilityReady,selectedId,selected]);
+  const clearChoice=()=>{setTimeWithdrawn(false);setAttendee(null);setAttendeeRetryFocused(null);setSelectedId(null);setDeadlineChoice(null);setAcceptedReview(null);};
   const chooseDeadline=(value:DeadlineChoice)=>{setDeadlineChoice(value);setAcceptedReview(null);};
   const resetFinish=()=>{setFinishDraft("");setFinishFilter(null);setFinishError("");};
   const closeBusiness=()=>{resetFinish();setBusiness(null);setGroupOwner(null);setGroupWorking(null);};
@@ -683,19 +694,22 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     return pill(`${s.service} · ${s.duration_min} min`+(price?" · Listed price "+price:""),service===id,()=>{setService(id);setProfessional("");clearChoice();},id,true);
   })}</View>
   {business&&businessInfo&&<ProfessionalDiscovery key={JSON.stringify([business,browseDay,detailPath,location,service,finishClock])}
-    rows={finishClock?eligible.filter(slot=>finishCutoff!==null&&fitsEstimatedFinish(slot,finishCutoff)):eligible}
+    rows={professionalSlots}
     tenant={business} timezone={businessInfo.timezone} day={browseDay} disabled={busy||!!detailError||detailFreshness?.path!==detailPath}
     receivedAt={!detailError&&detailFreshness?.path===detailPath&&detailFreshness?.rows===detail?detailFreshness.receivedAt:0}
     onSelect={id=>{
       if(busy||detailError||!detailFreshness||detailFreshness.rows!==detail||detailFreshness.path!==detailPath||
-        !publicProfessionalSummaries(finishClock?eligible.filter(slot=>finishCutoff!==null&&fitsEstimatedFinish(slot,finishCutoff)):eligible,
+        !publicProfessionalSummaries(professionalSlots,
           business,browseDay,businessInfo.timezone,detailFreshness.receivedAt,Date.now()).some(item=>item.id===id))return false;
       setProfessional(id);clearChoice();return true;
     }}/>}
-  <Copy weight="700">02 / Choose a professional</Copy><ScrollView horizontal contentContainerStyle={{gap:8}}>{pill("Any available",!professional,()=>{setProfessional("");clearChoice();},"any")}{professionals.map(([id,s])=><Pressable key={id} disabled={busy} accessibilityRole="button" accessibilityState={{selected:professional===id,disabled:busy}} onPress={()=>{setProfessional(id);clearChoice();}} style={[styles.professional,{borderColor:professional===id?colors.primary:colors.border,backgroundColor:colors.card}]}><View style={styles.avatar}><Text style={{color:"#fff",fontWeight:"700"}}>{initials(s.professional)}</Text></View><Copy weight="600">{s.professional}</Copy><Copy muted size={12}>{s.specialty}</Copy></Pressable>)}</ScrollView>
+  <Copy weight="700">02 / Choose a professional</Copy>
+  {professionalUnavailable&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Your selected professional has no matching times. Choose Any available or another professional to see other times.</Text>}
+  <ScrollView horizontal contentContainerStyle={{gap:8}}>{pill("Any available",!professional,()=>{setProfessional("");clearChoice();},"any")}{professionals.map(([id,s])=><Pressable key={id} disabled={busy} accessibilityRole="button" accessibilityState={{selected:professional===id,disabled:busy}} onPress={()=>{setProfessional(id);clearChoice();}} style={[styles.professional,{borderColor:professional===id?colors.primary:colors.border,backgroundColor:colors.card}]}><View style={styles.avatar}><Text style={{color:"#fff",fontWeight:"700"}}>{initials(s.professional)}</Text></View><Copy weight="600">{s.professional}</Copy><Copy muted size={12}>{s.specialty}</Copy></Pressable>)}</ScrollView>
   <Text ref={timesHeading} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
     onLayout={event=>{timesOffset.current=event.nativeEvent.layout.y;}}
-    style={{color:colors.text,fontSize:15,fontWeight:"700",lineHeight:21}}>03 / Choose your time</Text><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{visible.map(s=>pill(`${new Date(s.starts_at).toLocaleTimeString("en-IN",{timeZone:s.timezone,hour:"numeric",minute:"2-digit"})} · ${s.professional} · ${s.service}${s.branch_name ? " · " + s.branch_name : ""}${finishClock ? " · Estimated finish by " + formatTime(s.upper_finish,s.timezone) : ""}`,selectedId===s.id,()=>{clearChoice();setSelectedId(s.id);},s.id,true))}</View>{!detailError&&!visible.length&&<Copy muted>No matching available time. Try another selection.</Copy>}{selectedId&&!selected&&<Copy muted>This time is no longer available.</Copy>}
+    style={{color:colors.text,fontSize:15,fontWeight:"700",lineHeight:21}}>03 / Choose your time</Text><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{visible.map(s=>pill(`${new Date(s.starts_at).toLocaleTimeString("en-IN",{timeZone:s.timezone,hour:"numeric",minute:"2-digit"})} · ${s.professional} · ${s.service}${s.branch_name ? " · " + s.branch_name : ""}${finishClock ? " · Estimated finish by " + formatTime(s.upper_finish,s.timezone) : ""}`,selectedId===s.id,()=>{clearChoice();setSelectedId(s.id);},s.id,true))}</View>{!detailError&&!visible.length&&!professionalUnavailable&&<Copy muted>No matching available time. Try another selection.</Copy>}
+  {availabilityReady&&timeWithdrawn&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Your selected time is no longer available. Select a new time to continue.</Text>}
   {base&&token&&!groupOpen&&!recovery&&<Button secondary disabled={busy} onPress={()=>setGroupOwner(token)}>Start group booking</Button>}
   {!recovery&&selected&&<Panel><Copy weight="700" size={21}>{groupOpen?"Selected appointment":"Your reservation"}</Copy><Copy>{selected.service} · {selected.professional}</Copy>{selected.branch_name&&<Copy>{selected.branch_name}</Copy>}<Copy>Start {formatTime(selected.starts_at,selected.timezone)}</Copy><Copy>Estimated finish {formatTime(selected.estimated_finish,selected.timezone)}</Copy>{token&&<View style={styles.stack}><Copy weight="700">Who is this appointment for?</Copy>
   <View accessibilityRole="radiogroup" accessibilityLabel="Appointment attendee" style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>

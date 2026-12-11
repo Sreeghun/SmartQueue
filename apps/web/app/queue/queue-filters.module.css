@@ -96,11 +96,11 @@
     flex:none;
   }
 
-  .operatorShell :global(.wf-command-head) {
+  .operatorShell:global(.wf-command.wf-editorial-workspace) :global(.wf-command-head) {
     padding:clamp(12px,4vw,18px);
   }
 
-  .operatorShell :global(.wf-command-head h1) {
+  .operatorShell:global(.wf-command.wf-editorial-workspace) :global(.wf-command-head h1) {
     font-size:clamp(1.5rem,6vw,2rem);
     overflow-wrap:normal;
   }

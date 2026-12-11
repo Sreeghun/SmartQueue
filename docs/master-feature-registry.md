@@ -1084,3 +1084,15 @@ does not change the other draft. Separate activation in the test
 fixture closes only the activated application's draft; the other
 remains editable but cannot access operations. No real activation,
 payment or provider integration was exercised.
+
+### Queue-only cutover and moderated discovery evidence
+
+Switching an active service to queue-only still lets staff resolve a
+previously called ticket. The already waiting visitor stays ahead of a
+new arrival, and replay of a successful dispatch returns the same
+receipt. Verified on disposable PostgreSQL.
+
+A test reviewer hiding or restoring a rating updates only that
+business's public minimum-rating result. Edits while hidden do not
+count until restoration; the neighboring business remains visible.
+Verified through local HTTP and PostgreSQL, not production moderation.

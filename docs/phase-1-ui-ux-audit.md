@@ -896,3 +896,24 @@ keeps last verified results during routine background polling. Eight
 Expo Chromium fixtures, including 320/390 px at 125% and reduced
 motion, checked no mutation. Native and notification delivery
 remain untested.
+
+### Mobile rating drafts and private scan retry
+Mobile distinguishes the saved rating from the pending selection.
+Discard restores the saved score (or no selection) and returns
+keyboard focus without reading or writing. Expo Chromium at 320/390
+px, 125% and reduced motion checked reachable 44 px controls and
+no overlap. The native runtime remains unverified.
+
+Private scan status times out after ten seconds. No review action is
+offered until a deliberate scoped recheck succeeds; late responses
+are ignored. Closing returns focus to the same photo. Production-build
+Chromium at 320/390 px, 150%, reduced motion tested read-only recovery
+with synthetic inputs, not a real scanner.
+
+### Scoped service reset
+All services clears only the in-sheet service filter and any selected
+visit. It retains the selected branch and compatible professional;
+profile-origin sheets label it All matching services and keep the
+profile scope. The control remains focused even for one service.
+Chromium verified 320/390 px, 150%, reduced motion and no extra catalog
+read or mutation.

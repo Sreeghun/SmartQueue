@@ -1075,3 +1075,10 @@ repeating it. Physical device and live continuity remain open.
 - [x] Require deliberate entry refresh after an unconfirmed waitlist write.
 - [x] Preserve keyboard focus when changing draft hours ranges and announce first mobile Updates read.
 - [x] Verify independent same-owner test onboarding drafts and scan-outage privacy without enabling production.
+
+## Phase 1: Queue-only cutover, rating draft and private scan retry
+- [x] Verify queue-only mode preserves already admitted FIFO tickets and replays the original dispatch receipt.
+- [x] Verify local rating moderation refreshes filtered discovery only as appropriate.
+- [x] Separate the saved rating from a discardable draft on mobile.
+- [x] Bound private scan status reads and require deliberate verification before review.
+- [x] Reset just the chosen service without discarding valid branch or professional context.

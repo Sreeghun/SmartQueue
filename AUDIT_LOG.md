@@ -1174,3 +1174,8 @@ laptop, account setting, provider or database schema changed.
 - Canonical disposable PostgreSQL: five media review and four onboarding draft/HTTP checks passed. Scoped Ruff and media migration drift passed. Synthetic scanner and activation are local only.
 - Canonical 105 mobile units and isolated eight Expo Chromium fixtures, Expo export/types/lint passed. Isolated web builds, 54 units and scoped lint passed for both worker slices. No production, laptop, actual billing or provider delivery.
 - Canonical Next webpack/TypeScript, 54 web units and 6 combined Chromium passed, including real disposable public hours publication/removal and appointment waitlist with no booking.
+
+### 2026-12-11 10:30 UTC scheduled cloud integration
+- Restored verified `38333dd`; canonical focused PostgreSQL checks: four service-mode and rating/filter checks passed, migration drift clean. Isolated workers ran nine queue/mode checks and three reviewer/discovery checks. No production change from the backend regressions.
+- Mobile 105 canonical units, isolated Expo export/types/lint and five narrow Chromium cases passed. Staff scan read fixture tested a synthetic timeout with no scanner call or review writes. Laptop, GitHub, native devices, real data and real providers untouched.
+- Canonical production webpack/TypeScript, 54 web units and 10 combined Chromium passed, including two real disposable rating and rolling-rule cases; no unexpected failures.

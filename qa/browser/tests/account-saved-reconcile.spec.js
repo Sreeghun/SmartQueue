@@ -20,7 +20,7 @@ for(const width of [320,390])test(`confirmed saved business removal remains clea
       if(reads===1)return route.fulfill({json:[removed,retained]});
       if(reads===2){
         await reconciliation;
-        return width===320?route.fulfill({status:503,json:{message:'Temporary outage'}}):route.fulfill({json:{items:[]}});
+        return width===320?route.fulfill({status:503,json:{message:'Temporary outage'}}):route.fulfill({json:[{...removed,id:removed.id.toUpperCase()},retained]});
       }
       return route.fulfill({json:[retained]});
     }
@@ -46,7 +46,10 @@ for(const width of [320,390])test(`confirmed saved business removal remains clea
   await expect(refresh).toBeFocused();
   await expect(remove).toHaveCount(0);
   release();
-  await expect(panel.getByRole('alert')).toHaveText('Business removed. The remaining saved list could not be loaded. Try refreshing.');
+  await expect(panel.getByRole('alert')).toHaveText(width===320
+    ?'Business removed. The remaining saved list could not be loaded. Try refreshing.'
+    :'Removal was acknowledged, but the refreshed list still includes that business. Refresh to check its current status.');
+  if(width===390)await panel.screenshot({path:info.outputPath('saved-businesses-contradiction.png'),animations:'disabled'});
   await expect(panel.getByRole('link',{name:/Open .* profile/})).toHaveCount(0);
   await expect(panel.getByText('No saved businesses yet.')).toHaveCount(0);
   await expect(refresh).toBeFocused();

@@ -146,16 +146,20 @@ function SavedBusinessesForSession({sessionRef}: {sessionRef:string}) {
   const active=useRef<AbortController|null>(null);
   const refresh=useRef<HTMLButtonElement>(null);
 
-  const fetchList=useCallback(async(signal:AbortSignal,confirmedRemoval=false)=>{
-    const recoveryMessage=confirmedRemoval
+  const fetchList=useCallback(async(signal:AbortSignal,removedId?:string)=>{
+    const recoveryMessage=removedId
       ?"Business removed. The remaining saved list could not be loaded. Try refreshing."
       :null;
     try{
       const payload=await request<unknown>(apiBase,"/account/favorites",{sessionRef,signal});
       if(signal.aborted)return;
       const rows=decodeSavedBusinesses(payload);
+      if(removedId&&rows?.some(row=>row.id===removedId)){
+        setResult({status:"failed",message:"Removal was acknowledged, but the refreshed list still includes that business. Refresh to check its current status."});
+        return;
+      }
       setResult(rows
-        ? {status:"ready",rows,notice:confirmedRemoval?"Business removed from your saved list.":undefined}
+        ? {status:"ready",rows,notice:removedId?"Business removed from your saved list.":undefined}
         : {status:"failed",message:recoveryMessage??"Saved businesses could not be read. Try refreshing."});
     }catch(error){
       if(!signal.aborted)setResult({status:"failed",message:recoveryMessage??(error instanceof ApiFailure&&error.message
@@ -197,7 +201,7 @@ function SavedBusinessesForSession({sessionRef}: {sessionRef:string}) {
       if(!response||typeof response!=="object"||!("saved" in response)||response.saved!==false)
         throw new Error("Removal not confirmed");
       setResult({status:"reconciling"});
-      await fetchList(signal,true);
+      await fetchList(signal,id);
     }catch{
       if(!signal.aborted)setResult({status:"failed",message:"Removal couldn’t be confirmed. Refresh the list before trying again."});
     }finally{

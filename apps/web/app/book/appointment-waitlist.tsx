@@ -6,6 +6,8 @@ import { apiBase, ApiFailure, calendarDays, localDate, request } from "../../lib
 import type { Session } from "../../lib/schedule-api";
 
 type Option = {service_id: string; business: string; service: string; timezone: string};
+import styles from "./appointment-waitlist.module.css";
+
 type Entry = {id: string; service_id: string; business: string; service: string; day: string; status: string; version: number};
 type EntryPage = {items: Entry[]; next_after?: string | null};
 type Props = {session: Session; onExpired: () => void};
@@ -64,6 +66,8 @@ function Waitlist({session, onExpired}: Props) {
   const [day, setDay] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [cancelReview, setCancelReview] = useState<Entry | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState("");
   const pending = useRef<AbortController | null>(null);
   const reading = useRef<AbortController | null>(null);
@@ -200,8 +204,17 @@ function Waitlist({session, onExpired}: Props) {
     void mutate(endpoint, "POST", {service_id: serviceId, day}, "You joined the appointment waitlist. No appointment was reserved.");
   }
 
+  async function cancel(entry: Entry) {
+    if (busy || pending.current || reading.current || cancelReview?.id !== entry.id ||
+        cancelReview.version !== entry.version || entry.status !== "waiting") return;
+    setCancelReview(null);
+    heading.current?.focus();
+    await mutate(endpoint + "/" + encodeURIComponent(entry.id) + "/cancel", "PATCH",
+      {expected_version: entry.version}, "Waitlist entry cancelled.");
+  }
+
   return <section className="sq-section" aria-labelledby={prefix + "-heading"}>
-    <h2 id={prefix + "-heading"}>Appointment waitlist</h2>
+    <h2 id={prefix + "-heading"} ref={heading} tabIndex={-1}>Appointment waitlist</h2>
     <p>Join for a service and date, even when appointments are sold out. Joining does not reserve or confirm an appointment. Check Appointment offers for any slot held for you. No external notification is sent.</p>
     {notice && <p role="status" className="sq-positive">{notice}</p>}
     {error && <p role="alert" className="sq-error">{error}</p>}
@@ -238,12 +251,23 @@ function Waitlist({session, onExpired}: Props) {
             const label = entry.business + " / " + entry.service;
             const entryDate = displayDate(entry.day);
             const labelStatus = entry.status === "cancelled" ? "Cancelled" : entry.status === "expired" ? "Expired" : entry.status === "fulfilled" ? "Booked" : "Waiting";
-            return <article key={entry.id}>
+            const reviewing = cancelReview?.id === entry.id && cancelReview.version === entry.version;
+            const reviewId = prefix + "-cancel-" + entry.id;
+            return <article key={entry.id} className={styles.entry}>
               <div><strong>{label}</strong><p>{entryDate} · {labelStatus}</p></div>
-              {entry.status === "waiting" && <button type="button" className="sq-outline" disabled={busy || loadingEntries || loadingOptions}
-                aria-label={"Cancel waitlist entry for " + label + " on " + entryDate}
-                onClick={() => void mutate(endpoint + "/" + encodeURIComponent(entry.id) + "/cancel", "PATCH",
-                  {expected_version: entry.version}, "Waitlist entry cancelled.")}>Cancel waitlist entry</button>}
+              {entry.status === "waiting" && <div className={styles.review}>
+                <button type="button" className="sq-outline" disabled={busy || loadingEntries || loadingOptions}
+                  aria-label={(reviewing ? "Keep my place for " : "Cancel waitlist entry for ") + label + " on " + entryDate}
+                  aria-expanded={reviewing} aria-controls={reviewId}
+                  onClick={() => setCancelReview(reviewing ? null : entry)}>
+                  {reviewing ? "Keep my place" : "Cancel waitlist entry"}
+                </button>
+                <div id={reviewId} className={styles.confirmation} hidden={!reviewing}>
+                  <p>Leaving removes your place for this service and date. Your booked appointments won’t change.</p>
+                  <button type="button" className="sq-outline" disabled={busy || loadingEntries || loadingOptions}
+                    onClick={() => void cancel(entry)}>Confirm leaving waitlist</button>
+                </div>
+              </div>}
             </article>;
           })}
         </div>}

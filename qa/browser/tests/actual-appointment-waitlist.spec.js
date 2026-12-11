@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 
-const backend='http://127.0.0.1:8188';
+const backend='http://127.0.0.1:'+(process.env.SMARTQUEUE_WAITLIST_API_PORT??'8188');
 const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 const endpoint='/appointment-waitlist';
 
@@ -136,6 +136,8 @@ test('real appointment waitlist joins without booking, keeps accounts private an
 
     if(demo)await page.bringToFront();
     await entryRow.getByRole('button',{name:/^Cancel waitlist entry for /}).click();
+    await expect(entryRow.getByText(/Waiting$/)).toBeVisible();
+    await entryRow.getByRole('button',{name:'Confirm leaving waitlist'}).click();
     await expect(section.getByText('Waitlist entry cancelled.',{exact:true})).toBeVisible();
     await expect(entryRow.getByText(/Cancelled$/)).toBeVisible();
     expect((await call(endpoint,'GET',customer.auth)).items[0]).toMatchObject({

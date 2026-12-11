@@ -673,3 +673,90 @@ def test_leaving_waitlist_releases_offer_and_rejoining_goes_behind_existing_cust
     assert accepted.json()["slot"]["id"] == slot
     assert accepted.json()["status"] == "confirmed"
     assert c.get("/api/v1/schedule/bookings", headers=leaving).json() == []
+
+
+@pytest.mark.parametrize("lock_crossing_us", [-1, 0, 1])
+def test_reoffer_rechecks_exact_authorization_deadline_after_customer_lock(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch, lock_crossing_us: int,
+) -> None:
+    from app.appointment_reoffer_worker import due_reoffers
+
+    c = schedule_client
+    start = datetime.now(UTC) + timedelta(days=1)
+    businesses = []
+    for _ in range(2):
+        owner, ids = setup(c, timezone="UTC")
+        first, second = login(c), login(c)
+        slot = _slot(c, owner, ids, start)
+        for customer in (first, second):
+            _join(c, customer, ids, start)
+        issued = c.post(STAFF, headers=owner | {"Idempotency-Key": uuid4().hex},
+                        json={"slot_id": slot, "auto_reoffer": True})
+        assert issued.status_code == 201, issued.text
+        businesses.append((owner, first, second, slot, issued.json()))
+
+    owner, first, second, slot, prior = businesses[0]
+    neighbor, _, neighbor_customer, neighbor_slot, neighbor_prior = businesses[1]
+    prior_id, neighbor_id = UUID(prior["id"]), UUID(neighbor_prior["id"])
+    retry_window = timedelta(minutes=appointment_offers.REOFFER_RETRY_MINUTES)
+    cutoff = datetime.fromisoformat(prior["expires_at"]) + retry_window
+    # Keep the adjacent business eligible through the same boundary.
+    with Session(c.app.state.engine) as db, db.begin():
+        row = db.get(AppointmentOffer, neighbor_id)
+        assert row is not None
+        row.expires_at = cutoff - retry_window + timedelta(seconds=1)
+
+    class Clock(datetime):
+        stamp = cutoff - timedelta(microseconds=1)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    monkeypatch.setattr(appointment_offers, "datetime", Clock)
+    real_lock = appointment_offers.lock_offer_customer
+
+    def lock_then_advance(db: Session, customer_id: UUID) -> None:
+        real_lock(db, customer_id)
+        Clock.stamp = cutoff + timedelta(microseconds=lock_crossing_us)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(appointment_offers, "lock_offer_customer", lock_then_advance)
+        with Session(c.app.state.engine) as db, db.begin():
+            actor_id = session_user(db, c.app.state.secret, owner["Authorization"].removeprefix("Bearer "))
+            assert actor_id is not None
+            due = due_reoffers(Clock.stamp).where(AppointmentOffer.id == prior_id)
+            assert db.execute(due).one()[0] == prior_id
+            replacement = appointment_offers.stage_appointment_reoffer(db, UUID(owner["X-Tenant-ID"]),
+                                                                        actor_id, prior_id)
+    expected = lock_crossing_us < 0
+    assert (replacement is not None) == expected
+    with Session(c.app.state.engine) as db, db.begin():
+        assert len(db.scalars(select(AppointmentOffer.id).where(AppointmentOffer.slot_id == UUID(slot))).all()) == (
+            2 if expected else 1)
+        if not expected:
+            original = db.get(AppointmentOffer, prior_id)
+            assert original is not None and original.status == "offered" and original.version == 1
+            assert db.execute(due_reoffers(Clock.stamp).where(AppointmentOffer.id == prior_id)).one_or_none() is None
+        neighbor_actor = session_user(db, c.app.state.secret, neighbor["Authorization"].removeprefix("Bearer "))
+        assert neighbor_actor is not None
+        neighbor_replacement = appointment_offers.stage_appointment_reoffer(
+            db, UUID(neighbor["X-Tenant-ID"]), neighbor_actor, neighbor_id,
+        )
+        assert neighbor_replacement is not None
+
+    assert [row["id"] for row in c.get(OFFERS, headers=first).json()["items"]] == [prior["id"]]
+    assert [row["id"] for row in c.get(OFFERS, headers=second).json()["items"]] == (
+        [str(replacement)] if expected else [])
+    offered, = c.get(OFFERS, headers=neighbor_customer).json()["items"]
+    assert offered["id"] == str(neighbor_replacement) and offered["slot_id"] == neighbor_slot
+    bookings = "/api/v1/schedule/bookings"
+    assert c.get(bookings, headers=second).json() == []
+    assert c.get(bookings, headers=neighbor_customer).json() == []
+    confirmed = c.post(f"{OFFERS}/{neighbor_replacement}/accept",
+                       headers=neighbor_customer | {"Idempotency-Key": uuid4().hex},
+                       json={"expected_version": offered["version"]})
+    assert confirmed.status_code == 201, confirmed.text
+    assert confirmed.json()["slot"]["id"] == neighbor_slot
+    assert [row["id"] for row in c.get(bookings, headers=neighbor_customer).json()] == [confirmed.json()["id"]]
+    assert c.get(bookings, headers=second).json() == []

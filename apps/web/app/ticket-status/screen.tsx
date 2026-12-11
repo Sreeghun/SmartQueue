@@ -142,14 +142,18 @@ export function TicketStatusScreen() {
       </nav>
       <h1 ref={heading} tabIndex={-1}>{copy.heading}</h1>
     </header>
-    <section aria-label={copy.yours} aria-live="polite" aria-atomic="true" className="wf-ticket-status-card">
-      {view.phase === "ticket" ? <>
+    <section aria-label={copy.yours} className="wf-ticket-status-card">
+      {view.phase === "ticket" && <>
         <p>{copy.ticket}</p>
         <strong className="wf-ticket-status-number">{tokenLabel(view.ticket.token_number)}</strong>
-        <p className="wf-ticket-status-state">{copy.states[view.ticket.status][0]}</p>
-        <p>{copy.states[view.ticket.status][1]}</p>
-        <p className="wf-ticket-status-date">{copy.date} <time dateTime={view.ticket.business_date}>{view.ticket.business_date}</time></p>
-      </> : <p>{copy.messages[view.phase]}</p>}
+      </>}
+      <div role="status" aria-atomic="true">
+        {view.phase === "ticket" ? <>
+          <p className="wf-ticket-status-state">{copy.states[view.ticket.status][0]}</p>
+          <p>{copy.states[view.ticket.status][1]}</p>
+        </> : <p>{copy.messages[view.phase]}</p>}
+      </div>
+      {view.phase === "ticket" && <p className="wf-ticket-status-date">{copy.date} <time dateTime={view.ticket.business_date}>{view.ticket.business_date}</time></p>}
       {(view.phase === "offline" || view.phase === "unverified") && <button ref={retryButton} type="button" className="sq-outline wf-ticket-retry"
         onClick={() => retry.current?.()}>{copy.retry}</button>}
     </section>

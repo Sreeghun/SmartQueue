@@ -704,3 +704,16 @@ area now keeps its size and offers a neutral fallback. It does not
 fetch another image, change verification, show private media, or affect
 appointment availability. Secure photo publication remains a separate
 production gate.
+
+An isolated HTTP rehearsal now uses real test authentication and
+PostgreSQL to verify only a confirmed-status read for one exact
+eligible appointment under the continuity policy. The test app is not
+registered on the runtime. Production expiry enforcement, live
+reception access and check-in continuity remain open.
+
+Mobile My Token now checks a staff proposal decline against the exact
+proposal, booking and slots before calling it successful. A lost or
+mismatched response leads to a deliberate read-only status check, not
+a second decline or stale action. An actual disposable database test
+committed the decline while dropping the response and verified one
+decline, unchanged appointment and no additional write on recovery.

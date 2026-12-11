@@ -332,3 +332,18 @@ bundled illustration fails. The layout stays sized, and the appointment
 link is still usable at 320/390/1280 px. Checked a normal image load,
 synthetic blocked image, 150% text and reduced motion; no customer or
 business photo rights or production gallery checks were involved.
+
+### Exact reservation result focus and uncertain mobile decline
+
+In Reservations a successful exact lookup sends keyboard focus to its
+result heading only if the initiating field or button still owns focus.
+A late result does not interrupt another task; older results remain
+read-only, and clearing the lookup returns to the field. The Business
+Workspace heading/refresh row now wraps at enlarged phone sizes instead
+of pushing Refresh beyond the viewport.
+
+My Token distinguishes an unconfirmed proposal decline from a confirmed
+one. The deliberate Check proposal status action reads the server without
+sending another decision. The recovered result and the existing booking
+were verified after deliberately dropping one successful response in an
+isolated browser/API/PostgreSQL test. Native runtime remains unverified.

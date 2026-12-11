@@ -747,3 +747,16 @@ Admin subscription composition shows active plus grace against all
 tracked test-ledger businesses and keeps measured zero distinct from
 an empty ledger. Missing bundled public business art uses a stable,
 localized fallback with booking controls still accessible.
+
+## Private continuity HTTP rehearsal and safer booking controls
+
+The TestClient-only exact continuity read verifies normal authentication,
+tenant scope and verified expired term without registering a runtime
+route or allowing any mutation. Production enforcement stays off.
+
+Reservations focuses a matching exact reference and keeps the Refresh
+button reachable at 320 px with enlarged text. Two real synthetic
+businesses using the same numeric reference returned only their own
+booking and sent no writes. Mobile My Token marks a decline unconfirmed
+until verified from its exact response or an explicit read without
+repeating it. Physical device and live continuity remain open.

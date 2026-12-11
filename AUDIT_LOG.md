@@ -686,3 +686,26 @@ passed, including actual independent billing-grant API/PostgreSQL and
 public profile fallbacks. Six adjacent subscription fixtures, scoped
 lint and 54 unit tests passed. No production routes, payments, hosting,
 laptop changes, native test, or GitHub push.
+
+### 2026-12-11 IST: Test-only exact reception read and scoped focus
+
+Restored 5839812 from verified Library backup with fast-forward only.
+Ran 35 focused policy and disposable PostgreSQL tests and Ruff. The
+private TestClient-only app tests ordinary authentication, exact tenant
+and appointment, expiry boundary/renewal, and no production route.
+Nightly runtime access, payment, and booking rules were not changed.
+
+Staff production build/types, scoped lint, 54 units and five Chromium
+fixtures passed. At 320 px with 150% text the Refresh button initially
+overflowed to 386 px; scoped wrapping kept it reachable at final recheck.
+A separate actual Chromium/API/PostgreSQL case verified keyboard focus
+and identical references scoped across two test businesses, with zero
+writes. The final real fixture waits for the exact lookup rather than
+unrelated initial board refresh.
+
+Mobile lint/types, 101 units, Expo web export, five Chromium fixtures
+and an actual disposable PostgreSQL/browser case passed. The real
+decline response was dropped after commit and resolved by read-only
+status without replaying the decision. Both 320/390 fixtures also
+passed with the final unconfirmed label. No native, laptop, GitHub,
+deployment, or paid work.

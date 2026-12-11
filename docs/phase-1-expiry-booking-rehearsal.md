@@ -42,3 +42,12 @@ workspace enters the locked state. A foreign owner and unrelated booking
 ID are denied; renewal means the exception no longer applies. This is an
 unwired decision function, not a booking read endpoint, check-in action,
 staff grant, or proof of production continuity.
+
+A separate TestClient-only HTTP app now rehearses the exact read with an
+authenticated principal, ordinary reception permission, explicit tenant
+and appointment, injected test clock and settlement facts from the
+isolated ledger. The only successful result is a confirmed status with
+private/no-store cache control. It denies other bookings or staff,
+unpaid and renewed terms, and pre-cutoff requests. It does not mount on
+the runtime app or accept a caller-supplied clock. No staff grant, list,
+check-in or other operational access is exercised or enabled.

@@ -147,3 +147,11 @@
 .ratingSummary button { justify-self: start; }
 
 .panel:focus-visible { outline: 2px solid var(--sq-accent); outline-offset: -2px; }
+
+.branchHoursAction { display: grid; justify-items: start; gap: .5rem; min-inline-size: 0; margin-block-start: .85rem; }
+.branchHoursAction a { display: inline-flex; align-items: center; max-inline-size: calc(100% - 8px); white-space: normal; }
+.branchPreview[id] { scroll-margin-block-start: 1.5rem; }
+.branchPreview[id]:focus-visible { outline: 2px solid var(--sq-accent); outline-offset: -2px; }
+@media (max-width: 520px) {
+  .branchHours { padding-inline: clamp(12px, 4vw, 22px); }
+}

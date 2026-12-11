@@ -370,7 +370,12 @@ function PublicBranchDetails({business,branchName}:{business:Profile;branchName:
         <small className={styles.muted}>Opens a separate service. WINTERFELL does not share your location.</small>
       </div>}
     </div>:<p className={styles.muted}>Availability can change. No street address or directions have been verified for this branch.</p>}
-    <OpeningHours hours={branch.opening_hours} timezone={branch.timezone} branch/>
+    <OpeningHours hours={branch.opening_hours} timezone={branch.timezone} branch className={styles.branchHours} nextAction={
+      <div className={styles.branchHoursAction}>
+        {Boolean(branch.opening_hours?.length)&&<p>Unlisted days have no published hours. These aren’t appointment times.</p>}
+        <a className={"sq-outline "+styles.profileRetry} href="#branch-appointment-preview">See appointment times</a>
+      </div>
+    }/>
     <BranchAppointments business={business} branch={branch} branchReceivedAt={result.receivedAt}/>
   </section>;
 }
@@ -387,7 +392,7 @@ function BranchAppointments({business,branch,branchReceivedAt}:{business:Profile
     :"/book#discover");
   const publishedDay=projectedLink?tenantDay(Date.parse(branch.next_appointment),business.timezone):null;
   const hasBranchContext=href!=="/book#discover";
-  return <div className={styles.branchPreview} data-preview-focus tabIndex={-1}>
+  return <div id="branch-appointment-preview" className={styles.branchPreview} data-preview-focus tabIndex={-1}>
     <h2>Professionals and services at this branch</h2>
     <p className={styles.muted}>This limited preview shows times in the branch timezone. Use booking to check more availability.</p>
     {result.phase==="loading"&&<p role="status">Checking published times…</p>}

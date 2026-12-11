@@ -1,15 +1,15 @@
-import {useId} from "react";
+import {useId,type ReactNode} from "react";
 
 export type OpeningInterval={weekday:number;opens_at:string;closes_at:string};
 export const weekdays=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 const clock=/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
 const emptyInterval=(weekday:number):OpeningInterval=>({weekday,opens_at:"",closes_at:""});
 
-export function OpeningHours({hours,timezone,branch=false}:{hours:OpeningInterval[]|undefined;timezone:string;branch?:boolean}){
+export function OpeningHours({hours,timezone,branch=false,nextAction,className=""}:{hours:OpeningInterval[]|undefined;timezone:string;branch?:boolean;nextAction?:ReactNode;className?:string}){
   const id=useId();
-  return <section className="sq-panel" aria-labelledby={id}>
+  return <section className={"sq-panel "+className} aria-labelledby={id}>
     <h2 id={id}>{branch?"Branch opening hours":"Opening hours"}</h2>
-    {hours?.length?<><p>Business-provided hours ({timezone}). Check availability for appointment times and holiday changes.</p>
+    {hours?.length?<><p>Business-provided hours ({timezone}). {!branch&&"Check availability for appointment times and holiday changes."}</p>
       <dl className="sq-list">{weekdays.map((name,day)=>{
         const ranges=hours.filter(row=>row.weekday===day);
         return ranges.length>0&&<div key={name}>
@@ -18,6 +18,7 @@ export function OpeningHours({hours,timezone,branch=false}:{hours:OpeningInterva
         </div>;
       })}</dl>
     </>:<p>This {branch?"branch":"business"} hasn’t published opening hours. You can still check appointment availability.</p>}
+    {nextAction}
   </section>;
 }
 

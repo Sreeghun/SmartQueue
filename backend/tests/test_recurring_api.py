@@ -109,3 +109,78 @@ def test_rolling_resume_obeys_local_midnight_closure_and_preserves_booking(sched
     assert (retained["id"], retained["status"], retained["slot"]["id"]) == (
         booked.json()["id"], "confirmed", first["id"],
     )
+
+
+def test_paused_revision_resumes_around_new_resource_occupation(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    original_customer, other_customer = login(c), login(c)
+    zone = ZoneInfo("Asia/Kolkata")
+    day = datetime.now(zone).date() + timedelta(days=2)
+    closure = day + timedelta(days=1)
+    eligible = closure + timedelta(days=1)
+    path = "/api/v1/schedule"
+    branch = c.post("/api/v1/branches", headers=owner, json={"name": "East", "timezone": "Asia/Kolkata"})
+    assert branch.status_code == 201, branch.text
+    resource = c.post("/api/v1/resources", headers=owner, json={
+        "branch_id": branch.json()["id"], "name": "Shared room", "kind": "Room",
+    })
+    assert resource.status_code == 201, resource.text
+    assignment = {"branch_id": branch.json()["id"], "resource_id": resource.json()["id"]}
+    policy = {"first_date": day.isoformat(), "opens": "09:00", "closes": "09:30",
+              "weekdays": list(range(7)), "buffer_min": 0, "horizon_days": 7}
+
+    def catalog(local_day):
+        reply = c.get(path + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": local_day.isoformat()})
+        assert reply.status_code == 200, reply.text
+        return reply.json()
+
+    def book(customer, slot_id):
+        booked = c.post(path + "/bookings", headers=customer | {"Idempotency-Key": uuid4().hex},
+                        json={"slot_id": slot_id})
+        assert booked.status_code == 201, booked.text
+        history = c.get(path + "/bookings", headers=customer)
+        assert history.status_code == 200, history.text
+        return history.json()
+
+    created = c.post(path + "/recurring", headers=owner, json=ids | assignment | policy)
+    assert created.status_code == 201, created.text
+    rule = f'{path}/recurring/{created.json()["id"]}'
+    initial, = catalog(day)
+    original = book(original_customer, initial["id"])
+    assert c.post(rule + "/stop", headers=owner).json()["active"] is False
+
+    substitute = c.post(path + "/professionals", headers=owner, json={"name": "Second professional", "specialty": "Synthetic service"})
+    assert substitute.status_code == 201, substitute.text
+    taken = c.post(path + "/slots", headers=owner, json=ids | assignment | {
+        "professional_id": substitute.json()["id"], "starts_at": datetime.combine(day, time(10), zone).isoformat(),
+        "buffer_min": 0, "published": True,
+    })
+    assert taken.status_code == 201, taken.text
+    competing = book(other_customer, taken.json()["id"])
+    assert c.put(path + "/appointment-closures", headers=owner, json={"day": closure.isoformat()}).status_code == 200
+
+    previous_eligible, = catalog(eligible)
+    revised = c.patch(rule, headers=owner, json=policy | {"opens": "10:00", "closes": "10:30"})
+    assert revised.status_code == 200 and revised.json()["active"] is False, revised.text
+    assert catalog(eligible) == [previous_eligible]
+
+    resumed = c.post(rule + "/resume", headers=owner)
+    assert resumed.status_code == 200 and resumed.json()["active"] is True, resumed.text
+    assert resumed.json()["conflicts"] == 1 and resumed.json()["skipped_days"] == 1
+    assert not catalog(day)
+    assert not catalog(closure)
+    open_slots = catalog(eligible)
+    assert len(open_slots) == 2
+    assert {datetime.fromisoformat(row["starts_at"]).astimezone(zone).time() for row in open_slots} == {
+        time(9), time(10),
+    }
+    assert previous_eligible in open_slots
+    repeated = c.post(rule + "/resume", headers=owner)
+    assert repeated.status_code == 200, repeated.text
+    renewed, previous = repeated.json(), resumed.json()
+    assert datetime.fromisoformat(renewed.pop("next_refresh_at")) == datetime.fromisoformat(previous.pop("next_refresh_at"))
+    assert renewed == previous
+    assert catalog(eligible) == open_slots
+    assert c.get(path + "/bookings", headers=original_customer).json() == original
+    assert c.get(path + "/bookings", headers=other_customer).json() == competing

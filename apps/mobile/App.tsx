@@ -457,9 +457,9 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const account=a.session?JSON.stringify([a.session.user_id,a.session.expires_at]):undefined;
   const saved=useSavedBusinesses(base,account,a.session?.access_token);
   const [savedRetryFocused,setSavedRetryFocused]=useState<string|undefined>();
-  const [savedLoading,setSavedLoading]=useState(false);const [savedError,setSavedError]=useState<{account:string|undefined;message:string}|null>(null);
-  const savedLookup=useRef<AbortController|null>(null);
-  useEffect(()=>()=>{savedLookup.current?.abort();},[account]);
+  const [openingSaved,setOpeningSaved]=useState<string|null>(null);const [savedError,setSavedError]=useState<{account:string|undefined;id:string}|null>(null);
+  const savedLookup=useRef<{id:string;controller:AbortController}|null>(null);
+  useEffect(()=>()=>{savedLookup.current?.controller.abort();},[account]);
   const categories=["All",...Array.from(new Set(a.slots.map(s=>s.category)))];
   const matchingSearch=currentDiscoverySearch(searchResult,searchPath,refreshSequence);
   const visibleCatalog=filtered?(matchingSearch?.rows??[]):a.slots;
@@ -553,7 +553,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   }
   async function openSaved(favorite:Favorite){
     if(!base||savedLookup.current||!saved.rows?.some(row=>row.id===favorite.id&&row.category!=="unavailable"))return;
-    const controller=new AbortController();savedLookup.current=controller;setSavedLoading(true);setSavedError(null);
+    const controller=new AbortController();const lookup={id:favorite.id,controller};savedLookup.current=lookup;setOpeningSaved(favorite.id);setSavedError(null);
     let timedOut=false;
     const timer=setTimeout(()=>{timedOut=true;controller.abort();},12000);
     try{
@@ -561,17 +561,24 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
         request<unknown>(base,businessProfilePath(favorite.id),{signal:controller.signal}),
         request<unknown>(base,firstAvailabilityPath(favorite.id),{signal:controller.signal})
       ]);
-      if(!controller.signal.aborted){
+      if(!controller.signal.aborted&&savedLookup.current===lookup){
         const profile=readSavedBusiness(profilePayload,favorite.id);
         const rows=readMobileCatalog(catalogPayload,{business:favorite.id,limit:1});
         openBusiness(profile,rows.find(slot=>slot.available));
       }
     }catch{
-      if(timedOut||!controller.signal.aborted)setSavedError({account,message:"Could not open this business. Try again."});
+      if(savedLookup.current===lookup&&(timedOut||!controller.signal.aborted))setSavedError({account,id:favorite.id});
     }finally{
       clearTimeout(timer);
-      if(savedLookup.current===controller){savedLookup.current=null;setSavedLoading(false);}
+      if(savedLookup.current===lookup){savedLookup.current=null;setOpeningSaved(null);}
     }
+  }
+  function removeSaved(favorite:Favorite){
+    if(savedLookup.current?.id===favorite.id){
+      savedLookup.current.controller.abort();savedLookup.current=null;setOpeningSaved(null);
+    }
+    setSavedError(prior=>prior?.id===favorite.id?null:prior);
+    void saved.toggle(favorite);
   }
   const pill=(label:string,active:boolean,onPress:()=>void,id:string,visitChoice=false)=>
     <Pressable key={id} disabled={busy} accessibilityRole="button" accessibilityState={{selected:active,disabled:busy}}
@@ -705,7 +712,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       onFocus={()=>setSavedRetryFocused(token)} onBlur={()=>setSavedRetryFocused(undefined)} onPress={()=>{if(!saved.busy)void saved.load();}}
       style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>
       <Copy weight="700">Reload saved businesses</Copy>
-    </Pressable>}{savedError&&savedError.account===account&&!saved.error&&<Copy muted>{savedError.message}</Copy>}{saved.rows===null&&!saved.error&&<Copy muted>Loading saved businesses.</Copy>}{saved.rows?.length===0&&<Copy muted>Save a business from its availability screen.</Copy>}{saved.rows?.map(item=><View key={item.id} style={styles.stack}><Copy weight="600">{item.name}</Copy>{item.category!=="unavailable"&&<Button secondary disabled={savedLoading} onPress={()=>void openSaved(item)}>View availability for {item.name}</Button>}<Button secondary disabled={saved.busy} onPress={()=>void saved.toggle(item)}>Remove {item.name} from saved</Button></View>)}</Panel>}{showSearchStatus&&<Panel>
+    </Pressable>}{saved.rows===null&&!saved.error&&<Copy muted>Loading saved businesses.</Copy>}{saved.rows?.length===0&&<Copy muted>Save a business from its availability screen.</Copy>}{saved.rows?.map(item=><View key={item.id} style={styles.stack}><Copy weight="600">{item.name}</Copy>{item.category!=="unavailable"&&<Button secondary busy={openingSaved===item.id} disabled={openingSaved!==null&&openingSaved!==item.id||saved.busy} onPress={()=>void openSaved(item)}>View availability for {item.name}</Button>}<Button secondary disabled={saved.busy} onPress={()=>removeSaved(item)}>Remove {item.name} from saved</Button>{openingSaved===item.id&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking available appointments.</Text>}{savedError?.account===account&&savedError?.id===item.id&&!saved.error&&<Text accessibilityRole="alert" style={{color:colors.text}}>Could not open this business. Try again.</Text>}</View>)}</Panel>}{showSearchStatus&&<Panel>
       {filtered&&!base?<Copy muted>Set an approved API endpoint to search appointments.</Copy>
         :rechecking?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{filtered?"Finding matching appointments.":"Loading appointments."}</Text>
         :searchFailure?<Text accessibilityRole="alert" style={{color:colors.text}}>{searchFailure}</Text>
@@ -716,7 +723,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
         <Copy weight="700">{retryName}</Copy>
       </Pressable>}
       {noMatch&&filtered&&<Button secondary onPress={()=>{clearFilters();serviceField.current?.focus();}}>Clear advanced filters</Button>}
-    </Panel>}{groups.map(group=>{const s=group[0];const price=s.price_currency==="INR"?listedPrice(s.price_minor):null;return <Panel key={s.tenant_id}><CategoryArtwork category={s.category}/><Copy size={22} weight="700">{s.business}</Copy><Copy muted>{serviceQuery?"Next available service: "+s.service:"Explore services, specialists and dates"}</Copy><Copy>{s.service} · {price?"Listed price "+price:"Price not listed"}</Copy><Copy>{visitFinish?"Matching start: ":"Next: "}{formatTime(s.starts_at,s.timezone)}</Copy>{visitFinish&&<Copy muted>With buffer: {formatTime(s.upper_finish,s.timezone)}</Copy>}<Button disabled={savedLoading} onPress={()=>openBusiness({id:s.tenant_id,name:s.business,category:s.category,timezone:s.timezone},s,serviceQuery,budget,visitFinish)}>Explore availability</Button></Panel>;})}
+    </Panel>}{groups.map(group=>{const s=group[0];const price=s.price_currency==="INR"?listedPrice(s.price_minor):null;return <Panel key={s.tenant_id}><CategoryArtwork category={s.category}/><Copy size={22} weight="700">{s.business}</Copy><Copy muted>{serviceQuery?"Next available service: "+s.service:"Explore services, specialists and dates"}</Copy><Copy>{s.service} · {price?"Listed price "+price:"Price not listed"}</Copy><Copy>{visitFinish?"Matching start: ":"Next: "}{formatTime(s.starts_at,s.timezone)}</Copy>{visitFinish&&<Copy muted>With buffer: {formatTime(s.upper_finish,s.timezone)}</Copy>}<Button disabled={openingSaved!==null} onPress={()=>openBusiness({id:s.tenant_id,name:s.business,category:s.category,timezone:s.timezone},s,serviceQuery,budget,visitFinish)}>Explore availability</Button></Panel>;})}
   <Modal visible={business!==null} transparent animationType={a.reduced?"none":"slide"} onRequestClose={()=>{if(!busy)closeBusiness();}}><View style={styles.backdrop}><SafeAreaView edges={["bottom"]} style={[styles.sheet,{backgroundColor:colors.card}]}><ScrollView ref={sheetScroll} contentContainerStyle={{gap:14,padding:20}} keyboardShouldPersistTaps="handled"><View style={styles.handle}/><Button secondary disabled={busy} onPress={closeBusiness}>Close</Button><PremiumHeading compact eyebrow="Your visit / availability" title={businessInfo?.name??"Choose a time"}/>{businessInfo&&<CategoryArtwork category={businessInfo.category}/>}{business&&<TestBusinessGallery key={business} base={base} businessId={business}/>}{business&&<BusinessOpeningHours key={business} base={base} businessId={business}/>}
   {a.session&&businessInfo&&<>{saved.rows&&<Button secondary disabled={busy} onPress={()=>void saved.toggle(businessInfo)}>{saved.rows.some(row=>row.id===businessInfo.id)?"Remove from saved businesses":"Save business"}</Button>}{saved.error&&<Copy muted>{saved.error} Close this view to reload from Explore.</Copy>}</>}<Copy muted>Up to 100 intervals per selected date · {businessInfo?.timezone??"Business timezone"}</Copy>{detailQuery!==""&&<><Copy muted>Showing services matching {detailQuery}</Copy><Button secondary disabled={busy} onPress={()=>{setDetailQuery("");setDetail([]);setDetailError(availabilityLoading);setLocation("");setService("");setProfessional("");clearChoice();}}>Show all services here</Button></>}{detailBudget!==null&&<><Copy muted>Maximum listed price: {listedPrice(detailBudget)}</Copy>
     <Button secondary disabled={busy} onPress={()=>{setDetailBudget(null);setDetail([]);setDetailError(availabilityLoading);setLocation("");setService("");setProfessional("");clearChoice();}}>Clear budget here</Button>

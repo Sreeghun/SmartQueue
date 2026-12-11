@@ -1,3 +1,7 @@
 .heading {
   flex-wrap: wrap;
 }
+
+.ruleHours {
+  overflow-wrap: anywhere;
+}

@@ -4,7 +4,9 @@ const origin='11111111-1111-4111-8111-111111111111',destination='22222222-2222-4
 const tenant={id:'travel-fixture',name:'Sample Branch Studio',role:'manager',timezone:'UTC',status:'active'};
 const session={session_id:'staff-fixture',user_id:'staff-user',expires_at:'2099-01-01T00:00:00Z',can_use_operations:true,can_use_queue:true};
 
-test('staff review one versioned travel direction and must refresh after a stale route',async({page})=>{
+for(const width of [320,390,1280])test(`staff review one versioned travel direction and recover keyboard focus after a stale route at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:900});
+  await page.emulateMedia({reducedMotion:'reduce'});
   let originVersion=3, routeVersion=4;
   const writes=[];
   const row=()=>({origin_branch_id:origin,destination_branch_id:destination,minutes:25,enabled:true,
@@ -39,6 +41,7 @@ test('staff review one versioned travel direction and must refresh after a stale
     return route.fulfill({status:404,json:{}});
   });
   await page.goto('/operations?tab=locations');
+  if(width<500)await page.addStyleTag({content:'html{font-size:150%!important}'});
   await page.getByText('Branch travel settings',{exact:true}).click();
   const panel=page.getByRole('region',{name:'Directed branch travel'});
   const from=panel.getByLabel('Origin branch');
@@ -52,19 +55,39 @@ test('staff review one versioned travel direction and must refresh after a stale
   await expect(panel.getByText(/Archived branches are read-only/)).toBeVisible();
   await expect(panel.getByLabel(/Travel minutes/)).toBeDisabled();
   await to.selectOption(destination);
-  await panel.getByRole('button',{name:'Review reconfirmation'}).click();
+  const review=panel.getByRole('button',{name:'Review reconfirmation'});
+  const confirmation=panel.getByRole('group',{name:'Confirm directed travel change'});
+  const confirm=panel.getByRole('button',{name:'Confirm travel change',exact:true});
+  const cancel=panel.getByRole('button',{name:'Cancel travel change'});
+  const refresh=panel.getByRole('button',{name:'Refresh branch travel'});
+  await review.focus();
+  await page.keyboard.press('Enter');
+  await expect(confirmation).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(confirm).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(review).toBeFocused();
   expect(writes).toEqual([]);
-  await panel.getByRole('button',{name:'Confirm travel change',exact:true}).click();
+  await page.keyboard.press('Enter');
+  await expect(confirmation).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
   await expect(panel.getByRole('alert')).toContainText('The direction or a branch changed');
   expect(writes).toHaveLength(1);
-  await panel.getByRole('button',{name:'Refresh branch travel'}).click();
+  await expect(refresh).toBeFocused();
+  await expect(confirmation).toHaveCount(0);
+  if(width===390&&process.env.WINTERFELL_TRAVEL_EVIDENCE)
+    await page.screenshot({path:process.env.WINTERFELL_TRAVEL_EVIDENCE});
+  await page.keyboard.press('Enter');
   await expect(panel.getByText('Saved direction: 25 minutes · Needs reconfirmation')).toBeVisible();
   await panel.getByLabel(/Travel minutes/).fill('28');
   await panel.getByRole('button',{name:'Review reconfirmation'}).click();
   await expect(panel.getByText(/Confirm 28 minutes from Central Studio to North Studio/)).toBeVisible();
   expect(writes).toHaveLength(1);
   await panel.getByRole('button',{name:'Confirm travel change',exact:true}).click();
-  await expect(panel.getByText('Travel direction confirmed. Existing bookings are unchanged.')).toBeVisible();
+  await expect(panel.getByText('Travel direction confirmed. Existing bookings are unchanged.')).toBeFocused();
   await expect(panel.getByText('Saved direction: 28 minutes · Confirmed')).toBeVisible();
   expect(writes).toHaveLength(2);
 });

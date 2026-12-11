@@ -973,3 +973,24 @@ The booking sheet guides customers to the calendar for a verified
 empty date without selecting another day or booking. A temporarily
 empty read preserves browsing preferences but not an unavailable
 appointment selection or its risk consent.
+
+### Waitlist replacement and subscription continuity regression
+
+A waitlist successor is not issued while its appointment date is closed
+in the business timezone, even when that date starts on the previous
+UTC date. Once reopened, the original automatic offer can advance to
+the next eligible person once; a newer staff offer supersedes it even
+after that newer offer has been declined. No booking is created in
+either case. Separate fresh local PostgreSQL checks exercised the
+opt-in reoffer worker lifecycle and standalone process.
+
+The subscription continuity and reminder-outbox regressions passed on
+disposable PostgreSQL (41 checks). They do not verify live delivery,
+production entitlements, or payment collection.
+
+Customer web session management uses an explicit review for signing
+out another session and a read-only recovery if confirmation is lost.
+A disposable PostgreSQL browser scenario verified that the other
+session ended, the current browser stayed signed in, and the write
+was not repeated. Billing workload, mobile history, and counter
+status recovery were verified against the UI audit matrix.

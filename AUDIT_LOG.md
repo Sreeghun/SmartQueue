@@ -1124,3 +1124,11 @@ Chromium cases passed, including actual disposable PostgreSQL
 business-local finish-by and consent. Six fixtures checked the
 narrow booking and travel-recovery workflows. No production,
 laptop, account setting, provider or database schema changed.
+
+### 2026-12-11 09:00 UTC cloud integration
+- Restored checksum-verified cloud head `98db804` and used five separate worker branches; no laptop, GitHub or production changes.
+- Integrated waitlist test `ecc167d`, renewal workload `85ff425`, mobile history `94ccfa4`, counter recovery `96fb651` and browser session review `3ae283a`.
+- Canonical disposable PostgreSQL: subscription/continuity/reminder-outbox 41 passed; waitlist/offer checks 18 passed, four opt-in skips; all four skips and the standalone process passed in a separate fresh opt-in run (five passed). Ruff and migration drift clean.
+- Canonical Next webpack production build/TypeScript, focused web ESLint, 54 web units and 105 mobile units passed. Isolated Expo export and five mobile browser checks passed. Actual disposable PostgreSQL Account scenario passed in its worker after browser sign-out with a lost response; current browser survived, without replay.
+- No provider delivery, live charge, native device, real scanner or production acceptance was attempted in this batch.
+- Integrated Chromium fixtures: 17 passed at narrow, enlarged and desktop layouts; no skips.

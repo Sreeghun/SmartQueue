@@ -705,3 +705,38 @@ remains. 320/390 px at 175% and desktop were checked with reduced
 motion and focus. The narrow calendar grid, toolbar and input now
 fit the scroll region without masking horizontal overflow. Actual
 disposable PostgreSQL verified the adjacent competing-slot recovery.
+
+### Renewal workload
+The subscription dashboard shows active businesses whose subscription
+ends in the next seven days separately from businesses already in grace.
+It distinguishes verified zero from an unavailable or empty ledger and
+does not imply that a reminder was sent. Chromium checked 320/390 px at
+150% text, desktop, keyboard activation and denied/malformed responses.
+
+### Past appointments and assigned-counter recovery
+Mobile My Token shows the newest five past appointments first, with
+keyboard-operable older batches and a return to the newest five. The
+history disclosure exposes its expanded state on Expo Web; revealing
+older rows triggers no new history request. Five Chromium checks passed,
+including 320/390 px at 125% text with reduced motion and adjacent rating
+fixtures. Expo export, lint/types and 105 mobile units passed. Native
+hardware and assistive-technology validation are still open.
+
+After an uncertain assigned-counter mutation, the staff workspace hides
+the previous controls and focuses a single refresh action. A failed read
+keeps writes unavailable; a successful read shows current state without
+repeating the original action. Verified with dropped and 503 responses in
+Chromium fixtures, including 320/390 px at 175% text with reduced motion.
+This slice did not change the counter API.
+
+### Customer Account active sessions
+The browser marks the current session and reviews only another session
+before sign-out. Keep session gets initial keyboard focus; Escape
+returns to the originating action. An uncertain result clears stale
+controls and requires a fresh read without replaying sign-out. Final
+fixtures checked malformed or unavailable data and responsive keyboard
+recovery at 320 px/200% and 390 px/175%; adjacent Account reflow
+passed through desktop.
+A real disposable API/PostgreSQL scenario signed out a second
+authenticated browser even though the response was lost, kept the
+current browser signed in and recovered with one explicit read.

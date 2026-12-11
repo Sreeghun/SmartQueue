@@ -1025,3 +1025,10 @@ repeating it. Physical device and live continuity remain open.
   selecting another day or hiding the existing waitlist route.
   Browsing filters are kept; a disappeared appointment and its risk
   consent are not restored by a later poll.
+
+## Phase 1: Waitlist reopen and clearer recovery states
+- [x] Cover Kolkata-local closure/reopen and newer staff offer supersession without automatic booking.
+- [x] Show distinct upcoming renewal and in-grace workloads without claiming reminders were delivered.
+- [x] Show mobile past appointments in accessible batches and require a fresh counter read after an uncertain write.
+- [ ] Verify production reminder delivery, real antivirus scanning and remaining native/physical acceptance separately.
+- [x] Confirm browser sign-out of another session without risking the current session or repeating an uncertain request.

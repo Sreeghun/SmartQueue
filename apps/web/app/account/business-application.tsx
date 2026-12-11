@@ -145,7 +145,7 @@ export function BusinessApplication({sessionRef,onExpired}:{sessionRef:string;on
       setNewApplication(false);
       form.current?.reset();
       setItems(previous=>[...(previous??[]).filter(item=>item.id!==result.id),result]);
-      setNotice("Application submitted. Business access remains unavailable until approval.");
+      setNotice("Application submitted for verification. No payment was taken and your workspace is not active.");
       void reload();
     }catch(e){
       if(e instanceof ApiFailure&&[400,403,409,422,429].includes(e.status)){
@@ -160,11 +160,11 @@ export function BusinessApplication({sessionRef,onExpired}:{sessionRef:string;on
 
   return <section id="business-application" aria-labelledby="business-application-title" className="sq-panel">
     <h2 ref={heading} id="business-application-title" tabIndex={-1}>Apply for a business workspace</h2>
-    <p>Submitting a business application does not grant staff access. A separate approved verification process is required.</p>
+    <p>Apply with your business details. New businesses need verification and a ₹999/month WINTERFELL subscription before workspace access.</p>
     {hasPending&&<div className="sq-list">
       <h3 ref={pendingHeading} tabIndex={-1}>Pending business applications</h3>
-      {items?.map(item=><article key={item.id}><div><strong>{item.name}</strong><p>Pending verification</p></div></article>)}
-      <p>No need to submit again for a business listed here.</p>
+      {items?.map(item=><article key={item.id}><div><strong>{item.name}</strong><p>Pending verification</p><p>Workspace not active</p></div></article>)}
+      <p>No need to apply again. This page does not collect payment.</p>
       {!newApplication&&!uncertain&&<div className={styles.applicationActions}>
         <button type="button" className="sq-outline" aria-disabled={busy!==null} onClick={()=>void reload()}>Refresh applications</button>
         <button type="button" className="sq-outline" onClick={()=>{focusDraft.current=true;setNewApplication(true);}}>Apply for a different business</button>
@@ -190,6 +190,6 @@ export function BusinessApplication({sessionRef,onExpired}:{sessionRef:string;on
     {items===null&&!listError&&!uncertain&&<p role="status">Checking for existing business applications…</p>}
     {error&&<p role="alert" className="sq-error">{error}</p>}
     {notice&&<p role="status" className="sq-notice">{notice}</p>}
-    <small>Platform approval and credential review are pending implementation. Existing verified/demo business access is preserved.</small>
+    <small>Live verification and subscription checkout are not available here yet. Existing business access is unchanged.</small>
   </section>;
 }

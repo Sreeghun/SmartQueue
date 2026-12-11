@@ -37,6 +37,9 @@ test('Business guide finds the existing application without granting access or p
     await expect(panel.getByRole('heading',{name:'Apply for a business workspace'})).toBeFocused();
     await expect(panel.getByRole('heading',{name:'Pending business applications'})).toBeVisible();
     await expect(panel.getByText(name,{exact:true})).toBeVisible();
+    await expect(panel.getByText('Workspace not active',{exact:true})).toBeVisible();
+    await expect(panel.getByText(/₹999\/month WINTERFELL subscription/)).toBeVisible();
+    await expect(panel.getByText(/This page does not collect payment/)).toBeVisible();
     await expect(panel.getByRole('button',{name:'Submit business application'})).toHaveCount(0);
     await page.addStyleTag({content:'html{font-size:150%!important}'});
     const refresh=panel.getByRole('button',{name:'Refresh applications'});

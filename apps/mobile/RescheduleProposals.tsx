@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import {Platform,Pressable,StyleSheet,Text,View} from "react-native";
 import {ApiFailure,formatTime,request,tokenLabel} from "../../packages/schedule-client/index";
 import type {Booking} from "../../packages/schedule-client/index";
-import {deadlineRisk,proposalDecision,proposalPath,proposalPending,proposalReviewKey,readCustomerProposals,sameProposalIdentity} from "./lib/reschedule-proposals";
+import {deadlineRisk,proposalDecision,proposalPath,proposalPending,proposalReviewKey,readCustomerProposals,readProposalAcceptanceReceipt,sameProposalIdentity} from "./lib/reschedule-proposals";
 import type {Proposal,ProposalSlot} from "./lib/reschedule-proposals";
 
 type Props={base:string;token:string;bookings:Booking[];blockedBookings:ReadonlySet<string>;onExpired:()=>void;onChanged:(id:string,booking:Booking)=>void};
@@ -46,6 +46,8 @@ export function RescheduleProposals({base,token,bookings,blockedBookings,onExpir
   const active=useRef<AbortController|null>(null);
   const reading=useRef<AbortController|null>(null);
   const expiration=useRef(onExpired);
+  const acceptanceOrigin=useRef<Element|null>(null);
+  const checkAcceptance=useRef<View>(null);
   const followFocus=useRef<{id:string;target:"back"|"review";from:Element}|null>(null);
   function moveReview(proposal:Proposal,open:boolean){
     const id=proposal.id;
@@ -61,6 +63,13 @@ export function RescheduleProposals({base,token,bookings,blockedBookings,onExpir
     if(document.activeElement===document.body||document.activeElement===next.from)node.focus();
   }
   useEffect(()=>{expiration.current=onExpired;},[onExpired]);
+  useEffect(()=>{
+    if(!focused){acceptanceOrigin.current=null;return;}
+    if(Platform.OS!=="web"||!uncertain||!error||!acceptanceOrigin.current)return;
+    const from=acceptanceOrigin.current;
+    acceptanceOrigin.current=null;
+    if(document.activeElement===document.body||document.activeElement===from)checkAcceptance.current?.focus();
+  },[error,focused,uncertain]);
   useEffect(()=>()=>active.current?.abort(),[]);
   useEffect(()=>{
     if(busy||!focused)return;
@@ -121,14 +130,18 @@ export function RescheduleProposals({base,token,bookings,blockedBookings,onExpir
     if(!replay&&(checking||loadError||uncertain||uncertainDecline||!proposalPending(proposal,Date.now())||(action==="accept"&&(review!==proposalReviewKey(proposal)||(requireRisk&&!risk)))))return;
     if(replay&&replay.proposal.id!==proposal.id)return;
     const attempt=action==="accept"?(replay??{proposal,key:"staff-move-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2),risk}):null;
+    const from=attempt&&Platform.OS==="web"?document.activeElement:null;
+    acceptanceOrigin.current=from?.getAttribute("role")==="button"||from?.tagName==="BUTTON"?from:null;
     const controller=new AbortController();
     active.current=controller;reading.current?.abort();setBusy(true);setError("");setNotice("");
     const {path,body}=proposalDecision(proposal.id,action,attempt?.risk);
     const options={method:"POST",token,body,signal:controller.signal};
     try{
       if(attempt){
-        const next=await request<Booking>(base,path,{...options,key:attempt.key});
+        const value=await request<unknown>(base,path,{...options,key:attempt.key});
         if(controller.signal.aborted)return;
+        const next=readProposalAcceptanceReceipt(value,proposal);
+        acceptanceOrigin.current=null;
         setItems(old=>old.map(item=>item.id===proposal.id?{...item,status:"accepted"}:item));
         setNotice("Appointment changed. Your new reference is "+tokenLabel(next.token_number)+".");
         onChanged(proposal.booking_id,next);
@@ -171,7 +184,7 @@ export function RescheduleProposals({base,token,bookings,blockedBookings,onExpir
     {error!==""&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
     {notice!==""&&<Text accessibilityLiveRegion="polite" style={text}>{notice}</Text>}
     {uncertainDecline&&<Action label="Check proposal status" disabled={busy} onPress={()=>void checkDecline()}/>}
-    {uncertain&&<Action label="Check acceptance" disabled={busy||blockedBookings.has(uncertain.proposal.booking_id)} onPress={()=>void decide(uncertain.proposal,"accept",uncertain)}/>}
+    {uncertain&&<Action label="Check acceptance" buttonRef={node=>{checkAcceptance.current=node;}} disabled={busy||blockedBookings.has(uncertain.proposal.booking_id)} onPress={()=>void decide(uncertain.proposal,"accept",uncertain)}/>}
     {items.map(proposal=>{
       const pending=proposalPending(proposal,now);
       const status=proposal.status==="pending"&&!pending?"expired":proposal.status;

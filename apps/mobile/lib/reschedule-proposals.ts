@@ -1,3 +1,4 @@
+import {readBookingHistory} from "./history-response.ts";
 import type {Booking,Slot} from "../../../packages/schedule-client/index";
 
 export type ProposalSlot=Pick<Slot,"id"|"tenant_id"|"starts_at"|"upper_finish"|"timezone"|"service"|"business"|"professional"|"branch_name">;
@@ -77,4 +78,15 @@ export function sameProposalIdentity(expected:Proposal,observed:Proposal):boolea
     expected.current.id===observed.current.id&&expected.current.tenant_id===observed.current.tenant_id&&
     expected.replacement.id===observed.replacement.id&&expected.replacement.tenant_id===observed.replacement.tenant_id&&
     Date.parse(expected.expires_at)===Date.parse(observed.expires_at);
+}
+
+export function readProposalAcceptanceReceipt(value:unknown,proposal:Proposal):Booking {
+  const booking=readBookingHistory([value])?.[0];
+  const target=proposal.replacement;
+  if(!booking||booking.id===proposal.booking_id||booking.status!=="confirmed"||booking.source!=="self"||
+    booking.slot.allocation!=="appointment"||booking.slot.id!==target.id||
+    booking.slot.tenant_id!==target.tenant_id||booking.slot.timezone!==target.timezone||
+    !dateTime(booking.slot.starts_at)||Date.parse(booking.slot.starts_at)!==Date.parse(target.starts_at))
+    throw new Error("Unverified proposal acceptance receipt.");
+  return booking;
 }

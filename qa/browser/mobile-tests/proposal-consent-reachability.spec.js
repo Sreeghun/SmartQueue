@@ -235,3 +235,63 @@ for(const width of [320,390])test("An unverified decline requires a read-only ch
   await expect(page.getByText("Decision unconfirmed",{exact:true})).toHaveCount(0);
   expect(writes).toBe(1);
 });
+
+for(const width of [320,390]){
+  test(`${width}px proposal acceptance requires a matching receipt and retries exactly the same consent`,async({page},info)=>{
+    await page.setViewportSize({width,height:790});
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.clock.setFixedTime(new Date("2026-12-10T10:00:00Z"));
+    const writes=[];
+    const valid={...booking,id:"confirmed-replacement",token_number:48,slot:replacement};
+    const spoof={...valid,token_number:999,slot:{...replacement,tenant_id:"other-fixture",professional:"Wrong receipt clinician"}};
+    await page.route("**/api/v1/**",route=>{
+      const req=route.request(),path=new URL(req.url()).pathname;
+      if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture-challenge"}});
+      if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:session});
+      if(path==="/api/v1/schedule/bookings")return route.fulfill({json:writes.length>1?[valid]:[booking]});
+      if(path===endpoint)return route.fulfill({json:[{...proposal,status:writes.length>1?"accepted":"pending"}]});
+      if(path===endpoint+"/"+proposal.id+"/accept"){
+        expect(req.headers().authorization).toBe("Bearer "+session.access_token);
+        writes.push({method:req.method(),body:req.postDataJSON(),key:req.headers()["idempotency-key"]});
+        return route.fulfill({status:201,json:writes.length===1?spoof:valid});
+      }
+      if(path.startsWith("/api/v1/appointment-waitlist"))return route.fulfill({json:{items:[]}});
+      return route.fulfill({json:[]});
+    });
+    await page.goto("/");
+    await page.getByRole("tab",{name:"Profile"}).click();
+    await page.getByRole("textbox",{name:"Email",exact:true}).fill("proposal-test@example.test");
+    await page.getByRole("button",{name:"Request code",exact:true}).click();
+    await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+    await page.getByRole("button",{name:"Verify",exact:true}).click();
+    await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+    await page.getByRole("tab",{name:"My Token",exact:true}).click();
+    await page.addStyleTag({content:"html{zoom:1.25}"});
+    await page.getByRole("button",{name:"Review proposed time",exact:true}).click();
+    const risk=page.getByRole("checkbox",{name:"I accept that this appointment may finish after my deadline",exact:true});
+    const accept=page.getByRole("button",{name:"Accept new time",exact:true});
+    await expect(accept).toBeDisabled();
+    expect(writes).toEqual([]);
+    await risk.tap();
+    if(width===320){await accept.focus();await page.keyboard.press("Enter");}else await accept.tap();
+
+    const retry=page.getByRole("button",{name:"Check acceptance",exact:true});
+    const success=page.getByText(/Appointment changed. Your new reference is/).first();
+    await expect(page.getByText(/The server did not confirm the change/)).toBeVisible();
+    await expect(success).toHaveCount(0);
+    await expect(page.getByText(/WF-0999|Wrong receipt clinician/)).toHaveCount(0);
+    await expect(page.getByRole("heading",{name:service,exact:true}).locator("..").getByText("WF-0001",{exact:true})).toBeVisible();
+    await retry.evaluate(node=>node.scrollIntoView({block:"center"}));
+    expect((await retry.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+    expect(writes).toHaveLength(1);
+    expect(writes[0].body).toEqual({accept_risk:true});
+    expect(writes[0].key).toBeTruthy();
+    if(width===390)await page.screenshot({path:info.outputPath("winterfell-proposal-acceptance-check.png"),animations:"disabled"});
+    if(width===320){await expect(retry).toBeFocused();await page.keyboard.press("Enter");}else await retry.tap();
+    await expect(success).toBeVisible();
+    await expect(page.getByRole("heading",{name:service,exact:true}).locator("..").getByText("WF-0048",{exact:true})).toBeVisible();
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).toEqual(writes[0]);
+  });
+}

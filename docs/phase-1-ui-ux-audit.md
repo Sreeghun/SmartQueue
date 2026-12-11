@@ -318,3 +318,17 @@ fixture tests covered enlarged text, keyboard and no sideways overflow.
 An actual Expo browser/API/disposable PostgreSQL run verified a real
 appointment receipt with business-local finish-by time and subsequent
 rescheduling. No native-device behavior was verified.
+
+### Subscription composition and missing public illustrations
+
+The test subscription status widget pairs counts with an active-or-grace
+share and UTC snapshot time. The share is not shown for an empty ledger.
+Checks at 320/390 px with enlarged text and desktop verify no overlap,
+as well as denial for an ungranted account in the real disposable
+PostgreSQL scenario. No additional data fetch or permission was added.
+
+Public business profile now renders a contained placeholder if a
+bundled illustration fails. The layout stays sized, and the appointment
+link is still usable at 320/390/1280 px. Checked a normal image load,
+synthetic blocked image, 150% text and reduced motion; no customer or
+business photo rights or production gallery checks were involved.

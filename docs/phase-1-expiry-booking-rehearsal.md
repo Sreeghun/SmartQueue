@@ -33,3 +33,12 @@ reception/support actions can honor existing appointments without
 reopening the paid workspace and what happens to new booking requests
 after cutoff. Test those routes and the customer-facing result once
 that policy has been agreed.
+
+The candidate also evaluates one exact persisted appointment against the
+current tenant, membership, booking state and separately verified billing
+term. In the synthetic run the same business's authorized owner becomes
+eligible for that single confirmed appointment only when the full
+workspace enters the locked state. A foreign owner and unrelated booking
+ID are denied; renewal means the exception no longer applies. This is an
+unwired decision function, not a booking read endpoint, check-in action,
+staff grant, or proof of production continuity.

@@ -671,3 +671,18 @@ cases passed (one actual API/PostgreSQL). Mobile 101 units, lint/types,
 Expo web export and four 320/390 Chrome fixtures passed, plus one actual
 loopback API/PostgreSQL booking and reschedule. No native/device,
 production, laptop or GitHub changes.
+
+### 2026-12-11 IST: Exact post-grace lookup policy and public image fallback
+
+Restored the verified 1c636eb cumulative backup by checksum and
+fast-forward before edits. Seventy-four targeted policy and PostgreSQL
+checks passed, with Ruff and mypy (91 modules). The rehearsal reads the
+persisted tenant, membership, and booking metadata and verifies exact
+eligibility at cutoff, rejecting another owner or booking ID and no
+longer using the exception after renewal. No runtime access changed.
+
+Combined web production webpack/TypeScript and nine Chromium tests
+passed, including actual independent billing-grant API/PostgreSQL and
+public profile fallbacks. Six adjacent subscription fixtures, scoped
+lint and 54 unit tests passed. No production routes, payments, hosting,
+laptop changes, native test, or GitHub push.

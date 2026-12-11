@@ -733,3 +733,17 @@ confirmation. Verified 41 backend PostgreSQL/policy cases and Ruff;
 web build/types/lint/54 units and 8 Chromium including real pending
 application handoff; mobile lint/types/101 units, Expo export and 5
 Chromium including a real disposable API/PG booking and reschedule.
+
+## Exact appointment continuity policy, subscription composition, media fallback
+
+Eligibility for a limited post-grace lookup is now modeled and rehearsed
+against an actual persisted synthetic appointment and verified test
+billing snapshot. It applies only to one exact eligible booking with
+ordinary reception authorization. It does not enable a lookup,
+operational access or check-in. Live enforcement and a complete
+reception continuity path remain open.
+
+Admin subscription composition shows active plus grace against all
+tracked test-ledger businesses and keeps measured zero distinct from
+an empty ledger. Missing bundled public business art uses a stable,
+localized fallback with booking controls still accessible.

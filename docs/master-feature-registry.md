@@ -683,3 +683,24 @@ start, deadline and dependent where applicable. An uncertain reply offers
 a deliberate retry using the same request and key, not a new booking.
 A verified confirmation remains visible after closing the booking sheet
 and links to My Token without any extra booking write.
+
+A server-side decision function now rehearses limited post-grace
+eligibility for one exact, previously confirmed appointment. It checks
+verified expired billing, active authorized reception membership, tenant
+and booking identity, and the immutable pre-cutoff booking timestamp.
+It does not expose a lookup, contact information, check-in, or workspace
+access. Production policy, endpoint authorization, and reception
+continuity remain open. A disposable PostgreSQL case exercises the
+decision against persisted booking and billing facts.
+
+Platform Admin's test-only subscription widget now shows the share of
+tracked businesses that are active or in grace, using only the existing
+authorized ledger snapshot. It distinguishes an empty ledger from a
+measured zero and does not represent verified workspace access,
+registrations, or revenue.
+
+If a bundled public business illustration is unavailable, the image
+area now keeps its size and offers a neutral fallback. It does not
+fetch another image, change verification, show private media, or affect
+appointment availability. Secure photo publication remains a separate
+production gate.

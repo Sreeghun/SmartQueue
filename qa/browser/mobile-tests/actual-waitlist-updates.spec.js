@@ -117,6 +117,7 @@ test('mobile Updates shows a real staff offer but reserves only after explicit a
     const pendingDecline=await create(waitlist+'/staff/offers',{slot_id:declinedSlot.id},tenant.id);
     await page.getByRole('button',{name:'Refresh appointment offers',exact:true}).click();
     await page.getByRole('button',{name:'Decline offer for Consultation',exact:true}).click();
+    await page.getByRole('button',{name:'Confirm decline for Consultation',exact:true}).click();
     await expect(page.getByText('Offer declined. No appointment was booked.',{exact:true})).toBeVisible();
     expect((await call(waitlist+'/offers','GET',undefined,headers)).items).toEqual(expect.arrayContaining([
       expect.objectContaining({id:pendingDecline.id,status:'declined',version:pendingDecline.version+1}),

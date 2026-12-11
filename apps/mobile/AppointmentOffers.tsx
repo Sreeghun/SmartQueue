@@ -6,7 +6,8 @@ import type {Booking} from "../../packages/schedule-client/index";
 import {readDeclinedOffer,readOfferAcceptanceReceipt,readOfferList,type Offer,type Status} from "./lib/offer-display";
 
 type Props = {base: string; token: string; expanded: boolean; onOpen: (focusHeading:boolean) => void; headingRef?:React.Ref<Text>; onBooked?: (booking: Booking) => void};
-type Review = {id: string; version: number};
+type Review = {id: string; version: number; action: "accept" | "decline"};
+type ReviewTarget = "back" | "review" | "decline";
 const endpoint = "/appointment-waitlist/offers";
 const POLL_MS = 20_000;
 const MAX_TIMER = 2_147_483_647;
@@ -84,14 +85,14 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
   const focused = useIsFocused();
   const pending = useRef<AbortController | null>(null);
   const background = useRef<AbortController | null>(null);
-  const followFocus=useRef<{id:string;target:"back"|"review";from:Element}|null>(null);
-  function moveReview(offer:Offer,open:boolean){
+  const followFocus=useRef<{id:string;target:ReviewTarget;from:Element}|null>(null);
+  function moveReview(offer:Offer,action:Review["action"],open:boolean){
     const from=Platform.OS==="web"?document.activeElement:null;
     followFocus.current=from?.getAttribute("role")==="button"||from?.tagName==="BUTTON"
-      ?{id:offer.id,target:open?"back":"review",from}:null;
-    setReview(open?{id:offer.id,version:offer.version}:null);
+      ?{id:offer.id,target:open?"back":action==="accept"?"review":"decline",from}:null;
+    setReview(open?{id:offer.id,version:offer.version,action}:null);
   }
-  function focusReview(id:string,target:"back"|"review",node:View|null){
+  function focusReview(id:string,target:ReviewTarget,node:View|null){
     const next=followFocus.current;
     if(Platform.OS!=="web"||!node||next?.id!==id||next.target!==target)return;
     followFocus.current=null;
@@ -233,7 +234,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
   }, [focused, load]);
 
   function accept(offer: Offer) {
-    const reviewing = review?.id === offer.id && review.version === offer.version;
+    const reviewing = review?.id === offer.id && review.version === offer.version && review.action === "accept";
     const retrying = uncertain?.id === offer.id && uncertain.version === offer.version;
     if (!focused || pending.current || (retrying ? !replay.current : (!reviewing || uncertain || !available(offer, Date.now())))) return;
     const origin=Platform.OS==="web"?document.activeElement:null;
@@ -289,7 +290,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
   }
 
   function decline(offer: Offer) {
-    if(!focused||pending.current||declineNeedsCheck||!available(offer,Date.now())||uncertain)return;
+    if(review?.action!=="decline"||review.id!==offer.id||review.version!==offer.version||!focused||pending.current||declineNeedsCheck||!available(offer,Date.now())||uncertain)return;
     const origin=Platform.OS==="web"?document.activeElement:null;
     setDeclining(offer.id);
     void run(async signal => {
@@ -340,25 +341,32 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
     {offers?.length === 0 && <Text style={copy}>You have no appointment offers yet.</Text>}
     {offers?.map(offer => {
       const isActive = available(offer,now);
-      const reviewing = review?.id === offer.id && review.version === offer.version;
+      const reviewing = review?.id === offer.id && review.version === offer.version ? review.action : null;
       return <View key={offer.id} style={[styles.card, {borderColor: colors.border}]}>
         <Text style={[copy, styles.label]}>{offer.business} / {offer.service}</Text>
         {offer.branch_name && <Text style={copy}>{offer.branch_name}</Text>}
         <Text style={copy}>Appointment: {exactTime(offer.starts_at, offer.timezone)}</Text>
         <Text style={copy}>Accept by: {exactTime(offer.expires_at, offer.timezone)} ({offer.timezone})</Text>
         <Text style={copy}>{offer.status==="offered"&&!isActive?"Expired":labels[offer.status]}</Text>
-        {isActive && (reviewing ? <>
+        {isActive && (reviewing==="accept" ? <>
             <Text style={copy}>Confirming reserves this exact appointment and ends your waitlist entry.</Text>
-            <OfferButton key="back" disabled={busy} label="Back without booking" onPress={()=>moveReview(offer,false)}
+            <OfferButton key="back" disabled={busy} label="Back without booking" onPress={()=>moveReview(offer,"accept",false)}
               buttonRef={node=>focusReview(offer.id,"back",node)}/>
             <OfferButton key="confirm" primary disabled={(busy&&accepting!==offer.id)||!!uncertain} busy={accepting===offer.id} label="Confirm appointment"
               accessibleLabel={"Confirm appointment for "+offer.service} onPress={() => accept(offer)}/>
+          </> : reviewing==="decline" ? <>
+            <Text style={copy}>Declining releases this offer. No appointment will be booked.</Text>
+            <OfferButton key="back" disabled={busy} label="Keep offer" onPress={()=>moveReview(offer,"decline",false)}
+              buttonRef={node=>focusReview(offer.id,"back",node)}/>
+            <OfferButton key="confirm-decline" disabled={(busy&&declining!==offer.id)||!!uncertain} busy={declining===offer.id}
+              label="Confirm decline" accessibleLabel={"Confirm decline for "+offer.service} onPress={()=>decline(offer)}/>
           </> : <>
             <OfferButton key="review" primary disabled={busy || !!uncertain} label="Review offer"
-              accessibleLabel={"Review offer for "+offer.service} onPress={()=>moveReview(offer,true)}
+              accessibleLabel={"Review offer for "+offer.service} onPress={()=>moveReview(offer,"accept",true)}
               buttonRef={node=>focusReview(offer.id,"review",node)}/>
-            <OfferButton key="decline" disabled={(busy&&declining!==offer.id)||!!uncertain} busy={declining===offer.id} label="Decline offer"
-              accessibleLabel={"Decline offer for "+offer.service} onPress={() => decline(offer)}/>
+            <OfferButton key="decline" disabled={busy||!!uncertain} label="Decline offer"
+              accessibleLabel={"Decline offer for "+offer.service} onPress={()=>moveReview(offer,"decline",true)}
+              buttonRef={node=>focusReview(offer.id,"decline",node)}/>
           </>)}
       </View>;
     })}

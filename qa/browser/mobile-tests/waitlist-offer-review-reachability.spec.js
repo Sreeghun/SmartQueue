@@ -158,8 +158,21 @@ for(const width of [320,390])test("An unverified offer decline cannot apply stal
   const before=reads;
   try{
     await page.keyboard.press("Enter");
+    const keep=page.getByRole("button",{name:"Keep offer",exact:true});
+    await expect(keep).toBeFocused();
+    expect(declines).toEqual([]);
+    if(width===390)await page.screenshot({path:test.info().outputPath("mobile-keep-offer.png")});
+    await page.keyboard.press("Enter");
     await expect(decline).toBeFocused();
-    await expect(decline).toHaveAttribute("aria-busy","true");
+    expect(declines).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect(keep).toBeFocused();
+    const confirm=page.getByRole("button",{name:"Confirm decline for "+service,exact:true});
+    await reachable(confirm);
+    await confirm.focus();
+    await page.keyboard.press("Enter");
+    await expect(confirm).toBeFocused();
+    await expect(confirm).toHaveAttribute("aria-busy","true");
     await page.keyboard.press("Enter");
     await expect.poll(()=>declines.length).toBe(1);
   }finally{release(width===320?{json:{...result,id:"wrong-offer"}}:{status:503,json:{}});}

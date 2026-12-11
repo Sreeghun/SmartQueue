@@ -182,3 +182,52 @@ test('hiding the directory rescues focus from the private Clear search control',
   await expect(directory.getByText('Previous visible business')).toHaveCount(0);
   expect(reads).toHaveLength(1);
 });
+
+for(const width of [320,390])test(`previous page reads the visited cursor afresh in the same filter at ${width}px`,async({page},info)=>{
+  await page.setViewportSize({width,height:900});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  let pageTwoReads=0;
+  const {directory,reads,writes}=await layout(page,({status,cursor})=>{
+    if(status==='rejected')return pageOf([]);
+    if(cursor==='visited_3')return pageOf([row('Synthetic third studio','pending')]);
+    if(cursor==='visited_2'){
+      pageTwoReads++;
+      return pageOf([row(pageTwoReads===1?'Synthetic second studio':'Refreshed second studio','pending')],'visited_3');
+    }
+    return pageOf([row('Synthetic first studio','pending')],'visited_2');
+  });
+  await page.addStyleTag({content:'html{font-size:175%!important}'});
+  await directory.getByRole('button',{name:'Awaiting verification'}).press('Enter');
+  const previous=directory.getByRole('button',{name:'Previous page'});
+  const next=directory.getByRole('button',{name:'Next page'});
+  await expect(directory.getByText('Synthetic first studio')).toBeVisible();
+  await expect(previous).toBeDisabled();
+  await next.press('Enter');
+  await expect(directory.getByText('Synthetic second studio')).toBeVisible();
+  await next.press('Enter');
+  await expect(directory.getByText('Synthetic third studio')).toBeVisible();
+  if(width===390)await directory.getByRole('group',{name:'Verification list navigation'}).screenshot({
+    path:info.outputPath('winterfell-verification-previous-page.png'),animations:'disabled',
+  });
+  await previous.press('Enter');
+  await expect(directory.getByRole('heading',{name:'Awaiting verification',exact:true})).toBeFocused();
+  await expect(directory.getByText('Refreshed second studio')).toBeVisible();
+  await expect(directory.getByText('Synthetic second studio')).toHaveCount(0);
+  await previous.press('Enter');
+  await expect(directory.getByText('Synthetic first studio')).toBeVisible();
+  await expect(previous).toBeDisabled();
+  await directory.getByRole('button',{name:'Rejected in test'}).press('Enter');
+  await expect(directory.getByRole('status')).toHaveText('No businesses match this filter.');
+  await expect(previous).toBeDisabled();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  expect((await previous.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(reads.map(({fields})=>fields)).toEqual([
+    {limit:'20',status:'pending'},
+    {limit:'20',status:'pending',cursor:'visited_2'},
+    {limit:'20',status:'pending',cursor:'visited_3'},
+    {limit:'20',status:'pending',cursor:'visited_2'},
+    {limit:'20',status:'pending'},
+    {limit:'20',status:'rejected'},
+  ]);
+  expect(writes).toEqual([]);
+});

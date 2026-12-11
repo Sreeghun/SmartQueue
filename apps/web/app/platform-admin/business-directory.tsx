@@ -15,10 +15,11 @@ type Filter=typeof filters[number]["value"];
 type Verification=Exclude<Filter,"all">;
 type Item={name:string;category:string;registeredAt:string;verification:Verification};
 type Page={items:Item[];nextCursor:string|null};
-type Query={filter:Filter;cursor:string|null;page:number};
+type Query={filter:Filter;cursor:string|null;page:number;prior:(string|null)[]};
 type View={phase:"loading"|"unavailable"|"denied"|"unsupported"|"cursorExpired"}|{phase:"ready";data:Page};
 const endpoint="/platform/admin/businesses";
 const limit=20;
+const priorLimit=50;
 const labels=Object.fromEntries(filters.map(({value,label})=>[value,label])) as Record<Filter,string>;
 const stamp=new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"});
 const record=(value:unknown):value is Record<string,unknown>=>Boolean(value)&&typeof value==="object"&&!Array.isArray(value);
@@ -116,7 +117,7 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
     if(query?.filter===filter&&query.page===1)return;
     if(!query){openedWith.current=button;moveFocus.current=true;}
     setFind("");
-    void load({filter,cursor:null,page:1});
+    void load({filter,cursor:null,page:1,prior:[]});
   }
   function navigate(next:Query){
     // Page controls sit below the results; return keyboard users to the newly loaded page.
@@ -132,6 +133,7 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
   const busy=view.phase==="loading";
   const ready=view.phase==="ready"?view.data:null;
   const nextCursor=ready?.nextCursor;
+  const previousCursor=query?.prior.at(-1);
   const term=searchable(find);
   const shown=ready?.items.filter(item=>!term||[item.name,item.category].some(value=>searchable(value).includes(term)))??[];
   return <section className={styles.directory} aria-labelledby={id+"-heading"}>
@@ -186,9 +188,11 @@ export function BusinessDirectory({sessionRef,onExpired}:{sessionRef:string;onEx
         <div className={styles.toolbar} role="group" aria-label="Verification list navigation">
           <button type="button" aria-disabled={busy||view.phase==="cursorExpired"} onClick={()=>{if(!busy&&view.phase!=="cursorExpired")void load(query);}}>Refresh list</button>
           <button type="button" aria-disabled={busy||query.page===1}
-            onClick={()=>{if(!busy&&query.page>1)navigate({filter:query.filter,cursor:null,page:1});}}>First page</button>
+            onClick={()=>{if(!busy&&query.page>1)navigate({filter:query.filter,cursor:null,page:1,prior:[]});}}>First page</button>
+          <button type="button" aria-disabled={!ready||previousCursor===undefined}
+            onClick={()=>{if(ready&&previousCursor!==undefined)navigate({filter:query.filter,cursor:previousCursor,page:query.page-1,prior:query.prior.slice(0,-1)});}}>Previous page</button>
           <button type="button" aria-disabled={busy||!nextCursor||query.page>=Number.MAX_SAFE_INTEGER}
-            onClick={()=>{if(!busy&&nextCursor&&query.page<Number.MAX_SAFE_INTEGER)navigate({filter:query.filter,cursor:nextCursor,page:query.page+1});}}>Next page</button>
+            onClick={()=>{if(!busy&&nextCursor&&query.page<Number.MAX_SAFE_INTEGER)navigate({filter:query.filter,cursor:nextCursor,page:query.page+1,prior:[...query.prior,query.cursor].slice(-priorLimit)});}}>Next page</button>
         </div>
       </>}
     </div>

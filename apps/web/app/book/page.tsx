@@ -60,6 +60,10 @@ function BookingCard({booking,onCancel,onReschedule,session,asOf,readOnly}:{book
 export default function Book(){
   const [business,setBusiness]=useState<string|null>(null);const [businessInfo,setBusinessInfo]=useState<Slot|null>(null);const [browseDay,setBrowseDay]=useState("");const [browseDays,setBrowseDays]=useState<string[]>([]);const [detailSlots,setDetailSlots]=useState<Slot[]>([]);const [detailError,setDetailError]=useState("");const [theme,setTheme]=useState("dark");const [catalog,setCatalog]=useState<{filter:string;slots:Slot[];error:string}|null>(null);const [serviceDraft,setServiceDraft]=useState("");const [serviceFilter,setServiceFilter]=useState("");const [detailFilter,setDetailFilter]=useState("");const catalogSequence=useRef(0);const [bookingSnapshot,setBookingSnapshot]=useState<{sessionRef:string;rows:Booking[];asOf:number}|null>(null);const [query,setQuery]=useState("");const [category,setCategory]=useState("All");const {session,setSession,expireSession,signOut,checking,unavailable,logoutPending}=useSession();const [selected,setSelected]=useState<Slot|null>(null);const [deadline,setDeadline]=useState("");const [acceptedRiskReview,setAcceptedRiskReview]=useState<string|null>(null);const [busy,setBusy]=useState(false);const [notice,setNotice]=useState("");const dialog=useRef<HTMLDialogElement>(null);const key=useRef<{payload:string;key:string}|null>(null);
   const retryDetail=useRef<(() => void)|null>(null);
+  const rejectedSlots=useRef(new Set<string>());
+  const [bookingConflict,setBookingConflict]=useState(false);
+  const reviewPanel=useRef<HTMLElement>(null);
+  const refreshDate=useRef<HTMLButtonElement>(null);
   const detailLoading=detailError===loadingAvailability;
   const [localityDraft,setLocalityDraft]=useState("");
   const [localityFilter,setLocalityFilter]=useState("");
@@ -229,7 +233,8 @@ export default function Book(){
     const publish=(rows:Slot[],receivedAt=Date.now())=>{
       clearTimeout(expiry);
       const now=Date.now();
-      const matching=scope?(now-receivedAt<60_000?contextualAppointments(rows,scope,now):[]):rows;
+      const eligible=rows.filter(row=>!rejectedSlots.current.has(row.id));
+      const matching=scope?(now-receivedAt<60_000?contextualAppointments(eligible,scope,now):[]):eligible;
       setDetailSlots(matching);setDetailError(scope&&!matching.length?noMatch:"");
       if(scope&&matching.length){
         const until=Math.min(receivedAt+60_000-now,...matching.map(row=>Date.parse(row.starts_at)-now));
@@ -273,8 +278,36 @@ export default function Book(){
   ]):null;
   const acceptRisk=riskReview!==null&&acceptedRiskReview===riskReview;
   if(acceptedRiskReview!==null&&!acceptRisk)setAcceptedRiskReview(null);
-  const choose=(s:Slot|null)=>{if(profileScope&&s&&Date.parse(s.starts_at)<=Date.now()){const expiredId=s.id;setDetailSlots(old=>old.filter(row=>row.id!==expiredId));setDetailError("This time is no longer available. Refresh or choose another date.");s=null;}setSelected(s);setDeadline("");setAcceptedRiskReview(null);setNotice("");key.current=null;};
-  async function book(){if(!current||!session||busy||!valid||detailError||!current.available||(needsConsent&&!acceptRisk))return;setBusy(true);setRecentSingle(null);setNotice("");try{const body={slot_id:current.id,deadline:deadlineInstant,accept_risk:acceptRisk,...(dependentId?{dependent_id:dependentId}:{})};const fingerprint=JSON.stringify(body);if(key.current?.payload!==fingerprint)key.current={payload:fingerprint,key:crypto.randomUUID()};const response=await request<unknown>(apiBase,"/schedule/bookings",{method:"POST",sessionRef:session.session_id,key:key.current.key,body});const b=readSingleBookingReceipt(response,current,dependentId);if(!b)throw new Error("Booking could not be confirmed. Retry with the same request.");setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[b,...(old?.sessionRef===session.session_id?old.rows.filter(x=>x.id!==b.id):[])]}));setRecentSingle({sessionRef:session.session_id,id:b.id});dialog.current?.close();setSelected(null);setBusiness(null);await refresh();}catch(e){setNotice(e instanceof Error?e.message:"Booking could not be confirmed. Retry with the same request.");if(e instanceof ApiFailure&&e.status===401)expireSession(session.session_id);if(e instanceof ApiFailure&&e.code==="SLOT_UNAVAILABLE")setDetailSlots(old=>old.filter(s=>s.id!==current.id));}finally{setBusy(false);}}
+  const choose=(s:Slot|null)=>{setBookingConflict(false);if(profileScope&&s&&Date.parse(s.starts_at)<=Date.now()){const expiredId=s.id;setDetailSlots(old=>old.filter(row=>row.id!==expiredId));setDetailError("This time is no longer available. Refresh or choose another date.");s=null;}setSelected(s);setDeadline("");setAcceptedRiskReview(null);setNotice("");key.current=null;};
+  async function book(){
+    if(!current||!session||busy||!valid||detailError||!current.available||(needsConsent&&!acceptRisk))return;
+    setBusy(true);setRecentSingle(null);setNotice("");setBookingConflict(false);
+    try{
+      const body={slot_id:current.id,deadline:deadlineInstant,accept_risk:acceptRisk,...(dependentId?{dependent_id:dependentId}:{})};
+      const fingerprint=JSON.stringify(body);
+      if(key.current?.payload!==fingerprint)key.current={payload:fingerprint,key:crypto.randomUUID()};
+      const response=await request<unknown>(apiBase,"/schedule/bookings",{method:"POST",sessionRef:session.session_id,key:key.current.key,body});
+      const booking=readSingleBookingReceipt(response,current,dependentId);
+      if(!booking)throw new Error("Booking could not be confirmed. Retry with the same request.");
+      setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[booking,...(
+        old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==booking.id):[]
+      )]}));
+      setRecentSingle({sessionRef:session.session_id,id:booking.id});
+      dialog.current?.close();setSelected(null);setBusiness(null);
+      await refresh();
+    }catch(cause){
+      if(cause instanceof ApiFailure&&cause.status===409&&cause.code==="SLOT_UNAVAILABLE"){
+        rejectedSlots.current.add(current.id);
+        choose(null);
+        setDetailSlots(old=>old.filter(slot=>slot.id!==current.id));
+        setBookingConflict(true);
+        reviewPanel.current?.focus();
+      }else{
+        setNotice(cause instanceof Error?cause.message:"Booking could not be confirmed. Retry with the same request.");
+        if(cause instanceof ApiFailure&&cause.status===401)expireSession(session.session_id);
+      }
+    }finally{setBusy(false);}
+  }
   return <div className="sq-shell wf-customer wf-editorial-booking" data-theme={theme}><a className="sq-skip" href="#discover">Skip to appointments</a><header className="sq-nav"><Link className="sq-brand" href="/book"><span><svg aria-hidden="true" width="22" height="22" viewBox="0 0 120 110"><path fill="currentColor" d="M6 22 L32 89 L60 46 L88 89 L114 22 L91 22 L81 55 L60 15 L39 55 L29 22 Z"/></svg></span>WINTERFELL<span className="sq-ai">BOOKING</span></Link><nav aria-label="Primary"><a href="#discover">Explore</a><a href="#my-bookings">My bookings</a><Link href="/account">Account</Link><Link href="/business">For businesses</Link>{session?.can_use_operations&&<Link href="/operations">Business workspace</Link>}</nav><button className="sq-icon" aria-label={theme==="dark"?"Use light mode":"Use dark mode"} onClick={()=>setTheme(theme==="dark"?"light":"dark")}>{theme==="dark"?<Sun size={19}/>:<Moon size={19}/>}</button>{session&&<button className="sq-outline" onClick={()=>{signOut(session.session_id);setBookingSnapshot(null);}}>Sign out</button>}</header>
     <main id="wf-main" tabIndex={-1} className="sq-main"><BookingEditorial/>
     {session&&!checking&&!unavailable&&!logoutPending&&<AppointmentOffers session={session} onExpired={onWaitlistSessionExpired} onAccepted={()=>{setWaitlistRevision(revision=>revision+1);void refresh();}}/>}
@@ -355,10 +388,10 @@ export default function Book(){
         revision={receiptRevision} onExpired={onWaitlistSessionExpired} onChanged={()=>void refresh()}/>}
     </section>{session&&!checking&&!unavailable&&!logoutPending&&<><RescheduleProposals key={"reschedule-proposals:"+session.session_id} session={session} bookings={bookings} onExpired={onWaitlistSessionExpired} onAccepted={(next,previousId)=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==previousId&&row.id!==next.id):[])]}));void refresh();}}/><AppointmentWaitlist key={waitlistRevision} session={session} onExpired={onWaitlistSessionExpired}/></>}{notice&&<p role="status" className="sq-notice">{notice}</p>}<SingleBookingConfirmation receiptId={session&&!unavailable&&!logoutPending&&recentSingle?.sessionRef===session.session_id&&!notice?recentSingle.id:null}/></main><footer className="sq-footer">WINTERFELL · Estimates are not guaranteed. {session?.can_use_queue&&<Link href="/queue">Staff queue</Link>}</footer>
     {!historyFailure&&change&&session?.session_id===change.sessionRef&&<RescheduleDialog key={change.booking.id} booking={change.booking} session={session} onClose={()=>setChange(null)} onExpired={onWaitlistSessionExpired} onChanged={next=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==change.booking.id&&row.id!==next.id):[])]}));setChange(null);setNotice("Appointment changed. Your new reference is "+tokenLabel(next.token_number)+".");void refresh();}}/>}
-    <dialog ref={dialog} className="sq-sheet wf-booking-sheet wf-premium-sheet" aria-label="Book your visit" onCancel={e=>{if(busy)e.preventDefault();}} onClose={()=>{setSelected(null);setBusiness(null);setFinishFilter(null);setDetailSlots([]);setAttendee(null);setGroupMode(false);if(profileScope&&detailError)setProfileNotice("The profile availability is no longer available. Explore other appointments below.");setProfileScope(null);}}><div className="wf-booking-toolbar">
+    <dialog ref={dialog} className="sq-sheet wf-booking-sheet wf-premium-sheet" aria-label="Book your visit" onCancel={e=>{if(busy)e.preventDefault();}} onClose={()=>{rejectedSlots.current.clear();setBookingConflict(false);setSelected(null);setBusiness(null);setFinishFilter(null);setDetailSlots([]);setAttendee(null);setGroupMode(false);if(profileScope&&detailError)setProfileNotice("The profile availability is no longer available. Explore other appointments below.");setProfileScope(null);}}><div className="wf-booking-toolbar">
       <span>Book your visit</span><button type="button" className="sq-outline" aria-label="Close booking" disabled={busy} onClick={()=>dialog.current?.close()}>Close</button>
     </div><div className="wf-booking-body">{business&&<><div className="wf-booking-cover"><BusinessArt category={businessInfo?.category??"other"}/><div><p className="sq-kicker">Your visit / availability</p><h2>{businessInfo?.business??"Select a time"}</h2><p>Choose the day, service and professional that suit you. · {businessInfo?.timezone}</p></div></div><BusinessDetails key={`${business}:${session?.session_id??"guest"}`} business={business} session={session}/><div className="wf-booking-columns"><div className="wf-booking-choices">{profileScope&&<p role="status">Profile filters are active. Choose a time yourself; this link does not reserve an appointment. To explore all businesses, close this sheet.</p>}<VisitCalendar day={browseDay} days={browseDays} disabled={busy} onChange={d=>{if(d===browseDay)return;setBrowseDay(d);setFinishFilter(null);setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}/><h3 className="wf-availability-date">Availability for {visitDateLabel(browseDay)}</h3><div className="wf-service-actions" role="group" aria-label="Availability refresh">{detailLoading?<p role="status">{loadingAvailability}</p>:detailError&&<p role="alert" className="sq-error">{detailError}</p>}
-      <button type="button" className="sq-outline" style={{minHeight:44}} aria-disabled={busy||detailLoading}
+      <button ref={refreshDate} type="button" className="sq-outline" style={{minHeight:44}} aria-disabled={busy||detailLoading}
         onClick={()=>{if(!busy&&!detailLoading)retryDetail.current?.();}}>Check this date again</button></div>{detailFilter&&<div className="wf-service-actions"><p>Showing services matching &quot;{detailFilter}&quot;</p><button type="button" className="sq-outline" disabled={busy} onClick={()=>{setDetailFilter("");setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}>Show all services here</button></div>}{detailBudget!==null&&<div className="wf-service-actions">
       <p>Maximum listed price: {listedPrice(detailBudget)}</p>
       <button type="button" className="sq-outline" disabled={busy} onClick={()=>{setDetailBudget(null);setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}>Clear budget here</button>
@@ -377,8 +410,13 @@ export default function Book(){
       if(!scroller||!review)return;
       review.focus({preventScroll:true});
       scroller.scrollTop+=review.getBoundingClientRect().top-scroller.getBoundingClientRect().top-12;
-    }}>Review selected appointment <ArrowUpRight size={16}/></button>}</div><aside id="visit-review" className="wf-booking-review" aria-label="Appointment summary" tabIndex={-1}>
-      {session&&<button type="button" className="sq-outline" aria-pressed={groupMode} disabled={busy} onClick={()=>setGroupMode(mode=>!mode)}>Book multiple appointments</button>}
+    }}>Review selected appointment <ArrowUpRight size={16}/></button>}</div><aside ref={reviewPanel} id="visit-review" className="wf-booking-review" aria-label="Appointment summary" tabIndex={-1}>
+      {bookingConflict&&<div className="sq-form">
+        <p role="alert" className="sq-error">This time is no longer available. No appointment was booked. Choose another time to continue.</p>
+        <button type="button" className="sq-outline" style={{minHeight:44}} disabled={busy||detailLoading}
+          onClick={()=>{refreshDate.current?.focus();retryDetail.current?.();}}>Look for another time</button>
+      </div>}
+      {session&&<button type="button" className="sq-outline" aria-pressed={groupMode} disabled={busy} onClick={()=>setGroupMode(mode=>!mode)}>Book multiple visits</button>}
       {groupMode&&session?<div className="sq-form">
         {current&&<BookingAttendee key={session.session_id} session={session} selected={dependentId} disabled={busy}
           onSelect={(id,name)=>setAttendee({sessionRef:session.session_id,id,name})} onExpired={onWaitlistSessionExpired}/>}

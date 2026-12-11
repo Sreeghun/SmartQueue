@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-for(const width of [320,390])test('Dependent booking rechecks attendee before another deliberate write at '+width,async({page})=>{
+for(const width of [320,390])test('Dependent booking rechecks attendee before another deliberate write at '+width,async({page},info)=>{
   await page.setViewportSize({width,height:810});
+  await page.emulateMedia({reducedMotion:'reduce'});
   const day=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
   const start=day+'T08:00:00Z',finish=day+'T08:30:00Z';
   const slot={id:'recovery-slot',tenant_id:'recovery-tenant',service_id:'fixture-service',professional_id:'fixture-prof',
@@ -11,6 +12,7 @@ for(const width of [320,390])test('Dependent booking rechecks attendee before an
   const dependent={id:'archived-dependent',name:'Synthetic dependent'};
   const session={access_token:'fixture-owner',user_id:'fixture-user',expires_at:new Date(Date.now()+3600000).toISOString()};
   const writes=[];
+  const keys=[];
   let reads=0,release,attendeePicker=false;
   const pending=new Promise(resolve=>{release=resolve;});
   await page.route('**/api/v1/**',async route=>{
@@ -28,9 +30,11 @@ for(const width of [320,390])test('Dependent booking rechecks attendee before an
         return route.fulfill({json:{items:[]}});
       case '/api/v1/schedule/bookings':
         if(req.method()==='GET')return route.fulfill({json:[]});
-        writes.push(req.postDataJSON());
+        writes.push(req.postDataJSON());keys.push(req.headers()['idempotency-key']);
         if(writes.length===1)return route.fulfill({status:404,json:{message:'Dependent no longer available.'}});
-        return route.fulfill({status:201,json:{id:'synthetic-booking',slot,status:'confirmed',token_number:1,version:1}});
+        const receipt={id:'synthetic-booking',slot,status:'confirmed',token_number:1,version:1,source:'self',deadline:null};
+        if(writes.length===2)return route.fulfill({status:201,json:{...receipt,slot:{...slot,id:'different-slot'}}});
+        return route.fulfill({status:201,json:receipt});
       case '/api/v1/account/favorites':return route.fulfill({json:[]});
       default:return route.fulfill({json:{items:[]}});
     }
@@ -73,7 +77,29 @@ for(const width of [320,390])test('Dependent booking rechecks attendee before an
   await expect(confirm).toBeEnabled();
   expect(writes).toHaveLength(1);
   await confirm.click();
-  await expect(page.getByText('Appointment confirmed. See My Token for details.',{exact:true})).toBeVisible();
+  const booked=page.getByText('Appointment confirmed. See My Token for details.',{exact:true});
+  const follow=page.getByRole('button',{name:'Retry same booking request'});
+  await expect(follow).toBeVisible();
+  await expect(booked).toHaveCount(0);
   expect(writes).toHaveLength(2);
   expect(writes[1].dependent_id??null).toBeNull();
+  await page.getByRole('button',{name:'Close',exact:true}).click();
+  await expect(follow).toBeVisible();
+  expect(writes).toHaveLength(2);
+  await follow.focus();
+  await expect(follow).toBeFocused();
+  expect((await follow.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await page.keyboard.press('Enter');
+  await expect(booked).toBeVisible();
+  await expect(booked).toBeInViewport();
+  await expect(booked).toBeFocused();
+  expect(writes).toHaveLength(3);
+  expect(writes[2]).toEqual(writes[1]);
+  expect(keys[2]).toBeTruthy();
+  expect(keys[2]).toBe(keys[1]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  if(width===390)await booked.locator('..').screenshot({path:info.outputPath('verified-booking-synthetic.png'),animations:'disabled'});
+  await page.getByRole('button',{name:'View My Token'}).click();
+  await expect(page.getByRole('tab',{name:'My Token'})).toHaveAttribute('aria-selected','true');
+  expect(writes).toHaveLength(3);
 });

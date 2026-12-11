@@ -1,6 +1,7 @@
 """PostgreSQL tests for explicit publication of a test-only sanitized gallery."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from uuid import UUID
 
 import pytest
@@ -248,3 +249,62 @@ def test_cover_unpublish_and_republish_do_not_change_published_gallery(
     assert republish.status_code == 200 and republish.json()["version"] == 3
     assert c.get(public_cover).content == cover_png
     assert_gallery_unchanged()
+
+
+def test_gallery_selection_racing_revocation_cannot_restore_approval(
+    schedule_client: TestClient, gallery_stores: tuple[Path, Path],
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    neighbor, _ = setup(c)
+    target, retained = (_upload(c, owner) for _ in range(2))
+    other = _upload(c, neighbor)
+    assert _worker(c, owner, gallery_stores).drain(max_jobs=2)["ready"] == 2
+    assert _worker(c, neighbor, gallery_stores).drain()["ready"] == 1
+    target_path = _path(target)
+    old_preview = c.get(f"{target_path}/preview", headers=owner)
+    assert old_preview.status_code == 200
+    old_approval = {"expected_revision": 0, "decision": "approve",
+                    "preview_token": old_preview.headers["x-media-preview-token"]}
+    assert c.post(f"{target_path}/review", headers=owner, json=old_approval).status_code == 200
+    retained_png = _approved(c, owner, retained)
+    other_png = _approved(c, neighbor, other)
+    assert c.put(_OWNER, headers=owner, json=_payload(retained)).status_code == 200
+    assert c.put(_OWNER, headers=neighbor, json=_payload(other)).status_code == 200
+    other_receipt = c.get(_OWNER, headers=neighbor).json()
+    ready = Barrier(2)
+
+    def publish() -> int:
+        ready.wait(timeout=5)
+        return c.put(_OWNER, headers=owner, json=_payload(target, retained, version=1)).status_code
+
+    def revoke() -> int:
+        ready.wait(timeout=5)
+        return c.post(f"{target_path}/review", headers=owner,
+                      json={"expected_revision": 1, "decision": "revoke"}).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        published, revoked = pool.submit(publish), pool.submit(revoke)
+        assert revoked.result(timeout=10) == 200
+        publish_status = published.result(timeout=10)
+        assert publish_status in {200, 409}
+    version = 2 if publish_status == 200 else 1
+    revoked_receipt = c.get(f"{target_path}/review", headers=owner).json()
+    assert (revoked_receipt["review"], revoked_receipt["revision"]) == ("revoked", 2)
+    assert c.get(f"{target_path}/preview", headers=owner).status_code == 404
+    assert c.post(f"{target_path}/review", headers=owner, json=old_approval).status_code == 409
+    assert c.put(_OWNER, headers=owner, json=_payload(target, retained, version=version)).status_code == 409
+    for gallery in (_gallery(c, owner), f"/api/v1/businesses/{owner['X-Tenant-ID']}/test-gallery"):
+        assert c.get(gallery).json() == [{"media_id": str(retained)}]
+        denied = c.get(f"{gallery}/{target}")
+        assert denied.status_code == 404 and PNG_SIGNATURE not in denied.content
+        assert c.get(f"{gallery}/{retained}").content == retained_png
+    assert c.get(_OWNER, headers=neighbor).json() == other_receipt
+    assert c.get(f"{_gallery(c, neighbor)}/{other}").content == other_png
+    with Session(c.app.state.engine) as db:
+        revocations = db.scalars(select(WorkspaceAudit.id).where(
+            WorkspaceAudit.tenant_id == UUID(owner["X-Tenant-ID"]),
+            WorkspaceAudit.subject_id == target,
+            WorkspaceAudit.action == "business_media_review_revoke",
+        )).all()
+        assert len(revocations) == 1

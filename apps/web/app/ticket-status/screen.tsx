@@ -7,7 +7,7 @@ import { kioskLanguages, type KioskLanguage } from "../kiosk/copy";
 import { ticketText, type TicketStatus } from "./copy";
 
 type Ticket = { token_number: number; business_date: string; status: TicketStatus };
-type View = { phase: "loading" | "closed" | "offline" } | { phase: "ticket"; ticket: Ticket };
+type View = { phase: "loading" | "closed" | "offline" | "unverified" } | { phase: "ticket"; ticket: Ticket };
 const api = apiBase.replace(/\/$/, "") + "/api/v1/ticket-status";
 
 function readTicket(value: unknown): Ticket | null {
@@ -16,6 +16,8 @@ function readTicket(value: unknown): Ticket | null {
   if (typeof fields.token_number !== "number" || !Number.isSafeInteger(fields.token_number) || fields.token_number < 1 ||
     typeof fields.business_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(fields.business_date) ||
     typeof fields.status !== "string" || !Object.hasOwn(ticketText.en.states, fields.status)) return null;
+  const civilDate = Date.parse(fields.business_date + "T00:00:00Z");
+  if (!Number.isFinite(civilDate) || new Date(civilDate).toISOString().slice(0, 10) !== fields.business_date) return null;
   return { token_number: fields.token_number, business_date: fields.business_date, status: fields.status };
 }
 
@@ -31,11 +33,12 @@ export function TicketStatusScreen() {
     let repeat: ReturnType<typeof setTimeout> | undefined;
     let active: AbortController | undefined;
     let reference = "";
+    let ticketIdentity: Pick<Ticket, "token_number" | "business_date"> | null = null;
     const closedReferences = new Set<string>();
     let phase: View["phase"] = "loading";
 
     function show(next: View) {
-      if (next.phase !== "offline" && retryButton.current && document.activeElement === retryButton.current)
+      if (next.phase !== "offline" && next.phase !== "unverified" && retryButton.current && document.activeElement === retryButton.current)
         heading.current?.focus({ preventScroll: true });
       phase = next.phase;
       setView(next);
@@ -61,9 +64,15 @@ export function TicketStatusScreen() {
           return;
         }
         if (!response.ok) throw new Error("Unavailable");
-        const ticket = readTicket(await response.json());
-        if (!ticket) throw new Error("Invalid response");
-        if (version === epoch) show({ phase: "ticket", ticket });
+        const ticket = readTicket(await response.json().catch(() => null));
+        if (version !== epoch) return;
+        if (!ticket || (ticketIdentity && (ticketIdentity.token_number !== ticket.token_number ||
+            ticketIdentity.business_date !== ticket.business_date))) {
+          show({ phase: "unverified" });
+        } else {
+          ticketIdentity = { token_number: ticket.token_number, business_date: ticket.business_date };
+          show({ phase: "ticket", ticket });
+        }
       } catch {
         if (version === epoch) show({ phase: "offline" });
       } finally {
@@ -77,7 +86,9 @@ export function TicketStatusScreen() {
       clearTimeout(repeat);
       active?.abort();
       active = undefined;
-      reference = window.location.hash.slice(1);
+      const nextReference = window.location.hash.slice(1);
+      if (nextReference !== reference) ticketIdentity = null;
+      reference = nextReference;
       if (!/^[A-Za-z0-9_-]{43}$/.test(reference) || closedReferences.has(reference)) {
         show({ phase: "closed" });
         return;
@@ -86,7 +97,7 @@ export function TicketStatusScreen() {
       void poll();
     }
     function recover() {
-      if (phase !== "offline" || active || document.hidden || window.location.hash.slice(1) !== reference) return;
+      if ((phase !== "offline" && phase !== "unverified") || active || document.hidden || window.location.hash.slice(1) !== reference) return;
       show({ phase: "loading" });
       void poll();
     }
@@ -130,7 +141,7 @@ export function TicketStatusScreen() {
         <p>{copy.states[view.ticket.status][1]}</p>
         <p className="wf-ticket-status-date">{copy.date} <time dateTime={view.ticket.business_date}>{view.ticket.business_date}</time></p>
       </> : <p>{copy.messages[view.phase]}</p>}
-      {view.phase === "offline" && <button ref={retryButton} type="button" className="sq-outline wf-ticket-retry"
+      {(view.phase === "offline" || view.phase === "unverified") && <button ref={retryButton} type="button" className="sq-outline wf-ticket-retry"
         onClick={() => retry.current?.()}>{copy.retry}</button>}
     </section>
   </main>;

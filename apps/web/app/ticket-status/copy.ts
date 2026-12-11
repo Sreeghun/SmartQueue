@@ -8,7 +8,7 @@ type Copy = {
   ticket: string;
   date: string;
   retry: string;
-  messages: Record<"loading" | "closed" | "offline", string>;
+  messages: Record<"loading" | "closed" | "offline" | "unverified", string>;
   states: Record<TicketStatus, readonly [string,string]>;
 };
 
@@ -19,6 +19,7 @@ export const ticketText: Record<KioskLanguage,Copy> = {
       loading: "Checking your ticket.",
       closed: "This ticket link is unavailable. Ask reception for help.",
       offline: "Connection interrupted. Checking again shortly.",
+      unverified: "We couldn’t verify your ticket details. We’ll check again shortly.",
     },
     states: {
       waiting: ["Waiting", "Keep your ticket. Watch for your number to be called."],
@@ -36,6 +37,7 @@ export const ticketText: Record<KioskLanguage,Copy> = {
       loading: "మీ టికెట్‌ను తనిఖీ చేస్తున్నాం.",
       closed: "ఈ టికెట్ లింక్ అందుబాటులో లేదు. సహాయం కోసం రిసెప్షన్‌ను అడగండి.",
       offline: "కనెక్షన్ తెగిపోయింది. త్వరలో మళ్లీ తనిఖీ చేస్తాం.",
+      unverified: "మీ టికెట్ వివరాలను నిర్ధారించలేకపోయాం. త్వరలో మళ్లీ తనిఖీ చేస్తాం.",
     },
     states: {
       waiting: ["వేచి ఉంది", "మీ టికెట్‌ను ఉంచుకోండి. మీ నంబర్ పిలిచే వరకు వేచి ఉండండి."],
@@ -53,6 +55,7 @@ export const ticketText: Record<KioskLanguage,Copy> = {
       loading: "आपका टिकट जाँचा जा रहा है।",
       closed: "यह टिकट लिंक उपलब्ध नहीं है। मदद के लिए रिसेप्शन से पूछें।",
       offline: "कनेक्शन टूट गया। थोड़ी देर में फिर जाँचेंगे।",
+      unverified: "आपके टिकट के विवरण की पुष्टि नहीं हो सकी। थोड़ी देर में फिर जाँचेंगे।",
     },
     states: {
       waiting: ["प्रतीक्षा में", "अपना टिकट रखें। अपना नंबर पुकारे जाने तक प्रतीक्षा करें।"],

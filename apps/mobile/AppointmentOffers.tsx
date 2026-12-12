@@ -71,6 +71,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
     setReadError(limitedMessage);
   },[]);
   const [readError, setReadError] = useState("");
+  const [compactChecked,setCompactChecked]=useState(false);
   const [note, setNote] = useState("");
   const [declining,setDeclining]=useState("");
   const [declineNeedsCheck,setDeclineNeedsCheck]=useState(false);
@@ -230,6 +231,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
       background.current=null;
       setOffers(null);
       setReview(null);
+      setCompactChecked(false);
     };
   }, [focused, load]);
 
@@ -317,13 +319,25 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
   }
 
   const copy = {color: colors.text};
-  if (!focused || (!expanded && !active.length && !uncertain)) return null;
+  const compactRecovery=!expanded&&!uncertain&&(!!readError||compactChecked);
+  const compactReady=!readError&&!busy&&active.length>0;
+  if (!focused || (!expanded && !active.length && !uncertain && !compactRecovery)) return null;
   return <View style={styles.section}>
-    {active.length>0&&!expanded&&!uncertain&&<View style={[styles.card,{borderColor:colors.border}]}>
-      <Text accessibilityLiveRegion="polite" style={[copy,styles.label]}>{active.length===1
-        ? "You have an appointment offer." : `You have ${active.length} appointment offers.`}</Text>
-      <Text style={copy}>Nothing is booked until you confirm.</Text>
-      <OfferButton label="See appointment offers" onPress={()=>onOpen(true)}/>
+    {!expanded&&!uncertain&&(active.length>0||compactRecovery)&&<View style={[styles.card,{borderColor:colors.border}]}>
+      {busy?<Text accessibilityLiveRegion="polite" style={copy}>Checking appointment offers…</Text>
+        :readError?<Text accessibilityRole={readError===limitedMessage?undefined:"alert"} accessibilityLiveRegion="polite" style={copy}>{readError}</Text>
+        :compactReady?<>
+          <Text accessibilityLiveRegion="polite" style={[copy,styles.label]}>{active.length===1
+            ? "You have an appointment offer." : `You have ${active.length} appointment offers.`}</Text>
+          <Text style={copy}>Nothing is booked until you confirm.</Text>
+          <OfferButton label="See appointment offers" onPress={()=>onOpen(true)}/>
+        </>:compactChecked&&offers!==null?<Text accessibilityLiveRegion="polite" style={copy}>No active appointment offers.</Text>:null}
+      {compactRecovery&&readError!==signedOut&&<OfferButton label="Refresh appointment offers"
+        busy={busy||retryAt>Date.now()} onPress={()=>{
+          if(Date.now()<retryAtRef.current)return;
+          setCompactChecked(true);
+          void run(load);
+        }}/>}
     </View>}
     {uncertain&&<View style={[styles.card,{borderColor:colors.border}]}>
       <Text style={copy}>The acceptance for {uncertain.service} still needs verification.</Text>

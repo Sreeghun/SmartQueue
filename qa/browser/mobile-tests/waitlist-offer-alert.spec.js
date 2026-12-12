@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test';
 
-async function setup(page,{lost=false,invalidRead=null,firstReceipt,limitRead}={}){
+async function setup(page,{lost=false,invalidRead=null,firstReceipt,limitRead,thirdRead}={}){
   const now=Date.now();
   await page.clock.install({time:new Date(now)});
   const session={access_token:'sample-mobile-offer-token',user_id:'customer',expires_at:new Date(now+3600000).toISOString()};
@@ -23,6 +23,7 @@ async function setup(page,{lost=false,invalidRead=null,firstReceipt,limitRead}={
       if(limitRead)readTimes.push(await page.evaluate(()=>Date.now()));
       if(reads===limitRead)return route.fulfill({status:429,
         headers:{"Retry-After":"60","Access-Control-Expose-Headers":"Retry-After"},json:{code:"RATE_LIMIT"}});
+      if(reads===3&&thirdRead)return route.fulfill(await thirdRead(offer));
       const item=reads===invalidRead?{...offer,timezone:'Invalid/Zone'}:offer;
       return route.fulfill({json:{items:reads>=2&&!writes.length?[item]:[]}});
     }
@@ -184,5 +185,55 @@ for(const width of [320,390])test("Offer refresh waits for Retry-After at "+widt
   await expect.poll(()=>model.readTimes.length).toBe(3);
   expect(model.readTimes[2]-model.readTimes[1]).toBeGreaterThanOrEqual(60_000);
   await expect(refresh).toBeEnabled();
+  expect(model.writes).toEqual([]);
+});
+
+for(const width of [320,390])test(`Unavailable collapsed Updates offers can be explicitly refreshed at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:800});
+  let complete;const held=new Promise(resolve=>{complete=resolve;});
+  const model=await setup(page,{invalidRead:2,thirdRead:async offer=>{
+    await held;
+    return {json:{items:width===320?[offer]:[]}};
+  }});
+  await page.getByRole("tab",{name:"Notifications",exact:true}).click();
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  const error=page.getByRole("alert").filter({hasText:"Could not refresh your appointment offers."});
+  const refresh=page.getByRole("button",{name:"Refresh appointment offers",exact:true});
+  const see=page.getByRole("button",{name:"See appointment offers",exact:true});
+  const empty=page.getByText("No active appointment offers.",{exact:true});
+  await expect(error).toBeVisible();
+  await expect(see).toHaveCount(0);
+  await expect(empty).toHaveCount(0);
+  await refresh.focus();
+  const box=await refresh.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  expect(await refresh.evaluate(node=>{
+    const {x,y,width,height}=node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint(x+width/2,y+height/2));
+  })).toBe(true);
+  try{
+    await page.keyboard.press("Enter");
+    await expect(refresh).toBeFocused();
+    await expect(refresh).toHaveAttribute("aria-busy","true");
+    await expect(page.getByText("Checking appointment offers…",{exact:true})).toBeVisible();
+    await expect(see).toHaveCount(0);
+    await expect(empty).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect.poll(model.reads).toBe(3);
+    expect(model.writes).toEqual([]);
+  }finally{complete();}
+  await expect(error).toHaveCount(0);
+  await expect(refresh).toBeFocused();
+  if(width===320){
+    await expect(see).toBeVisible();
+    await expect(empty).toHaveCount(0);
+  }else{
+    await expect(empty).toBeVisible();
+    await expect(see).toHaveCount(0);
+  }
+  await expect(page.getByRole("button",{name:/Confirm appointment for/})).toHaveCount(0);
+  expect(model.reads()).toBe(3);
   expect(model.writes).toEqual([]);
 });

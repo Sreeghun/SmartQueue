@@ -4,6 +4,9 @@ import {useCallback,useEffect,useRef,useState} from "react";
 import {apiBase,request,type Session} from "../../lib/schedule-api";
 import {readVisitStars} from "./rating-response";
 
+const ratingTimeoutMs=12_000;
+const unconfirmed="Rating change not confirmed. Check before saving again.";
+
 type Result =
   | {state:"checking"}
   | {state:"ready";stars:number|null;message?:string}
@@ -29,6 +32,12 @@ function RatingEditor({booking,sessionRef}:{booking:string;sessionRef:string}){
     const controller=new AbortController();
     active.current=controller;
     setResult({state:"checking"});
+    const timer=setTimeout(()=>{
+      if(active.current!==controller)return;
+      active.current=null;
+      controller.abort();
+      setResult({state:"unavailable",message:"Rating check took too long. Check again."});
+    },ratingTimeoutMs);
     try{
       const stars=readVisitStars(await request<unknown>(apiBase,url,{sessionRef,signal:controller.signal}));
       if(stars===undefined)throw new Error("Unreadable rating");
@@ -39,6 +48,7 @@ function RatingEditor({booking,sessionRef}:{booking:string;sessionRef:string}){
     }catch{
       if(!controller.signal.aborted)setResult({state:"unavailable",message:"Rating unavailable. Check again."});
     }finally{
+      clearTimeout(timer);
       if(active.current===controller)active.current=null;
     }
   },[sessionRef,url]);
@@ -63,6 +73,12 @@ function RatingEditor({booking,sessionRef}:{booking:string;sessionRef:string}){
     active.current=controller;
     restoreFocus.current=!!form.current?.contains(document.activeElement);
     setResult({state:"saving"});
+    const timer=setTimeout(()=>{
+      if(active.current!==controller)return;
+      active.current=null;
+      controller.abort();
+      setResult({state:"unavailable",message:unconfirmed});
+    },ratingTimeoutMs);
     try{
       const stars=readVisitStars(await request<unknown>(apiBase,url,{
         method:"POST",sessionRef,signal:controller.signal,body:{stars:draft},
@@ -70,8 +86,9 @@ function RatingEditor({booking,sessionRef}:{booking:string;sessionRef:string}){
       if(stars!==draft)throw new Error("Unconfirmed rating");
       if(!controller.signal.aborted)setResult({state:"ready",stars,message:"Verified rating saved."});
     }catch{
-      if(!controller.signal.aborted)setResult({state:"unavailable",message:"Rating change not confirmed. Check before saving again."});
+      if(!controller.signal.aborted)setResult({state:"unavailable",message:unconfirmed});
     }finally{
+      clearTimeout(timer);
       if(active.current===controller)active.current=null;
     }
   }

@@ -234,3 +234,58 @@ def test_resource_reactivation_restores_pending_alternative_but_never_moves_book
     assert archived_again.status_code == 200, archived_again.text
     replay = c.post(accept, headers=consent, json={})
     assert replay.status_code == 201 and replay.json()["id"] == moved.json()["id"], replay.text
+
+
+@pytest.mark.parametrize("overlap_us", [0, 1], ids=["exact-local-midnight", "buffer-extends-past-midnight"])
+def test_rolling_shared_room_respects_prior_day_buffer_without_affecting_next_room(
+    schedule_client: TestClient, overlap_us: int,
+) -> None:
+    from datetime import time
+    from zoneinfo import ZoneInfo
+
+    c = schedule_client
+    zone = ZoneInfo("Asia/Kolkata")
+    owner, original_provider = setup(c, timezone=zone.key)
+    previous_customer, next_customer = login(c), login(c)
+    branch = _branch(c, owner, "Synthetic late-shift branch")
+    shared = _resource(c, owner, branch["id"], "Shared treatment room")
+    independent = _resource(c, owner, branch["id"], "Independent treatment room")
+    shared_provider = original_provider | professional(c, owner, "Next shift professional")
+    independent_provider = original_provider | professional(c, owner, "Independent room professional")
+    day = datetime.now(zone).date() + timedelta(days=3)
+    midnight = datetime.combine(day, time.min, zone)
+    assert midnight.astimezone(UTC).date() != day
+    earlier = c.post(SLOTS, headers=owner, json=original_provider | assign(branch, shared) | {
+        "starts_at": (midnight - timedelta(minutes=40) + timedelta(microseconds=overlap_us)).isoformat(),
+        "published": True, "buffer_min": 10,
+    })
+    assert earlier.status_code == 201, earlier.text
+    assert datetime.fromisoformat(earlier.json()["ends_at"]) == midnight + timedelta(microseconds=overlap_us)
+    bookings = SCHEDULE + "/bookings"
+    previous_visit = c.post(bookings, headers=previous_customer | {"Idempotency-Key": uuid4().hex},
+                            json={"slot_id": earlier.json()["id"]})
+    assert previous_visit.status_code == 201, previous_visit.text
+
+    overnight_rule = {"first_date": day.isoformat(), "opens": "00:00", "closes": "01:00",
+                      "weekdays": [day.weekday()], "horizon_days": 7, "buffer_min": 0}
+
+    def generate(provider: dict, resource: dict) -> dict:
+        result = c.post(SCHEDULE + "/recurring", headers=owner,
+                        json=provider | assign(branch, resource) | overnight_rule)
+        assert result.status_code == 201, result.text
+        return result.json()
+
+    shared_rule = generate(shared_provider, shared)
+    next_room_rule = generate(independent_provider, independent)
+    assert (shared_rule["created"], shared_rule["conflicts"]) == (2 - overlap_us, overlap_us)
+    assert (next_room_rule["created"], next_room_rule["conflicts"]) == (2, 0)
+    slots = c.get(SLOTS, headers=owner, params={"day": day})
+    assert slots.status_code == 200, slots.text
+    found = {(row["professional_id"], datetime.fromisoformat(row["starts_at"])): row["id"] for row in slots.json()}
+    assert ((shared_provider["professional_id"], midnight) in found) is (overlap_us == 0)
+    assert (shared_provider["professional_id"], midnight + timedelta(minutes=30)) in found
+    unrelated_visit = c.post(bookings, headers=next_customer | {"Idempotency-Key": uuid4().hex},
+                             json={"slot_id": found[independent_provider["professional_id"], midnight]})
+    assert unrelated_visit.status_code == 201, unrelated_visit.text
+    assert c.get(bookings, headers=previous_customer).json() == [previous_visit.json()]
+    assert c.get(bookings, headers=next_customer).json() == [unrelated_visit.json()]

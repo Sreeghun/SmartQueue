@@ -69,8 +69,31 @@ for(const width of [320,390])test("past references find all matching loaded appo
     await completed.evaluate(node=>node.scrollIntoView({block:"center"}));
     await page.screenshot({path:info.outputPath("Winterfell-Mobile-Past-Status.png"),animations:"disabled"});
   }
+  const searchAll=page.getByRole("button",{name:"Search all statuses",exact:true});
+  const filteredOut=page.getByText("This reference matches a past appointment outside the selected status.",{exact:true});
+  await field.fill("WF-0003");
+  await expect(cards).toHaveCount(0);
+  await expect(filteredOut).toHaveAttribute("aria-live","polite");
+  await searchAll.focus();
+  const bounds=await searchAll.boundingBox();
+  expect(bounds.height).toBeGreaterThanOrEqual(44);
+  expect(bounds.x).toBeGreaterThanOrEqual(0);
+  expect(bounds.x+bounds.width).toBeLessThanOrEqual(width+1);
+  expect(await searchAll.evaluate(node=>{
+    const {x,y,width,height}=node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint(x+width/2,y+height/2));
+  })).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("WF-0003");
+  await expect(all).toHaveAttribute("aria-pressed","true");
+  await expect(cards).toHaveText(["Sample past visit 3"]);
+  await expect(searchAll).toHaveCount(0);
+  expect(privateRequests).toEqual(initialRequests);
+  await completed.press("Enter");
   await field.fill("999");
   await expect(page.getByText("No past appointments match the selected filters.")).toBeVisible();
+  await expect(searchAll).toHaveCount(0);
   expect(privateRequests).toEqual(initialRequests);
   await all.click();
   await field.fill("12abc");
@@ -81,6 +104,12 @@ for(const width of [320,390])test("past references find all matching loaded appo
   fail=true;
   await page.getByRole("button",{name:"Refresh appointments",exact:true}).click();
   await expect(page.getByText("No match in the last loaded history. Refresh to check again.")).toBeVisible();
+  await field.fill("3");
+  await completed.press("Enter");
+  await expect(filteredOut).toHaveCount(0);
+  await expect(searchAll).toHaveCount(0);
+  await expect(page.getByText("No match in the last loaded history. Refresh to check again.")).toBeVisible();
+  await all.press("Enter");
   await page.getByRole("button",{name:"Clear reference search",exact:true}).click();
   await expect(field).toBeFocused();
   await expect(cards).toHaveCount(5);

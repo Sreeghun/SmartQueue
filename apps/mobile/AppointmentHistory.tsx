@@ -24,8 +24,10 @@ export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,
   const token=digits?tokenLabel(Number(digits)):null;
   const sections=appointmentSections(bookings,now);
   const filtering=pastFilter!=="all";
-  const past=sections[2].items.filter(booking=>(!filtering||booking.status===pastFilter)&&
-    (!query||(token!==null&&token!=="Token unavailable"&&tokenLabel(booking.token_number)===token)));
+  const referenceMatches=sections[2].items.filter(booking=>
+    !query||(token!==null&&token!=="Token unavailable"&&tokenLabel(booking.token_number)===token));
+  const past=filtering?referenceMatches.filter(booking=>booking.status===pastFilter):referenceMatches;
+  const hiddenByStatus=ready&&!failed&&!loading&&!!query&&filtering&&!past.length&&referenceMatches.length>0;
   const shown=Math.min(pastLimit,past.length);
   const morePast=shown<past.length;
   return <View style={styles.stack}>
@@ -74,9 +76,15 @@ export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,
             :!query&&!filtering?`Showing ${shown} of ${past.length} past appointments, newest first.`
             :past.length?`Showing ${shown} of ${past.length} matching past appointments.`
             :failed||loading||!ready?"No match in the last loaded history. Refresh to check again."
+            :hiddenByStatus?"This reference matches a past appointment outside the selected status."
             :filtering?"No past appointments match the selected filters."
             :"No past appointments match this reference."}
         </Text>
+        {hiddenByStatus&&<Pressable accessibilityRole="button" onPress={()=>{
+          searchInput.current?.focus();setPastFilter("all");setPastLimit(PAST_PAGE_SIZE);
+        }} style={[styles.control,{borderColor:colors.border,backgroundColor:colors.card}]}>
+          <Text style={{color:colors.text,fontWeight:"600"}}>Search all statuses</Text>
+        </Pressable>}
         {past.length>PAST_PAGE_SIZE&&<Pressable
           accessibilityRole="button"
           onPress={()=>setPastLimit(morePast?shown+PAST_PAGE_SIZE:PAST_PAGE_SIZE)}

@@ -107,6 +107,31 @@ class RecoveryToolsTest(unittest.TestCase):
         self.assertEqual(failures, ["pg_dump: version check timed out",
                                     "pg_restore: missing executable", "psql: missing executable"])
 
+    def test_valid_version_text_is_rejected_with_diagnostics_or_trailing_lines(self):
+        self.tool("pg_dump", "echo 'pg_dump (PostgreSQL) 17.12'; echo 'fixture private stderr' >&2")
+        self.tool("pg_restore", "printf '%s\\n' 'pg_restore (PostgreSQL) 17.12' 'fixture private stdout'")
+        self.tool("psql", "echo 'pg_dump (PostgreSQL) 17.12'")
+        result = self.invoke()
+        self.assertEqual(result.returncode, 1)
+        for tool in TOOLS:
+            self.assertIn(f"{tool}: unrecognized PostgreSQL version output", result.stderr)
+        self.assertNotIn("fixture private", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_ambient_service_and_database_options_are_not_passed_even_for_success(self):
+        for name in TOOLS:
+            self.tool(name, '[ -z "${PGSERVICE+x}${PGSERVICEFILE+x}${PGOPTIONS+x}${DATABASE_URL+x}" ] '
+                      f"|| exit 22; echo '{name} (PostgreSQL) 17.12'")
+        with patch.dict(os.environ, {
+            "PGSERVICE": "fixture-service",
+            "PGSERVICEFILE": "/not-a-real-service-file",
+            "PGOPTIONS": "fixture-client-option",
+            "DATABASE_URL": "postgresql://not-a-real-host/shared",
+        }):
+            result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Backup and restore were not run.", result.stdout)
+
     def test_reports_mismatch_and_unrecognized_output_without_echoing_raw_data(self):
         self.tool("pg_dump", "echo 'pg_dump (PostgreSQL) 16.9'")
         self.tool("pg_restore", "echo 'synthetic diagnostic'")

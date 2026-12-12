@@ -5,6 +5,7 @@ import {apiBase,ApiFailure,bookingGroupsPath,catalogDayPath,formatTime,localDate
 import type {GroupBookingPreview,GroupBookingReceipt,Slot} from "../../lib/schedule-api";
 import {deadlineFieldValue,resolveBookingDeadline} from "./business-local-deadline";
 import {catalogResponse} from "./catalog-response";
+import {isGroupReceiptList} from "../../../../packages/schedule-client/group-receipt-list";
 
 type MemberMove={booking_id:string;expected_version:number;slot_id:string};
 type MoveRequest={items:MemberMove[];accept_risk:boolean;deadline?:string|null};
@@ -52,19 +53,47 @@ function verifiedOrderedQuote(payload:unknown,body:MoveRequest,picked:Slot[]):Qu
   return {...quote,members:orderedMembers,slots:orderedSlots};
 }
 
-export function GroupRescheduleAction({group,sessionRef,onMoved,onExpired}:{
-  group:GroupBookingReceipt;sessionRef:string;onMoved:(receipt:GroupBookingReceipt)=>void;onExpired:()=>void;
+const sameDeadline=(left:string|null,right:string|null)=>
+  left===null?right===null:typeof right==="string"&&Date.parse(left)===Date.parse(right);
+const unverifiedMove="The group change is not confirmed. Check the same request, or check the group receipt without sending it again.";
+
+function verifiedGroupMove(payload:unknown,group:GroupBookingReceipt,quote:Quote):GroupBookingReceipt|null{
+  const rows=[payload];
+  if(!isGroupReceiptList(rows))return null;
+  const [receipt]=rows;
+  if(receipt.id!==group.id||receipt.items.length!==group.items.length||!sameDeadline(quote.deadline,receipt.deadline))return null;
+  const originalIds=new Set(group.items.map(item=>item.id));
+  const ids=new Set<string>(),tokens=new Set(group.items.map(item=>item.token_number));
+  const updatedBySlot=new Map(receipt.items.map(item=>[item.slot.id,item]));
+  for(const [index,member] of quote.members.entries()){
+    const prior=group.items.find(item=>item.id===member.booking_id);
+    const expected=quote.slots[index],updated=updatedBySlot.get(member.slot_id);
+    if(!prior||!expected||!updated||expected.id!==member.slot_id||originalIds.has(updated.id)||
+      ids.has(updated.id)||tokens.has(updated.token_number)||updated.status!=="confirmed"||updated.source!=="self"||
+      updated.version!==1||updated.slot.tenant_id!==expected.tenant_id||updated.slot.service_id!==expected.service_id||
+      updated.slot.timezone!==expected.timezone||updated.slot.allocation!=="appointment"||
+      updated.slot.professional_id!==expected.professional_id||(updated.slot.branch_name??null)!==(expected.branch_name??null)||
+      Date.parse(updated.slot.starts_at)!==Date.parse(expected.starts_at)||
+      (updated.dependent==null)!==(prior.dependent==null)||(updated.dependent?.id??null)!==(prior.dependent?.id??null)||
+      !sameDeadline(member.deadline,updated.deadline))return null;
+    ids.add(updated.id);tokens.add(updated.token_number);
+  }
+  return ids.size===group.items.length?receipt:null;
+}
+
+export function GroupRescheduleAction({group,sessionRef,onMoved,onExpired,onCheckReceipt}:{
+  group:GroupBookingReceipt;sessionRef:string;onMoved:(receipt:GroupBookingReceipt)=>void;onExpired:()=>void;onCheckReceipt:()=>void;
 }){
   const [asOf]=useState(Date.now);
   const [open,setOpen]=useState(false);
   if(group.items.length<2||group.items.some(row=>row.status!=="confirmed"||Date.parse(row.slot.starts_at)<=asOf||!row.slot.service_id))return null;
   return open?<MoveGroup key={group.items.map(item=>item.id+":"+item.version).join("|")} group={group} sessionRef={sessionRef}
-    onMoved={receipt=>{setOpen(false);onMoved(receipt);}} onExpired={onExpired} onClose={()=>setOpen(false)}/>
+    onMoved={receipt=>{setOpen(false);onMoved(receipt);}} onExpired={onExpired} onCheckReceipt={onCheckReceipt} onClose={()=>setOpen(false)}/>
     :<button type="button" className="sq-outline" onClick={()=>setOpen(true)}>Change all appointment times</button>;
 }
 
-function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
-  group:GroupBookingReceipt;sessionRef:string;onMoved:(receipt:GroupBookingReceipt)=>void;onExpired:()=>void;onClose:()=>void;
+function MoveGroup({group,sessionRef,onMoved,onExpired,onClose,onCheckReceipt}:{
+  group:GroupBookingReceipt;sessionRef:string;onMoved:(receipt:GroupBookingReceipt)=>void;onExpired:()=>void;onClose:()=>void;onCheckReceipt:()=>void;
 }){
   const tenant=group.items[0].slot.tenant_id;
   const [days,setDays]=useState<Record<string,string>>(()=>Object.fromEntries(group.items.map(item=>
@@ -79,9 +108,10 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
   const [quote,setQuote]=useState<Quote|null>(null);
   const [acceptRisk,setAcceptRisk]=useState(false);
   const [busy,setBusy]=useState(false);
+  const [uncertain,setUncertain]=useState(false);
   const [error,setError]=useState("");
   const inFlight=useRef<AbortController|null>(null);
-  const attempt=useRef<{signature:string;key:string}|null>(null);
+  const attempt=useRef<{signature:string;key:string;body:MoveRequest}|null>(null);
   const selections=group.items.map(item=>choices[item.id]??"");
   const selected=group.items.flatMap(item=>(available[days[item.id]]??[]).filter(slot=>slot.id===choices[item.id]));
   const anchor=selected.reduce<Slot|undefined>((latest,slot)=>!latest||Date.parse(slot.starts_at)>Date.parse(latest.starts_at)?slot:latest,undefined);
@@ -106,11 +136,13 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
     attempt.current=null;
   }
   async function submit(mode:"preview"|"commit"){
-    if(!valid||loading||availabilityError||inFlight.current||mode==="commit"&&(!quote||quote.requires_risk_acceptance&&!acceptRisk))return;
+    if(inFlight.current||(mode==="preview"&&uncertain)||
+      (!uncertain&&(!valid||loading||availabilityError))||
+      mode==="commit"&&(!quote||quote.requires_risk_acceptance&&!acceptRisk||uncertain&&!attempt.current))return;
     const controller=new AbortController();
     inFlight.current=controller;setError("");setBusy(true);
     const path=bookingGroupsPath+"/"+encodeURIComponent(group.id)+"/reschedule";
-    const body:MoveRequest={items:group.items.map(item=>({
+    const body:MoveRequest=uncertain&&attempt.current?attempt.current.body:{items:group.items.map(item=>({
       booking_id:item.id,expected_version:item.version,slot_id:choices[item.id],
     })),accept_risk:mode==="commit"&&acceptRisk,
       ...(deadlineMode==="clear"?{deadline:null}:deadlineMode==="edit"&&cutoff!==null?{deadline:new Date(cutoff).toISOString()}:{}),
@@ -123,14 +155,20 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
         if(!controller.signal.aborted){setQuote(result);setAcceptRisk(false);}
       }else{
         const signature=JSON.stringify(body);
-        if(attempt.current?.signature!==signature)attempt.current={signature,key:crypto.randomUUID()};
-        const result=await request<GroupBookingReceipt>(apiBase,path,{method:"POST",sessionRef,body,
+        if(attempt.current?.signature!==signature)attempt.current={signature,key:crypto.randomUUID(),body};
+        const payload=await request<unknown>(apiBase,path,{method:"POST",sessionRef,body,
           key:attempt.current.key,signal:controller.signal});
-        if(!controller.signal.aborted)onMoved(result);
+        if(controller.signal.aborted)return;
+        const result=quote&&verifiedGroupMove(payload,group,quote);
+        if(!result){setUncertain(true);setError(unverifiedMove);return;}
+        onMoved(result);
       }
     }catch(cause){
       if(controller.signal.aborted)return;
       if(cause instanceof ApiFailure&&cause.status===401){onExpired();return;}
+      if(mode==="commit"&&(uncertain||!(cause instanceof ApiFailure)||[408,429].includes(cause.status)||cause.status>=500)){
+        setUncertain(true);setError(unverifiedMove);return;
+      }
       if(cause instanceof ApiFailure&&["DEADLINE_RISK","SLOT_UNAVAILABLE","STALE_GROUP_MEMBERSHIP","STALE_VERSION"].includes(cause.code)){
         setQuote(null);setAcceptRisk(false);attempt.current=null;
       }
@@ -143,11 +181,12 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
 
   return <section className="sq-form" aria-label="Change group appointments">
     <h4>Change every appointment in this group</h4>
-    <p>Choose a new time for each person. The current appointments stay booked until you confirm all changes.</p>
+    <p>{uncertain?"The request may already have changed these appointments. Check the saved group receipt before starting a new change."
+      :"Choose a new time for each person. The current appointments stay booked until you confirm all changes."}</p>
     {group.items.map((item,index)=>{
       const options=(available[days[item.id]]??[]).filter(slot=>slot.id!==item.slot.id&&slot.available&&slot.published&&
         slot.allocation==="appointment"&&slot.tenant_id===tenant&&slot.service_id===item.slot.service_id);
-      return <fieldset key={item.id} disabled={busy}>
+      return <fieldset key={item.id} disabled={busy||uncertain}>
         <legend>{index+1}. {item.slot.service} · {item.dependent?.name??"Myself"}</legend>
         <p>Currently {formatTime(item.slot.starts_at,item.slot.timezone)}</p>
         <label>New date for appointment {index+1}<input type="date" value={days[item.id]} min={localDate(new Date().toISOString(),item.slot.timezone)}
@@ -163,7 +202,7 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
         {!loading&&!options.length&&!availabilityError&&<p>No eligible times on this date.</p>}
       </fieldset>;
     })}
-    <fieldset disabled={busy}>
+    <fieldset disabled={busy||uncertain}>
       <legend>Group finish-by time</legend>
       <p>{group.deadline?"Current preference: "+formatTime(group.deadline,timezone)+" · "+timezone:"No finish-by time is set."}</p>
       <label>Finish-by preference<select value={deadlineMode} onChange={event=>{
@@ -190,13 +229,14 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
       </li>)}</ol>
       <p>Estimated group finish: {formatTime(quote.estimated_finish,group.items[0].slot.timezone)} · with buffer {formatTime(quote.upper_finish,group.items[0].slot.timezone)}</p>
       {quote.deadline&&<p>Finish by {formatTime(quote.deadline,timezone)} · {timezone}</p>}
-      {quote.requires_risk_acceptance&&<label className="sq-check"><input type="checkbox" checked={acceptRisk} disabled={busy}
+      {quote.requires_risk_acceptance&&<label className="sq-check"><input type="checkbox" checked={acceptRisk} disabled={busy||uncertain}
         onChange={event=>setAcceptRisk(event.target.checked)}/>I accept that one or more appointments may finish after the finish-by time.</label>}
-      <button type="button" className="sq-primary" disabled={busy||quote.requires_risk_acceptance&&!acceptRisk}
-        onClick={()=>void submit("commit")}>{busy?"Changing appointments…":"Confirm all appointment changes"}</button>
+      <button type="button" className="sq-primary" aria-disabled={busy} disabled={quote.requires_risk_acceptance&&!acceptRisk}
+        onClick={()=>void submit("commit")}>{busy?"Changing appointments…":uncertain?"Check same group change":"Confirm all appointment changes"}</button>
     </section>}
     {!quote&&<button type="button" className="sq-outline" disabled={!valid||busy||loading||!!availabilityError}
       onClick={()=>void submit("preview")}>{busy?"Checking times…":"Review group changes"}</button>}
-    <button type="button" className="sq-outline" disabled={busy} onClick={onClose}>Keep current appointments</button>
+    {uncertain?<button type="button" className="sq-outline" disabled={busy} onClick={onCheckReceipt}>Close and check group receipt</button>
+      :<button type="button" className="sq-outline" disabled={busy} onClick={onClose}>Keep current appointments</button>}
   </section>;
 }

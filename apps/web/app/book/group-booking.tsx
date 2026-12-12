@@ -284,7 +284,7 @@ export function PrivateGroupReceipts({ session, recent, revision, onExpired, onC
           <GroupCancellation key={group.items.map(item=>item.id+":"+item.version).join("|")} group={group}
             sessionRef={sessionRef} onExpired={onExpired} onCheckReceipt={changed}/>
           <GroupRescheduleAction key={"move:"+group.items.map(item=>item.id+":"+item.version).join("|")} group={group}
-            sessionRef={sessionRef} onExpired={onExpired} onMoved={changed}/>
+            sessionRef={sessionRef} onExpired={onExpired} onMoved={changed} onCheckReceipt={changed}/>
           <p>To change or cancel just one time, use that appointment in My bookings.</p>
         </details>;
     })}

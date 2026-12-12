@@ -82,7 +82,7 @@ for(const edit of [false,true]) test("whole-group "+(edit?"finish-by edit":"resc
   await review.getByRole("checkbox",{name:/I accept/}).check();
   await confirm.click();
   await expect(review.getByRole("alert")).toBeVisible();
-  await confirm.click();
+  await review.getByRole("button",{name:"Check same group change"}).click();
   await expect(group.getByText(/Sample Group Studio.*WF-0004/)).toBeVisible();
   expect(posted[0]).toBeTruthy();
   expect(posted).toEqual([posted[0],posted[0]]);

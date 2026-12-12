@@ -1437,3 +1437,24 @@ including focus, no horizontal overflow and no booking writes.
   its named preview heading and scrolls it clear of the header.
   Open guidance remains open. Nothing is saved, submitted, published
   or paid; checkout stays unavailable.
+
+### Paused assigned counters and empty mobile dates
+
+- Production web Chromium at 320 px/200% and 390 px/175%:
+  a paused assigned counter explains what happens to waiting tickets
+  and new calls. Staff can still explicitly complete an active visit;
+  another station is unaffected and reopening does not call a ticket.
+- Expo Chromium at 320/390 px with 26 px text and reduced motion:
+  a verified empty date is distinct from a read failure. Back to visit
+  dates returns to the date controls without a read, a write, or changing
+  the selected date. The next date selection is explicit. No native
+  runtime or physical-device acceptance was established.
+
+### Retry a failed Discover search in place
+
+- Production web Chromium at 320/390 px with 175% text and reduced
+  motion: the inline retry keeps service, locality, date and finish-by,
+  ignores repeated activation while checking, and returns keyboard
+  focus to results on success. It does not refresh private history
+  or make a booking. Overbroad finish-by searches still ask for narrower
+  filters instead of offering the identical search again.

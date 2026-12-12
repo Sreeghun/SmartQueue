@@ -1654,3 +1654,9 @@ The public Business setup guide now centers and focuses the current
 step when that step is activated from the list. At narrow widths,
 this preserves open guidance without changing setup state, making
 a payment, or activating the workspace.
+
+A two-service group regression on fresh PostgreSQL covers staff
+absence and equipment failure at once. Resolving staff absence
+restores only that slot to the catalog. Group checkout remains atomic
+until both are available; the explicit same-key retry then creates two
+visits and replay returns the original group receipt.

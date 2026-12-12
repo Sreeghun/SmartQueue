@@ -6,7 +6,7 @@ const end = day + "T08:30:00Z";
 const session = { session_id: "synthetic-discovery-session", user_id: "synthetic-user",
   expires_at: day + "T18:00:00Z", can_use_operations: false, can_use_queue: false };
 const slot = { id: "sample-slot", tenant_id: "sample-studio", service_id: "haircut", business: "Sample Studio",
-  category: "salon", timezone: "Asia/Kolkata", professional: "Sample stylist", service: "Haircut",
+  category: "salon", timezone: "Asia/Kolkata", professional: "Sample stylist", specialty: "Styling", service: "Haircut",
   starts_at: start, ends_at: end, estimated_start: start, estimated_finish: end, upper_finish: end,
   duration_min: 30, buffer_min: 0, allocation: "appointment", available: true, published: true };
 
@@ -14,7 +14,7 @@ test.use({ reducedMotion: "reduce" });
 for (const width of [320, 390]) {
   test(`retry unavailable discovery from the result without changing search or history at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 840 });
-    await page.clock.install({ time: new Date("2030-01-07T09:00:00Z") });
+    await page.clock.setFixedTime(new Date("2030-01-07T09:00:00Z"));
     const scoped = [];
     const writes = [];
     let historyReads = 0;
@@ -32,7 +32,7 @@ for (const width of [320, 390]) {
       if (url.pathname.endsWith("/appointment-waitlist")) return route.fulfill({ json: { items: [] } });
       if (url.pathname.endsWith("/schedule/catalog")) {
         if (url.searchParams.get("finish_by") === "15:10") {
-          return route.fulfill({ status: 503, json: { code: "CATALOG_FINISH_LIMIT" } });
+          return route.fulfill({ status: 503, json: { code: "CATALOG_FINISH_LIMIT", message: "Bound exceeded." } });
         }
         if (url.searchParams.get("finish_by") === "15:00") {
           expect(req.headers()["x-winterfell-session"]).toBeUndefined();
@@ -40,8 +40,9 @@ for (const width of [320, 390]) {
           if (scoped.length === 1) return route.fulfill({ status: 503, json: {} });
           await pending;
         }
+        return route.fulfill({ json: [slot] });
       }
-      return route.fulfill({ json: [slot] });
+      return route.fulfill({ json: { items: [] } });
     });
     await page.goto("/book");
     await page.addStyleTag({ content: "html{font-size:175% !important}" });

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import {spawnSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
 import test from "node:test";
 import {benchmarkProfile, runTimedJobs, timedJobs, bookingIntegrity, checkCatalogWarmup, classifyResults, measureResponse, phaseStats, readServerTiming, serverPhaseStats} from "./measure-local-phase1.mjs";
 
@@ -304,4 +306,174 @@ test("CLI with in-memory fixture responses reports new phases only under booking
   assert.deepEqual(report.bookings.server_phases.wf_booking_locked_commit,
     {count:19,p50_ms:2.5,p95_ms:2.5,invalid_count:1,missing_count:0});
   assert.ok(!Object.hasOwn(execute("no").bookings,"server_phases"));
+});
+
+// Run the real script entry point with fetch replaced before user code starts.
+// No fallback to the native implementation, listening server or database.
+function installLayoutCliFetch() {
+  const calls=[], timed=[], tenants=[], slots=new Map(), actors=[];
+  let warm=false, pending=0, maxPending=0;
+  const counters={};
+  process.on("exit",()=>console.error("CLI_FIXTURE "+JSON.stringify({calls,timed,maxPending,tenants,actors,slots:[...slots.values()]})));
+  globalThis.fetch=async (raw,options)=>{
+    const url=new URL(raw);
+    if(url.origin!=="http://127.0.0.1:8190"||!url.pathname.startsWith("/api/v1/"))
+      throw new Error("Unexpected fixture URL");
+    const path=url.pathname.slice("/api/v1".length);
+    const {method,headers}=options;
+    const request=options.body ? JSON.parse(options.body):{};
+    const reply=(status,body)=>({status,json:async()=>body});
+    calls.push(path);
+    if(path==="/auth/register"){
+      counters.actor=(counters.actor??0)+1;
+      return reply(202,{challenge_id:String(counters.actor)});
+    }
+    if(path==="/auth/verify-otp"){
+      const actor="Bearer synthetic-"+request.challenge_id;
+      actors.push(actor);
+      return reply(200,{access_token:actor.slice(7)});
+    }
+    if(path==="/tenants"){
+      const tenant="tenant-"+(tenants.length+1);
+      tenants.push({tenant,owner:headers.Authorization});
+      return reply(201,{id:tenant});
+    }
+    const scoped=headers["X-Tenant-ID"];
+    if(path==="/services"||path==="/schedule/professionals")return reply(201,{id:path+":"+scoped});
+    if(path==="/schedule/slots"){
+      const id=scoped+"-slot-"+[...slots.values()].filter(slot=>slot.tenant_id===scoped).length;
+      const slot={id,tenant_id:scoped,starts_at:request.starts_at};
+      slots.set(id,slot);
+      return reply(201,slot);
+    }
+    if(path==="/schedule/catalog"&&url.searchParams.get("one_per_business")==="true"&&!warm){
+      warm=true;
+      return reply(200,tenants.map(({tenant})=>slots.get(tenant+"-slot-0")));
+    }
+    if(!warm)throw new Error("Timed request before fixture warmup");
+    const index=timed.length;
+    timed.push({path,method,query:url.search,tenant:scoped??url.searchParams.get("tenant_id"),
+      actor:headers.Authorization,slot:request.slot_id,key:headers["Idempotency-Key"]});
+    pending++;
+    maxPending=Math.max(maxPending,pending);
+    // Yield so the test can distinguish full burst from serialized sends.
+    await new Promise(resolve=>setImmediate(resolve));
+    pending--;
+    if(path==="/schedule/catalog"){
+      const tenant=url.searchParams.get("tenant_id");
+      return reply(200,Array.from({length:index%3},(_,i)=>slots.get(tenant+"-slot-"+i)));
+    }
+    if(path==="/schedule/queue")return reply(200,index%2?[{slot:slots.get(scoped+"-slot-0")}]:[]);
+    if(path==="/schedule/bookings"){
+      const slot=slots.get(request.slot_id);
+      const token=(counters[slot.tenant_id]??0)+1;
+      counters[slot.tenant_id]=token;
+      return reply(201,{
+        id:"00000000-0000-4000-8000-"+String(index+1).padStart(12,"0"),
+        status:"confirmed",token_number:token,
+        slot:process.env.CLI_FIXTURE_CROSS_TENANT==="yes"&&token===1&&slot.tenant_id==="tenant-1"
+          ? {...slot,tenant_id:"tenant-2"} : slot,
+      });
+    }
+    throw new Error("Unexpected fixture route");
+  };
+}
+
+function runLayoutCli({layout,profile,crossTenant}={}) {
+  const env={...process.env,WINTERFELL_BENCH_DISPOSABLE_TEST:"yes",SMARTQUEUE_MOCK_OTP_CODE:"123456"};
+  for(const [key,value] of Object.entries({
+    WINTERFELL_BENCH_PROFILE:profile, WINTERFELL_BENCH_TENANT_LAYOUT:layout, CLI_FIXTURE_CROSS_TENANT:crossTenant,
+  })){
+    if(value===undefined)delete env[key];
+    else env[key]=value;
+  }
+  const hook="data:text/javascript,"+encodeURIComponent("("+installLayoutCliFetch.toString()+")()");
+  const entry=fileURLToPath(new URL("./measure-local-phase1.mjs",import.meta.url));
+  const {stdout,stderr,status,error}=spawnSync(process.execPath,["--import",hook,entry],{env,encoding:"utf8",timeout:6000});
+  assert.ifError(error);
+  const trace=stderr.split("\n").find(line=>line.startsWith("CLI_FIXTURE "));
+  assert.ok(trace,stderr);
+  return {status,stderr,report:stdout.trim()?JSON.parse(stdout):undefined,trace:JSON.parse(trace.slice(12))};
+}
+
+for(const [layout,firstCount,secondCount] of [
+  ["spread",10,10],["concentrated-first",20,0],["concentrated-second",0,20],
+]){
+  test(`CLI isolates receipt mapping for ${layout} without changing submission order or the read mix`,()=>{
+    const {status,stderr,trace,report}=runLayoutCli({layout,profile:"burst"});
+    assert.equal(status,0,stderr);
+    assert.equal(report.profile,"burst");
+    assert.equal(report.tenant_layout,layout);
+    assert.deepEqual(report.booking_attempts_by_tenant,{first:firstCount,second:secondCount});
+    assert.equal(trace.maxPending,100);
+    assert.equal(trace.actors.length,20);
+    assert.equal(new Set(trace.actors).size,20);
+    assert.deepEqual(trace.tenants.map(row=>row.owner),[trace.actors[0],trace.actors[10]]);
+    const slotTimes=tenant=>trace.slots.filter(slot=>slot.tenant_id===tenant).map(slot=>slot.starts_at);
+    assert.equal(slotTimes("tenant-1").length,20);
+    assert.equal(new Set(slotTimes("tenant-1")).size,20);
+    assert.deepEqual(slotTimes("tenant-1"),slotTimes("tenant-2"));
+    assert.equal(trace.timed.length,100);
+    for(const [i,{tenant,owner}] of trace.tenants.entries()){
+      const rows=trace.timed.slice(i*50,(i+1)*50);
+      assert.deepEqual(rows.slice(0,30),Array(30).fill({
+        path:"/schedule/catalog",method:"GET",tenant,query:`?tenant_id=${tenant}&limit=20`,
+      }));
+      assert.deepEqual(rows.slice(30,40),Array(10).fill({
+        path:"/schedule/queue",method:"GET",tenant,actor:owner,query:"",
+      }));
+      assert.ok(rows.slice(40).every(row=>row.path==="/schedule/bookings"&&row.method==="POST"));
+    }
+    const bookingRows=trace.timed.filter(row=>row.path==="/schedule/bookings");
+    assert.deepEqual(bookingRows.map(row=>row.actor),trace.actors);
+    assert.ok(bookingRows.every(row=>row.tenant===null));
+    assert.equal(new Set(bookingRows.map(row=>row.key)).size,20);
+    assert.ok(bookingRows.every(row=>typeof row.key==="string"&&row.key.length>0));
+    assert.deepEqual(bookingRows.map(row=>row.slot),[
+      ...Array.from({length:firstCount},(_,i)=>"tenant-1-slot-"+i),
+      ...Array.from({length:secondCount},(_,i)=>"tenant-2-slot-"+(i+firstCount)),
+    ]);
+    assert.equal(report.reads.catalog.count,60);
+    assert.equal(report.reads.staff_queue.count,20);
+    assert.deepEqual(report.read_response_rows,{
+      catalog:{count:60,min:0,max:2,total:60},
+      staff_queue:{count:20,min:0,max:1,total:10},
+    });
+    assert.equal(report.bookings.count,20);
+    assert.equal(report.bookings.confirmed,20);
+    assert.equal(report.bookings.invalid_receipts,0);
+    assert.equal(report.bookings.duplicate_booking_ids,0);
+    assert.equal(report.bookings.duplicate_tokens,0);
+    assert.equal(report.unexpected_errors,0);
+  });
+}
+
+test("CLI retains the legacy default fixture sizes, report shape and 100-request burst",()=>{
+  const {status,stderr,trace,report}=runLayoutCli();
+  assert.equal(status,0,stderr);
+  for(const key of ["tenant_layout","booking_attempts_by_tenant","read_response_rows","profile","concurrency"])
+    assert.equal(Object.hasOwn(report,key),false);
+  assert.equal(trace.actors.length,10);
+  assert.equal(trace.slots.length,20);
+  assert.equal(trace.maxPending,100);
+  assert.equal(report.bookings.confirmed,20);
+});
+
+test("CLI refuses unknown/empty layout and serial plus explicit layout before the first request",()=>{
+  for(const input of [{layout:"unknown"},{layout:""},{layout:"spread",profile:"serial-by-route"}]){
+    const {status,stderr,trace,report}=runLayoutCli(input);
+    assert.equal(status,1);
+    assert.match(stderr,/WINTERFELL_BENCH_TENANT_LAYOUT/);
+    assert.equal(report,undefined);
+    assert.deepEqual(trace.calls,[]);
+  }
+});
+
+test("CLI rejects a mismatched tenant receipt instead of counting it as a booking",()=>{
+  const {status,report}=runLayoutCli({layout:"concentrated-first",crossTenant:"yes"});
+  assert.equal(status,1);
+  assert.equal(report.bookings.count,20);
+  assert.equal(report.bookings.confirmed,19);
+  assert.equal(report.bookings.invalid_receipts,1);
+  assert.equal(report.unexpected_errors,1);
 });

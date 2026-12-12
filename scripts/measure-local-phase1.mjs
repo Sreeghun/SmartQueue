@@ -69,7 +69,7 @@ async function actor(mockOtp) {
   },200);
   return {Authorization:"Bearer "+signed.access_token};
 }
-async function tenantFixture(start, mockOtp) {
+async function tenantFixture(start, mockOtp, {customersPerTenant=4, slotsPerTenant=10, reuseOwnerAsCustomer=false} = {}) {
   const owner = await actor(mockOtp);
   const tenant = await fixture("/tenants","POST",owner,{
     name:"Synthetic workload studio",slug:"wf-"+randomUUID(),category:"salon",timezone:"Asia/Kolkata"
@@ -77,10 +77,12 @@ async function tenantFixture(start, mockOtp) {
   const staff = {...owner,"X-Tenant-ID":tenant.id};
   const service = await fixture("/services","POST",staff,{name:"Benchmark appointment",duration_min:15,capacity:1},201);
   const pro = await fixture("/schedule/professionals","POST",staff,{name:"Synthetic specialist",specialty:"Benchmark"},201);
-  const customers = [];
-  for (let n = 0; n < 4; n++) customers.push(await actor(mockOtp));
+  // In controlled layouts owner accounts are the first self-booking actors
+  // in their batches, keeping setup at 20 unique registrations total.
+  const customers = reuseOwnerAsCustomer ? [owner] : [];
+  while (customers.length < customersPerTenant) customers.push(await actor(mockOtp));
   const slots = [];
-  for (let n = 0; n < 10; n++) {
+  for (let n = 0; n < slotsPerTenant; n++) {
     slots.push(await fixture("/schedule/slots","POST",staff,{
       service_id:service.id,professional_id:pro.id, starts_at:new Date(start + n*20*60000).toISOString(),
       allocation:"appointment",published:true,buffer_min:0,
@@ -180,15 +182,28 @@ export function benchmarkProfile(value) {
   throw new Error("WINTERFELL_BENCH_PROFILE must be burst or serial-by-route; timed workload not started.");
 }
 
-export function timedJobs(tenants, send = request) {
+export function benchmarkTenantLayout(value, profile) {
+  if (value === undefined) return undefined;
+  if (!["spread", "concentrated-first", "concentrated-second"].includes(value)) {
+    throw new Error("WINTERFELL_BENCH_TENANT_LAYOUT must be spread, concentrated-first or concentrated-second; timed workload not started.");
+  }
+  if (benchmarkProfile(profile) !== "burst") {
+    throw new Error("WINTERFELL_BENCH_TENANT_LAYOUT is supported only for burst; timed workload not started.");
+  }
+  return value;
+}
+
+export function timedJobs(tenants, send = request, layout) {
   const jobs = [];
-  for (const t of tenants) {
+  for (const [batch,t] of tenants.entries()) {
     for (let i=0;i<30;i++) jobs.push({kind:"reads",route:"catalog",tenant:t.tenant,expected:200,run:()=>send("/schedule/catalog?tenant_id="+t.tenant+"&limit=20")});
     for (let i=0;i<10;i++) jobs.push({kind:"reads",route:"staff_queue",tenant:t.tenant,expected:200,run:()=>send("/schedule/queue", "GET", t.staff)});
     for (let i=0;i<10;i++) {
-      const headers={...t.customers[i%t.customers.length],"Idempotency-Key":randomUUID()};
-      const slotId = t.slots[i].id;
-      jobs.push({kind:"bookings",expected:201,tenant:t.tenant,slotId,
+      const target = layout === "concentrated-first" ? tenants[0] : layout === "concentrated-second" ? tenants[1] : t;
+      const slotIndex = layout === undefined ? i : batch*10+i;
+      const headers={...t.customers[layout === undefined ? i%t.customers.length : i],"Idempotency-Key":randomUUID()};
+      const slotId = target.slots[slotIndex].id;
+      jobs.push({kind:"bookings",expected:201,tenant:target.tenant,slotId,
         run:()=>send("/schedule/bookings","POST",headers,{slot_id:slotId})});
     }
   }
@@ -215,13 +230,18 @@ async function measure() {
     throw new Error("Run only against the dedicated disposable WINTERFELL API launcher.");
   const selectedProfile = process.env.WINTERFELL_BENCH_PROFILE;
   const profile = benchmarkProfile(selectedProfile);
+  const layout = benchmarkTenantLayout(process.env.WINTERFELL_BENCH_TENANT_LAYOUT, profile);
   const mockOtp = process.env.SMARTQUEUE_MOCK_OTP_CODE;
   if (!/^\d{6}$/.test(mockOtp ?? "")) throw new Error("Synthetic OTP not configured.");
 
-  const start = Date.now()+2*3600000;
-  const tenants = [await tenantFixture(start, mockOtp),await tenantFixture(start, mockOtp)];
+  const now = Date.now();
+  const hour = 3600000;
+  // Within the same UTC hour, explicit-layout runs seed the same slot timestamps.
+  const start = layout === undefined ? now+2*hour : (Math.floor(now/hour)+3)*hour;
+  const fixtureShape = layout === undefined ? undefined : {customersPerTenant:10, slotsPerTenant:20, reuseOwnerAsCustomer:true};
+  const tenants = [await tenantFixture(start, mockOtp, fixtureShape),await tenantFixture(start, mockOtp, fixtureShape)];
   checkCatalogWarmup(await request("/schedule/catalog?limit=20&one_per_business=true"), tenants);
-  const jobs = timedJobs(tenants);
+  const jobs = timedJobs(tenants, request, layout);
   const began = performance.now();
   const rows=await runTimedJobs(jobs,profile);
   const {unexpected, bookings, invalidReceipts, invalidReads} = classifyResults(rows);
@@ -230,11 +250,22 @@ async function measure() {
   const readStats = (data, route = false) => ({count:data.length,p50_ms:percentile(data,.5),
     p95_ms:percentile(data,.95),client_phases:clientPhases(data),...(route ? timedServerPhases(data) : {})});
   const integrity = bookingIntegrity(bookings);
+  const invalidReadRows = new Set(invalidReads);
+  const responseRows = route => {
+    const counts = rows.filter(row=>row.route===route && row.status===row.expected && !invalidReadRows.has(row))
+      .map(row=>row.body.length);
+    return {count:counts.length, min:counts.length?Math.min(...counts):null, max:counts.length?Math.max(...counts):null,
+      total:counts.reduce((sum,value)=>sum+value,0)};
+  };
   console.log(JSON.stringify({
     environment:profile==="burst"
       ?"loopback HTTP, disposable PostgreSQL, 2 synthetic tenants, 100 simultaneous requests"
       :"loopback HTTP, disposable PostgreSQL, 2 synthetic tenants, 100 sequential requests",
     ...(selectedProfile===undefined ? {} : {profile,concurrency:profile==="burst"?100:1}),
+    ...(layout===undefined ? {} : {tenant_layout:layout,booking_attempts_by_tenant:{
+      first:rowsOf("bookings").filter(row=>row.tenant===tenants[0].tenant).length,
+      second:rowsOf("bookings").filter(row=>row.tenant===tenants[1].tenant).length,
+    },read_response_rows:{catalog:responseRows("catalog"),staff_queue:responseRows("staff_queue")}}),
     elapsed_ms:Math.round(performance.now()-began),unexpected_errors:unexpected.length,
     unexpected_statuses:unexpected.map(row=>row.status), unexpected_error_pct:unexpected.length/rows.length*100,
     reads:{...readStats(rowsOf("reads")),invalid_responses:invalidReads.length,catalog:readStats(rows.filter(row=>row.route==="catalog"),true),

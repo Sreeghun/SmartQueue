@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("check-source-bundle.py")
+RECOVERY_REF = "refs/winterfell-recovery/fixture"
 
 
 class SourceBundleTest(unittest.TestCase):
@@ -21,6 +22,10 @@ class SourceBundleTest(unittest.TestCase):
         self.commit(source)
         self.git(source, "branch", "base")
         self.git(root, "clone", "-q", "--branch", "base", str(source), str(self.base))
+        self.git(self.base, "remote", "remove", "origin")
+        self.base_tip = self.git(self.base, "rev-parse", "HEAD").strip()
+        (source / "fixture.txt").write_text("restored synthetic content\n", encoding="utf-8")
+        self.git(source, "add", "fixture.txt")
         self.commit(source)
         self.bundle = root / "source.bundle"
         self.git(source, "bundle", "create", str(self.bundle), "main", "^base")
@@ -70,6 +75,44 @@ class SourceBundleTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(message, result.stderr)
                 self.assertEqual(result.stdout, "")
+
+    def import_fixture_after_verification(self):
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        current_tip = self.git(self.base, "rev-parse", "HEAD").strip()
+        self.git(self.base, "-c", "protocol.file.allow=always", "fetch",
+                 "--no-tags", "--no-write-fetch-head", str(self.bundle),
+                 f"refs/heads/main:{RECOVERY_REF}")
+        self.assertEqual(self.git(self.base, "rev-parse", RECOVERY_REF).strip(), self.tip)
+        self.assertEqual(self.git(self.base, "rev-parse", "HEAD").strip(), current_tip)
+        self.git(self.base, "merge-base", "--is-ancestor", self.base_tip, RECOVERY_REF)
+
+    def test_fast_forwards_only_to_exact_recovered_tip_in_disposable_checkout(self):
+        unrelated = self.base / "untracked.txt"
+        unrelated.write_text("keep this local synthetic note", encoding="utf-8")
+        self.import_fixture_after_verification()
+        self.assertFalse((self.base / "fixture.txt").exists())
+        self.git(self.base, "merge", "--ff-only", RECOVERY_REF)
+        self.assertEqual(self.git(self.base, "rev-parse", "HEAD").strip(), self.tip)
+        self.assertEqual(self.git(self.base, "rev-parse", "HEAD^").strip(), self.base_tip)
+        self.assertEqual((self.base / "fixture.txt").read_text(encoding="utf-8"),
+                         "restored synthetic content\n")
+        self.assertEqual(unrelated.read_text(encoding="utf-8"), "keep this local synthetic note")
+
+    def test_divergent_checkout_refuses_fast_forward_and_keeps_both_tips(self):
+        (self.base / "local.txt").write_text("synthetic local commit", encoding="utf-8")
+        self.git(self.base, "add", "local.txt")
+        self.commit(self.base)
+        local_tip = self.git(self.base, "rev-parse", "HEAD").strip()
+        self.import_fixture_after_verification()
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git(self.base, "merge", "--ff-only", RECOVERY_REF)
+        self.assertEqual(self.git(self.base, "rev-parse", "HEAD").strip(), local_tip)
+        self.assertEqual(self.git(self.base, "rev-parse", RECOVERY_REF).strip(), self.tip)
+        self.assertEqual(self.git(self.base, "merge-base", local_tip, RECOVERY_REF).strip(), self.base_tip)
+        self.assertEqual((self.base / "local.txt").read_text(encoding="utf-8"), "synthetic local commit")
+        self.assertFalse((self.base / "fixture.txt").exists())
+        self.assertEqual(self.git(self.base, "status", "--porcelain"), "")
 
     def test_rejects_missing_prerequisite_despite_exact_receipt(self):
         empty = self.base.with_name("empty")

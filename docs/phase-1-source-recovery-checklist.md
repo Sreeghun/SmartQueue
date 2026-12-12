@@ -57,3 +57,13 @@ is an ancestor, preserve both histories and review reconciliation in
 isolation. Record the only verified outcome (artifact received, import
 verified, checks passed, or explicitly integrated) without treating
 one step as proof of the next.
+
+The offline fixture suite (`python scripts/test-check-source-bundle.py`)
+also exercises what happens after verification in throwaway repositories.
+It imports a fixture from a local bundle into a temporary ref, leaves the
+current branch untouched until a fast-forward is explicitly requested,
+and checks exact resulting commits and restored content. An unrelated
+untracked file survives the valid fast-forward; a divergent local
+commit refuses it while both tips and the local working tree remain
+intact. These tests do not touch a project checkout or prove a database
+restore.

@@ -11,6 +11,7 @@ import styles from "./appointment-waitlist.module.css";
 type Entry = {id: string; service_id: string; business: string; service: string; day: string; status: string; version: number};
 type EntryPage = {items: Entry[]; next_after?: string | null};
 type Props = {session: Session; onExpired: () => void};
+export const appointmentWaitlistHeading = "customer-appointment-waitlist";
 const endpoint = "/appointment-waitlist";
 const pageSize = 25;
 const waitlistEntriesPath = endpoint + "?limit=" + pageSize;
@@ -221,8 +222,8 @@ function Waitlist({session, onExpired}: Props) {
       {expected_version: entry.version}, "Waitlist entry cancelled.");
   }
 
-  return <section className="sq-section" aria-labelledby={prefix + "-heading"}>
-    <h2 id={prefix + "-heading"} ref={heading} tabIndex={-1}>Appointment waitlist</h2>
+  return <section className="sq-section" aria-labelledby={appointmentWaitlistHeading}>
+    <h2 id={appointmentWaitlistHeading} ref={heading} tabIndex={-1}>Appointment waitlist</h2>
     <p>Join for a service and date, even when appointments are sold out. Joining does not reserve or confirm an appointment. Check Appointment offers for any slot held for you. No external notification is sent.</p>
     {notice && <p role="status" className="sq-positive">{notice}</p>}
     {error && <p role="alert" className="sq-error">{error}</p>}

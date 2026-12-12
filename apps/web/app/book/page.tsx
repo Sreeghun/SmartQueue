@@ -17,7 +17,7 @@ import { RescheduleDialog } from "./reschedule";
 import { RescheduleProposals } from "./reschedule-proposals";
 import { BookingAttendee } from "./booking-attendee";
 import { GroupCheckout, PrivateGroupReceipts } from "./group-booking";
-import { AppointmentWaitlist } from "./appointment-waitlist";
+import { AppointmentWaitlist, appointmentWaitlistHeading } from "./appointment-waitlist";
 import { AppointmentOffers } from "./appointment-offers";
 import { BusinessArt, VisitCalendar, visitDateLabel } from "./visuals";
 import { DiscoverResults } from "./discover-results";
@@ -500,6 +500,17 @@ export default function Book(){
     </div>{!detailError&&!hasAvailableTimes&&<div className="wf-empty-visit-date">
       <p role="status">{detailFilter||detailBudget!==null?"No available times match your filters on this date.":"No appointments are available to book on this date."}</p>
       <button type="button" className="sq-outline" disabled={busy} onClick={()=>calendarHeading.current?.focus()}>Choose another date</button>
+      {!detailFilter&&detailBudget===null&&!profileScope&&<small>{session&&!checking&&!unavailable&&!logoutPending
+        ?"If the business accepts waitlist entries, choose a service and date in the waitlist. Nothing is reserved."
+        :"Sign in under My bookings to see whether this business accepts waitlist entries."}</small>}
+      {!detailFilter&&detailBudget===null&&!profileScope&&session&&!checking&&!unavailable&&!logoutPending&&
+        <button type="button" className="sq-outline" disabled={busy} onClick={()=>{
+          const target=document.getElementById(appointmentWaitlistHeading);
+          if(!target)return;
+          dialog.current?.close();
+          target.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+          target.focus({preventScroll:true});
+        }}>See appointment waitlist</button>}
     </div>}<Availability hideChoices={Boolean(detailError)||!hasAvailableTimes} key={`${business}:${browseDay}:${detailFilter}:${detailBudget}:${profileScope?JSON.stringify(profileScope):""}`} profileContext={Boolean(profileScope)} slots={detailSlots} finishCutoff={finishClock?finishCutoff:undefined} selected={current} onSelect={choose} disabled={busy}/>{selectionLost&&!detailError&&<p role="status">Your earlier time choice was cleared when availability changed. Choose a time to continue.</p>}{current&&<button type="button" className="sq-outline wf-review-jump" onClick={event=>{
       const scroller=event.currentTarget.closest(".wf-booking-body");
       const review=scroller?.querySelector<HTMLElement>("#visit-review");

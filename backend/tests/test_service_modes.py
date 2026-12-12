@@ -149,3 +149,70 @@ def test_queue_only_needs_same_service_unoccupied_reserve_and_staffed_counter(
     assert successor.json()["token_number"] == waiting.json()["token_number"]
     assert c.post(lane + "/call-next", headers=dispatch, json=command).json() == successor.json()
     assert c.get(lane + "/tokens", headers=owner).json() == [later.json()]
+
+
+def test_walk_in_only_switch_preserves_reception_receipt_and_restores_manual_bookings(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    desk = _member(c, owner, "receptionist")
+    schedule = "/api/v1/schedule"
+    reception = schedule + "/reception-bookings"
+
+    def create(path: str, payload: dict, actor: dict = owner) -> dict:
+        result = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=payload)
+        assert result.status_code == 201, result.text
+        return result.json()
+
+    def slot(offset: timedelta, allocation: str) -> str:
+        return create(schedule + "/slots", ids | {
+            "starts_at": (now + offset).isoformat(), "buffer_min": 0,
+            "allocation": allocation, "published": allocation == "appointment",
+        })["id"]
+
+    original = slot(timedelta(days=2), "appointment")
+    spare = slot(timedelta(days=2, hours=1), "appointment")
+    reserve = slot(timedelta(minutes=20), "walk_in")
+    preserved = create(reception, {"slot_id": original}, desk)
+    counter = create(QUEUE + "/counters", {"name": "Reception change desk", "service_id": ids["service_id"]})
+    people = c.get(QUEUE + "/counter-staff", headers=owner).json()
+    owner_id = next(person["user_id"] for person in people if person["role"] == "owner")
+    assigned = c.put(f"{QUEUE}/counters/{counter['id']}/assignments/{owner_id}", headers=owner,
+                     json={"assigned": True})
+    assert assigned.status_code == 200, assigned.text
+    mode = f"/api/v1/services/{ids['service_id']}/mode"
+    switched = c.patch(mode, headers=owner, json={"mode": "queue_only", "expected_version": 1})
+    assert switched.status_code == 200, switched.text
+    assert c.get(reception, headers=desk).json() == [preserved]
+
+    retry_headers = desk | {"Idempotency-Key": uuid4().hex}
+    new_appointment = {"slot_id": spare}
+    refused = c.post(reception, headers=retry_headers, json=new_appointment)
+    assert refused.status_code == 409 and refused.json()["code"] == "SERVICE_MODE_CONFLICT", refused.text
+    assert c.get(reception, headers=desk).json() == [preserved]
+
+    session = create(QUEUE + "/sessions", {"service_id": ids["service_id"]})
+    lane = f"{QUEUE}/sessions/{session['id']}"
+    token = create(f"{lane}/tokens", {})
+    call = create(f"{lane}/call-next", {
+        "counter_id": counter["id"], "slot_id": reserve,
+        "expected_token_id": token["id"], "expected_version": token["version"],
+    })
+    assert call["token_number"] == token["token_number"] and call["slot"]["id"] == reserve
+
+    reopened = c.patch(mode, headers=owner, json={"mode": "hybrid", "expected_version": 2})
+    assert reopened.status_code == 200, reopened.text
+    assert {row["id"]: row for row in c.get(reception, headers=desk).json()} == {
+        item["id"]: item for item in (preserved, call)
+    }
+    accepted = c.post(reception, headers=retry_headers, json=new_appointment)
+    assert accepted.status_code == 201, accepted.text
+    receipt = accepted.json()
+    assert receipt["slot"]["id"] == spare and receipt["status"] == "confirmed"
+    replay = c.post(reception, headers=retry_headers, json=new_appointment)
+    assert replay.status_code == 201 and replay.json() == receipt
+    assert {row["id"]: row for row in c.get(reception, headers=desk).json()} == {
+        item["id"]: item for item in (preserved, call, receipt)
+    }

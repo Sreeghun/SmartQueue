@@ -1582,3 +1582,10 @@ including focus, no horizontal overflow and no booking writes.
   waitlist slot read aborts at 10 seconds. It keeps the chosen date
   and focus on the retry, clears the old slot and consent, and
   ignores the old response. Rechecking never issues an offer.
+
+### December 12: booking status and staff calendar, 15:00 IST
+
+- **Customer web, My bookings:** An unconfirmed change labels the old appointment as the last verified booking. Close and check My bookings reads history once, not the reschedule or availability endpoints. The stale card cannot start another change while the check is pending. At 320 and 390 px with enlarged text, Chromium fixtures checked both a saved replacement and an unchanged original.
+- **Business Workspace, Calendar:** When the capacity filter hides a compatible replacement on the loaded page, staff can reveal all loaded intervals without losing the selected appointment, changing date or layout, fetching again, or opening a proposal. When a different loaded page has none, the message describes just that page. Chromium fixtures covered 320 px at 200% and 390 px at 175%.
+- **Mobile, Explore to My Token:** After an unconfirmed booking, Check My Token starts a fresh history read without sending another booking request. Empty or failed history does not confirm the original outcome; retry remains explicit and uses the original request. Expo Web Chromium checked 320 and 390 px with larger text and reduced motion. No native runtime or physical device was tested.
+- **Appointment closure:** Disposable PostgreSQL confirmed closure preserves confirmed visits, group cancellation releases both visits once, and the slots cannot be offered until reopening. After reopening a waitlisted customer accepted one slot and another customer booked the other, without changing the adjacent confirmed visit.

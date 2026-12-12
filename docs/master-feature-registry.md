@@ -1679,3 +1679,8 @@ at the chosen cutoff appears and books without late-finish consent; one
 finishing just past it is excluded, and direct booking still requires
 explicit late-finish consent. Booking one branch does not consume the
 other branch's appointment.
+
+A disposable PostgreSQL rolling-schedule regression checks a confirmed
+visit whose shared-room buffer ends at Kolkata midnight or continues
+just past it. Midnight generation respects that boundary while the
+independent room remains bookable and the existing receipt is unchanged.

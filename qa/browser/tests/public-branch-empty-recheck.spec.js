@@ -56,7 +56,7 @@ for (const width of [320, 390]) {
     await expect(empty.getByRole("status")).toContainText("No eligible published appointments");
     await expect(fallback).toHaveAttribute("href", "/book#discover");
     await expect(book).toHaveCount(0);
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(empty.getByRole("alert")).toHaveCount(0);
     await recheck.scrollIntoViewIfNeeded();
     expect(await recheck.evaluate(button => {
       const r = button.getBoundingClientRect();

@@ -1521,3 +1521,24 @@ including focus, no horizontal overflow and no booking writes.
   counter refresh timeout clears the old roster and releases the retry
   control. Late or failed reads do not restore edits; an explicit
   successful read restores the current roster without any write.
+
+### Mobile Updates: sign-in handoff for appointment changes
+
+- Expo Chromium at 320/390 px with 125% zoom and reduced motion:
+  if the proposal read needs a new sign-in, Open Profile takes the
+  customer to the existing sign-in controls. The app does not sign
+  them out or make any booking change automatically. No notification
+  delivery or native device behavior was tested.
+
+### Empty public branch preview and removing listed hours
+
+- Production web Chromium at 320/390 px, 175% text and reduced
+  motion: a verified empty branch offers a same-branch recheck and
+  a separate link to browse all appointments. Outage copy stays
+  distinct; the scoped booking link only returns with a verified
+  preview. No visit was selected or booked.
+- Production web Chromium at 320 px/200% and 390 px/175%:
+  removing the final listed opening hours requires an explicit
+  acknowledgment of the public effect before Save is enabled.
+  Editing the draft resets the acknowledgment. No save or publication
+  was made during the tests.

@@ -22,6 +22,38 @@ See the [UI audit](phase-1-ui-ux-audit.md), [physical device checklist](phase-1-
 completion also requires the individual registry items; the rows above
 are the core acceptance blockers, not a complete feature count.
 
+### Inputs still needed for a representative latency run
+
+- Name an approved, isolated test environment and a quiet observation
+  window. Record source revision, worker count and compute limits,
+  PostgreSQL version/schema and placement, and the client-to-API
+  network path. The loopback development results do not specify a
+  representative deployment or permit load against a live service.
+- Agree on a synthetic load profile and dataset before measuring:
+  arrival pattern, read/write mix, populated reservation-board size,
+  and the mix of otherwise-empty and active businesses. Record warm-up
+  and measurement windows separately. Do not relax admission, pool,
+  rate-limit or correctness settings to meet the latency targets.
+- For diagnosis, correlate sampled requests by a test-only opaque
+  identifier. Measure server ingress-to-admission, explicit connection
+  acquisition and database round-trip spans separately, and check
+  request counts and final booking integrity. The current application's
+  per-process admission and SQLAlchemy session creation are separate:
+  timing construction of a lazy session or observing checkout only
+  after it succeeded does not measure connection acquisition wait.
+  Use monotonic durations within each process; never subtract separate
+  percentiles or compare unsynchronized clocks.
+- Before collecting timings, specify the trace destination and who
+  may review it. Keep only route categories, durations, outcome classes
+  and synthetic correlation IDs; no payloads, SQL text/parameters,
+  credentials or personal data. Distinguish overload, database
+  unavailability and client timeout rather than counting these as
+  equivalent successes.
+
+These inputs and correlated timing samples have not been collected for
+a representative run. The existing latency and correctness targets
+remain unchanged.
+
 Live ₹999 subscription checkout, provider reconciliation, entitlement
 enforcement and reminder delivery are tracked separately from the
 original Phase 1 estimate. Test-only ledgers and previews neither grant

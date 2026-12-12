@@ -1821,3 +1821,30 @@ Workspace build keeps normal Staff access available without test MFA
 controls. See the
 [privileged access decision checklist and local receipt](phase-1-privileged-policy-decisions.md).
 No production identity or MFA enforcement was enabled.
+
+### December 12, 10:30 p.m. IST: CI and queue acceptance
+
+- The CI contract job now includes the existing physical-evidence, Git bundle,
+  logical-recovery, portable launcher, and synthetic timing/receipt checks.
+  All 51 passed locally with the exact-version recovery tests included, plus
+  the 5 API contract tests and 22 checked operation definitions. Hosted CI has
+  not run for this local candidate.
+- Fixed the backend static type-check failure for an absent ASGI server
+  address. The test-only, exact-route, loopback and port restrictions remain
+  in place. The full 93-file backend mypy check, Ruff, and 31 timing and
+  admission tests passed. No new latency measurement or tuning was performed.
+- Fresh disposable PostgreSQL passed all 5 live queue endpoint tests.
+  While dispatch is paused, reception can still issue general walk-in tickets;
+  repeating the same request returns the same ticket. Pausing and resuming
+  one service does not reorder or dispatch either waiting list or change the
+  second service. This was an API regression, not a physical reception test.
+- The portable recovery preflight can require the exact PostgreSQL client
+  minor release used by a recorded drill. Missing or mixed versions stop the
+  strict check before database work. This checked version fixtures, not a
+  new restore, staging, or production backup.
+- Customer group cancellation now starts on Keep and restores focus to the
+  same receipt after dismissal; enlarged narrow layouts passed the targeted
+  production Chromium fixtures. Mobile appointment QR backs off in-place
+  after a rate-limit response and requires an explicit retry; 15 Expo web
+  Chromium scenarios passed. Read the UI audit for exact scope. The integrated
+  client run passed 54 web and 117 mobile unit checks and both type checks.

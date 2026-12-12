@@ -72,6 +72,7 @@
 .moves h3,.moves p{width:100%;margin:0}.moves h3{font-size:1.04rem;font-weight:700}
 .moves p{color:var(--sq-muted);font-size:.88rem}.moves button{max-width:100%;white-space:normal;text-align:left}
 .moves button[aria-pressed="true"],.interval[data-move-target="true"]{border-color:var(--sq-accent)}
+.moveFilterAction{min-block-size:44px;overflow-wrap:anywhere}
 .moveSource{display:flex;align-items:center;gap:.4rem;max-width:100%}
 .moveGrip{cursor:grab;user-select:none;color:var(--sq-muted);font-size:.78rem;border:1px dashed var(--sq-line);border-radius:8px;padding:.7rem .45rem}
 .moveGrip:active{cursor:grabbing}

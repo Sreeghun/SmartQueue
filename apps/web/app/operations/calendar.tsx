@@ -72,6 +72,10 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
   const opener=useRef<HTMLButtonElement|null>(null);
   const scope={tenant,session};
   const active=moveSource(source,scope,bookings,asOf);
+  const canCheckMove=Boolean(active)&&loaded&&!busy&&loadedDaySlots.length>0;
+  const compatible=(slot:Slot)=>Boolean(calendarMoveHint(source,scope,bookings,slot,selectedDate,asOf));
+  const noVisibleReplacement=canCheckMove&&!daySlots.some(compatible);
+  const hiddenByCapacity=noVisibleReplacement&&capacity!=="all"&&loadedDaySlots.some(compatible);
   const displayed=loaded?bookings.filter(row=>moveSource(row,scope,bookings,asOf)
     &&businessDay(row.slot.starts_at,timezone)===selectedDate):[];
   const currentProposalBooking=proposal&&loaded
@@ -189,7 +193,14 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
           Select {tokenLabel(row.token_number)} · {row.slot.service} · {formatTime(row.slot.starts_at,timezone)}
         </button>
       </div>)}
-      {active&&<p role="status">Selected {tokenLabel(active.token_number)}. Choose a replacement below or load another date.</p>}
+      {active&&<p role="status">Selected {tokenLabel(active.token_number)}. {hiddenByCapacity
+        ?"The capacity filter hides a compatible replacement on this page."
+        :noVisibleReplacement?"No compatible replacement on this loaded page. Check another date or interval page."
+        :"Choose a replacement below or load another date."}</p>}
+      {hiddenByCapacity&&<button type="button" className={`sq-outline ${styles.moveFilterAction}`} onClick={()=>{
+        selectedContext.current?.focus();
+        setCapacity("all");
+      }}>Show all loaded intervals</button>}
       {source&&!active&&<p role="status">That booking changed or expired. Select it again if it is still eligible.</p>}
       {source&&<button type="button" className="sq-outline" onClick={()=>{setSource(null);setNotice("");}}>Clear move selection</button>}
     </section>}
@@ -205,10 +216,10 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
     </div> : !daySlots.length
       ? <div className={styles.empty}>
         <p role="status">{emptyMessage}</p>
-        {loadedDaySlots.length>0?<button type="button" className="sq-outline" onClick={()=>{
+        {loadedDaySlots.length>0?(!hiddenByCapacity&&<button type="button" className="sq-outline" onClick={()=>{
           setCapacity("all");
           selectedContext.current?.focus({preventScroll:true});
-        }}>Show all intervals</button>:offset>0?
+        }}>Show all intervals</button>):offset>0?
           <button type="button" className="sq-outline" onClick={()=>{
             selectedContext.current?.focus();
             setRetrying(false);

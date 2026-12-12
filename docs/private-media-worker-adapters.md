@@ -46,3 +46,42 @@ This proves local engine interoperability, not current-signature coverage or
 a production worker deployment. Updating definitions, worker isolation,
 authorized intake, moderation and publication remain separate gates. Do not
 expose the unauthenticated ClamAV listener publicly.
+
+## Repeatable local engine and worker rehearsal: December 12, 2026
+
+At `2725ec0c`, the new
+`scripts/rehearse-local-media-scanner.sh` ran a verified ClamAV 1.4.6
+daemon on a child-owned loopback endpoint with no database supplied to
+the smoke runner. It loaded only one local signature matching the exact
+hash of a harmless generated PNG. A different clean image passed the
+real source and derivative scans through the private preview path.
+Pillow 13.0.0 preserved the intended pixels while removing metadata.
+The marked and truncated PNGs produced no preview; the deliberately
+low fixture stream limit and stopping the actual daemon both failed
+closed. The daemon and synthetic artifacts were removed.
+
+The ClamAV runtime packages came from
+[Debian's signed trixie archive](https://www.debian.org/distrib/packages).
+The package index SHA-256 matched
+`be3d7d96a040eda0505c1808cccc67f183bbc05dff0842c50f88e6c396557412`
+and `clamav-daemon` matched
+`1d21c30dda4f0bbb453d44860e7b6cfb41f06b73b19da231d4fb79a20124c4dd`.
+Packages were extracted temporarily, not installed as system services.
+The matching x86-64 CPython 3.12 [Pillow wheel](https://pypi.org/project/pillow/13.0.0/)
+matched PyPI SHA-256
+`42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca`.
+
+On the same verified local engine, a separate disposable migrated
+PostgreSQL run passed 13 private worker and lifecycle tests, including
+the opt-in real scanner/Pillow worker test that staged a metadata-free
+private PNG. The 34 adapter and processing tests also passed; four
+new cases show that refused connections or timeouts at either scan
+boundary cannot yield a private preview and a fresh attempt rescans
+both boundaries.
+
+This completes a repeatable **local private scanner integration** check
+only. The fixture database is not a current antivirus definitions
+set; no production scanner, definition freshness, dedicated worker
+identity, persistent storage, public upload or publication was
+enabled. The small fixture stream limit is a test condition, not a
+production configuration.

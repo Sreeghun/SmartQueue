@@ -1803,3 +1803,12 @@ and normalized public schema matched. See the
 [portable recovery receipt](phase-1-portable-recovery-rehearsal.md).
 Production encryption, storage, retention and tenant recovery were not
 tested.
+
+The local secure media scanner rehearsal now repeats with a verified
+real ClamAV and Pillow. The clean image and its sanitized derivative
+passed both scans, the benign marked image and malformed image did
+not yield a preview, and a stream limit or stopped scanner failed
+closed. A separate fresh PostgreSQL run verified the private worker
+could stage a metadata-free image; no upload or publication was
+enabled in production. See the
+[local scanner and worker receipt](private-media-worker-adapters.md).

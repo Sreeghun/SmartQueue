@@ -34,6 +34,7 @@ export function ProposalUpdate({base,token,children}:{
   const [manual,setManual]=useState<Scope|null>(null);
   const retry=useRef<(()=>void)|null>(null);
   const action=useRef<View>(null);
+  const retryButton=useRef<View>(null);
   const status=useRef<Text>(null);
   const returnFocus=useRef(false);
   const throttle=useRef<(Scope&{until:number})|null>(null);
@@ -45,7 +46,11 @@ export function ProposalUpdate({base,token,children}:{
     if(!focused||expiry!==null){returnFocus.current=false;return;}
     if(returnFocus.current){
       returnFocus.current=false;
-      if(document.activeElement===document.body)status.current?.focus();
+      if(document.activeElement===document.body){
+        const target=status.current as unknown as HTMLElement|null;
+        target?.focus({preventScroll:true});
+        target?.scrollIntoView({block:"nearest",behavior:"instant"});
+      }
     }
   },[expiry,focused,snapshot]);
 
@@ -61,10 +66,13 @@ export function ProposalUpdate({base,token,children}:{
     let pollTimer:ReturnType<typeof setTimeout>|undefined;
     let expiryTimer:ReturnType<typeof setTimeout>|undefined;
     let current:AbortController|undefined;
-    function preserveActionFocus(){
+    function preserveActionFocus(removingRetry=false){
       // Only rescue focus from an action we are about to remove, never the tab bar
       // or another control the user has chosen.
-      if(web&&(action.current as unknown as HTMLElement|null)?.contains(document.activeElement))
+      if(!web)return;
+      const active=document.activeElement;
+      if((action.current as unknown as HTMLElement|null)?.contains(active)||
+        (removingRetry&&active===(retryButton.current as unknown as HTMLElement|null)))
         returnFocus.current=true;
     }
     function schedule(){
@@ -101,8 +109,9 @@ export function ProposalUpdate({base,token,children}:{
       }catch(cause){
         if(stopped||current!==controller||!visible())return;
         clearTimeout(expiryTimer);
-        preserveActionFocus();
-        if(cause instanceof ApiFailure&&cause.status===401){
+        const signInRequired=cause instanceof ApiFailure&&cause.status===401;
+        preserveActionFocus(signInRequired);
+        if(signInRequired){
           stopped=true;
           setState({...scope,phase:"signed-out"});
         }else if(cause instanceof ApiFailure&&cause.status===429){
@@ -152,7 +161,7 @@ export function ProposalUpdate({base,token,children}:{
       {message&&<Text ref={status} {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
         accessibilityRole={snapshot?.phase==="failed"?"alert":undefined} accessibilityLiveRegion="polite"
         style={{color:colors.text}}>{message}</Text>}
-      {showRetry&&<Pressable accessibilityRole="button" accessibilityState={{busy:checking,disabled:retryDisabled}}
+      {showRetry&&<Pressable ref={retryButton} accessibilityRole="button" accessibilityState={{busy:checking,disabled:retryDisabled}}
         aria-busy={checking} onPress={()=>{if(!retryDisabled)retry.current?.();}}
         style={[styles.retry,{borderColor:colors.border,backgroundColor:colors.card}]}>
         <Text style={{color:colors.text,fontWeight:"600"}}>

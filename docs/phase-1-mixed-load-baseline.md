@@ -146,3 +146,13 @@ utilization or evidence of a dedicated host. Both repeats exceeded the
 500 ms read and 1,000 ms booking targets. These are bounded synthetic cloud
 measurements, not a controlled across-revision comparison, production
 capacity, or performance acceptance.
+
+### Mixed-load receipt accounting
+
+The harness now counts a booking as confirmed only when a successful
+response contains a confirmed receipt with the requested tenant and slot
+and a positive safe-integer token. An invalid receipt counts as an
+unexpected result, not proof that no write committed, and its attempt
+still contributes to latency statistics. Offline fixtures verify this
+accounting. No load was generated, and the request mix and latency
+targets are unchanged.

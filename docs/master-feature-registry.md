@@ -1594,3 +1594,14 @@ unconfirmed next page and moves to the first newly shown item on
 success when staff were still on the pagination control. The
 responsive gated-read test exercises failure and retry with 25 prior
 items and sends no mutation.
+
+The mixed-load report requires a confirmed receipt matching the booking
+request and a positive integer token; an unexpected receipt stays in
+elapsed-time statistics without being counted as confirmed. Offline
+tests verified reporting only, not latency or capacity.
+
+A disposable PostgreSQL regression confirms a same-day appointment
+closure blocks new appointment bookings without changing a confirmed
+visit or the walk-in order. The reserved walk-in slot still dispatches
+the first token exactly once, and reopening restores appointment
+availability without dispatching the next walk-in.

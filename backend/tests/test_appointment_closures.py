@@ -163,3 +163,69 @@ def test_closure_blocks_previous_day_buffer_crossing_local_midnight(schedule_cli
     replay = c.post(PATH + "/bookings", headers=request_headers, json=body)
     assert replay.status_code == 201 and replay.json()["id"] == accepted.json()["id"]
     assert_retained()
+
+
+def test_same_day_appointment_closure_leaves_walk_in_dispatch_open(schedule_client: TestClient) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    zone = ZoneInfo("UTC" if now.hour < 20 else "Pacific/Honolulu")
+    owner, ids = setup(c, timezone=zone.key)
+    customer = login(c)
+    day = now.astimezone(zone).date()
+    queue = "/api/v1/queue"
+
+    def create(path: str, body: dict, headers: dict = owner) -> dict:
+        response = c.post(path, headers=key(headers), json=body)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    def make_slot(minutes: int, allocation: str) -> str:
+        start = now + timedelta(minutes=minutes)
+        assert start.astimezone(zone).date() == (start + timedelta(minutes=30)).astimezone(zone).date() == day
+        return create(PATH + "/slots", ids | {
+            "starts_at": start.isoformat(), "published": allocation == "appointment",
+            "allocation": allocation, "buffer_min": 0,
+        })["id"]
+
+    reserve = make_slot(15, "walk_in")
+    kept_slot = make_slot(60, "appointment")
+    spare = make_slot(100, "appointment")
+    kept = create(PATH + "/bookings", {"slot_id": kept_slot}, customer)
+    counter = create(queue + "/counters", {"name": "Closure QA desk", "service_id": ids["service_id"]})
+    [owner_member] = c.get(queue + "/counter-staff", headers=owner).json()
+    assignment = c.put(f"{queue}/counters/{counter['id']}/assignments/{owner_member['user_id']}",
+                       headers=owner, json={"assigned": True})
+    assert assignment.status_code == 200, assignment.text
+    session = create(queue + "/sessions", {"service_id": ids["service_id"]})
+    lane = f"{queue}/sessions/{session['id']}"
+    first, second = [create(lane + "/tokens", {}) for _ in range(2)]
+
+    def waiting() -> list[dict]:
+        response = c.get(lane + "/tokens", headers=owner)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    closed = c.put(CLOSURES, headers=owner, json={"day": day.isoformat()})
+    assert closed.status_code == 200 and closed.json()["closed"] is True, closed.text
+    assert waiting() == [first, second]
+    appointment = c.post(PATH + "/bookings", headers=key(customer), json={"slot_id": spare})
+    assert appointment.status_code == 409 and appointment.json()["code"] == "SLOT_UNAVAILABLE", appointment.text
+    options = c.get(lane + "/dispatch-options", headers=owner)
+    assert options.status_code == 200, options.text
+    assert [row["id"] for row in options.json()["slots"]] == [reserve]
+    call_headers = key(owner)
+    dispatch = {"counter_id": counter["id"], "slot_id": reserve,
+                "expected_token_id": first["id"], "expected_version": first["version"]}
+    response = c.post(lane + "/call-next", headers=call_headers, json=dispatch)
+    assert response.status_code == 201, response.text
+    called = response.json()
+    assert called["token_number"] == first["token_number"] and called["slot"]["id"] == reserve
+    replay = c.post(lane + "/call-next", headers=call_headers, json=dispatch)
+    assert replay.status_code == 201 and replay.json() == called
+    assert c.get(PATH + "/bookings", headers=customer).json() == [kept]
+    assert waiting() == [second]
+
+    reopened = c.delete(f"{CLOSURES}/{day}", headers=owner)
+    assert reopened.status_code == 200 and reopened.json()["closed"] is False, reopened.text
+    assert waiting() == [second]
+    assert create(PATH + "/bookings", {"slot_id": spare}, customer)["status"] == "confirmed"

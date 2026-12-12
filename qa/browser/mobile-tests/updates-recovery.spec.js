@@ -165,3 +165,47 @@ for(const width of [320,390]){
     expect(writes).toEqual([]);
   });
 }
+
+for(const [width,moveFocus] of [[320,false],[390,false],[390,true]]){
+  test(`${width}px Updates ${moveFocus?"keeps newer focus":"restores focus"} when proposal retry requires sign-in`,async({page})=>{
+    await page.setViewportSize({width,height:790});
+    let settle;
+    const response=new Promise(resolve=>{settle=resolve;});
+    const {reads,writes}=await setup(page,n=>n===1?{status:503,json:{}}:response);
+    const retry=page.getByRole("button",{name:"Retry appointment changes",exact:true});
+    await expect(retry).toBeVisible();
+    await page.addStyleTag({content:"html{zoom:1.25}"});
+    try{
+      await retry.press("Enter");
+      const checking=page.getByRole("button",{name:"Checking changes…",exact:true});
+      await expect(checking).toBeFocused();
+      await expect(checking).toHaveAttribute("aria-busy","true");
+      await expect.poll(()=>reads.length).toBe(2);
+      const warnings=page.getByRole("button",{name:"Check deadline warnings",exact:true});
+      if(moveFocus)await warnings.focus();
+      settle({status:401,json:{}});
+      const status=page.getByText("Sign in again to check appointment changes.",{exact:true});
+      await expect(status).toBeVisible();
+      if(moveFocus){
+        await expect(warnings).toBeFocused();
+        await expect(status).not.toBeFocused();
+      }else{
+        await expect(status).toBeFocused();
+        await expect(status).toBeInViewport();
+        const box=await status.boundingBox(), tabs=await page.getByRole("tablist").boundingBox();
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+        expect(box.y+box.height).toBeLessThanOrEqual(tabs.y+1);
+      }
+      await expect(retry).toHaveCount(0);
+      await expect(page.getByRole("button",{name:"Review appointment change",exact:true})).toHaveCount(0);
+      await expect(page.getByText("No pending appointment changes.",{exact:true})).toHaveCount(0);
+      await page.clock.fastForward(65_000);
+      expect(reads).toHaveLength(2);
+      expect(writes).toEqual([]);
+    }finally{
+      settle({status:401,json:{}});
+      await page.unrouteAll({behavior:"wait"});
+    }
+  });
+}

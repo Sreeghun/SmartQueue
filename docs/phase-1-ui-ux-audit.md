@@ -1370,3 +1370,12 @@ including focus, no horizontal overflow and no booking writes.
   read. When the final page arrived, focus landed on the first new
   resource without clipping the long label or covering controls.
   No write occurred; physical/device and assistive validation remain open.
+
+### Mobile Updates sign-in recovery
+
+- Expo Chromium at 320/390 px, 125% zoom and reduced motion: if an
+  explicit proposal retry requires sign-in and removes Retry, focus
+  moves to the visible sign-in-required status only if Retry still
+  held it. Moving focus before the response preserves the new target.
+  The recheck performs no mutation or continued proposal polling;
+  physical-device testing remains open.

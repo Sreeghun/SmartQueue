@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {classifyResults} from "./measure-local-phase1.mjs";
+
+function booking(body, status = 201) {
+  return {kind: "bookings", status, expected: 201, tenant: "expected-tenant", slotId: "expected-slot", body, ms: 60};
+}
+
+function receipt(overrides) {
+  return {status: "confirmed", token_number: 1, slot: {id: "expected-slot", tenant_id: "expected-tenant"}, ...overrides};
+}
+
+test("counts only successful bookings with a matching confirmed receipt", () => {
+  const valid = booking(receipt());
+  const invalid = [
+    booking(null),
+    booking(receipt({status: "cancelled"})),
+    booking(receipt({slot: {id: "wrong-slot", tenant_id: "expected-tenant"}})),
+    booking(receipt({slot: {id: "expected-slot", tenant_id: "wrong-tenant"}})),
+    booking(receipt({token_number: "1"})),
+    booking(receipt({token_number: 0})),
+  ];
+  const results = classifyResults([valid, ...invalid]);
+  assert.deepEqual(results.bookings, [valid]);
+  assert.deepEqual(results.invalidReceipts, invalid);
+  assert.deepEqual(results.unexpected, invalid);
+});
+
+test("transport and HTTP failures stay distinct from invalid successful receipts", () => {
+  const timeout = booking(null, 0);
+  const rejected = booking(null, 503);
+  const read = {kind: "reads", status: 200, expected: 200};
+  assert.deepEqual(classifyResults([timeout, rejected, read]), {
+    bookings: [], invalidReceipts: [], unexpected: [timeout, rejected],
+  });
+});

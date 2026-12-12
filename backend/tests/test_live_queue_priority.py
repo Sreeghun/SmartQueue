@@ -155,3 +155,74 @@ def test_priority_rechecks_wait_at_write_time_and_keeps_long_waiting_head(schedu
                     "expected_token_id": head["id"], "expected_version": head["version"]})
     assert called["token_number"] == head["token_number"]
     assert c.get(path + "/tokens", headers=owner).json() == [later]
+
+
+def test_cancelled_priority_returns_protected_head_without_changing_neighboring_lane(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    manager = _member(c, owner, "manager")
+    desk = _member(c, owner, "receptionist")
+    queue = "/api/v1/queue"
+
+    def create(path: str, data: dict) -> dict:
+        response = c.post(path, headers=owner | {"Idempotency-Key": uuid4().hex}, json=data)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    adjacent_service = create("/api/v1/services", {"name": "Neighboring service", "duration_min": 30, "capacity": 1})
+    own_session, adjacent_session = [
+        create(queue + "/sessions", {"service_id": service})["id"]
+        for service in (ids["service_id"], adjacent_service["id"])
+    ]
+    lane = f"{queue}/sessions/{own_session}"
+    adjacent = f"{queue}/sessions/{adjacent_session}/tokens"
+    token_path = lane + "/tokens"
+    head, selected, next_waiting, last = [create(token_path, {}) for _ in range(4)]
+    neighboring = [create(adjacent, {}) for _ in range(2)]
+    counter = create(queue + "/counters", {"name": "Priority review desk", "service_id": ids["service_id"]})
+    people = c.get(queue + "/counter-staff", headers=owner).json()
+    operator = next(person["user_id"] for person in people if person["role"] == "owner")
+    assigned = c.put(f"{queue}/counters/{counter['id']}/assignments/{operator}", headers=owner,
+                     json={"assigned": True})
+    assert assigned.status_code == 200, assigned.text
+    reserve = create("/api/v1/schedule/slots", ids | {
+        "starts_at": (now + timedelta(minutes=20)).isoformat(),
+        "allocation": "walk_in", "buffer_min": 0,
+    })
+
+    def promote(target: dict, current_head: dict):
+        return c.patch(f"{token_path}/{target['id']}/priority", headers=manager, json={
+            "expected_head_id": current_head["id"], "expected_head_version": current_head["version"],
+            "expected_version": target["version"], "reason": "accessibility_support",
+        })
+
+    promoted = promote(selected, head)
+    assert promoted.status_code == 200, promoted.text
+    priority = promoted.json()
+    assert priority["priority_pending"] is True
+    ordered = c.get(token_path, headers=desk).json()
+    protected = ordered[1]
+    assert (protected["id"], protected["priority_bypassed"]) == (head["id"], True)
+    cancelled = c.patch(f"{token_path}/{selected['id']}/cancel", headers=desk,
+                        json={"expected_version": priority["version"]})
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "cancelled" and cancelled.json()["priority_pending"] is False
+    assert c.get(token_path, headers=desk).json() == [protected, next_waiting, last]
+    assert c.get(lane + "/fairness", headers=desk).json()["next_is_priority"] is False
+    retry = promote(last, protected)
+    assert retry.status_code == 409 and retry.json()["code"] == "PRIORITY_UNAVAILABLE", retry.text
+    assert c.get(adjacent, headers=desk).json() == neighboring
+
+    called = create(lane + "/call-next", {
+        "counter_id": counter["id"], "slot_id": reserve["id"],
+        "expected_token_id": protected["id"], "expected_version": protected["version"],
+    })
+    assert called["token_number"] == head["token_number"]
+    assert c.get(token_path, headers=desk).json() == [next_waiting, last]
+    promoted_next = promote(last, next_waiting)
+    assert promoted_next.status_code == 200 and promoted_next.json()["priority_pending"] is True, promoted_next.text
+    assert [row["id"] for row in c.get(token_path, headers=desk).json()] == [last["id"], next_waiting["id"]]
+    assert c.get(adjacent, headers=desk).json() == neighboring

@@ -1345,3 +1345,11 @@ including focus, no horizontal overflow and no booking writes.
   motion: clearing only the budget returns focus to its input, preserves
   the text and locality filters, and sends no write. The clear button
   was unobstructed and met the 44 px target. Physical checks remain open.
+
+### Verified mobile cancellation and focus return
+
+- My Token at 320/390 px, 125% zoom and reduced motion in Expo
+  Chromium: after the verified cancellation removes the focused
+  confirmation button, the status receives focus and remains visible.
+  A customer who moved focus while waiting keeps that focus. No
+  physical phone or assistive-technology output was verified.

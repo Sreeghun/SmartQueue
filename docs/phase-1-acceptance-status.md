@@ -15,8 +15,9 @@ physical-device gate. “Open” does not mean there is no implementation.
 | Managed tenant routing/recovery (added scope) | A local Coral outage did not interrupt Marigold or serve a fallback catalog. The stopped Coral data directory was copied into a new same-version PostgreSQL process; its booking and spare slot returned while Marigold kept the same session and booked. | Prove production routing and encrypted off-host, portable logical backups and recovery. The local same-version physical copy is not a portable logical backup, production recovery or HA. Local client preflight failed because pg_dump, pg_restore and psql were absent. |
 
 See the [UI audit](phase-1-ui-ux-audit.md), [physical device checklist](phase-1-physical-device-checklist.md),
-[mixed-load evidence](phase-1-mixed-load-baseline.md), and
-[managed tenant recovery](managed-business-data-isolation.md). Functional
+[mixed-load evidence](phase-1-mixed-load-baseline.md),
+[managed tenant recovery](managed-business-data-isolation.md), and the
+[portable recovery rehearsal checklist](phase-1-portable-recovery-rehearsal.md). Functional
 completion also requires the individual registry items; the rows above
 are the core acceptance blockers, not a complete feature count.
 

@@ -1572,3 +1572,14 @@ database was accessed.
 Focused browser coverage now exercises exact booking-card focus return
 and independent mobile Explore budget clearing. The audit records the
 tested widths and preserves the separate native-device acceptance gate.
+
+A disposable PostgreSQL group-checkout case verifies that taking one
+previewed slot leaves neither group visit booked and consumes no group
+tokens. When the other customer cancels that slot, an explicit retry
+can book both visits atomically; the unrelated confirmed visit and
+receipt replay remain unchanged.
+
+The portable recovery checklist separates a logical restore into a
+fresh cluster from the existing same-cluster rehearsal. The cloud
+client preflight still lacks pg_dump, pg_restore and psql; no logical
+archive or restore was attempted.

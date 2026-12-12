@@ -978,6 +978,8 @@ function MyTokenContent({onBrowse,deadlineBooking,onDeadlineOpened}:{
   const cancelRequest=useRef<AbortController|null>(null);
   const appointmentRefresh=useRef<View>(null);
   const confirmButton=useRef<View>(null);
+  const cancellationResult=useRef<Text>(null);
+  const resultFocus=useRef<Element|null>(null);
   const cancelFocus=useRef<{id:string;target:"keep"|"cancel";from:Element}|null>(null);
   const refreshFocus=useRef<Element|null>(null);
   useEffect(()=>()=>{const request=cancelRequest.current;cancelRequest.current=null;request?.abort();},[]);
@@ -1049,8 +1051,21 @@ function MyTokenContent({onBrowse,deadlineBooking,onDeadlineOpened}:{
     refreshFocus.current=null;
     if(document.activeElement===document.body||document.activeElement===from)appointmentRefresh.current?.focus();
   },[focused,cancelIssue]);
+  useEffect(()=>{
+    const from=resultFocus.current;
+    if(!notice||!from||Platform.OS!=="web")return;
+    resultFocus.current=null;
+    if(focused&&(document.activeElement===from||
+      document.activeElement===document.body&&!from.isConnected)){
+      const result=cancellationResult.current as unknown as HTMLElement|null;
+      result?.focus({preventScroll:true});
+      result?.scrollIntoView({block:"nearest",behavior:"instant"});
+    }
+  },[focused,notice]);
   async function confirmCancel(booking:Booking){
     if(!token||!cancelReady||cancelRequest.current||activeCancel?.id!==booking.id||activeCancel.version!==booking.version)return;
+    const from=Platform.OS==="web"&&document.activeElement===(confirmButton.current as unknown as Element)
+      ?document.activeElement:null;
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),12000);
     cancelRequest.current=controller;
@@ -1061,6 +1076,7 @@ function MyTokenContent({onBrowse,deadlineBooking,onDeadlineOpened}:{
       await a.cancel(booking,token,controller.signal);
       if(controller.signal.aborted)throw new Error("Cancellation timed out.");
       if(cancelRequest.current===controller){
+        resultFocus.current=from;
         setConfirm(null);
         setNotice({token,text:`Appointment ${tokenLabel(booking.token_number)} cancelled.`});
       }
@@ -1086,7 +1102,8 @@ function MyTokenContent({onBrowse,deadlineBooking,onDeadlineOpened}:{
   return <Screen privateHistory scrollRef={appointmentScroll} heading="Your appointments" kicker="My bookings" detail="Find your visit details, check in, or manage a booking.">
   <Copy muted>Have a walk-in ticket? Open the status link on your ticket. This tab shows booked appointments.</Copy>
   {deadlineMissing&&<Text ref={handoffMessage} accessibilityLiveRegion="polite" style={{color:appointmentColors.text}} {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}>That appointment is no longer in your active list. Check your appointments below.</Text>}
-  {notice&&notice.token===a.session?.access_token&&<Text accessibilityLiveRegion="polite"><Copy>{notice.text}</Copy></Text>}
+  {notice&&notice.token===a.session?.access_token&&<Text ref={cancellationResult} accessibilityLiveRegion="polite"
+    {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})} style={{color:appointmentColors.text}}>{notice.text}</Text>}
   {base&&token&&<GroupReceipts key={"group-receipts:"+token} base={base} token={token} focused={focused}
     revision={groupRevision} cancelLocks={cancelLocks} onCancelPhase={onCancelPhase} onReceipts={onReceipts} onExpired={expireGroupSession} onChanged={()=>void a.refresh()}/>}
   {base&&a.session&&<RescheduleProposals key={"reschedule-proposals:"+a.session.access_token} base={base} token={a.session.access_token} bookings={a.bookings} blockedBookings={lockedMembers} onExpired={()=>a.expire(a.session?.access_token??"")} onChanged={(id,next)=>a.moved(id,next,a.session?.access_token??"")}/>}

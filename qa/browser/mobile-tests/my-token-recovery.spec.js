@@ -199,3 +199,45 @@ test("verified empty appointments give customers a direct way to browse",async({
   await expect(page.getByRole("button",{name:"Explore availability",exact:true}).locator("..").getByText(publicSlot.business,{exact:true})).toBeVisible();
   expect(fixture.writes).toEqual([]);
 });
+
+for(const [width,moveFocus] of [[320,false],[390,false],[390,true]]){
+  test(`Verified cancellation ${moveFocus?"does not steal focus":"receives keyboard focus"} at ${width}px`,async({page})=>{
+    await page.setViewportSize({width,height:790});
+    let resolveCancellation, cancelled=false;
+    const completion=new Promise(resolve=>{resolveCancellation=resolve;});
+    const receipt={...booking,status:"cancelled",version:2};
+    const fixture=await setup(page,()=>({json:[cancelled?receipt:booking]}),async()=>{
+      await completion;
+      cancelled=true;
+      return {json:receipt};
+    });
+    try{
+      await signIn(page);
+      await page.addStyleTag({content:"html{zoom:1.25}"});
+      await page.getByRole("button",{name:"Cancel booking",exact:true}).press("Enter");
+      await expect(page.getByRole("button",{name:"Keep appointment",exact:true})).toBeFocused();
+      await page.getByRole("button",{name:"Confirm cancellation",exact:true}).press("Enter");
+      await expect.poll(()=>fixture.writes).toEqual([path+"/"+booking.id]);
+      const tab=page.getByRole("tab",{name:"My Token",exact:true});
+      if(moveFocus)await tab.focus();
+      resolveCancellation();
+      const notice=page.getByText(/Appointment .* cancelled\./);
+      await expect(notice).toBeVisible();
+      if(moveFocus){
+        await expect(tab).toBeFocused();
+        await expect(notice).not.toBeFocused();
+      }else{
+        await expect(notice).toBeFocused();
+        await expect(notice).toBeInViewport();
+        const box=await notice.boundingBox(), bar=await page.getByRole("tablist").boundingBox();
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+        expect(box.y+box.height).toBeLessThanOrEqual(bar.y+1);
+      }
+      expect(fixture.writes).toEqual([path+"/"+booking.id]);
+    }finally{
+      resolveCancellation();
+      await page.unrouteAll({behavior:"wait"});
+    }
+  });
+}

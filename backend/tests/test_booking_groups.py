@@ -359,3 +359,48 @@ def test_group_checkout_rechecks_new_closure_at_buffered_local_midnight(schedule
     assert (current["id"], current["version"], current["status"], current["slot"]["id"]) == (
         before["id"], before["version"], "confirmed", retained_slot,
     )
+
+
+def test_group_checkout_retries_after_another_customer_releases_one_slot(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    customer, other = login(c), login(c)
+    profile = dependent(c, customer)
+    start = datetime.now(UTC) + timedelta(days=3)
+    first, second, retained_slot = [
+        slot(c, owner, ids, start + timedelta(hours=i)) for i in range(3)
+    ]
+    body = {"items": [{"slot_id": first}, {"slot_id": second, "dependent_id": profile["id"]}]}
+    checkout = key(customer)
+    retained = c.post(BOOKINGS, headers=key(other), json={"slot_id": retained_slot})
+    assert retained.status_code == 201, retained.text
+    preview = c.post(GROUPS + "/preview", headers=customer, json=body)
+    assert preview.status_code == 200, preview.text
+
+    competing = c.post(BOOKINGS, headers=key(other), json={"slot_id": second})
+    assert competing.status_code == 201, competing.text
+    rejected = c.post(GROUPS, headers=checkout, json=body)
+    assert rejected.status_code == 409 and rejected.json()["code"] == "SLOT_UNAVAILABLE", rejected.text
+    assert c.get(GROUPS, headers=customer).json() == []
+    assert counts(c, owner) == (2, 0, 2)
+
+    occupied = competing.json()
+    released = c.patch(f"{BOOKINGS}/{occupied['id']}", headers=other,
+                       json={"action": "cancel", "expected_version": occupied["version"]})
+    assert released.status_code == 200 and released.json()["status"] == "cancelled", released.text
+    assert counts(c, owner) == (2, 0, 2)
+
+    accepted = c.post(GROUPS, headers=checkout, json=body)
+    assert accepted.status_code == 201, accepted.text
+    receipt = accepted.json()
+    assert [(item["slot"]["id"], item["token_number"]) for item in receipt["items"]] == [(first, 3), (second, 4)]
+    assert receipt["items"][1]["dependent"] == profile
+    replay = c.post(GROUPS, headers=checkout, json=body)
+    assert replay.status_code == 201 and replay.json() == receipt
+    assert counts(c, owner) == (4, 1, 4)
+    previous = retained.json()
+    other_history = c.get(BOOKINGS, headers=other).json()
+    unchanged = next(item for item in other_history if item["id"] == previous["id"])
+    assert (unchanged["status"], unchanged["version"], unchanged["slot"]["id"]) == (
+        "confirmed", previous["version"], retained_slot,
+    )

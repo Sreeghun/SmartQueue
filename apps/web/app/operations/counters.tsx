@@ -22,6 +22,8 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
   const [staff,setStaff]=useState<CounterStaff[]>([]);
   const [loaded,setLoaded]=useState(false);
   const [busy,setBusy]=useState(false);
+  const [checking,setChecking]=useState(false);
+  const checkingRoster=useRef(false);
   const [notice,setNotice]=useState("");
   const [awaitingRoster,setAwaitingRoster]=useState(false);
   const [error,setError]=useState("");
@@ -123,8 +125,16 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
     return()=>{clearTimeout(timer);controller.abort();invalidateRefresh();};
   },[refresh,invalidateRefresh]);
 
+  async function checkCurrentRoster(){
+    if(checkingRoster.current||command.current||approval||removal)return;
+    checkingRoster.current=true;setChecking(true);setNotice("");
+    try{
+      if(await refresh())setNotice("Counters and staff refreshed. Review the current lists before making changes.");
+    }finally{checkingRoster.current=false;setChecking(false);}
+  }
+
   async function save(path:string,method:string,body:unknown,success:string,review?:Review){
-    if(!loaded||command.current||approval)return false;
+    if(!loaded||checkingRoster.current||command.current||approval)return false;
     const controller=new AbortController();
     command.current=controller;revision.current++;
     setBusy(true);setError("");setNotice("");
@@ -201,11 +211,14 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
     return save(assignmentPath(counter.id,member),"PUT",{assigned},assigned?"Staff assigned.":"Assignment removed.",
       person?{counterId:counter.id,counterName:counter.name,member:person}:undefined);
   }
+  const changesPaused=busy||checking||Boolean(approval)||Boolean(removal);
   return <section className="sq-section" id="service-counters">
     <div className={`sq-section-head ${styles.header}`}><div><p className="sq-kicker">Service floor</p><h2 ref={counterHeading} tabIndex={-1}>Service counters</h2></div>
-      <button type="button" className="sq-outline" disabled={busy||Boolean(approval)||Boolean(removal)} onClick={()=>void refresh()}>Refresh counters</button>
+      <button type="button" className="sq-outline" disabled={busy||Boolean(approval)||Boolean(removal)} aria-disabled={checking}
+        onClick={()=>void checkCurrentRoster()}>Refresh counters</button>
     </div>
     {error&&<p role="alert" className="sq-error">{error}</p>}
+    {checking&&<p role="status">Refreshing counters and staff. Changes are paused until this check finishes.</p>}
     {notice&&<p role="status" className="sq-positive">{notice}</p>}
     {approval&&<form className="sq-panel sq-form" aria-label="Approve counter assignment" onSubmit={approveAssignment}
       onKeyDown={event=>{if(event.key==="Escape"&&!sendingAssignment){event.preventDefault();cancelReview();}}}>
@@ -219,11 +232,11 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
     {!loaded?<p role="status">{awaitingRoster?"The change was accepted, but the current counter list could not be loaded. Refresh counters to confirm it.":error?"Counter data unavailable.":"Loading counters."}</p>:<>
       <div className="sq-panel"><form className="sq-form" onSubmit={create}>
         <h3>Create a counter</h3>
-        <label>Counter name<input name="name" required maxLength={60} disabled={busy||Boolean(approval)||Boolean(removal)}/></label>
-        <label>Counter service<select name="service" required disabled={busy||Boolean(approval)||Boolean(removal)}><option value="">Choose service</option>
+        <label>Counter name<input name="name" required maxLength={60} disabled={changesPaused}/></label>
+        <label>Counter service<select name="service" required disabled={changesPaused}><option value="">Choose service</option>
           {services.filter(service=>service.active).map(service=><option key={service.id} value={service.id}>{service.name}</option>)}
         </select></label>
-        <button className="sq-primary" disabled={busy||Boolean(approval)||Boolean(removal)||!services.some(service=>service.active)}>Create counter</button>
+        <button className="sq-primary" disabled={changesPaused||!services.some(service=>service.active)}>Create counter</button>
       </form></div>
       {!counters.length&&<p>No service counters have been created.</p>}
       <div className="sq-list">{counters.map(counter=>{
@@ -233,7 +246,7 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
           {counter.assigned_user_ids.length===0?<p>No assigned staff.</p>:<ul>{counter.assigned_user_ids.map(id=>{
             const member=staff.find(candidate=>candidate.user_id===id);
             return <li key={id}>{member?staffLabel(member):id.slice(0,8)}{" "}
-              <button type="button" className="sq-outline" disabled={busy||Boolean(approval)||Boolean(removal)} aria-label={`Remove ${id.slice(0,8)} from ${counter.name}`}
+              <button type="button" className="sq-outline" disabled={changesPaused} aria-label={`Remove ${id.slice(0,8)} from ${counter.name}`}
                 onClick={event=>{removalTrigger.current=event.currentTarget;setRemoval({counterId:counter.id,memberId:id});}}>Remove</button>
               {removal?.counterId===counter.id&&removal.memberId===id&&<div className={styles.removalReview} role="group" aria-label="Review counter assignment removal"
                 onKeyDown={event=>{if(event.key==="Escape"&&!busy){event.preventDefault();closeRemoval();}}}>
@@ -264,11 +277,11 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
             const member=String(new FormData(form).get("member")??"");
             if(await assign(counter,member,true))form.reset();
           }}>
-            <label>Staff for {counter.name}<select name="member" required disabled={busy||Boolean(approval)||Boolean(removal)||!candidates.length}>
+            <label>Staff for {counter.name}<select name="member" required disabled={changesPaused||!candidates.length}>
               <option value="">Choose active staff</option>
               {candidates.map(member=><option key={member.user_id} value={member.user_id}>{staffLabel(member)}</option>)}
             </select></label>
-            <button type="submit" className="sq-primary" disabled={busy||Boolean(approval)||Boolean(removal)||!candidates.length}>Assign staff</button>
+            <button type="submit" className="sq-primary" disabled={changesPaused||!candidates.length}>Assign staff</button>
           </form>
         </article>;
       })}</div>

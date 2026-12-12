@@ -535,6 +535,20 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     setWaitlistFocus(null);
   },[a.reduced,exploreFocused,waitlistFocus,waitlistOpen]);
   const bookingNotice=useRef<Text>(null);
+  const dateChoicesHeading=useRef<Text>(null);
+  const dateChoicesOffset=useRef<number|null>(null);
+  const showDateChoices=()=>{
+    const heading=dateChoicesHeading.current;
+    if(!heading)return;
+    if(Platform.OS==="web"){
+      const element=heading as unknown as HTMLElement;
+      element.focus({preventScroll:true});element.scrollIntoView({block:"start",behavior:"instant"});
+    }else if(dateChoicesOffset.current!==null){
+      sheetScroll.current?.scrollTo({y:Math.max(0,dateChoicesOffset.current-12),animated:!a.reduced});
+      const handle=findNodeHandle(heading);
+      if(handle!=null)AccessibilityInfo.setAccessibilityFocus(handle);
+    }
+  };
   const timesHeading=useRef<Text>(null);
   const timesOffset=useRef<number|null>(null);
   const showAvailableTimes=()=>{
@@ -640,6 +654,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const professionals=[...new Map(professionalSlots.map(s=>[professionalKey(s),s])).entries()];
   const visible=choices(professionalSlots,"",professional,"");
   const availabilityReady=!!detailFreshness&&detailFreshness.path===detailPath&&!detailError;
+  const emptyDate=availabilityReady&&!safeDetail.some(slot=>slot.available);
   const serviceUnavailable=availabilityReady&&!!service&&!services.some(([id])=>id===service);
   const professionalUnavailable=availabilityReady&&!!professional&&!professionals.some(([id])=>id===professional);
 
@@ -866,7 +881,10 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   <Modal visible={business!==null} transparent animationType={a.reduced?"none":"slide"} onRequestClose={()=>{if(!busy)closeBusiness();}}><View style={styles.backdrop}><SafeAreaView edges={["bottom"]} style={[styles.sheet,{backgroundColor:colors.card}]}><ScrollView ref={sheetScroll} contentContainerStyle={{gap:14,padding:20}} keyboardShouldPersistTaps="handled"><View style={styles.handle}/><Button secondary disabled={busy} onPress={closeBusiness}>Close</Button><PremiumHeading compact eyebrow="Your visit / availability" title={businessInfo?.name??"Choose a time"}/>{businessInfo&&<CategoryArtwork category={businessInfo.category}/>}{business&&<TestBusinessGallery key={business} base={base} businessId={business}/>}{business&&<BusinessOpeningHours key={business} base={base} businessId={business}/>}
   {a.session&&businessInfo&&<>{saved.rows&&<Button secondary disabled={busy} onPress={()=>void saved.toggle(businessInfo)}>{saved.rows.some(row=>row.id===businessInfo.id)?"Remove from saved businesses":"Save business"}</Button>}{saved.error&&<Copy muted>{saved.error} Close this view to reload from Explore.</Copy>}</>}<Copy muted>Up to 100 intervals per selected date · {businessInfo?.timezone??"Business timezone"}</Copy>{detailQuery!==""&&<><Copy muted>Showing services matching {detailQuery}</Copy><Button secondary disabled={busy} onPress={()=>{setDetailQuery("");setDetail([]);setDetailError(availabilityLoading);setLocation("");setService("");setProfessional("");clearChoice();}}>Show all services here</Button></>}{detailBudget!==null&&<><Copy muted>Maximum listed price: {listedPrice(detailBudget)}</Copy>
     <Button secondary disabled={busy} onPress={()=>{setDetailBudget(null);setDetail([]);setDetailError(availabilityLoading);setLocation("");setService("");setProfessional("");clearChoice();}}>Clear budget here</Button>
-  </>}<View style={{gap:4}}><Copy weight="700">Select your visit date</Copy><Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{browseDay}</Text></View><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}><Button secondary disabled={busy||browseDays.indexOf(browseDay)<=0} onPress={()=>{resetFinish();setBrowseDay(browseDays[browseDays.indexOf(browseDay)-1]);setDetail([]);setDetailError(availabilityLoading);setLocation("");setService("");setProfessional("");clearChoice();}}>Previous</Button><Button secondary disabled={busy||browseDays.indexOf(browseDay)>=browseDays.length-1} onPress={()=>{resetFinish();setBrowseDay(browseDays[browseDays.indexOf(browseDay)+1]);setDetail([]);setDetailError(availabilityLoading);setLocation("");setService("");setProfessional("");clearChoice();}}>Next</Button></View><ScrollView horizontal contentContainerStyle={{gap:8}}>{browseDays.slice(Math.max(0,browseDays.indexOf(browseDay)-2),Math.max(0,browseDays.indexOf(browseDay)-2)+14).map(d=>pill(new Date(d+"T12:00:00Z").toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}),browseDay===d,()=>{if(busy||d===browseDay)return;resetFinish();setBrowseDay(d);setDetail([]);setDetailError(availabilityLoading);setLocation("");setService("");setProfessional("");clearChoice();},`date-${d}`))}</ScrollView>{detailError===availabilityLoading?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{detailError}</Text>:
+  </>}<View style={{gap:4}} onLayout={event=>{dateChoicesOffset.current=event.nativeEvent.layout.y;}}>
+    <Text ref={dateChoicesHeading} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
+      style={{color:colors.text,fontSize:15,fontWeight:"700"}}>Select your visit date</Text>
+    <Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{browseDay}</Text></View><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}><Button secondary disabled={busy||browseDays.indexOf(browseDay)<=0} onPress={()=>{resetFinish();setBrowseDay(browseDays[browseDays.indexOf(browseDay)-1]);setDetail([]);setDetailError(availabilityLoading);setLocation("");setService("");setProfessional("");clearChoice();}}>Previous</Button><Button secondary disabled={busy||browseDays.indexOf(browseDay)>=browseDays.length-1} onPress={()=>{resetFinish();setBrowseDay(browseDays[browseDays.indexOf(browseDay)+1]);setDetail([]);setDetailError(availabilityLoading);setLocation("");setService("");setProfessional("");clearChoice();}}>Next</Button></View><ScrollView horizontal contentContainerStyle={{gap:8}}>{browseDays.slice(Math.max(0,browseDays.indexOf(browseDay)-2),Math.max(0,browseDays.indexOf(browseDay)-2)+14).map(d=>pill(new Date(d+"T12:00:00Z").toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}),browseDay===d,()=>{if(busy||d===browseDay)return;resetFinish();setBrowseDay(d);setDetail([]);setDetailError(availabilityLoading);setLocation("");setService("");setProfessional("");clearChoice();},`date-${d}`))}</ScrollView>{detailError===availabilityLoading?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{detailError}</Text>:
     detailError?<Text accessibilityRole="alert" style={{color:colors.text}}>{detailError}</Text>:null}
   <Button secondary disabled={busy||detailError===availabilityLoading} onPress={()=>{
     setDetail([]);setDetailFreshness(null);setSelectedId(null);setDeadlineChoice(null);setAcceptedReview(null);
@@ -912,7 +930,10 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{pill("Any available",!professional,()=>{setProfessional("");clearChoice();},"any")}{professionals.map(([id,s])=><Pressable key={id} disabled={busy} accessibilityRole="button" accessibilityState={{selected:professional===id,disabled:busy}} aria-pressed={professional===id} onPress={()=>{setProfessional(id);clearChoice();}} style={[styles.professional,{borderColor:professional===id?colors.primary:colors.border,backgroundColor:colors.card}]}><View style={styles.avatar}><Text style={{color:"#fff",fontWeight:"700"}}>{initials(s.professional)}</Text></View><Copy weight="600">{s.professional}</Copy><Copy muted size={12}>{s.specialty}</Copy></Pressable>)}</View>
   <Text ref={timesHeading} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
     onLayout={event=>{timesOffset.current=event.nativeEvent.layout.y;}}
-    style={{color:colors.text,fontSize:15,fontWeight:"700",lineHeight:21}}>03 / Choose your time</Text><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{visible.map(s=>pill(`${new Date(s.starts_at).toLocaleTimeString("en-IN",{timeZone:s.timezone,hour:"numeric",minute:"2-digit"})} · ${s.professional} · ${s.service}${s.branch_name ? " · " + s.branch_name : ""}${finishClock ? " · Estimated finish by " + formatTime(s.upper_finish,s.timezone) : ""}`,selectedId===s.id,()=>{clearChoice();setSelectedId(s.id);},s.id,true))}</View>{!detailError&&!visible.length&&!professionalUnavailable&&!serviceUnavailable&&<Copy muted>No matching available time. Try another selection.</Copy>}
+    style={{color:colors.text,fontSize:15,fontWeight:"700",lineHeight:21}}>03 / Choose your time</Text><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{visible.map(s=>pill(`${new Date(s.starts_at).toLocaleTimeString("en-IN",{timeZone:s.timezone,hour:"numeric",minute:"2-digit"})} · ${s.professional} · ${s.service}${s.branch_name ? " · " + s.branch_name : ""}${finishClock ? " · Estimated finish by " + formatTime(s.upper_finish,s.timezone) : ""}`,selectedId===s.id,()=>{clearChoice();setSelectedId(s.id);},s.id,true))}</View>{emptyDate?<Panel>
+    <Text accessibilityLiveRegion="polite" style={{color:colors.text}}>No available times for this date with the current search.</Text>
+    <Button secondary disabled={busy} onPress={showDateChoices}>Back to visit dates</Button>
+  </Panel>:availabilityReady&&!visible.length&&!professionalUnavailable&&!serviceUnavailable&&<Copy muted>No matching available time. Try another selection.</Copy>}
   {availabilityReady&&timeWithdrawn&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Your selected time is no longer available. Select a new time to continue.</Text>}
   {base&&token&&!groupOpen&&!recovery&&<Button secondary disabled={busy} onPress={()=>setGroupOwner(token)}>Start group booking</Button>}
   {!recovery&&selected&&<Panel><Copy weight="700" size={21}>{groupOpen?"Selected appointment":"Your reservation"}</Copy><Copy>{selected.service} · {selected.professional}</Copy>{selected.branch_name&&<Copy>{selected.branch_name}</Copy>}<Copy>Start {formatTime(selected.starts_at,selected.timezone)}</Copy><Copy>Estimated finish {formatTime(selected.estimated_finish,selected.timezone)}</Copy>{token&&<View style={styles.stack}><Copy weight="700">Who is this appointment for?</Copy>

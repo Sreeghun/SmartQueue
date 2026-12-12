@@ -20,7 +20,30 @@ def git_bundle(repo, mode, bundle, *, quiet=False):
     )
 
 
-def check(bundle, repo, size, digest, ref, tip):
+def declared_prerequisites(contents):
+    """Read only the compact v2/v3 header, not pack data or commit descriptions."""
+    limit = 65536
+    magic = contents.readline(limit)
+    if magic not in (b"# v2 git bundle\n", b"# v3 git bundle\n"):
+        raise ValueError("Bundle header is not supported.")
+    remaining = limit - len(magic)
+    prerequisites = []
+    while remaining:
+        line = contents.readline(remaining)
+        if line == b"\n":
+            return prerequisites
+        if not line.endswith(b"\n"):
+            break
+        remaining -= len(line)
+        if line.startswith(b"-"):
+            object_id = line[1:].split(b" ", 1)[0]
+            if not re.fullmatch(rb"[0-9a-f]{40}|[0-9a-f]{64}", object_id):
+                raise ValueError("Bundle prerequisite declaration is invalid.")
+            prerequisites.append(object_id)
+    raise ValueError("Bundle header is missing or exceeds 64 KiB.")
+
+
+def check(bundle, repo, size, digest, ref, tip, prerequisite=None):
     # Resolve to a local file. No remote or special pathname is passed to Git.
     bundle = bundle.resolve(strict=True)
     if not bundle.is_file():
@@ -30,6 +53,10 @@ def check(bundle, repo, size, digest, ref, tip):
             raise ValueError("Bundle byte count differs from the receipt.")
         if hashlib.file_digest(contents, "sha256").hexdigest() != digest:
             raise ValueError("Bundle SHA-256 differs from the receipt.")
+        if prerequisite is not None:
+            contents.seek(0)
+            if declared_prerequisites(contents) != [prerequisite.encode("ascii")]:
+                raise ValueError("Bundle must declare exactly the receipt's prerequisite commit.")
 
     heads = git_bundle(repo, "list-heads", bundle)
     if heads.returncode or heads.stdout.splitlines() != [f"{tip} {ref}".encode("utf-8")]:
@@ -46,13 +73,17 @@ def main():
     parser.add_argument("--sha256", required=True)
     parser.add_argument("--ref", required=True)
     parser.add_argument("--tip", required=True)
+    parser.add_argument("--prerequisite", help="Exact recorded prerequisite of a single-base differential bundle")
     args = parser.parse_args()
     if (args.bytes <= 0 or not re.fullmatch(r"[0-9a-f]{64}", args.sha256)
             or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", args.tip)
+            or (args.prerequisite is not None
+                and not re.fullmatch(rf"[0-9a-f]{{{len(args.tip)}}}", args.prerequisite))
             or not args.ref.startswith("refs/heads/") or any(char.isspace() for char in args.ref)):
         parser.error("Expected positive bytes, full lowercase hashes and a full branch ref.")
     try:
-        check(args.bundle, args.verification_repo, args.bytes, args.sha256, args.ref, args.tip)
+        check(args.bundle, args.verification_repo, args.bytes, args.sha256, args.ref, args.tip,
+              args.prerequisite)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1

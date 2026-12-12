@@ -17,7 +17,7 @@ class SourceBundleTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
         self.base = root / "verification"
-        source = root / "source"
+        source = self.source = root / "source"
         self.git(root, "init", "-q", "-b", "main", str(source))
         self.commit(source)
         self.git(source, "branch", "base")
@@ -46,7 +46,7 @@ class SourceBundleTest(unittest.TestCase):
     def run_check(self, **override):
         options = {
             "verification-repo": self.base, "bytes": self.size, "sha256": self.hash,
-            "ref": "refs/heads/main", "tip": self.tip,
+            "ref": "refs/heads/main", "tip": self.tip, "prerequisite": self.base_tip,
         }
         options.update(override)
         argv = [sys.executable, str(SCRIPT), str(self.bundle)]
@@ -113,6 +113,25 @@ class SourceBundleTest(unittest.TestCase):
         self.assertEqual((self.base / "local.txt").read_text(encoding="utf-8"), "synthetic local commit")
         self.assertFalse((self.base / "fixture.txt").exists())
         self.assertEqual(self.git(self.base, "status", "--porcelain"), "")
+
+    def test_v3_bundle_checks_the_same_exact_prerequisite(self):
+        self.bundle = self.bundle.with_name("source-v3.bundle")
+        self.git(self.source, "bundle", "create", "--version=3", str(self.bundle), "main", "^base")
+        payload = self.bundle.read_bytes()
+        result = self.run_check(bytes=len(payload), sha256=hashlib.sha256(payload).hexdigest())
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_wrong_receipt_base_even_when_both_commits_are_available(self):
+        self.commit(self.base)
+        other_existing_commit = self.git(self.base, "rev-parse", "HEAD").strip()
+        self.assertNotEqual(other_existing_commit, self.base_tip)
+        # Git knows its own prerequisite in this clone, so verification
+        # alone would not detect the receipt's mistaken prerequisite.
+        self.git(self.base, "bundle", "verify", str(self.bundle))
+        result = self.run_check(prerequisite=other_existing_commit)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("exactly the receipt's prerequisite commit", result.stderr)
+        self.assertEqual(result.stdout, "")
 
     def test_rejects_missing_prerequisite_despite_exact_receipt(self):
         empty = self.base.with_name("empty")

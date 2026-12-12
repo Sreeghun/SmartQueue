@@ -110,6 +110,10 @@ function ScopedSessions({base,token,onExpired}:Props){
     returnFocus.current=review.id;
     setReview(null);
   }
+  function reviewKey(event:{key:string;preventDefault:()=>void;stopPropagation:()=>void}){
+    if(event.key!=="Escape"||!review||pending.current)return;
+    event.preventDefault();event.stopPropagation();keep();
+  }
   function hide(){
     if(!snapshot||pending.current)return;
     hideFocus.current=Platform.OS==="web"&&document.activeElement===(hideButton.current as unknown as HTMLElement|null);
@@ -182,7 +186,9 @@ function ScopedSessions({base,token,onExpired}:Props){
     {!!error&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
     {!!snapshot?.notice&&<Text accessibilityLiveRegion="polite" style={text}>{snapshot.notice}</Text>}
     {snapshot?.rows.length===1&&<Text style={text}>This is your only active session.</Text>}
-    {snapshot?.rows.map(row=><View key={row.session_id} style={[styles.entry,{borderColor:colors.border}]}>
+    {snapshot?.rows.map(row=><View key={row.session_id}
+      {...(Platform.OS==="web"&&review?.id===row.session_id?{onKeyDown:reviewKey}:{})}
+      style={[styles.entry,{borderColor:colors.border}]}>
       <Text style={[text,{fontWeight:"700"}]}>{row.current?"This session":"Other session"}</Text>
       <Text style={text}>Started {formatTime(row.created_at)} · Expires {formatTime(row.expires_at)}</Text>
       {!row.current&&(review?.id===row.session_id?<>

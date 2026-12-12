@@ -85,6 +85,7 @@ export default function Book(){
   const visitDateField=useRef<HTMLInputElement>(null);
   const discoveryFinishField=useRef<HTMLInputElement>(null);
   const businessSearchField=useRef<HTMLInputElement>(null);
+  const allCategoriesButton=useRef<HTMLButtonElement>(null);
   const [discoveryFinishClock,setDiscoveryFinishClock]=useState("");
   const activeFinishClock=isVisitDay(visitDay)&&localClockPattern.test(discoveryFinishClock)?discoveryFinishClock:"";
   const catalogPath="/schedule/catalog?limit=100&one_per_business=true"+serviceParam(serviceFilter)+
@@ -228,13 +229,16 @@ export default function Book(){
   }
   const visibleCatalog=catalog?.filter===catalogPath?catalog:null;
   const slots=visibleCatalog?.slots??[];
-  const scopeSlots=slots.filter(s=>{
-    if(!s.available||(category!=="All"&&!s.category.toLowerCase().includes(category.toLowerCase())))return false;
+  const bookableSlots=slots.filter(s=>{
+    if(!s.available)return false;
     if(!activeFinishClock)return true;
     const cutoff=estimatedFinishCutoff(visitDay,activeFinishClock,s.timezone);
     return cutoff!==null&&fitsEstimatedFinish(s,cutoff)&&localDate(s.starts_at,s.timezone)===visitDay;
   });
-  const filtered=scopeSlots.filter(s=>`${s.business} ${s.category}`.toLowerCase().includes(query.toLowerCase()));
+  const matchesSearch=(s:Slot)=>`${s.business} ${s.category}`.toLowerCase().includes(query.toLowerCase());
+  const scopeSlots=bookableSlots.filter(s=>category==="All"||s.category.toLowerCase().includes(category));
+  const filtered=scopeSlots.filter(matchesSearch);
+  const categoryMiss=Boolean(visibleCatalog&&!visibleCatalog.error&&category!=="All"&&!filtered.length&&bookableSlots.some(matchesSearch));
   const businessSearchMiss=Boolean(query.trim()&&scopeSlots.length&&!filtered.length&&!visibleCatalog?.error);
   useEffect(()=>{
     if(!business||!browseDay)return;
@@ -403,8 +407,13 @@ export default function Book(){
       </label>
       <small id="discovery-order-help">Sorts these results by the service shown on each card. Unlisted prices go last.</small>
     </div>
-    <div className="sq-carousel" aria-label="Business categories">{categories.map(c=><button className="sq-pill" aria-pressed={category===c} key={c} onClick={()=>setCategory(c)}>{c}</button>)}</div>{visibleCatalog&&!visibleCatalog.error&&groups.length>0&&<p role="status" aria-atomic="true">Showing {groups.length} {groups.length===1?"business":"businesses"}{discoveryScoped?" matching your search and filters":""}. Each card shows one published appointment time.</p>}{visibleCatalog?.error&&<p className="sq-error" role="alert">{visibleCatalog.error}</p>}{!visibleCatalog?<p role="status">Loading available appointments…</p>:visibleCatalog.error&&(activeFinishClock||!slots.length)?null:filtered.length===0?<div className="sq-empty" style={businessSearchMiss?{paddingBlock:"clamp(1rem, 5vw, 2rem)",paddingInline:"clamp(1rem, 4vw, 2rem)"}:undefined}><CalendarDays size={32} aria-hidden="true"/>
-      {businessSearchMiss?<><h3>No matching businesses</h3>
+    <div className="sq-carousel" role="group" aria-label="Business categories">{categories.map(c=><button className="sq-pill" ref={c==="All"?allCategoriesButton:null} aria-pressed={category===c} key={c} onClick={()=>setCategory(c)}>{c}</button>)}</div>{visibleCatalog&&!visibleCatalog.error&&groups.length>0&&<p role="status" aria-atomic="true">Showing {groups.length} {groups.length===1?"business":"businesses"}{discoveryScoped?" matching your search and filters":""}. Each card shows one published appointment time.</p>}{visibleCatalog?.error&&<p className="sq-error" role="alert">{visibleCatalog.error}</p>}{!visibleCatalog?<p role="status">Loading available appointments…</p>:visibleCatalog.error&&(activeFinishClock||!slots.length)?null:filtered.length===0?<div className="sq-empty" style={businessSearchMiss||categoryMiss?{paddingBlock:"clamp(1rem, 5vw, 2rem)",paddingInline:"clamp(1rem, 4vw, 2rem)"}:undefined}><CalendarDays size={32} aria-hidden="true"/>
+      {categoryMiss?<><h3>No matching businesses in this category</h3>
+        <p>Clear the category to see matches. Your search and other filters stay applied.</p>
+        <button type="button" className="sq-outline" style={{minHeight:44}} onClick={()=>{
+          allCategoriesButton.current?.focus();setCategory("All");
+        }}>Clear category</button>
+      </>:businessSearchMiss?<><h3>No matching businesses</h3>
         <p>Clear the business search. Your other filters stay applied.</p>
         <button type="button" className="sq-outline" style={{minHeight:44}} onClick={()=>{
           businessSearchField.current?.focus();setQuery("");

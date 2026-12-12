@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { formatTime, localDate, tokenLabel } from "../../lib/schedule-api";
 import type { Booking, Session, Slot, Tenant } from "../../lib/schedule-api";
 import styles from "./calendar.module.css";
@@ -34,6 +34,7 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
   const [firstDate, setFirstDate] = useState(() => selectedDate || localDate(new Date().toISOString(), timezone));
   const [capacity, setCapacity] = useState("all");
   const [view,setView]=useState<"week"|"day">("week");
+  const dateStatusId=useId();
   const dates = Array.from({ length: 7 }, (_, index) => shiftCalendarDay(firstDate, index));
   const loadedDaySlots = loaded?calendarIntervals(slots,selectedDate,timezone,"all"):[];
   const daySlots = capacity==="all"?loadedDaySlots:loadedDaySlots.filter(slot=>slot.allocation===capacity);
@@ -146,12 +147,13 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
         type="button"
         key={date}
         aria-label={label(date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
+        aria-describedby={dateStatusId+"-"+date}
         aria-pressed={selectedDate === date}
         onClick={() => { if(date!==selectedDate){selectDay(date);} }}
       >
         <span>{label(date, { weekday: "short" })}</span>
         <strong>{label(date, { day: "numeric" })}</strong>
-        <small>{date!==selectedDate?"Not loaded":loaded?`${loadedDaySlots.length} loaded`:loadStatus==="unavailable"?"Unavailable":"Loading"}</small>
+        <small id={dateStatusId+"-"+date}>{date!==selectedDate?"Not loaded":loaded?`${loadedDaySlots.length} loaded`:loadStatus==="unavailable"?"Unavailable":"Loading"}</small>
       </button>)}
     </div>:<div className={styles.navigation} role="group" aria-label="Choose adjacent business date">
       <button type="button" className="sq-outline" onClick={()=>moveAdjacentDay(-1)}>Previous day</button>

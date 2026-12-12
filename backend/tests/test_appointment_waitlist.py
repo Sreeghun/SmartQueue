@@ -225,3 +225,75 @@ def test_customer_waitlist_cursor_orders_without_duplicates_and_hides_foreign_an
         assert c.get(PATH, headers=customer, params=params).status_code == 422
     assert ledger() == baseline
     assert c.get("/api/v1/schedule/bookings", headers=customer).json() == []
+
+
+def test_walk_in_only_mode_revokes_offer_and_reopen_preserves_eligible_fifo(
+    schedule_client: TestClient,
+) -> None:
+    from test_appointment_offers import OFFERS, _issue, _join, _slot
+
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC")
+    first, second, visitor = login(c), login(c), login(c)
+    start = now + timedelta(days=2)
+    offer_slot = _slot(c, owner, ids, start)
+    retained_slot = _slot(c, owner, ids, start + timedelta(hours=1))
+    bookings = "/api/v1/schedule/bookings"
+    kept = c.post(bookings, headers=visitor | {"Idempotency-Key": uuid4().hex}, json={"slot_id": retained_slot})
+    assert kept.status_code == 201, kept.text
+    first_entry, second_entry = [_join(c, customer, ids, start) for customer in (first, second)]
+    first_offer = _issue(c, owner, offer_slot)
+    assert first_offer.status_code == 201, first_offer.text
+    old = first_offer.json()
+    assert c.get(OFFERS, headers=first).json() == {"items": [old]}
+    assert c.get(OFFERS, headers=second).json() == {"items": []}
+
+    _slot(c, owner, ids, now + timedelta(hours=2), published=False, allocation="walk_in")
+    counter = c.post("/api/v1/queue/counters", headers=owner, json={"name": "Walk-in desk", "service_id": ids["service_id"]})
+    assert counter.status_code == 201, counter.text
+    [member] = c.get("/api/v1/staff/members", headers=owner).json()
+    assignment = c.put(
+        f"/api/v1/queue/counters/{counter.json()['id']}/assignments/{member['user_id']}",
+        headers=owner, json={"assigned": True},
+    )
+    assert assignment.status_code == 200, assignment.text
+    mode = f"/api/v1/services/{ids['service_id']}/mode"
+    switched = c.patch(mode, headers=owner, json={"expected_version": 1, "mode": "queue_only"})
+    assert switched.status_code == 200, switched.text
+    revoked = old | {"status": "revoked", "version": old["version"] + 1}
+    assert c.get(OFFERS, headers=first).json() == {"items": [revoked]}
+    unavailable = _issue(c, owner, offer_slot)
+    assert unavailable.status_code == 409 and unavailable.json()["code"] == "SLOT_UNAVAILABLE", unavailable.text
+    for customer, entry in ((first, first_entry), (second, second_entry)):
+        assert c.get(PATH, headers=customer).json() == {"items": [entry], "next_after": None}
+        assert c.get(bookings, headers=customer).json() == []
+    assert c.get(bookings, headers=visitor).json() == [kept.json()]
+
+    hybrid = c.patch(mode, headers=owner, json={"expected_version": 2, "mode": "hybrid"})
+    assert hybrid.status_code == 200, hybrid.text
+    assert c.get(OFFERS, headers=first).json() == {"items": [revoked]}
+    old_attempt = c.post(f"{OFFERS}/{old['id']}/accept",
+                         headers=first | {"Idempotency-Key": uuid4().hex},
+                         json={"expected_version": revoked["version"]})
+    assert old_attempt.status_code == 409 and old_attempt.json()["code"] == "OFFER_NOT_ACTIVE", old_attempt.text
+
+    issued = _issue(c, owner, offer_slot)
+    assert issued.status_code == 201 and issued.json()["id"] != old["id"], issued.text
+    fresh = issued.json()
+    # The first customer already had this exact slot once, so the next eligible
+    # customer receives it. A different slot still goes first to the older entry.
+    assert c.get(OFFERS, headers=first).json() == {"items": [revoked]}
+    assert c.get(OFFERS, headers=second).json() == {"items": [fresh]}
+    another_slot = _slot(c, owner, ids, start + timedelta(hours=2))
+    alternative = _issue(c, owner, another_slot)
+    assert alternative.status_code == 201, alternative.text
+    assert c.get(OFFERS, headers=first).json() == {"items": [alternative.json(), revoked]}
+    assert c.get(OFFERS, headers=second).json() == {"items": [fresh]}
+    assert c.get(bookings, headers=first).json() == []
+    assert c.get(bookings, headers=second).json() == []
+    accepted = c.post(f"{OFFERS}/{fresh['id']}/accept",
+                      headers=second | {"Idempotency-Key": uuid4().hex},
+                      json={"expected_version": fresh["version"]})
+    assert accepted.status_code == 201 and accepted.json()["slot"]["id"] == offer_slot, accepted.text
+    assert c.get(bookings, headers=visitor).json() == [kept.json()]

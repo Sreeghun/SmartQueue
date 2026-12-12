@@ -1397,3 +1397,19 @@ including focus, no horizontal overflow and no booking writes.
   when staff did not move elsewhere. The receipt controls did not
   overlap at either width. This used a synthetic pasted code, not a
   physical scan.
+
+### Discover category recovery, Calendar date status, and mobile Profile
+
+- Discover at 320/390 px, 175% text and reduced motion: Clear category
+  appears only if dropping that filter reveals already verified matches.
+  It restores focus to All, retains the business/service/date/finish
+  filters, and makes no new catalog request or write.
+- Staff Calendar at 320 px/200% and 390 px/175%: date buttons expose
+  Loading, Unavailable, Not loaded and the loaded interval count as
+  accessible descriptions. The focused date and capacity filter
+  survive week/day actions. Chromium checked no overlap or writes;
+  physical screen-reader output was not tested.
+- Mobile Profile at 320/390 px in Expo Chromium: Escape from Keep or
+  Confirm dismisses only the active device-session review and returns
+  focus to the originating row. No revocation or additional list read
+  occurs, including with enlarged text and reduced motion.

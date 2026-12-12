@@ -257,3 +257,38 @@ for(const width of [320,390])test("Revocation requires a matching fresh session 
   expect(f.writes).toEqual([auth+"/"+other.session_id+"/revoke"]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 });
+
+for(const width of [320,390])test(`Escape closes only the current session review at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  const another={...other,session_id:"33333333-3333-4333-8333-333333333333",created_at:"2026-12-10T09:00:00Z"};
+  const f=await setup(page,()=>({json:[current,other,another]}));
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  await page.getByRole("button",{name:"Review active sessions",exact:true}).press("Enter");
+  const reviews=page.getByRole("button",{name:"Review revocation",exact:true});
+  await expect(reviews).toHaveCount(2);
+  await reviews.nth(1).press("Enter");
+  const keep=page.getByRole("button",{name:"Keep session",exact:true});
+  const confirm=page.getByRole("button",{name:"Confirm revocation",exact:true});
+  await expect(keep).toBeFocused();
+  if(width===390)await page.keyboard.press("Tab");
+  const active=width===390?confirm:keep;
+  await expect(active).toBeFocused();
+  await active.evaluate(node=>node.scrollIntoView({block:"center"}));
+  const box=await active.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  expect(await active.evaluate(node=>{
+    const {x,y,width,height}=node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint(x+width/2,y+height/2));
+  })).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(keep).toHaveCount(0);
+  await expect(confirm).toHaveCount(0);
+  await expect(reviews).toHaveCount(2);
+  await expect(reviews.nth(1)).toBeFocused();
+  await expect(reviews.nth(1)).toBeInViewport();
+  expect(f.reads).toHaveLength(1);
+  expect(f.writes).toEqual([]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+});

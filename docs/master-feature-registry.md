@@ -1612,3 +1612,15 @@ or start shows its verified receipt without stealing focus if staff
 moved to another control. My Bookings keeps keyboard context when a
 background refresh removes past-appointment pagination. Both were
 verified in narrow production-build Chromium with synthetic data.
+
+Waitlist mode-change coverage verifies that temporary walk-in-only
+mode revokes but does not revive an old offer when hybrid returns.
+The reopened slot goes to the next eligible guest who has not
+already received that slot; a different slot still respects the
+older eligible guest. Existing bookings are unchanged.
+
+Discover's category-only recovery preserves the active search and
+filters. Staff Calendar date buttons communicate their actual load
+state, and mobile Profile's Escape dismisses a session review
+without revoking a session. The UI audit records narrow Chromium
+coverage; device and assistive checks remain separate.

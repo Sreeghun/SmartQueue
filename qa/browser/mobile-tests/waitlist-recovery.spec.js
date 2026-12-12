@@ -5,14 +5,14 @@ const option={service_id:serviceId,business:"Synthetic Studio",service:"Consulta
 const entry={...option,id,day:"2027-01-02",status:"waiting",version:1};
 const endpoint="/api/v1/appointment-waitlist";
 const account={access_token:"waitlist-profile-fixture",user_id:"sample-user",expires_at:"2027-01-03T10:00:00Z"};
-async function setup(page,respond){
+async function setup(page,respond,respondOptions=()=>({json:{items:[option]}})){
   await page.clock.setFixedTime(new Date("2027-01-02T10:00:00Z"));
-  let reads=0;const writes=[];
+  let reads=0,optionsReads=0;const writes=[];
   await page.route("**/api/v1/**", async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture"}});
     if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:account});
-    if(path===endpoint+"/options")return route.fulfill({json:{items:[option]}});
+    if(path===endpoint+"/options")return route.fulfill(await respondOptions(++optionsReads));
     if(path===endpoint&&req.method()==="GET"){
       expect(req.headers().authorization).toBe("Bearer "+account.access_token);
       return route.fulfill(await respond(++reads));
@@ -34,7 +34,7 @@ async function setup(page,respond){
   await page.getByRole("tab",{name:"Explore"}).click();
   await page.getByRole("button",{name:"Open appointment waitlist",exact:true}).press("Enter");
   await expect(page.getByRole("button",{name:"Hide appointment waitlist",exact:true})).toBeVisible();
-  return {reads:()=>reads,writes};
+  return {reads:()=>reads,optionsReads:()=>optionsReads,writes};
 }
 
 test.use({reducedMotion:"reduce"});
@@ -107,5 +107,51 @@ for(const width of [320,390])test("Reviewing a waitlist cancellation keeps keybo
   await page.keyboard.press("Enter");
   await expect(cancel).toBeFocused();
   await expect(confirm).toHaveCount(0);
+  expect(fixture.writes).toEqual([]);
+});
+
+for(const width of [320,390])test(`Customer can explicitly recheck a verified empty service list at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const newOption={...option,business:"Synthetic Community Wellness and Appointment Centre",service:"Long appointment consultation"};
+  const fixture=await setup(page,()=>({json:{items:[entry],next_after:null}}),
+    n=>n===1?{json:{items:[]}}:pending);
+  const reload=page.getByRole("button",{name:"Reload waitlist",exact:true});
+  const empty=page.getByText(/No services are accepting waitlist entries right now/);
+  const existing=page.getByText(/2 Jan 2027 · Waiting/);
+  const offered=page.getByRole("button",{name:newOption.business+" / "+newOption.service,exact:true});
+  await expect(empty).toBeVisible();
+  await expect(existing).toBeVisible();
+  await expect(reload).toBeVisible();
+  await page.addStyleTag({content:'[role="button"] > * {font-size:26px!important;line-height:1.35!important}'});
+  await reload.focus();
+  const box=await reload.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  expect(await reload.evaluate(node=>{
+    const {x,y,width,height}=node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint(x+width/2,y+height/2));
+  })).toBe(true);
+  try{
+    await page.keyboard.press("Enter");
+    await expect(reload).toBeFocused();
+    await expect(reload).toHaveAttribute("aria-busy","true");
+    await expect(empty).toHaveCount(0);
+    await expect(existing).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect.poll(fixture.optionsReads).toBe(2);
+    await expect.poll(fixture.reads).toBe(2);
+    expect(fixture.writes).toEqual([]);
+  }finally{release({json:{items:[newOption]}});}
+  await expect(offered).toBeVisible();
+  await expect(empty).toHaveCount(0);
+  await expect(existing).toBeVisible();
+  await expect(reload).toBeFocused();
+  await expect(page.getByRole("button",{name:"Join waitlist",exact:true})).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  expect(fixture.optionsReads()).toBe(2);
+  expect(fixture.reads()).toBe(2);
   expect(fixture.writes).toEqual([]);
 });

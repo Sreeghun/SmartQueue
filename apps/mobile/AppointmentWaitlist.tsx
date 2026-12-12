@@ -185,20 +185,24 @@ function ScopedWaitlist({base, token, headingRef}: Props) {
   }
 
   const copy = {color:colors.text};
+  const emptyOptions=ready&&!failure&&options.length===0;
   return <View style={styles.section}>
     <Text ref={headingRef} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})} style={[copy,styles.heading]}>Appointment waitlist</Text>
     <Text style={copy}>Join even when a service is sold out. The waitlist does not hold or book an appointment. If staff offer a slot, you can review it here. No external notification is sent.</Text>
     {error && <Text accessibilityRole="alert" style={copy}>{error}</Text>}
     {note && <Text accessibilityLiveRegion="polite" style={copy}>{note}</Text>}
     {busy && <Text accessibilityLiveRegion="polite" style={copy}>Working on the waitlist…</Text>}
-    {(failure==="reload"||reloadFocused)&&<Pressable accessibilityRole="button" aria-busy={busy}
+    {emptyOptions&&!busy&&<Text accessibilityLiveRegion="polite" style={copy}>
+      No services are accepting waitlist entries right now. Reload to check again without joining a waitlist.
+    </Text>}
+    {(failure==="reload"||reloadFocused||emptyOptions)&&<Pressable accessibilityRole="button" aria-busy={busy}
+      accessibilityState={{disabled:busy}}
       onFocus={()=>setReloadFocused(true)} onBlur={()=>setReloadFocused(false)} onPress={()=>{if(!busy)void reload();}}
       style={[styles.action,{backgroundColor:colors.background,borderColor:colors.border}]}>
       <Text style={copy}>Reload waitlist</Text>
     </Pressable>}
     {ready && <View style={styles.section}>
       <Text accessibilityRole="header" style={copy}>Choose a service</Text>
-      {!failure&&!options.length && <Text style={copy}>No services are accepting waitlist entries right now.</Text>}
       <ScrollView horizontal contentContainerStyle={styles.choices}>
         {options.map(option => <Action key={option.service_id} label={option.business + " / " + option.service}
           selected={option.service_id === serviceId} disabled={!canMutate} onPress={() => {setServiceId(option.service_id);setDay("");setError("");setNote("");}}/>)}

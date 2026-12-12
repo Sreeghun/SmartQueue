@@ -16,3 +16,28 @@ accounts or expose them to the public.
 See [synthetic enrollment](privileged-mfa-enrollment.md),
 [transactional persistence](privileged-mfa-postgres.md) and
 [backup codes and replacement](privileged-mfa-backup-codes.md).
+
+## Local rehearsal on December 12
+
+At `3b709a7` two freshly migrated disposable PostgreSQL
+profiles passed 37 tests around synthetic business review, factor
+enrollment and replacement, admin read scope and action-specific
+staff approvals. An additional 35 offline key, configuration and
+backup-code tests passed.
+
+- Ordinary sign-out ended the initiating owner's pending approval
+  to remove a staff member. Another already signed-in owner session
+  could not finish the old review. A fresh approval removed only
+  the intended member and the unrelated business stayed unchanged.
+- Revoking a staff member made their pending counter-assignment
+  approval unusable. A fresh owner approval assigned an active
+  replacement once, without changing the unrelated business.
+- Two Chromium fixture tests used the existing narrow Staff access UI
+  at 320px/200% and 390px/175%. The default build showed no test
+  authenticator controls, sent no test MFA requests, and kept
+  ordinary staff invitations accessible. This is a local browser
+  fixture, not a check of a deployed site.
+
+No production settings, routes, or policies changed. Enforced staff
+MFA sign-in, real identity verification, deployment and supported-device
+checks remain separate.

@@ -1812,3 +1812,12 @@ closed. A separate fresh PostgreSQL run verified the private worker
 could stage a metadata-free image; no upload or publication was
 enabled in production. See the
 [local scanner and worker receipt](private-media-worker-adapters.md).
+
+Disposable PostgreSQL verifies that sign-out ends a pending staff-removal
+approval and that revoking a staff member prevents an earlier counter
+assignment for that member. A newly authorized current action still
+works and the other business remains unchanged. The narrow default
+Workspace build keeps normal Staff access available without test MFA
+controls. See the
+[privileged access decision checklist and local receipt](phase-1-privileged-policy-decisions.md).
+No production identity or MFA enforcement was enabled.

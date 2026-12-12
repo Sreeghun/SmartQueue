@@ -36,3 +36,8 @@ Before production: build real recent identity delivery that is tied to the store
 
 Record the exact exercised decision and test environment rather than
 using a local MFA pass as proof of production verification or approval.
+
+See the [privileged access staging decisions](phase-1-privileged-policy-decisions.md)
+for an explicit proposed role/action and recovery sign-off checklist
+and local evidence on sign-out, staff roster changes and the default
+disabled web presentation.

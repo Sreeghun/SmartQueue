@@ -306,3 +306,42 @@ row-count summaries and receipt integrity by profile. Treat differences
 as diagnostics of the two workload conditions, not causal estimates of code
 speedup, admission cost or SQL cost. Continue to compare matched elapsed
 intervals within an attempt, never differences of route or stage percentiles.
+
+### December 12: route-serial versus mixed burst, `ce13e813`
+
+Used the same cloud host, one loopback Uvicorn worker, instrumented
+response timings, and equivalent fresh PostgreSQL 17.12 fixtures
+and warm-up each time. Mode order was serial → burst → burst → serial.
+Serial ran one request at a time in fixed catalog, staff queue, booking
+order; each burst kept the existing mixed 100-request schedule. These
+were diagnostic conditions, not a single-factor causal comparison
+or representative release acceptance. No admission, pool, rate-limit
+or correctness settings changed.
+
+| Run order | Profile | Read p95 | Booking p95 | Matched bookings | Unexpected or duplicate results |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Serial | 34.0 ms | 58.0 ms | 20/20 | 0 |
+| 2 | Burst | 1,398.0 ms | 1,947.1 ms | 20/20 | 0 |
+| 3 | Burst | 1,302.7 ms | 1,735.3 ms | 20/20 | 0 |
+| 4 | Serial | 22.4 ms | 45.8 ms | 20/20 | 0 |
+
+| Route | Serial admission / app p95 | Burst admission / app p95 |
+| --- | ---: | ---: |
+| Catalog | 0–0.1 / 19.8–28.4 ms | 1,024.2–1,134.7 / 179.5–200.7 ms |
+| Staff queue | 0 / 10.2–21.1 ms | 1,174.7–1,302.7 / 90.7–123.7 ms |
+| Booking | 0.1 / 42.3–52.3 ms | 1,520.7–1,694.9 / 272.3–350.0 ms |
+
+Booking DB-acquisition p95 was 0.8–2.3 ms serial and 8.1–15.1 ms
+burst. Booking cumulative driver SQL p95 was 17.5–25.3 ms serial and
+250.7–318.8 ms burst. All 400 attempts had complete, valid stage
+observations. Results passed readiness, migration drift, fixture
+and receipt checks, and the runner stopped each disposable stack.
+
+The mixed burst still misses both latency targets. API admission was
+the largest observed wait in each burst, and booking work under the
+permit, including SQL, also took longer in the burst condition.
+Driver timing does not identify which query, lock, or CPU work is
+responsible. Instrument tenant-row acquisition and the protected
+transaction through commit next using the [booking latency map](phase-1-booking-latency-map.md).
+Compare like-for-like burst candidates before making any change to
+concurrency or claiming a speedup.

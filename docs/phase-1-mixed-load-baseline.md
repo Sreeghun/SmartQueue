@@ -345,3 +345,45 @@ responsible. Instrument tenant-row acquisition and the protected
 transaction through commit next using the [booking latency map](phase-1-booking-latency-map.md).
 Compare like-for-like burst candidates before making any change to
 concurrency or claiming a speedup.
+
+### December 12: tenant acquisition and protected booking work, `2ac27760`
+
+Five fresh loopback PostgreSQL 17.12 trials used the same revision,
+one Uvicorn worker and the existing 100-attempt, two-tenant synthetic
+fixture. The uninstrumented burst was a same-revision sanity check,
+not sufficient to quantify instrumentation overhead. Every trial
+matched 20 unique confirmed bookings, with no unexpected results,
+invalid receipts or duplicate tokens. Both new durations were valid
+for all 80 measured new bookings and absent on read routes; ordinary
+stage observations also had complete coverage on all instrumented routes.
+One serial launch stopped before workload when a local port could not
+be rebound; it was not counted. Rebinding with the existing teardown
+socket option and separate free-port verification let the repeat finish.
+
+| Run | Profile | Read p95 (ms) | Booking p95 (ms) | Booking admission p95 (ms) | Tenant acquisition p95 (ms) | Lock return through commit p95 (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Serial | 20.8 | 47.4 | 0.0 | 2.6 | 34.2 |
+| 2 | Burst | 1269.5 | 1771.2 | 1529.5 | 130.1 | 59.7 |
+| 3 | Burst (timings off) | 1121.8 | 1598.8 | Not measured | Not measured | Not measured |
+| 4 | Burst | 1179.4 | 1621.0 | 1404.3 | 121.0 | 46.7 |
+| 5 | Serial | 31.0 | 80.6 | 0.0 | 5.0 | 51.2 |
+
+Tenant acquisition includes the database round trip, not just lock
+wait. Time after the lock includes locked validation, writes, receipt
+construction and commit acknowledgment; it is not the exact database
+lock-held duration. The timings are emitted only for committed new
+bookings and never on exact replays or errors. They overlap the app/SQL
+timings and are not additive. In both measured bursts, tenant acquisition
+was substantially higher than in either serial run, while the
+post-acquisition ranges overlapped. API admission remained the largest
+observed delay and both burst targets still missed, including the
+uninstrumented control. No behavior, tenant/account locking or pool and
+admission settings were changed. This is not a speedup or a causal
+allocation of the tail.
+
+Next, hold the read mix, fixture size, booking count and unique actors
+fixed and compare bursts with bookings spread across tenants versus
+concentrated in one tenant. Reverse which tenant receives the
+concentrated traffic on repeat, and keep exact receipts and no
+duplicates as hard controls. This can test tenant concentration
+without removing a lock or mixing in repeat-account contention.

@@ -1768,3 +1768,12 @@ original booking and token, without opening a walk-in lane. See the
 [UI audit](phase-1-ui-ux-audit.md) for companion cancellation, reception
 lookup and mobile dependent receipt checks, and the
 [acceptance status](phase-1-acceptance-status.md) for remaining gates.
+
+The booking latency test harness now measures successful tenant-row
+acquisition and protected booking work through commit, only in
+explicitly enabled loopback tests. Five 100-attempt trials matched all
+100 booking receipts with no unexpected outcomes. Tenant acquisition
+p95 was 121–130 ms in the measured mixed bursts versus 2.6–5.0 ms
+one request at a time. Admission remained the larger observed delay,
+and both burst targets are still open. See
+[the baseline and next comparison](phase-1-mixed-load-baseline.md).

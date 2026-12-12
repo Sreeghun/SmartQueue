@@ -38,6 +38,9 @@ def check_tools(pg_bin: Path | None, major: int) -> tuple[dict[str, str], list[s
                 timeout=5,
                 check=True,
             )
+        except subprocess.TimeoutExpired:
+            issues.append(f"{name}: version check timed out")
+            continue
         except (OSError, subprocess.SubprocessError):
             issues.append(f"{name}: version check failed")
             continue
@@ -79,6 +82,9 @@ def main() -> int:
     if issues:
         for issue in issues:
             print(issue, file=sys.stderr)
+        if versions:
+            partial = ", ".join(f"{tool} {version}" for tool, version in versions.items())
+            print(f"Matching client versions found (incomplete set): {partial}", file=sys.stderr)
         print("Logical recovery drill prerequisites not met; no database was opened.", file=sys.stderr)
         return 1
     print(", ".join(f"{tool} {version}" for tool, version in versions.items()))

@@ -2,10 +2,12 @@
 
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).with_name("check-logical-recovery-tools.py")
 TOOLS = ("pg_dump", "pg_restore", "psql")
@@ -90,7 +92,20 @@ class RecoveryToolsTest(unittest.TestCase):
             result = self.invoke(ambient_path=other)
         self.assertEqual(result.returncode, 1)
         self.assertIn("pg_restore: missing executable", result.stderr)
-        self.assertNotIn("passed", result.stdout)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("Matching client versions found (incomplete set): pg_dump 17.12, psql 17.12",
+                      result.stderr)
+        self.assertIn("prerequisites not met; no database was opened.", result.stderr)
+
+    def test_timeout_is_not_reported_as_missing_or_echoed(self):
+        checker = runpy.run_path(str(SCRIPT))["check_tools"]
+        self.tool("pg_dump")
+        expired = subprocess.TimeoutExpired(["fixture"], 5, output=b"synthetic diagnostic")
+        with patch("subprocess.run", side_effect=expired):
+            versions, failures = checker(self.bin_dir, 17)
+        self.assertEqual(versions, {})
+        self.assertEqual(failures, ["pg_dump: version check timed out",
+                                    "pg_restore: missing executable", "psql: missing executable"])
 
     def test_reports_mismatch_and_unrecognized_output_without_echoing_raw_data(self):
         self.tool("pg_dump", "echo 'pg_dump (PostgreSQL) 16.9'")

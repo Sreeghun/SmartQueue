@@ -8,6 +8,8 @@ for the design, existing evidence and production gates.
    directory. Record the client versions and exact application revision.
    If any of `pg_dump`, `pg_restore` or `psql` is missing, mismatched or
    unverified, record **blocked before database access** and stop.
+   Preserve any matching versions and noted probe failures from the
+   same run. A partial result or timed-out probe is not readiness.
 2. Prepare three disposable loopback clusters: the synthetic source
    business, the independent neighbor and a fresh restore destination.
    Verify the endpoints and private temporary directories before using

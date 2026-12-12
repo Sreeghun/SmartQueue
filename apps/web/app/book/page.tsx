@@ -56,7 +56,7 @@ function receiptSnapshotRevision(value:unknown):string|null {
 }
 
 const categories=["All", "healthcare", "salon", "diagnostics", "bank", "spa", "other"];
-function BookingCard({booking,onCancel,onReschedule,session,asOf,readOnly}:{booking:Booking;readOnly:boolean;onCancel:(next:Booking,restoreFocus:boolean)=>void;onReschedule:()=>void;session:Session;asOf:number}){const {expireSession}=useSession();const s=booking.slot, finish=finishLabel(booking), deadlineState=deadlineLabel(booking), qrMode=!readOnly&&asOf>0?appointmentQrMode(booking,asOf):null;return <article className="sq-booking-card"><div className="sq-ticket-head"><span className="sq-kicker">{appointmentStatus(booking.status)}</span><span className="sq-ticket-code">{tokenLabel(booking.token_number)}</span></div><h3>{s.service}</h3>{booking.dependent&&<p>Booked for {booking.dependent.name}</p>}<p>{s.business} · {s.professional}</p>{s.branch_name&&<p>{s.branch_name}</p>}<div className="sq-timing"><div><small>Scheduled start</small><strong>{safeAppointmentTime(s.starts_at,s.timezone)??"Time unavailable"}</strong></div></div>{finish&&<p>{finish}</p>}{activeAppointment(booking.status)&&booking.ahead!=null&&<p>{booking.ahead} earlier active reservations with this professional</p>}{deadlineState&&booking.deadline&&<p className={booking.risk==="at_risk"||booking.risk==="tight"?"sq-error":"sq-positive"}>Finish by {safeAppointmentTime(booking.deadline,s.timezone)??"Time unavailable"} · {deadlineState}</p>}{!readOnly&&["confirmed","checked_in"].includes(booking.status)&&<CancelAppointment key={session.session_id+":"+booking.version} booking={booking} sessionRef={session.session_id} snapshotAt={asOf} onCancelled={onCancel} onExpired={()=>expireSession(session.session_id)}/>}{!readOnly&&booking.status==="confirmed"&&booking.source==="self"&&s.allocation==="appointment"&&Date.parse(s.starts_at)>asOf&&<button type="button" className="sq-outline" onClick={onReschedule}>Change appointment time</button>}{qrMode&&<AppointmentCheckInCode key={session.session_id+":"+booking.version+":"+qrMode} bookingId={booking.id} sessionRef={session.session_id} mode={qrMode} timezone={s.timezone}/>}{!readOnly&&booking.status==="completed"&&<RateVisit key={`${session.session_id}:${booking.id}`} booking={booking.id} session={session}/>}</article>}
+function BookingCard({booking,onCancel,onReschedule,session,asOf,readOnly,checkingStatus,onCheckStatus}:{booking:Booking;readOnly:boolean;checkingStatus:boolean;onCheckStatus:()=>void;onCancel:(next:Booking,restoreFocus:boolean)=>void;onReschedule:()=>void;session:Session;asOf:number}){const {expireSession}=useSession();const s=booking.slot, finish=finishLabel(booking), deadlineState=deadlineLabel(booking), qrMode=!readOnly&&asOf>0?appointmentQrMode(booking,asOf):null;return <article className="sq-booking-card"><div className="sq-ticket-head"><span className="sq-kicker">{appointmentStatus(booking.status)}</span><span className="sq-ticket-code">{tokenLabel(booking.token_number)}</span></div><h3>{s.service}</h3>{booking.dependent&&<p>Booked for {booking.dependent.name}</p>}<p>{s.business} · {s.professional}</p>{s.branch_name&&<p>{s.branch_name}</p>}<div className="sq-timing"><div><small>Scheduled start</small><strong>{safeAppointmentTime(s.starts_at,s.timezone)??"Time unavailable"}</strong></div></div>{finish&&<p>{finish}</p>}{activeAppointment(booking.status)&&booking.ahead!=null&&<p>{booking.ahead} earlier active reservations with this professional</p>}{deadlineState&&booking.deadline&&<p className={booking.risk==="at_risk"||booking.risk==="tight"?"sq-error":"sq-positive"}>Finish by {safeAppointmentTime(booking.deadline,s.timezone)??"Time unavailable"} · {deadlineState}</p>}{!readOnly&&["confirmed","checked_in"].includes(booking.status)&&<CancelAppointment key={session.session_id+":"+booking.version} booking={booking} sessionRef={session.session_id} snapshotAt={asOf} checkingStatus={checkingStatus} onCheckStatus={onCheckStatus} onCancelled={onCancel} onExpired={()=>expireSession(session.session_id)}/>}{!readOnly&&booking.status==="confirmed"&&booking.source==="self"&&s.allocation==="appointment"&&Date.parse(s.starts_at)>asOf&&<button type="button" className="sq-outline" onClick={onReschedule}>Change appointment time</button>}{qrMode&&<AppointmentCheckInCode key={session.session_id+":"+booking.version+":"+qrMode} bookingId={booking.id} sessionRef={session.session_id} mode={qrMode} timezone={s.timezone}/>}{!readOnly&&booking.status==="completed"&&<RateVisit key={`${session.session_id}:${booking.id}`} booking={booking.id} session={session}/>}</article>}
 export default function Book(){
   const [business,setBusiness]=useState<string|null>(null);const [businessInfo,setBusinessInfo]=useState<Slot|null>(null);const [browseDay,setBrowseDay]=useState("");const [browseDays,setBrowseDays]=useState<string[]>([]);const [detailSlots,setDetailSlots]=useState<Slot[]>([]);const [detailError,setDetailError]=useState("");const [theme,setTheme]=useState("dark");const [catalog,setCatalog]=useState<{filter:string;slots:Slot[];error:string;requiresNarrowing?:boolean}|null>(null);const [serviceDraft,setServiceDraft]=useState("");const [serviceFilter,setServiceFilter]=useState("");const [detailFilter,setDetailFilter]=useState("");const catalogSequence=useRef(0);const [bookingSnapshot,setBookingSnapshot]=useState<{sessionRef:string;rows:Booking[];asOf:number}|null>(null);const [query,setQuery]=useState("");const [category,setCategory]=useState("All");const {session,setSession,expireSession,signOut,checking,unavailable,logoutPending}=useSession();const [selected,setSelected]=useState<Slot|null>(null);const [deadline,setDeadline]=useState("");const [acceptedRiskReview,setAcceptedRiskReview]=useState<string|null>(null);const [busy,setBusy]=useState(false);const [notice,setNotice]=useState("");const dialog=useRef<HTMLDialogElement>(null);const key=useRef<{payload:string;key:string}|null>(null);
   const bookingsHeading=useRef<HTMLHeadingElement>(null);
@@ -113,6 +113,7 @@ export default function Book(){
   const bookingSessionRef=session?.session_id;
   const historyFailure=bookingFailure?.sessionRef===bookingSessionRef?bookingFailure?.message??null:null;
   const historyRefresh=useRef<HTMLButtonElement>(null);
+  const [cancellationCheck,setCancellationCheck]=useState<{sessionRef:string;asOf:number;message:string}|null>(null);
   const historyRead=useRef<{sessionRef:string;controller:AbortController;manual:boolean}|null>(null);
   const [manualHistoryRead,setManualHistoryRead]=useState<string|null>(null);
   const historyRefreshing=!!bookingSessionRef&&manualHistoryRead===bookingSessionRef;
@@ -132,8 +133,10 @@ export default function Book(){
       if(historyRead.current!==active||controller.signal.aborted)return;
       const rows=readBookingHistory(payload);
       if(!rows)throw new UnreadableBookingSnapshot("Appointment history could not be read.");
-      setBookingSnapshot({sessionRef:bookingSessionRef,asOf:Date.now(),rows});
+      const asOf=Date.now();
+      setBookingSnapshot({sessionRef:bookingSessionRef,asOf,rows});
       setBookingFailure(null);
+      return {rows,asOf};
     }catch(error){
       if(historyRead.current!==active||controller.signal.aborted&&!timedOut)return;
       const focused=document.activeElement;
@@ -153,6 +156,20 @@ export default function Book(){
       }
     }
   },[bookingSessionRef,expireSession]);
+  async function checkCancellationStatus(booking:Booking){
+    if(!bookingSessionRef||historyRefreshing)return;
+    setCancellationCheck(null);
+    bookingsHeading.current?.focus();
+    const current=await refreshBookings("user");
+    if(!current)return;
+    const updated=current.rows.find(item=>item.id===booking.id);
+    const label="Appointment "+tokenLabel(booking.token_number);
+    const message=updated?.status==="cancelled"
+      ?label+" is listed as cancelled. See Past appointments."
+      :updated?label+" status: "+appointmentStatus(updated.status)+". No new cancellation request was sent."
+      :label+" was not in the refreshed history. No new cancellation request was sent.";
+    setCancellationCheck({sessionRef:bookingSessionRef,asOf:current.asOf,message});
+  }
   const refreshCatalog=useCallback(async(signal?:AbortSignal,onVerified?:()=>void)=>{
     const revision=++catalogSequence.current;
     try{
@@ -466,11 +483,12 @@ export default function Book(){
     </div>:<DiscoverResults>{groups.map(group=>{const s=group[0];const price=listedPrice(displayedPrice(s));return <article className="sq-result wf-business" key={s.tenant_id}><BusinessArt category={s.category}/><div className="sq-result-body"><span className="sq-kicker">{s.category}</span><h3><span>{s.business}</span></h3><p>{serviceFilter?`Next available service: ${s.service}`:"Discover services, specialists and available dates."}</p><p>{s.service} · {price!==null?`Listed price ${price}`:"Price not listed"}</p><div className="sq-result-time"><CalendarDays size={17}/><span>{activeFinishClock?"Matching published time":"Next published time"}<br/><strong>{formatTime(s.starts_at,s.timezone)}</strong></span></div><button className="sq-primary" onClick={()=>{contextRequest.current?.abort();setProfileScope(null);setProfileNotice("");setBusiness(s.tenant_id);setBusinessInfo(s);setDetailFilter(serviceFilter);setDetailBudget(budget);const day=localDate(s.starts_at,s.timezone);setBrowseDay(day);
       setFinishFilter(activeFinishClock&&day===visitDay?{business:s.tenant_id,day,clock:activeFinishClock}:null);setBrowseDays(calendarDays(localDate(new Date().toISOString(),s.timezone),366));setDetailSlots([]);setDetailError(loadingAvailability);choose(null);dialog.current?.showModal();}}>Explore availability <ArrowUpRight size={16}/></button><Link className="sq-outline" href={`/business/${s.tenant_id}`} aria-label={`View profile for ${s.business}`}>Business profile</Link></div></article>;})}</DiscoverResults>}</section>
     <section id="my-bookings" className="sq-section"><div className="sq-section-head"><div><p className="sq-kicker">Your day</p><h2 ref={bookingsHeading} tabIndex={-1}>My bookings</h2></div>{session&&<button type="button" ref={historyRefresh} className="sq-outline" style={{minHeight:44}}
-      aria-disabled={historyRefreshing} onClick={()=>void refreshBookings("user")}>Refresh</button>}</div>{checking?<p role="status">Checking your secure session…</p>:unavailable?<p role="status">Session service unavailable. Use the session retry above.</p>:logoutPending?<p>Complete sign out before signing in again.</p>:!session?<div className="sq-auth"><SignIn onSession={setSession}/></div>:<BookingHistory key={session.session_id} bookings={bookings}
+      aria-disabled={historyRefreshing} onClick={()=>void refreshBookings("user")}>Refresh</button>}</div>{cancellationCheck&&cancellationCheck.sessionRef===bookingSessionRef&&cancellationCheck.asOf===bookingSnapshot?.asOf&&!checking&&!unavailable&&!logoutPending&&!historyFailure&&<p role="status">{cancellationCheck.message}</p>}{checking?<p role="status">Checking your secure session…</p>:unavailable?<p role="status">Session service unavailable. Use the session retry above.</p>:logoutPending?<p>Complete sign out before signing in again.</p>:!session?<div className="sq-auth"><SignIn onSession={setSession}/></div>:<BookingHistory key={session.session_id} bookings={bookings}
       asOf={bookingSnapshot?.sessionRef===session.session_id?bookingSnapshot.asOf:0}
       failure={historyFailure} refreshing={historyRefreshing}
-      renderBooking={(b,readOnly)=><BookingCard key={b.id} booking={b} readOnly={readOnly} session={session} asOf={bookingSnapshot?.asOf??0} onReschedule={()=>{if(Date.parse(b.slot.starts_at)<=Date.now()){setNotice("This appointment can no longer be changed.");void refresh();return;}setChange({booking:b,sessionRef:session.session_id});}} onCancel={(next,restoreFocus)=>{
+      renderBooking={(b,readOnly)=><BookingCard key={b.id} booking={b} readOnly={readOnly} session={session} asOf={bookingSnapshot?.asOf??0} checkingStatus={historyRefreshing} onCheckStatus={()=>void checkCancellationStatus(b)} onReschedule={()=>{if(Date.parse(b.slot.starts_at)<=Date.now()){setNotice("This appointment can no longer be changed.");void refresh();return;}setChange({booking:b,sessionRef:session.session_id});}} onCancel={(next,restoreFocus)=>{
         if(restoreFocus)bookingsHeading.current?.focus();
+        setCancellationCheck(null);
         setBookingSnapshot(old=>old?.sessionRef===session.session_id
           ?{...old,asOf:Date.now(),rows:old.rows.map(row=>row.id===next.id?next:row)}:old);
         setNotice(`Appointment ${tokenLabel(next.token_number)} cancelled.`);

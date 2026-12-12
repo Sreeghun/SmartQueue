@@ -6,8 +6,8 @@ import type {Booking} from "../../lib/schedule-api";
 import {readBookingHistory} from "./booking-history-response";
 import {safeAppointmentTime} from "../../../../packages/schedule-client/appointment-history";
 
-export function CancelAppointment({booking,sessionRef,snapshotAt,onCancelled,onExpired}:{
-  booking:Booking;sessionRef:string;snapshotAt:number;onCancelled:(booking:Booking,restoreFocus:boolean)=>void;onExpired:()=>void;
+export function CancelAppointment({booking,sessionRef,snapshotAt,checkingStatus,onCheckStatus,onCancelled,onExpired}:{
+  booking:Booking;sessionRef:string;snapshotAt:number;checkingStatus:boolean;onCheckStatus:()=>void;onCancelled:(booking:Booking,restoreFocus:boolean)=>void;onExpired:()=>void;
 }){
   const [open,setOpen]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -70,7 +70,11 @@ export function CancelAppointment({booking,sessionRef,snapshotAt,onCancelled,onE
           Confirm cancellation
         </button>
       </div>
-      {error&&<p className="sq-error" role="alert">{error}</p>}
+      {error&&stale&&<>
+        <p className="sq-error" role="alert">{error}</p>
+        <button type="button" className="sq-outline" style={{minHeight:44}}
+          aria-disabled={checkingStatus} onClick={()=>{if(!checkingStatus)onCheckStatus();}}>Check appointment status</button>
+      </>}
     </section>}
   </div>;
 }

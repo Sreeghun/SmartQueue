@@ -113,3 +113,10 @@
     overflow-wrap:anywhere;
   }
 }
+
+.startBlocker {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+  margin: 0;
+  line-height: 1.45;
+}

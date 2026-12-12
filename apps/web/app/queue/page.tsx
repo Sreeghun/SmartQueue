@@ -19,6 +19,16 @@ const roles = new Set(["owner", "manager", "receptionist", "counter_staff"]);
 const active = new Set(["confirmed", "checked_in", "serving"]);
 type QueueDay = "today" | "tomorrow" | "upcoming" | "date";
 
+function startBlocker(booking:Booking,updatedAt:number|null,pending:boolean,stale:boolean):string {
+  if(stale)return "Refresh the queue before starting service.";
+  if(pending)return "Wait for the current queue action to finish.";
+  if(booking.call_held)return "This call is on hold. Resume the call from its service counter before starting.";
+  if(updatedAt===null||booking.ahead===null||!Number.isInteger(booking.ahead)||booking.ahead<0)return "Queue order isn’t available yet. Refresh the queue to check again.";
+  if(booking.ahead>0)return "Earlier reservations for this professional must be handled first.";
+  if(Date.parse(booking.slot.starts_at)>updatedAt)return "Service can’t start before the reserved time. Refresh if that time has passed.";
+  return "";
+}
+
 function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant; onExpired:()=>void}) {
   const [rows,setRows] = useState<Booking[]>([]);
   const [error,setError] = useState("");
@@ -60,7 +70,7 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
     return()=>{clearTimeout(initial);clearInterval(timer);c.abort();invalidateRefresh();};
   },[refresh,invalidateRefresh]);
   async function action(b:Booking,a:"check_in"|"start"|"complete"|"no_show"|"cancel"|"skip") {
-    if(mutation.current||!loaded||stale)return;
+    if(mutation.current||!loaded||stale||(a==="start"&&startBlocker(b,updatedAt,pending,stale)))return;
     if(!window.confirm(`${a.replaceAll("_"," ")} ${tokenLabel(b.token_number)}?`))return;
     mutation.current=true;setPending(true);setError("");generation.current++;
     try {
@@ -104,12 +114,15 @@ function QueueBoard({session, tenant, onExpired}:{session:Session; tenant:Tenant
         {day==="date"&&<label>Business date <input type="date" value={selectedDate} disabled={pending} onChange={event=>changeWindow(day,event.target.value)}/></label>}
       </div>
       <div className={"wf-queue-filters "+styles.boardFilters}><label>Find token, service or professional<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="e.g. WF-0042"/></label><label>Show <select value={filter} onChange={e=>setFilter(e.target.value)}><option value="active">Active reservations</option><option value="all">All displayed records</option><option value="checked_in">Checked in</option><option value="serving">In service</option><option value="completed">Completed</option></select></label></div>
-      {!loaded?<div className="sq-empty" role="status"><Clock3 size={28}/>{day==="date"&&!selectedDate?"Choose a business date.":error?"Queue unavailable. Refresh to retry.":"Loading queue…"}</div>:shown.length===0?<div className="sq-empty"><Ticket size={32}/><h3>No matching tokens</h3><p>Check your filters or create a reservation in the scheduling studio.</p></div>:<div className="wf-queue-rows">{shown.map(b=><article className="wf-queue-row" key={b.id}>
+      {!loaded?<div className="sq-empty" role="status"><Clock3 size={28}/>{day==="date"&&!selectedDate?"Choose a business date.":error?"Queue unavailable. Refresh to retry.":"Loading queue…"}</div>:shown.length===0?<div className="sq-empty"><Ticket size={32}/><h3>No matching tokens</h3><p>Check your filters or create a reservation in the scheduling studio.</p></div>:<div className="wf-queue-rows">{shown.map(b=>{
+        const blocker=b.status==="checked_in"?startBlocker(b,updatedAt,pending,stale):"";
+        const blockerId="start-blocker-"+b.id;
+        return <article className="wf-queue-row" key={b.id}>
         <div className="wf-token"><small>QUEUE TOKEN</small><strong>{tokenLabel(b.token_number)}</strong><span>{b.slot.allocation.replaceAll("_"," ")}</span></div>
         <div><span className={`wf-status wf-status-${b.status}`}>{b.call_held?"on hold":b.status.replaceAll("_"," ")}</span><h3>{b.slot.service}</h3><p>{b.slot.professional}</p></div>
         <div><small>Reserved start</small><strong>{formatTime(b.slot.starts_at,b.slot.timezone)}</strong><small>Estimated finish: {formatTime(b.slot.estimated_finish,b.slot.timezone)}</small>{b.ahead!==null&&<small>{b.ahead} earlier active reservations</small>}</div>
-        <div className="wf-queue-actions">{b.status==="confirmed"&&<><button className="sq-primary" disabled={pending||stale} onClick={()=>void action(b,"check_in")}>Check in</button><button className="sq-outline" disabled={pending||stale} onClick={()=>void action(b,"no_show")}>No show</button></>}{b.status==="checked_in"&&<button className="sq-primary" disabled={pending||stale||b.call_held||b.ahead!==0||updatedAt===null||Date.parse(b.slot.starts_at)>updatedAt} onClick={()=>void action(b,"start")}>{b.counter_id?"Start service":"Call & start"}</button>}{b.status==="checked_in"&&b.counter_id&&<><button className="sq-outline" disabled={pending||stale} onClick={()=>void action(b,"skip")}>Mark not present</button><button className="sq-outline" disabled={pending||stale} onClick={()=>void action(b,"cancel")}>Cancel call</button></>}{b.status==="serving"&&<button className="sq-primary" disabled={pending||stale} onClick={()=>void action(b,"complete")}>Complete</button>} {!active.has(b.status)&&<CheckCircle2 size={20} aria-label="Closed reservation"/>}</div>
-      </article>)}</div>}
+        <div className="wf-queue-actions">{b.status==="confirmed"&&<><button className="sq-primary" disabled={pending||stale} onClick={()=>void action(b,"check_in")}>Check in</button><button className="sq-outline" disabled={pending||stale} onClick={()=>void action(b,"no_show")}>No show</button></>}{b.status==="checked_in"&&<button className="sq-primary" disabled={Boolean(blocker)} aria-describedby={blocker?blockerId:undefined} onClick={()=>void action(b,"start")}>{b.counter_id?"Start service":"Call & start"}</button>}{b.status==="checked_in"&&b.counter_id&&<><button className="sq-outline" disabled={pending||stale} onClick={()=>void action(b,"skip")}>Mark not present</button><button className="sq-outline" disabled={pending||stale} onClick={()=>void action(b,"cancel")}>Cancel call</button></>}{b.status==="serving"&&<button className="sq-primary" disabled={pending||stale} onClick={()=>void action(b,"complete")}>Complete</button>}{blocker&&<p id={blockerId} className={styles.startBlocker}>{blocker}</p>} {!active.has(b.status)&&<CheckCircle2 size={20} aria-label="Closed reservation"/>}</div>
+      </article>;})}</div>}
     </section>
     <p className="wf-queue-note">Protected appointment order takes precedence. Calling a token starts service only when the server confirms that the professional is free and the reservation is eligible.</p>
   </>;

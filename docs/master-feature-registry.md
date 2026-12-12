@@ -1705,3 +1705,11 @@ The other member's service can start and finish without a group-wide
 status or receipt-version change. See the [UI audit](phase-1-ui-ux-audit.md)
 for complementary Calendar-to-Reception selection, offer review consent,
 and mobile proposal timezone evidence.
+
+Disposable PostgreSQL confirms that cancelling a pending priority
+ticket restores the protected FIFO head. Reception cannot let a second
+customer bypass that head; the assigned counter can deliberately call
+the head, after which a new priority review may be used. An adjacent
+queue stays unchanged. See the [UI audit](phase-1-ui-ux-audit.md) for
+row-specific Queue Command guidance, fresh waiting-room calls after tab
+return, and mobile Profile session verification.

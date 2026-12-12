@@ -28,6 +28,7 @@ export function WaitingRoom(){
     let timer:ReturnType<typeof setTimeout>|undefined;
     let request:AbortController|undefined;
     let paused=false;
+    let tabHidden=document.hidden;
     const invalidate=()=>{
       epoch++;
       clearTimeout(timer);
@@ -36,7 +37,7 @@ export function WaitingRoom(){
       retryRef.current=null;
     };
     const reload=()=>{
-      if(paused)return;
+      if(paused||document.hidden)return;
       invalidate();
       const revision=epoch;
       setChecking(false);
@@ -48,7 +49,7 @@ export function WaitingRoom(){
       }
       setBoard({status:"loading",tokens:[]});
       const poll=async()=>{
-        if(request)return;
+        if(request||document.hidden)return;
         clearTimeout(timer);
         const controller=new AbortController();
         request=controller;
@@ -89,16 +90,27 @@ export function WaitingRoom(){
       void poll();
     };
     const first=setTimeout(reload,0);
-    const leave=()=>{
-      paused=true;
+    const clearSnapshot=()=>{
       clearTimeout(first);
       invalidate();
-      // Remove the displayed snapshot before the browser can freeze this page.
+      // Remove the snapshot before a hidden or frozen page can be shown again.
       flushSync(()=>{
         moveRetryFocus();
         setChecking(false);
         setBoard({status:"loading",tokens:[]});
       });
+    };
+    const leave=()=>{
+      paused=true;
+      clearSnapshot();
+    };
+    const visibility=()=>{
+      const hidden=document.hidden;
+      if(hidden===tabHidden)return;
+      tabHidden=hidden;
+      if(paused)return;
+      if(hidden)clearSnapshot();
+      else reload();
     };
     const restore=()=>{
       if(!paused)return;
@@ -108,12 +120,14 @@ export function WaitingRoom(){
     window.addEventListener("hashchange",reload);
     window.addEventListener("pagehide",leave);
     window.addEventListener("pageshow",restore);
+    document.addEventListener("visibilitychange",visibility);
     return()=>{
       clearTimeout(first);
       invalidate();
       window.removeEventListener("hashchange",reload);
       window.removeEventListener("pagehide",leave);
       window.removeEventListener("pageshow",restore);
+      document.removeEventListener("visibilitychange",visibility);
     };
   },[]);
 

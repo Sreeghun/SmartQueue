@@ -1,20 +1,21 @@
 import {useTheme} from "@react-navigation/native";
-import {useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useRef,useState} from "react";
 import {AppState,Platform,Pressable,StyleSheet,Text,View} from "react-native";
 import {ApiFailure,formatTime} from "../../packages/schedule-client/index";
 import {listAccountSessions,revokeAccountSession} from "./lib/account-sessions";
 import type {AccountSession} from "./lib/account-sessions";
 
-type Props={base:string;token:string;onExpired:()=>void};
+type Props={base:string;token:string;focused:boolean;onExpired:()=>void};
 type Snapshot={rows:AccountSession[];expiresAt:number;notice?:string};
 type Review={snapshot:Snapshot;id:string};
+const unverifiedRevocation="Revocation could not be verified. Check sessions again.";
 const expiredList="An active session expired. Check the list again before revoking.";
 
 export function AccountSessions(props:Props){
   return <ScopedSessions key={JSON.stringify([props.base,props.token])} {...props}/>;
 }
 
-function ScopedSessions({base,token,onExpired}:Props){
+function ScopedSessions({base,token,focused,onExpired}:Props){
   const {colors}=useTheme();
   const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
   const [review,setReview]=useState<Review|null>(null);
@@ -33,17 +34,21 @@ function ScopedSessions({base,token,onExpired}:Props){
   const hideButton=useRef<View>(null);
   const pageActive=useRef(true);
 
-  useEffect(()=>{
-    function suspend(){
-      if(Platform.OS==="web"&&document.activeElement!==refreshButton.current&&
-        (panel.current as unknown as HTMLElement|null)?.contains(document.activeElement)) {
-        restoreRefresh.current=true;
-      }
-      pending.current?.abort();pending.current=null;
-      setSnapshot(null);setReview(null);setBusy(false);setError("");setHidden(false);
-      hideFocus.current=false;
-      returnFocus.current=null;
+  const suspend=useCallback(()=>{
+    if(Platform.OS==="web"&&document.activeElement!==refreshButton.current&&
+      (panel.current as unknown as HTMLElement|null)?.contains(document.activeElement)) {
+      restoreRefresh.current=true;
     }
+    pending.current?.abort();pending.current=null;
+    setSnapshot(null);setReview(null);setBusy(false);setError(acceptedRevocation.current?unverifiedRevocation:"");setHidden(false);
+    hideFocus.current=false;
+    returnFocus.current=null;
+  },[]);
+  useEffect(()=>{
+    if(!focused){suspend();restoreRefresh.current=false;}
+  },[focused,suspend]);
+
+  useEffect(()=>{
     const subscription=AppState.addEventListener("change",state=>{if(state!=="active")suspend();});
     function resume(){
       if(document.visibilityState!=="visible"||!pageActive.current||!restoreRefresh.current)return;
@@ -66,7 +71,7 @@ function ScopedSessions({base,token,onExpired}:Props){
         document.removeEventListener("visibilitychange",visibility);
       }
     };
-  },[]);
+  },[suspend]);
 
   useEffect(()=>{
     if(Platform.OS!=="web")return;
@@ -122,7 +127,7 @@ function ScopedSessions({base,token,onExpired}:Props){
     setSnapshot(null);setReview(null);setError("");setHidden(true);
   }
   async function run(target?:AccountSession){
-    if(pending.current||(Platform.OS==="web"&&(!pageActive.current||document.visibilityState!=="visible")))return;
+    if(!focused||pending.current||(Platform.OS==="web"&&(!pageActive.current||document.visibilityState!=="visible")))return;
     if(target){
       if(acceptedRevocation.current)return;
       const verified=review?.snapshot===snapshot&&review.id===target.session_id&&snapshot?.rows.find(row=>row.session_id===target.session_id);
@@ -149,12 +154,12 @@ function ScopedSessions({base,token,onExpired}:Props){
       const accepted=acceptedRevocation.current;
       if(accepted&&(updated.some(row=>row.session_id.toLowerCase()===accepted.target)||
         updated.find(row=>row.current)?.session_id.toLowerCase()!==accepted.current)){
-        setError("Revocation could not be verified. Check sessions again.");
+        setError(unverifiedRevocation);
         return;
       }
       const expiresAt=Math.min(...updated.map(row=>Date.parse(row.expires_at)));
       if(expiresAt<=Date.now()){
-        setError(accepted?"Revocation could not be verified. Check sessions again.":expiredList);
+        setError(accepted?unverifiedRevocation:expiredList);
         return;
       }
       acceptedRevocation.current=null;
@@ -162,7 +167,7 @@ function ScopedSessions({base,token,onExpired}:Props){
     }catch(cause){
       if(pending.current!==controller)return;
       if(cause instanceof ApiFailure&&cause.status===401){onExpired();return;}
-      setError(acceptedRevocation.current?"Revocation could not be verified. Check sessions again.":target
+      setError(acceptedRevocation.current?unverifiedRevocation:target
         ?"Revocation not confirmed. Check sessions before trying again.":"Session list unavailable. Check again.");
     }finally{
       clearTimeout(timer);
@@ -170,6 +175,7 @@ function ScopedSessions({base,token,onExpired}:Props){
     }
   }
 
+  if(!focused)return null;
   const controls=[styles.button,{borderColor:colors.border}];
   const text={color:colors.text};
   return <View ref={panel} style={[styles.panel,{backgroundColor:colors.card,borderColor:colors.border}]}>

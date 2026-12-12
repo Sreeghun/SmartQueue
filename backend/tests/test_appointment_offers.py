@@ -838,3 +838,67 @@ def test_opted_in_reoffer_waits_for_exact_slot_to_be_released_by_customer_move(
         assert old_after[key] == old_before[key]
     for key in ("id", "starts_at", "ends_at", "tenant_id", "professional_id", "service_id"):
         assert old_after["slot"][key] == old_before["slot"][key]
+
+
+def test_reopening_appointment_day_does_not_renew_waitlist_hold_that_expired(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import schedule_api
+    from test_customer_reschedule import book, key
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    manager = _member(c, owner, "manager")
+    first, next_customer, existing = [login(c) for _ in range(3)]
+    now = datetime.now(UTC)
+    start = (now + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    target = _slot(c, owner, ids, start)
+    kept = book(c, existing, _slot(c, owner, ids, start + timedelta(hours=1)))
+    for customer in (first, next_customer):
+        _join(c, customer, ids, start)
+
+    class Clock(datetime):
+        stamp: datetime
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    Clock.stamp = now
+    monkeypatch.setattr(appointment_offers, "datetime", Clock)
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    offered = _issue(c, manager, target)
+    assert offered.status_code == 201, offered.text
+    hold = offered.json()
+    closures = "/api/v1/schedule/appointment-closures"
+    closed = c.put(closures, headers=manager, json={"day": start.date().isoformat()})
+    assert closed.status_code == 200, closed.text
+    path = f"{OFFERS}/{hold['id']}/accept"
+    headers = key(first)
+    plan = {"expected_version": hold["version"]}
+    blocked = c.post(path, headers=headers, json=plan)
+    assert blocked.status_code == 409 and blocked.json()["code"] == "SLOT_UNAVAILABLE", blocked.text
+
+    Clock.stamp = datetime.fromisoformat(hold["expires_at"])
+    expired = hold | {"status": "expired"}
+    assert c.get(OFFERS, headers=first).json() == {"items": [expired]}
+    new_while_closed = _issue(c, manager, target)
+    assert new_while_closed.status_code == 409 and new_while_closed.json()["code"] == "SLOT_UNAVAILABLE"
+    assert c.delete(f"{closures}/{start.date()}", headers=manager).status_code == 200
+    stale = c.post(path, headers=headers, json=plan)
+    assert stale.status_code == 409 and stale.json()["code"] == "OFFER_EXPIRED", stale.text
+    bookings = "/api/v1/schedule/bookings"
+    for customer in (first, next_customer):
+        assert c.get(bookings, headers=customer).json() == []
+
+    reissued = _issue(c, manager, target)
+    assert reissued.status_code == 201 and reissued.json()["id"] != hold["id"], reissued.text
+    new = reissued.json()
+    assert c.get(OFFERS, headers=first).json() == {"items": [expired | {"version": hold["version"] + 1}]}
+    assert c.get(OFFERS, headers=next_customer).json() == {"items": [new]}
+    accepted = c.post(f"{OFFERS}/{new['id']}/accept", headers=key(next_customer),
+                      json={"expected_version": new["version"]})
+    assert accepted.status_code == 201 and accepted.json()["slot"]["id"] == target, accepted.text
+    assert accepted.json()["token_number"] == kept["token_number"] + 1
+    assert c.get(bookings, headers=first).json() == []
+    assert c.get(bookings, headers=existing).json() == [kept]

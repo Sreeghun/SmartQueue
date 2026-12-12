@@ -389,3 +389,73 @@ def test_archive_racing_reviewed_mixed_group_move_keeps_one_complete_group(
     for target in released:
         fresh = c.post("/api/v1/schedule/bookings", headers=key(neighbor), json={"slot_id": target})
         assert fresh.status_code == 201, fresh.text
+
+
+def test_group_move_is_atomic_when_one_equipped_service_temporarily_goes_walk_in_only(
+    schedule_client: TestClient,
+) -> None:
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    customer = login(c)
+    branch = _branch(c, owner, "Synthetic multi-service clinic")
+    first_room, second_room = [_resource(c, owner, branch["id"], name)
+                               for name in ("Synthetic first room", "Synthetic second room")]
+    second_service = c.post("/api/v1/services", headers=owner, json={
+        "name": "Second synthetic service", "duration_min": 25, "capacity": 1,
+    })
+    assert second_service.status_code == 201, second_service.text
+    service_id = second_service.json()["id"]
+    first_scope = ids | {"branch_id": branch["id"], "resource_id": first_room["id"]}
+    second_scope = professional(c, owner, "Independent second provider") | {
+        "service_id": service_id, "branch_id": branch["id"], "resource_id": second_room["id"],
+    }
+    start = (datetime.now(UTC) + timedelta(days=3)).replace(hour=9, minute=0, second=0, microsecond=0)
+    originals = [slot(c, owner, scope, start + timedelta(hours=i))
+                 for i, scope in enumerate((first_scope, second_scope))]
+    reserved = group(c, customer, originals)
+    targets = [slot(c, owner, scope, start + timedelta(hours=i + 2))
+               for i, scope in enumerate((first_scope, second_scope))]
+    root = f"{GROUPS}/{reserved['id']}"
+    action = root + "/reschedule"
+    payload = move(reserved, targets)
+    reviewed = c.post(action + "/preview", headers=customer, json=payload)
+    assert reviewed.status_code == 200, reviewed.text
+
+    _slot(c, owner, second_scope, start + timedelta(hours=4), published=False, allocation="walk_in")
+    queue = "/api/v1/queue"
+    counter = c.post(queue + "/counters", headers=owner, json={"name": "Second service desk", "service_id": service_id})
+    assert counter.status_code == 201, counter.text
+    members = c.get(queue + "/counter-staff", headers=owner).json()
+    owner_id = next(member["user_id"] for member in members if member["role"] == "owner")
+    assignment = c.put(f"{queue}/counters/{counter.json()['id']}/assignments/{owner_id}", headers=owner,
+                       json={"assigned": True})
+    assert assignment.status_code == 200, assignment.text
+    mode = f"/api/v1/services/{service_id}/mode"
+    changed = c.patch(mode, headers=owner, json={"mode": "queue_only", "expected_version": 1})
+    assert changed.status_code == 200, changed.text
+
+    def available() -> set[str]:
+        response = c.get("/api/v1/schedule/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": start.date()})
+        assert response.status_code == 200, response.text
+        return {entry["id"] for entry in response.json()}
+
+    assert available() == {targets[0]}
+    headers = key(customer)
+    denied = c.post(action, headers=headers, json=payload)
+    assert denied.status_code == 409 and denied.json()["code"] == "SLOT_UNAVAILABLE", denied.text
+    assert c.get(root, headers=customer).json() == reserved
+    assert counts(c, owner) == (2, 1, 2)
+    reopened = c.patch(mode, headers=owner, json={"mode": "hybrid", "expected_version": 2})
+    assert reopened.status_code == 200, reopened.text
+    assert available() == set(targets)
+    assert c.get(root, headers=customer).json() == reserved
+
+    changed = c.post(action, headers=headers, json=payload)
+    assert changed.status_code == 201, changed.text
+    receipt = changed.json()
+    assert [(row["slot"]["id"], row["token_number"]) for row in receipt["items"]] == list(zip(targets, (3, 4)))
+    replay = c.post(action, headers=headers, json=payload)
+    assert replay.status_code == 201 and replay.json() == receipt
+    assert counts(c, owner) == (4, 1, 4)

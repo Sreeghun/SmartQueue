@@ -509,3 +509,70 @@ def test_rejoin_and_disabling_policy_are_serialized(schedule_client: TestClient)
         assert len(updates) == 1 and updates[0].detail == {"before": before, "after": after}
         returns = [event.subject_id for event in actions if event.action == "waiting_token_rejoined"]
         assert returns == ([token_id] if accepted else [])
+
+
+def test_missed_ticket_rejoins_paused_queue_without_reserving_a_slot(schedule_client: TestClient) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    receptionist = _member(c, owner, "receptionist")
+    base = "/api/v1/queue"
+
+    def create(path: str, payload: dict) -> dict:
+        result = c.post(path, headers=owner | {"Idempotency-Key": uuid4().hex}, json=payload)
+        assert result.status_code == 201, result.text
+        return result.json()
+
+    lane = create(base + "/sessions", {"service_id": ids["service_id"]})
+    path = f"{base}/sessions/{lane['id']}"
+    waiting = f"{path}/tokens"
+    target, existing = [create(waiting, {}) for _ in range(2)]
+    counter = create(base + "/counters", {"name": "Paused queue desk", "service_id": ids["service_id"]})
+    members = c.get(base + "/counter-staff", headers=owner).json()
+    owner_id = next(member["user_id"] for member in members if member["role"] == "owner")
+    assignment = c.put(f"{base}/counters/{counter['id']}/assignments/{owner_id}", headers=owner,
+                       json={"assigned": True})
+    assert assignment.status_code == 200, assignment.text
+    reserve = create("/api/v1/schedule/slots", ids | {
+        "starts_at": (now + timedelta(minutes=20)).isoformat(), "allocation": "walk_in",
+        "published": False, "buffer_min": 0,
+    })
+
+    def call_payload(token: dict) -> dict:
+        return {"counter_id": counter["id"], "slot_id": reserve["id"],
+                "expected_token_id": token["id"], "expected_version": token["version"]}
+
+    call = f"{path}/call-next"
+    called = create(call, call_payload(target))
+    booking = f"/api/v1/schedule/reception-bookings/{called['id']}"
+    skipped = c.patch(booking, headers=owner, json={
+        "action": "skip", "expected_version": called["version"], "skip_reason": "not_present",
+    })
+    assert skipped.status_code == 200 and skipped.json()["status"] == "skipped", skipped.text
+    paused = c.patch(path, headers=owner, json={"action": "pause", "expected_version": lane["version"]})
+    assert paused.status_code == 200 and paused.json()["status"] == "paused", paused.text
+    [missed] = c.get(f"{path}/skipped-tokens", headers=receptionist).json()
+    assert missed["rejoin_block"] is None and missed["id"] == target["id"]
+
+    rejoined = c.patch(f"{waiting}/{target['id']}/rejoin", headers=receptionist,
+                       json={"expected_version": missed["version"]})
+    assert rejoined.status_code == 200, rejoined.text
+    joined = rejoined.json()
+    assert (joined["id"], joined["token_number"]) == (target["id"], target["token_number"])
+    assert c.get(waiting, headers=owner).json() == [existing, joined]
+    assert c.get(f"{path}/skipped-tokens", headers=receptionist).json() == []
+
+    dispatch = owner | {"Idempotency-Key": uuid4().hex}
+    blocked = c.post(call, headers=dispatch, json=call_payload(existing))
+    assert blocked.status_code == 409 and blocked.json()["code"] == "QUEUE_NOT_DISPATCHABLE", blocked.text
+    opened = c.patch(path, headers=owner, json={"action": "resume", "expected_version": paused.json()["version"]})
+    assert opened.status_code == 200 and opened.json()["status"] == "open", opened.text
+    assert c.get(waiting, headers=owner).json() == [existing, joined]
+    wrong_turn = c.post(call, headers=owner | {"Idempotency-Key": uuid4().hex}, json=call_payload(joined))
+    assert wrong_turn.status_code == 409 and wrong_turn.json()["code"] == "QUEUE_CHANGED", wrong_turn.text
+    next_call = c.post(call, headers=dispatch, json=call_payload(existing))
+    assert next_call.status_code == 201, next_call.text
+    assert (next_call.json()["token_number"], next_call.json()["slot"]["id"]) == (
+        existing["token_number"], reserve["id"],
+    )
+    assert c.get(waiting, headers=owner).json() == [joined]

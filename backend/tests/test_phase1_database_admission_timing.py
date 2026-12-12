@@ -134,3 +134,72 @@ def test_uncaught_exception_preserved_and_permit_released(monkeypatch):
         ))
     assert error.value is thrown
     assert gate.admitted == 0
+
+
+def test_overlapping_responses_isolate_database_timings_and_release_cancelled_permit(monkeypatch):
+    from app.phase1_db_timing import TimedQueuePool, database_timing_metrics
+
+    class FakeConnection:
+        def rollback(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setenv("SMARTQUEUE_ENV", "test")
+    monkeypatch.setenv("WINTERFELL_PHASE1_TIMINGS", "1")
+    pool = TimedQueuePool(FakeConnection)
+    gate = timing.DatabaseAdmission(active=2, waiting=0)
+
+    async def check():
+        first_headers = asyncio.Event()
+        hold_first_body = asyncio.Event()
+        sent = {}
+
+        async def app(scope, receive, send):
+            request_id = scope["state"]["request_id"]
+            assert database_timing_metrics() == {}
+            if request_id == "first":
+                pool.connect().close()
+                assert set(database_timing_metrics()) == {"wf_db_acquire"}
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            if request_id == "first":
+                first_headers.set()
+                await hold_first_body.wait()
+            await send({"type": "http.response.body", "body": b"fixture"})
+
+        middleware = timing.DatabaseAdmissionMiddleware(app, prefix="/api/v1")
+
+        async def request(request_id):
+            async def send(message):
+                if message["type"] == "http.response.start":
+                    sent[request_id] = dict(message["headers"])[b"server-timing"]
+
+            try:
+                await middleware(scope_for(gate, state={"request_id": request_id}), receive, send)
+            finally:
+                assert database_timing_metrics() == {}
+
+        first = asyncio.create_task(request("first"))
+        try:
+            await asyncio.wait_for(first_headers.wait(), timeout=2)
+            assert gate.admitted == 1  # Headers don't release an active, unfinished response.
+            await request("second")
+            assert b"wf_db_acquire;dur=" in sent["first"]
+            assert b"wf_db_acquire;dur=" not in sent["second"]
+            assert b"wf_app;dur=" in sent["second"]
+            assert gate.admitted == 1
+        finally:
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+
+        assert gate.admitted == 0
+        await request("after_cancel")
+        assert b"wf_db_acquire;dur=" not in sent["after_cancel"]
+        assert gate.admitted == 0
+
+    try:
+        asyncio.run(check())
+    finally:
+        pool.dispose()

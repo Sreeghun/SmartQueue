@@ -170,28 +170,56 @@ export function checkCatalogWarmup(response, tenants) {
   throw new Error("Catalog warm-up did not match the disposable fixtures; timed workload not started.");
 }
 
+export function benchmarkProfile(value) {
+  if (value === undefined || value === "burst") return "burst";
+  if (value === "serial-by-route") return "serial-by-route";
+  throw new Error("WINTERFELL_BENCH_PROFILE must be burst or serial-by-route; timed workload not started.");
+}
+
+export function timedJobs(tenants, send = request) {
+  const jobs = [];
+  for (const t of tenants) {
+    for (let i=0;i<30;i++) jobs.push({kind:"reads",route:"catalog",tenant:t.tenant,expected:200,run:()=>send("/schedule/catalog?tenant_id="+t.tenant+"&limit=20")});
+    for (let i=0;i<10;i++) jobs.push({kind:"reads",route:"staff_queue",tenant:t.tenant,expected:200,run:()=>send("/schedule/queue", "GET", t.staff)});
+    for (let i=0;i<10;i++) {
+      const headers={...t.customers[i%t.customers.length],"Idempotency-Key":randomUUID()};
+      const slotId = t.slots[i].id;
+      jobs.push({kind:"bookings",expected:201,tenant:t.tenant,slotId,
+        run:()=>send("/schedule/bookings","POST",headers,{slot_id:slotId})});
+    }
+  }
+  return jobs;
+}
+
+const serialRouteRank = new Map([["catalog",0],["staff_queue",1],["bookings",2]]);
+
+export async function runTimedJobs(jobs, orderedProfile) {
+  const profile = benchmarkProfile(orderedProfile);
+  const run = async job => ({...job,...await job.run()});
+  if (profile === "burst") return Promise.all(jobs.map(run));
+  // Stable sort preserves the former order within each route. Await full
+  // response parsing before starting the next individual request.
+  const routeRank = job => serialRouteRank.get(job.kind === "bookings" ? job.kind : job.route);
+  if (jobs.some(job => routeRank(job) === undefined)) throw new Error("Unknown timed route.");
+  const rows = [];
+  for (const job of [...jobs].sort((a,b) => routeRank(a)-routeRank(b))) rows.push(await run(job));
+  return rows;
+}
+
 async function measure() {
   if (process.env.WINTERFELL_BENCH_DISPOSABLE_TEST !== "yes")
     throw new Error("Run only against the dedicated disposable WINTERFELL API launcher.");
+  const selectedProfile = process.env.WINTERFELL_BENCH_PROFILE;
+  const profile = benchmarkProfile(selectedProfile);
   const mockOtp = process.env.SMARTQUEUE_MOCK_OTP_CODE;
   if (!/^\d{6}$/.test(mockOtp ?? "")) throw new Error("Synthetic OTP not configured.");
 
   const start = Date.now()+2*3600000;
   const tenants = [await tenantFixture(start, mockOtp),await tenantFixture(start, mockOtp)];
   checkCatalogWarmup(await request("/schedule/catalog?limit=20&one_per_business=true"), tenants);
-  const jobs = [];
-  for (const t of tenants) {
-    for (let i=0;i<30;i++) jobs.push({kind:"reads",route:"catalog",tenant:t.tenant,expected:200,run:()=>request("/schedule/catalog?tenant_id="+t.tenant+"&limit=20")});
-    for (let i=0;i<10;i++) jobs.push({kind:"reads",route:"staff_queue",tenant:t.tenant,expected:200,run:()=>request("/schedule/queue", "GET", t.staff)});
-    for (let i=0;i<10;i++) {
-      const headers={...t.customers[i%t.customers.length],"Idempotency-Key":randomUUID()};
-      const slotId = t.slots[i].id;
-      jobs.push({kind:"bookings",expected:201,tenant:t.tenant,slotId,
-        run:()=>request("/schedule/bookings","POST",headers,{slot_id:slotId})});
-    }
-  }
+  const jobs = timedJobs(tenants);
   const began = performance.now();
-  const rows=await Promise.all(jobs.map(async job=>({...job,...await job.run()})));
+  const rows=await runTimedJobs(jobs,profile);
   const {unexpected, bookings, invalidReceipts, invalidReads} = classifyResults(rows);
   const rowsOf = kind => rows.filter(row=>row.kind===kind);
   const timedServerPhases = data => includeServerTiming ? {server_phases:serverPhaseStats(data)} : {};
@@ -199,7 +227,10 @@ async function measure() {
     p95_ms:percentile(data,.95),client_phases:clientPhases(data),...(route ? timedServerPhases(data) : {})});
   const integrity = bookingIntegrity(bookings);
   console.log(JSON.stringify({
-    environment:"loopback HTTP, disposable PostgreSQL, 2 synthetic tenants, 100 simultaneous requests",
+    environment:profile==="burst"
+      ?"loopback HTTP, disposable PostgreSQL, 2 synthetic tenants, 100 simultaneous requests"
+      :"loopback HTTP, disposable PostgreSQL, 2 synthetic tenants, 100 sequential requests",
+    ...(selectedProfile===undefined ? {} : {profile,concurrency:profile==="burst"?100:1}),
     elapsed_ms:Math.round(performance.now()-began),unexpected_errors:unexpected.length,
     unexpected_statuses:unexpected.map(row=>row.status), unexpected_error_pct:unexpected.length/rows.length*100,
     reads:{...readStats(rowsOf("reads")),invalid_responses:invalidReads.length,catalog:readStats(rows.filter(row=>row.route==="catalog"),true),

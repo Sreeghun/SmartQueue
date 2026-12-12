@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {bookingIntegrity, checkCatalogWarmup, classifyResults, measureResponse, phaseStats, readServerTiming, serverPhaseStats} from "./measure-local-phase1.mjs";
+import {benchmarkProfile, runTimedJobs, timedJobs, bookingIntegrity, checkCatalogWarmup, classifyResults, measureResponse, phaseStats, readServerTiming, serverPhaseStats} from "./measure-local-phase1.mjs";
 
 function booking(body, status = 201) {
   return {kind: "bookings", status, expected: 201, tenant: "expected-tenant", slotId: "expected-slot", body, ms: 60};
@@ -161,4 +161,73 @@ test("only opted-in HTTP responses read server timing, even when their body cann
     undefined, {serverTiming: true});
   assert.equal(noResponse.status, 0);
   assert.equal(Object.hasOwn(noResponse, "server_timing"), false);
+});
+
+function timedTenants() {
+  return ["tenant-a","tenant-b"].map(tenant => ({
+    tenant, staff: {fixture:"staff"}, customers: [{fixture:"customer"}],
+    slots: Array.from({length:10},(_,i)=>({id:tenant+"-slot-"+i})),
+  }));
+}
+
+test("serial profile keeps the full workload in deterministic route order with exactly one in flight", async () => {
+  const tenants = timedTenants();
+  let active=0, maximum=0, booked=0;
+  const started=[];
+  const jobs = timedJobs(tenants,async (path,method="GET",headers={},body) => {
+    active++;
+    maximum=Math.max(active,maximum);
+    started.push([path,method,headers.fixture,body?.slot_id]);
+    await new Promise(resolve=>setImmediate(resolve));
+    active--;
+    if(method==="POST") {
+      const slot=body.slot_id;
+      const tenant=tenants.find(value=>value.slots.some(row=>row.id===slot)).tenant;
+      return {status:201, body:{...receipt({id:id(++booked),token_number:booked}),
+        slot:{id:slot,tenant_id:tenant}}};
+    }
+    return {status:200, body:[]};
+  });
+  const rows=await runTimedJobs(jobs,benchmarkProfile("serial-by-route"));
+  assert.equal(maximum,1);
+  assert.equal(rows.length,100);
+  assert.deepEqual(started.map(([path])=>path.split("?")[0]),[
+    ...Array(60).fill("/schedule/catalog"),...Array(20).fill("/schedule/queue"),...Array(20).fill("/schedule/bookings"),
+  ]);
+  assert.deepEqual(rows.slice(0,60).map(row=>row.tenant),[
+    ...Array(30).fill("tenant-a"),...Array(30).fill("tenant-b"),
+  ]);
+  assert.deepEqual(started.slice(-20).map(([,,actor,slot])=>[actor,slot]),
+    tenants.flatMap(tenant=>tenant.slots.map(slot=>["customer",slot.id])));
+  const result=classifyResults(rows);
+  assert.equal(result.bookings.length,20);
+  assert.deepEqual(result.unexpected,[]);
+  assert.deepEqual(bookingIntegrity(result.bookings),{duplicate_booking_ids:0,duplicate_tokens:0});
+});
+
+test("legacy burst still starts the entire workload in original interleaved order", async () => {
+  assert.equal(benchmarkProfile(undefined),"burst");
+  assert.equal(benchmarkProfile("burst"),"burst");
+  const started=[];
+  let release;
+  const pending = new Promise(resolve=>{release=resolve;});
+  const jobs=timedJobs(timedTenants(),async path=>{
+    started.push(path.split("?")[0]);
+    await pending;
+    return {status:200,body:[]};
+  });
+  const task=runTimedJobs(jobs);
+  try {
+    assert.deepEqual(started,Array.from({length:2},()=>[
+      ...Array(30).fill("/schedule/catalog"),...Array(10).fill("/schedule/queue"),...Array(10).fill("/schedule/bookings"),
+    ]).flat());
+  } finally { release(); }
+  assert.equal((await task).length,100);
+});
+
+test("unknown or empty profile stops before any timed action", async () => {
+  for(const bad of ["", "serial", "unknown", "BURST", "serial-by-route "]) {
+    assert.throws(()=>benchmarkProfile(bad),/timed workload not started/);
+    await assert.rejects(runTimedJobs([{run(){assert.fail("timed job should not start");}}],bad),/timed workload not started/);
+  }
 });

@@ -283,3 +283,26 @@ check which booking database operations hold an admission permit for
 the longest time. Keep booking integrity and overload backpressure
 unchanged. Do not infer that simply raising the permit count will
 improve a populated or deployed workload.
+
+#### Route-serial versus mixed checks
+
+Keep the existing mixed burst as the acceptance profile. It builds jobs in
+catalog → staff queue → booking order for each tenant, then starts them
+without waiting between routes; this is not a synchronized start or a
+guarantee of which request reaches admission first. The diagnostic alternative
+runs the same 60/20/20 attempts one at a time, with a completion barrier
+between route blocks and both read blocks before booking. Start each run
+with fresh, equivalently seeded fixtures and the same warm-up. Compare, for
+example, serial (catalog then queue) → mixed → mixed → serial (queue then
+catalog), and reverse which mode starts on the next repeat. Keep booking
+last in both serial variants. Do not reuse slots already consumed by a
+prior run or silently shuffle the mixed launch order.
+
+Serial reads cannot observe changes from measured booking writes. Mixed
+reads may see different committed snapshots and response sizes as slots
+are consumed or queue rows appear; connection/cache warming and overlapping
+admission and writes also differ. Record route counts, redacted response
+row-count summaries and receipt integrity by profile. Treat differences
+as diagnostics of the two workload conditions, not causal estimates of code
+speedup, admission cost or SQL cost. Continue to compare matched elapsed
+intervals within an attempt, never differences of route or stage percentiles.

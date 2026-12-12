@@ -72,13 +72,13 @@ test("malformed branch appointment times never hide valid branch facts or become
   expect(writes).toEqual([]);
 });
 
-test("malformed professional availability distinguishes retry from the true unlisted state",async({page})=>{
+test("malformed professional availability distinguishes retry from the verified empty preview",async({page})=>{
   const {reads,writes}=await setup(page,{appointments:[[{...time,professional:{label:"Render risk"}}],[]]});
   await page.goto(`/business/${id}/professionals/${professional}`);
   await expect(page.getByRole("main").getByRole("alert")).toHaveText("Could not load appointments right now.");
-  await expect(page.getByRole("heading",{name:"Professional not currently listed"})).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"No times shown for this professional"})).toHaveCount(0);
   await page.getByRole("button",{name:"Retry availability"}).click();
-  await expect(page.getByRole("heading",{name:"Professional not currently listed"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"No times shown for this professional"})).toBeVisible();
   expect(reads).toEqual({profile:1,branches:0,appointments:2});
   expect(writes).toEqual([]);
 });

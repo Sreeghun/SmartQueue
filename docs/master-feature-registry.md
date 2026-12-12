@@ -1713,3 +1713,11 @@ the head, after which a new priority review may be used. An adjacent
 queue stays unchanged. See the [UI audit](phase-1-ui-ux-audit.md) for
 row-specific Queue Command guidance, fresh waiting-room calls after tab
 return, and mobile Profile session verification.
+
+Disposable PostgreSQL verifies that an equipped rolling rule skips the
+repeated autumn daylight-saving hour in America/New_York. Local starts
+on either side keep the intended civil times with their respective UTC
+offsets. Stop and resume preserve the existing confirmed visits and
+create no duplicate slots. See the [UI audit](phase-1-ui-ux-audit.md)
+for the saved rolling policy review, professional preview recheck and
+mobile booking preference continuity.

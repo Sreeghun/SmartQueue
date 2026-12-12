@@ -50,3 +50,19 @@
     white-space:normal;
   }
 }
+
+.reviewPolicy {
+  margin: 0;
+  display: grid;
+  gap: .3rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.reviewPolicy dt {
+  font-weight: 650;
+}
+
+.reviewPolicy dd {
+  margin: 0 0 .35rem;
+}

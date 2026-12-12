@@ -77,3 +77,55 @@ for(const width of [320,390]){
     expect(writes).toEqual([]);
   });
 }
+
+for(const width of [320,390])test(`${width}px widening booking filters preserves explicit branch and visit preferences`,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  await page.clock.setFixedTime(new Date("2026-12-10T09:00:00Z"));
+  const writes=[],detailReads=[];
+  const priced=rows.map(row=>({...row,price_currency:"INR",price_minor:row.service==="Follow-up"?25000:15000}));
+  await page.route("**/api/v1/**",route=>{
+    const req=route.request(),url=new URL(req.url()),q=url.searchParams;
+    if(req.method()!=="GET")writes.push(url.pathname);
+    if(!url.pathname.endsWith("/schedule/catalog"))return route.fulfill({status:404,json:{}});
+    const search=q.get("service"),budget=q.get("max_price_minor"),tenantId=q.get("tenant_id");
+    if(tenantId)detailReads.push([search,budget]);
+    return route.fulfill({json:priced.filter(r=>(!search||r.service===search)&&(!budget||r.price_minor<=Number(budget)))});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Explore",exact:true}).click();
+  await page.getByRole("textbox",{name:"Search by service",exact:true}).fill("Consultation");
+  await page.getByRole("button",{name:"Find service",exact:true}).click();
+  await page.getByRole("textbox",{name:"Maximum service price (₹)",exact:true}).fill("200");
+  await page.getByRole("button",{name:"Apply budget",exact:true}).click();
+  await expect(page.getByText("Consultation · Listed price ₹150.00",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Explore availability",exact:true}).click();
+  await page.addStyleTag({content:'[role="dialog"] [dir="auto"]{font-size:25px!important;line-height:1.35!important}'});
+  const dialog=page.getByRole("dialog"),button=(name)=>dialog.getByRole("button",{name});
+  const south=button(/^South Branch$/),service=button(/^Consultation · 30 min/),professional=button(/Morgan.*Consultations/);
+  const time=button(/Morgan · Consultation · South Branch/),reservation=dialog.getByText("Your reservation",{exact:true});
+  await south.press("Enter");
+  await service.press("Enter");
+  await dialog.getByText("Morgan",{exact:true}).click();
+  await expect(professional).toHaveAttribute("aria-pressed","true");
+  for(const [label,expected] of [["Show all services here",[null,"20000"]],["Clear budget here",[null,null]]]){
+    await time.press("Enter");
+    await expect(reservation).toBeVisible();
+    const control=button(label);
+    await control.scrollIntoViewIfNeeded();
+    const box=await control.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+    await control.press("Enter");
+    await expect.poll(()=>detailReads.at(-1)).toEqual(expected);
+    await expect(south).toHaveAttribute("aria-pressed","true");
+    await expect(service).toHaveAttribute("aria-pressed","true");
+    await expect(professional).toHaveAttribute("aria-pressed","true");
+    await expect(time).toHaveAttribute("aria-pressed","false");
+    await expect(button(/Morgan · Consultation · North Branch/)).toHaveCount(0);
+    await expect(button(/Riley · Consultation · South Branch/)).toHaveCount(0);
+    await expect(reservation).toHaveCount(0);
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  expect(writes).toEqual([]);
+});

@@ -28,7 +28,7 @@ function isRule(value:unknown):value is RecurringRule{
 }
 const sameRule=(row:RecurringRule,expected:RecurringRule)=>row.id===expected.id&&
   row.professional_id===expected.professional_id&&row.service_id===expected.service_id;
-const revisionOf=(r:RecurringRule)=>JSON.stringify([r.id,r.active,r.branch_id,r.resource_id,r.first_date,r.opens,r.closes,
+const revisionOf=(r:RecurringRule)=>JSON.stringify([r.id,r.professional_id,r.service_id,r.active,r.branch_id,r.resource_id,r.first_date,r.opens,r.closes,
   r.weekdays,r.break_start,r.break_end,r.buffer_min,r.walk_in_every,r.horizon_days,r.closed_dates]);
 
 export function RecurringStudio({session,tenant,services,professionals,onChanged}:{session:Session;tenant:Tenant;services:Service[];professionals:Professional[];onChanged:()=>void}) {
@@ -204,6 +204,20 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
         <p><strong>{professionals.find(p=>p.id===review.rule.professional_id)?.name??"Professional"} · {services.find(s=>s.id===review.rule.service_id)?.name??"Service"}</strong></p>
         <p>{review.action==="resume"?"Resume automatic generation with this saved policy?":
           "Stop future automatic generation? Existing published slots and bookings will remain."}</p>
+        {review.action==="resume"&&<dl className={styles.reviewPolicy} aria-label="Saved generation policy">
+          <dt>Working hours</dt>
+          <dd>{weekdayNames.filter((_,i)=>review.rule.weekdays.includes(i)).join(", ")} · {review.rule.opens.slice(0,5)}–{review.rule.closes.slice(0,5)} ({tenant.timezone})</dd>
+          <dt>First date and rolling window</dt>
+          <dd>{review.rule.first_date} · {review.rule.horizon_days} days</dd>
+          <dt>Break and buffer</dt>
+          <dd>{review.rule.break_start&&review.rule.break_end
+            ?`${review.rule.break_start.slice(0,5)}–${review.rule.break_end.slice(0,5)} break`
+            :"No scheduled break"} · {review.rule.buffer_min} min buffer</dd>
+          <dt>Walk-in capacity</dt>
+          <dd>{review.rule.walk_in_every?`Every ${review.rule.walk_in_every} intervals, one is reserved for walk-ins`:"No automatic walk-in reserve"}</dd>
+          <dt>Closure dates</dt>
+          <dd>{review.rule.closed_dates.length?review.rule.closed_dates.join(", "):"No closure dates set on this rule"}</dd>
+        </dl>}
         {!reviewedCurrent&&<p role="status">This rule changed. Close the review and check the current rule.</p>}
         <div className="sq-actions"><button ref={keep} type="button" className="sq-outline" onClick={dismissReview}>Keep current rule</button>
           <button type="button" className="sq-primary" disabled={!writable||checkingRevision||!reviewedCurrent} onClick={confirmChange}>

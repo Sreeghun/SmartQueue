@@ -298,7 +298,7 @@ function ProfessionalAvailability({business,professionalId,path}:{business:Profi
     </section>}
     <section key="professional-preview" className={"sq-panel "+styles.panel} ref={panel} data-preview-focus tabIndex={-1} aria-labelledby="professional-appointment-preview">
       {first?<h2 id="professional-appointment-preview">Upcoming published times</h2>:<h1 id="professional-appointment-preview">
-        {result.phase==="ready"?"Professional not currently listed":"Professional profile"}
+        {result.phase==="ready"?"No times shown for this professional":"Professional profile"}
       </h1>}
       {result.phase==="loading"&&<p role="status">Checking published appointments.</p>}
       {(result.phase==="failed"||result.phase==="missing")&&<>
@@ -309,7 +309,11 @@ function ProfessionalAvailability({business,professionalId,path}:{business:Profi
         <p role="status">Availability preview expired. Refresh before choosing a time.</p>
         <RetryProfile retry={retry}>Refresh availability</RetryProfile>
       </>}
-      {result.phase==="ready"&&!first&&<p>No published appointment for this professional is currently visible in the business’s appointment preview.</p>}
+      {result.phase==="ready"&&!first&&<>
+        <p role="status">This business’s current preview has no published times for this professional. It is not a complete schedule.</p>
+        <RetryProfile retry={retry}>Check published times again</RetryProfile>
+        <Link className="sq-outline" href="/book#discover">Browse other appointments</Link>
+      </>}
       {first&&<>
         <p className={styles.muted}>Showing {Math.min(slots.length,6)} of {slots.length} published {slots.length===1?"time":"times"} in this preview. This is not a complete schedule.</p>
         <AppointmentTimes slots={slots} showBranch/>

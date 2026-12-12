@@ -6,6 +6,11 @@ const booking={id:"sample-visit",token_number:34,status:"confirmed",version:1,so
     professional:"Sample practitioner",service_id:"sample-service",timezone:"Asia/Kolkata",allocation:"appointment",
     starts_at:start,ends_at:end,estimated_start:start,estimated_finish:null,upper_finish:null,
     category:"salon",specialty:"Styling",duration_min:30,buffer_min:0,available:true,published:true}};
+const later={...booking,id:"later-visit",token_number:35,slot:{...booking.slot,id:"later-slot",
+  service:"Later synthetic visit",starts_at:"2026-12-12T15:00:00Z",ends_at:"2026-12-12T15:30:00Z",
+  estimated_start:"2026-12-12T15:00:00Z"}};
+const waitingVisit={...booking,id:"waiting-visit",token_number:36,status:"checked_in",slot:{...booking.slot,id:"waiting-slot",
+  service:"Other checked-in visit"}};
 const listing={...booking.slot,id:"public-availability",tenant_id:"synthetic-public",business:"Independent Demo Studio",
   estimated_finish:end,upper_finish:end};
 const session={access_token:"sample-appointment-session",user_id:"fixture-user",expires_at:"2026-12-14T09:00:00Z"};
@@ -31,7 +36,7 @@ for(const width of [320,390]){
         if(phase==="held")await waiting;
         const status=phase==="held"?"checked_in":phase==="serving"?"serving":"confirmed";
         const version=phase==="held"?2:phase==="serving"?3:1;
-        return route.fulfill({json:[{...booking,status,version}]});
+        return route.fulfill({json:[later,...(phase==="serving"?[waitingVisit]:[]),{...booking,status,version}]});
       }
       return route.fulfill({json:[]});
     });
@@ -49,6 +54,7 @@ for(const width of [320,390]){
     const status=label=>page.getByText("Status: "+label,{exact:true});
     const scheduled=page.getByText(/^Scheduled time: /);
     await expect(reference).toBeVisible();
+    await expect(page.getByText("WF-0035",{exact:true})).toHaveCount(0);
     await expect(status("Confirmed")).toHaveAttribute("aria-live","polite");
     await expect(scheduled).toBeVisible();
     await expect(page.getByText("Estimated finish unavailable",{exact:true})).toBeVisible();
@@ -96,6 +102,8 @@ for(const width of [320,390]){
     await page.clock.fastForward(21_000);
     const serving=status("In service");
     await expect(serving).toBeVisible();
+    await expect(reference).toBeVisible();
+    await expect(page.getByText("WF-0036",{exact:true})).toHaveCount(0);
     await expect(checkedIn).toHaveCount(0);
     await expect(scheduled).toBeVisible();
     await serving.evaluate(node=>node.scrollIntoView({block:"center"}));

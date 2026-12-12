@@ -28,6 +28,7 @@ import { VisitRating } from "./VisitRating";
 import { readBookingHistory } from "./lib/history-response";
 import { readSingleBookingReceipt } from "./lib/booking-receipt";
 import { appointmentStatus, deadlineLabel, finishLabel, safeAppointmentTime } from "../../packages/schedule-client/appointment-history";
+import {homeAppointment} from "./lib/home-appointment";
 import { GroupBooking, GroupReceipts } from "./GroupBooking";
 import {mergeCancellationReceiptReads} from "./lib/group-cancellation-lock";
 import type {GroupCancellationLocks,GroupCancellationPhase} from "./lib/group-cancellation-lock";
@@ -295,7 +296,7 @@ function Home({navigation}:BottomTabScreenProps<AppTabs,"Home">){
   const token=a.session?.access_token;
   const [retryFocus,setRetryFocus]=useState<string|null>(null);
   const checked=!!token&&a.historyReady&&!a.historyFailed&&!a.historyRefreshing;
-  const active=checked?a.bookings.find(b=>["confirmed","checked_in","serving"].includes(b.status)):undefined;
+  const active=checked?homeAppointment(a.bookings):undefined;
   const homeChecking=!!token&&(a.historyRefreshing||!a.historyReady&&!a.historyFailed);
   const homeFailed=!!token&&a.historyFailed&&!homeChecking;
   const retryHeld=!!token&&retryFocus===token;

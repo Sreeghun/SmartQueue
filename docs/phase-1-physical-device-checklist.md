@@ -54,10 +54,41 @@ physical-device checks below remain unverified by this export.
 | --- | --- |
 | Mobile native booking → My Token | An actual synthetic confirmed visit matches selected business, service and local time; one receipt and no extra booking on returning to the app. The booking and account controls remain reachable with enlarged text. Android and iOS each require their own evidence. |
 | Native foreground/privacy | Open the synthetic check-in QR or private device sessions, background the app, and return. Private content does not return automatically; only an explicit authorized refresh can show it. On Android, repeat with the notification shade while the app stays active; a displayed or pending QR must clear, and dismissing the shade must not automatically issue or restore it. Record any prompt, clipped control, or unexpected state. |
-| Appointment QR → reception | Use the real phone camera; the customer presents a synthetic QR and staff scan it. Check that a wrong or expired QR does not change the appointment. At review, the API still reports Confirmed. Use **Check in only** in one case and **Start appointment** at an eligible time in a separate case; read the actual resulting state. A test that only sees Checked in does not establish that service started. |
+| Appointment QR → reception | Use the authorized Reception screen on the physical phone and record the two arrival and service outcomes separately as described below. |
 | Kiosk/walk-in → ticket status | Use the physical phone camera and signed-out mobile browser. Run the paired kiosk and phone checks below before recording `kiosk-status-qr`. |
 | Waiting room and narrow staff workspace | On actual phone width, navigation, Refresh, back/close and action buttons stay visible and separate. No sideways scroll or overlap at enlarged text, with the system gesture area and keyboard open where applicable. Waiting room only shows anonymous tokens and counters. |
 | Native gallery/deferred delivery | Run the dedicated synthetic gallery checklist for each supported device only when its local test guard is available. For notifications distinguish UI representation from native receipt, tap routing and permission denial; skip if a verified test delivery path is unavailable. |
+
+### Reception camera: verify arrival separately from service start
+
+Use two different synthetic confirmed appointments and the authorized
+staff browser on the physical phone. Choose one appointment due for
+service, with its professional ready. Display each customer QR on a
+separate test screen so the staff phone scans it with its actual camera.
+
+1. If the browser prompts, deny access once to confirm Reception stays
+   usable and **Scan or paste the appointment code** is visible. Record
+   denial or inability to exercise it separately. Restore permission
+   only on the disposable origin and use **Open camera** to scan.
+   Neither pasting a code nor a simulated stream is a camera pass.
+2. For each appointment, read the review and verify that Reservations
+   still shows the exact matching visit as **Confirmed** before any
+   staff action. After the review opens, verify the camera stops and
+   both actions fit with enlarged text. An expired synthetic code must
+   not change a booking. Record any camera, focus or layout failure.
+3. On the first visit select **Check in only**. Reopen the matching
+   booking in Reservations and confirm **Checked in**, not **Serving**.
+   This is `reception-qr-check-in`.
+4. On the second, due visit select **Start appointment**. Reopen the
+   matching booking in Reservations and confirm **Serving**, not just
+   the announcement or a **Checked in** badge. This is
+   `reception-qr-start-serving`. Record it separately; an arrival-only
+   result cannot count for it. After scanning the next visit, a reused
+   synthetic code must be unavailable and leave the first result unchanged.
+
+Keep only the redacted outcome (device, browser, permission behavior,
+before/after booking state and controls). Do not retain or paste camera
+frames or QR credentials into the evidence note.
 
 ### Kiosk QR handoff: kiosk and phone are separate surfaces
 

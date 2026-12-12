@@ -255,3 +255,57 @@ def test_restoring_one_equipment_fault_does_not_clear_other_fault_or_infer_conse
     assert (refused.status_code, refused.json()["code"]) == (409, "PROPOSAL_NOT_ACTIVE")
     assert c.get(bookings, headers=customer).json() == [original_receipt]
     assert _booking(c, login(c), backup_slot)  # Restored capacity is no longer blocked or held.
+
+
+def test_equipment_fault_during_turnaround_keeps_exact_end_available(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    desk = _member(c, owner, "receptionist")
+    neighbor, neighbor_fields = setup(c, timezone="UTC")
+    affected_customer, neighbor_customer, new_customer = (login(c) for _ in range(3))
+    branch = _branch(c, owner, "Turnaround clinic")
+    equipment = _resource(c, owner, branch["id"], "Sterilizing chair")
+    fields |= {"branch_id": branch["id"], "resource_id": equipment["id"]}
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    original = _slot(c, owner, fields, start, buffer=15)
+    blocked = _slot(c, owner, fields, start + timedelta(minutes=45))
+    boundary = _slot(c, owner, fields, start + timedelta(minutes=75))
+    neighbor_slot = _slot(c, neighbor, neighbor_fields, start + timedelta(minutes=45))
+    affected = _booking(c, affected_customer, original)
+    _booking(c, neighbor_customer, neighbor_slot)
+    bookings = "/api/v1/schedule/bookings"
+    before_affected = c.get(bookings, headers=affected_customer).json()
+    before_neighbor = c.get(bookings, headers=neighbor_customer).json()
+
+    fault_end = start + timedelta(minutes=75)
+    incident = f"{PATH}/{uuid4()}"
+    reported = c.put(incident, headers=owner, json=window(start + timedelta(minutes=35), fault_end) | {
+        "cause": "equipment_failure", "branch_id": branch["id"], "resource_id": equipment["id"],
+        "blocks_appointments": True,
+    })
+    assert reported.status_code == 200, reported.text
+    impact = c.get(incident + "/impact", headers=desk)
+    assert impact.status_code == 200, impact.text
+    assert [row["booking_id"] for row in impact.json()["appointments"]] == [str(affected)]
+    assert datetime.fromisoformat(impact.json()["appointments"][0]["ends_at"]) == start + timedelta(minutes=45)
+    assert c.get(PATH, headers=neighbor).json() == {"items": [], "has_more": False}
+
+    def catalog() -> set[str]:
+        response = c.get("/api/v1/schedule/catalog", params={
+            "tenant_id": owner["X-Tenant-ID"], "day": start.date().isoformat(),
+        })
+        assert response.status_code == 200, response.text
+        return {row["id"] for row in response.json()}
+
+    assert str(blocked) not in catalog()
+    assert str(boundary) in catalog()
+    refused = c.post(bookings, headers=new_customer | {"Idempotency-Key": uuid4().hex},
+                     json={"slot_id": str(blocked)})
+    assert (refused.status_code, refused.json()["code"]) == (409, "SLOT_UNAVAILABLE"), refused.text
+    _booking(c, new_customer, boundary)
+
+    restored = c.put(incident + "/resolve", headers=owner)
+    assert restored.status_code == 200, restored.text
+    assert str(blocked) in catalog()
+    assert c.get(bookings, headers=affected_customer).json() == before_affected
+    assert c.get(bookings, headers=neighbor_customer).json() == before_neighbor

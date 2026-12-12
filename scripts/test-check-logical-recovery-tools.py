@@ -33,9 +33,12 @@ class RecoveryToolsTest(unittest.TestCase):
         )
         path.chmod(0o700)
 
-    def invoke(self, *, ambient_path=None, stdin=None):
+    def invoke(self, *, ambient_path=None, stdin=None, expected_version=None):
+        args = [sys.executable, str(SCRIPT), "--expected-major", "17", "--pg-bin", str(self.bin_dir)]
+        if expected_version is not None:
+            args.extend(["--expected-version", expected_version])
         return subprocess.run(
-            [sys.executable, str(SCRIPT), "--expected-major", "17", "--pg-bin", str(self.bin_dir)],
+            args,
             input=stdin,
             capture_output=True,
             text=True,
@@ -51,6 +54,27 @@ class RecoveryToolsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("pg_restore 17.12", result.stdout)
         self.assertIn("Backup and restore were not run.", result.stdout)
+
+    def test_exact_version_option_reproduces_a_recorded_toolchain(self):
+        for name in TOOLS:
+            self.tool(name)
+        self.assertEqual(self.invoke(expected_version="17.12").returncode, 0)
+        self.tool("pg_restore", "echo 'pg_restore (PostgreSQL) 17.11'")
+        self.assertEqual(self.invoke().returncode, 0)
+        result = self.invoke(expected_version="17.12")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("pg_restore: expected version 17.12, got 17.11", result.stderr)
+        self.assertIn("incomplete set", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_exact_version_must_agree_with_major_before_any_probe(self):
+        self.tool("pg_dump", "exit 22")
+        for version in ("18.2", "17", "17.12beta1"):
+            with self.subTest(version=version):
+                result = self.invoke(expected_version=version)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("must be major.minor and agree", result.stderr)
+                self.assertNotIn("version check failed", result.stderr)
 
     def test_tool_cannot_read_callers_stdin(self):
         self.tool("pg_dump", "if IFS= read -r line; then exit 22; fi; "

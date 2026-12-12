@@ -313,20 +313,82 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
   </section>;
 }
 
+function readAccountInvitations(payload:unknown):Invitation[]{
+  if(!Array.isArray(payload)||payload.length>100)throw new Error("Unreadable invitations");
+  const ids=new Set<string>();
+  const pending:Invitation[]=[];
+  const now=Date.now();
+  for(const raw of payload as unknown[]){
+    if(!raw||typeof raw!=="object")throw new Error("Unreadable invitation");
+    const {id,business,role,expires_at,status}=raw as Record<string,unknown>;
+    if(typeof id!=="string"||!invitationId.test(id)||ids.has(id.toLowerCase())||
+      typeof business!=="string"||!business.trim()||Array.from(business).length>160||
+      typeof role!=="string"||!staffRoles.includes(role)||status!=="pending"||
+      typeof expires_at!=="string"||!Number.isFinite(Date.parse(expires_at)))throw new Error("Unreadable invitation");
+    ids.add(id.toLowerCase());
+    if(Date.parse(expires_at)>now)pending.push({id,business,role,expires_at});
+  }
+  return pending;
+}
+
 export function MyInvitations({ session, onAccepted }: { session: Session; onAccepted: () => void }) {
   const [items,setItems]=useState<Invitation[]>([]);
   const [loaded,setLoaded]=useState(false);
+  const [checking,setChecking]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
-  const refresh=useCallback(async(signal?:AbortSignal)=>{
-    try{const data=await request<Invitation[]>(apiBase,"/account/invitations",{sessionRef:session.session_id,signal});if(!signal?.aborted){setItems(data);setLoaded(true);setError("");}}
-    catch(e){if(!signal?.aborted){setItems([]);setLoaded(false);setError(e instanceof Error?e.message:"Invitations unavailable.");}}
+  const reading=useRef<AbortController|null>(null);
+  const checkButton=useRef<HTMLButtonElement>(null);
+  const title=useId();
+
+  const refresh=useCallback(async()=>{
+    if(reading.current)return;
+    const controller=new AbortController();
+    reading.current=controller;
+    setItems([]);setLoaded(false);setError("");setChecking(true);
+    const timer=setTimeout(()=>{
+      if(reading.current!==controller)return;
+      reading.current=null;
+      controller.abort();
+      setChecking(false);
+      setError("The invitation check took too long. Refresh invitations to try again.");
+    },10_000);
+    try{
+      const data=await request<unknown>(apiBase,"/account/invitations",{sessionRef:session.session_id,signal:controller.signal});
+      if(!controller.signal.aborted){setItems(readAccountInvitations(data));setLoaded(true);}
+    }catch{
+      if(!controller.signal.aborted)setError("Business invitations could not be loaded. Try refreshing.");
+    }finally{
+      clearTimeout(timer);
+      if(reading.current===controller){reading.current=null;setChecking(false);}
+    }
   },[session.session_id]);
-  useEffect(()=>{const c=new AbortController();const timer=setTimeout(()=>void refresh(c.signal),0);return()=>{clearTimeout(timer);c.abort();};},[refresh]);
-  return <section className="sq-panel"><h2>Business invitations</h2><button className="sq-outline" disabled={busy} onClick={()=>void refresh()}>Refresh invitations</button>
+  useEffect(()=>{
+    const timer=setTimeout(()=>void refresh(),0);
+    return()=>{clearTimeout(timer);reading.current?.abort();reading.current=null;};
+  },[refresh]);
+
+  return <section className="sq-panel" aria-labelledby={title}>
+    <h2 id={title}>Business invitations</h2>
+    <button ref={checkButton} type="button" className="sq-outline" style={{minHeight:44}} aria-disabled={busy||checking}
+      onClick={()=>{if(!busy&&!checking)void refresh();}}>Refresh invitations</button>
+    {checking&&<p role="status">Checking business invitations…</p>}
     {loaded&&!items.length&&<p>No pending invitations for this verified identity.</p>}
-    <div className="sq-list">{items.map(i=><article key={i.id}><div><strong>{i.business}</strong><p>{i.role} · Expires {formatTime(i.expires_at)}</p></div><button className="sq-primary" disabled={busy||!loaded} onClick={async()=>{if(!window.confirm(`Accept ${i.role} access to ${i.business}?`))return;setBusy(true);setNotice("");setError("");try{await request(apiBase,`/account/invitations/${i.id}/accept`,{sessionRef:session.session_id,method:"POST"});setNotice("Invitation accepted.");await refresh();onAccepted();}catch(e){setError(e instanceof Error?e.message:"Invitation acceptance failed.");}finally{setBusy(false);}}}>Accept</button></article>)}</div>
+    <div className="sq-list">{items.map(i=><article key={i.id}><div><strong>{i.business}</strong><p>{i.role} · Expires {formatTime(i.expires_at)}</p></div>
+      <button type="button" className="sq-primary" disabled={busy||checking||!loaded} onClick={async event=>{
+        if(!loaded||checking||busy||reading.current)return;
+        if(!isFutureExpiry(i.expires_at)){setError("This invitation expired. Refresh invitations to check again.");return;}
+        if(!window.confirm(`Accept ${i.role} access to ${i.business}?`))return;
+        if(document.activeElement===event.currentTarget)checkButton.current?.focus();
+        setBusy(true);setNotice("");setError("");
+        try{
+          await request(apiBase,`/account/invitations/${i.id}/accept`,{sessionRef:session.session_id,method:"POST"});
+          setNotice("Invitation accepted.");
+          await refresh();onAccepted();
+        }catch(e){setError(e instanceof Error?e.message:"Invitation acceptance failed.");}
+        finally{setBusy(false);}
+      }}>Accept</button></article>)}</div>
     {error&&<p role="alert" className="sq-error">{error}</p>}{notice&&<p role="status">{notice}</p>}
   </section>;
 }

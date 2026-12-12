@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {checkCatalogWarmup, classifyResults, measureResponse, phaseStats} from "./measure-local-phase1.mjs";
+import {bookingIntegrity, checkCatalogWarmup, classifyResults, measureResponse, phaseStats} from "./measure-local-phase1.mjs";
 
 function booking(body, status = 201) {
   return {kind: "bookings", status, expected: 201, tenant: "expected-tenant", slotId: "expected-slot", body, ms: 60};
 }
 
+const id = value => "00000000-0000-4000-8000-" + String(value).padStart(12, "0");
+
 function receipt(overrides) {
-  return {status: "confirmed", token_number: 1, slot: {id: "expected-slot", tenant_id: "expected-tenant"}, ...overrides};
+  return {id: id(1), status: "confirmed", token_number: 1, slot: {id: "expected-slot", tenant_id: "expected-tenant"}, ...overrides};
 }
 
 test("counts only successful bookings with a matching confirmed receipt", () => {
@@ -19,6 +21,8 @@ test("counts only successful bookings with a matching confirmed receipt", () => 
     booking(receipt({slot: {id: "expected-slot", tenant_id: "wrong-tenant"}})),
     booking(receipt({token_number: "1"})),
     booking(receipt({token_number: 0})),
+    booking(receipt({id: undefined})),
+    booking(receipt({id: "not-a-booking-uuid"})),
   ];
   const results = classifyResults([valid, ...invalid]);
   assert.deepEqual(results.bookings, [valid]);
@@ -82,4 +86,20 @@ test("records separate client header and body timing only where observed", async
   assert.deepEqual(phaseStats(rows, "headers_ms"), {count: 2, p50_ms: 20, p95_ms: 37});
   assert.deepEqual(phaseStats(rows, "body_json_ms"), {count: 1, p50_ms: 4, p95_ms: 4});
   assert.deepEqual(phaseStats([timeout], "body_json_ms"), {count: 0, p50_ms: null, p95_ms: null});
+});
+
+test("duplicate booking IDs are separate from per-business duplicate tokens", () => {
+  const first = booking(receipt());
+  const second = {...booking(receipt({token_number: 2,
+    slot: {id: "another-slot", tenant_id: "expected-tenant"}})), slotId: "another-slot"};
+  const third = {...booking(receipt({id: id(2),
+    slot: {id: "other-business-slot", tenant_id: "other-business"}})),
+    tenant: "other-business", slotId: "other-business-slot"};
+  const fourth = {...booking(receipt({id: id(3),
+    slot: {id: "third-slot", tenant_id: "expected-tenant"}})), slotId: "third-slot"};
+  const {bookings, unexpected} = classifyResults([first, second, third, fourth]);
+  assert.deepEqual(unexpected, []);
+  assert.deepEqual(bookingIntegrity([first, third]), {duplicate_booking_ids: 0, duplicate_tokens: 0});
+  assert.deepEqual(bookingIntegrity(bookings), {duplicate_booking_ids: 1, duplicate_tokens: 1});
+  assert.deepEqual(bookingIntegrity([first, second]), {duplicate_booking_ids: 1, duplicate_tokens: 0});
 });

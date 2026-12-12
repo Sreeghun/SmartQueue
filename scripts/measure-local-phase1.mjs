@@ -3,6 +3,7 @@ import {randomUUID} from "node:crypto";
 import assert from "node:assert/strict";
 
 const base = "http://127.0.0.1:8190/api/v1";
+const bookingId = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 export async function measureResponse(send, now = () => performance.now()) {
   const started = now();
   try {
@@ -101,8 +102,9 @@ export function classifyResults(rows) {
       continue;
     }
     const receipt = row.body;
-    if (receipt?.status !== "confirmed" || !receipt.slot || receipt.slot.id !== row.slotId ||
-        receipt.slot.tenant_id !== row.tenant || !Number.isSafeInteger(receipt.token_number) || receipt.token_number < 1) {
+    if (receipt?.status !== "confirmed" || typeof receipt.id !== "string" || !bookingId.test(receipt.id) ||
+        !receipt.slot || receipt.slot.id !== row.slotId || receipt.slot.tenant_id !== row.tenant ||
+        !Number.isSafeInteger(receipt.token_number) || receipt.token_number < 1) {
       invalidReceipts.push(row);
       unexpected.push(row);
       continue;
@@ -110,6 +112,12 @@ export function classifyResults(rows) {
     bookings.push(row);
   }
   return {unexpected, bookings, invalidReceipts, invalidReads};
+}
+
+export function bookingIntegrity(bookings) {
+  const ids = new Set(bookings.map(row => row.body.id));
+  const tokens = new Set(bookings.map(row => row.tenant + ":" + row.body.token_number));
+  return {duplicate_booking_ids: bookings.length - ids.size, duplicate_tokens: bookings.length - tokens.size};
 }
 
 export function checkCatalogWarmup(response, tenants) {
@@ -153,7 +161,7 @@ async function measure() {
   const rowsOf = kind => rows.filter(row=>row.kind===kind);
   const readStats = data => ({count:data.length,p50_ms:percentile(data,.5),
     p95_ms:percentile(data,.95),client_phases:clientPhases(data)});
-  const count = new Set(bookings.map(row=>row.tenant+":"+row.body.token_number)).size;
+  const integrity = bookingIntegrity(bookings);
   console.log(JSON.stringify({
     environment:"loopback HTTP, disposable PostgreSQL, 2 synthetic tenants, 100 simultaneous requests",
     elapsed_ms:Math.round(performance.now()-began),unexpected_errors:unexpected.length,
@@ -161,9 +169,9 @@ async function measure() {
     reads:{...readStats(rowsOf("reads")),invalid_responses:invalidReads.length,catalog:readStats(rows.filter(row=>row.route==="catalog")),
       staff_queue:readStats(rows.filter(row=>row.route==="staff_queue"))},
     bookings:{count:rowsOf("bookings").length,confirmed:bookings.length,invalid_receipts:invalidReceipts.length,p50_ms:percentile(rowsOf("bookings"),.5),
-      p95_ms:percentile(rowsOf("bookings"),.95),client_phases:clientPhases(rowsOf("bookings")),duplicate_tokens:bookings.length-count},
+      p95_ms:percentile(rowsOf("bookings"),.95),client_phases:clientPhases(rowsOf("bookings")),...integrity},
   }));
-  if (unexpected.length || count !== bookings.length) process.exitCode=1;
+  if (unexpected.length || integrity.duplicate_booking_ids || integrity.duplicate_tokens) process.exitCode=1;
 }
 
 if (import.meta.main) await measure();

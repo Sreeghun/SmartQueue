@@ -12,7 +12,10 @@ One measurement makes 100 simultaneous HTTP requests across two synthetic
 businesses: 60 catalog reads, 20 staff queue reads, 20 distinct appointment
 writes across eight customer accounts. Status or transport errors outside
 expectations count as errors. Latencies are end-to-end client elapsed time,
-including queuing and serialization. Booking tokens are checked per business.
+including queuing and serialization. Booking tokens are checked per business. Receipts also require a valid
+booking identifier, which may not repeat across any of the measured
+writes. A duplicate identifier or duplicate per-business token fails the
+run even if the HTTP statuses and reported slots match.
 The catalog warm-up response is checked separately: the catalog
 must return a fixture slot for each of the two newly seeded businesses
 and no other rows. A failed warm-up ends the script before the timed

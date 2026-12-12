@@ -241,3 +241,45 @@ steady traffic or a populated staff board. Production-like connection paths,
 larger mixed workloads, realistic occupancy and contention, and outage/reconnect
 behavior require separate evidence. This protocol adds no measurements or
 performance acceptance.
+
+### December 12: first isolated stage breakdown at `7480ea23`
+
+The same cloud computer ran instrumented → control → instrumented, one
+fresh loopback PostgreSQL 17.12 database and one Uvicorn worker per run.
+Every run passed API readiness, the migration/schema check, and fixture
+warm-up. The profile remained 60 catalog reads, 20 staff queue reads
+and 20 booking attempts started together; existing admission (8 live
+permits), pool, timeout, and rate-limit settings were not changed. The
+launcher stopped the local API and database before returning each
+redacted summary. This is not a representative deployment or a
+controlled comparison with a previous code revision.
+
+| Run | Read p95 | Booking p95 | Matched bookings | Unexpected or duplicate results |
+| --- | ---: | ---: | ---: | ---: |
+| Instrumented 1 | 1,033.4 ms | 1,533.5 ms | 20/20 | 0 |
+| Same-revision control (flags off) | 891.8 ms | 1,326.8 ms | 20/20 | 0 |
+| Instrumented 2 | 900.5 ms | 1,342.9 ms | 20/20 | 0 |
+
+| Route | Admission p95 | App to headers p95 | DB acquisition p95 | SQL execution p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Catalog (60 attempts per run) | 697.6–801.6 ms | 143.4–158.3 ms | 19.7–39.2 ms | 73.5–74.9 ms |
+| Staff queue (20) | 844.0–937.4 ms | 68.6–87.9 ms | 16.9–22.5 ms | 32.7–41.0 ms |
+| Booking (20) | 1,159.1–1,334.8 ms | 315.9–354.9 ms | 8.1–10.0 ms | 275.4–331.5 ms |
+
+There were no missing or invalid stage observations on any measured
+route. Client response body and JSON p95 were 3.5–6.6 ms across combined
+reads and 1.8–3.0 ms for bookings in the instrumented runs. Admission
+waiting was the largest measured stage on all three routes; observed
+database checkout (including connection and pre-ping work) was much
+smaller. SQL occupied a material part of booking processing, but these
+aggregates cannot identify a query, distinguish SQL execution from lock
+waits or wire time, or explain all time before API admission. App and DB
+figures overlap; the percentiles are not additive. One flags-off
+comparison does not establish instrumentation overhead.
+
+Both targets remain open. The next local diagnostic is to isolate the
+routes under low concurrency before repeating the mixed burst, and
+check which booking database operations hold an admission permit for
+the longest time. Keep booking integrity and overload backpressure
+unchanged. Do not infer that simply raising the permit count will
+improve a populated or deployed workload.

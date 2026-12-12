@@ -356,3 +356,57 @@ def test_two_receptionists_start_checked_in_visit_once_at_scheduled_time(
             ScheduleEvent.booking_id == booking_id, ScheduleEvent.action.in_(("check_in", "start")),
         )))
         assert sorted(actions) == ["check_in", "start"]
+
+
+def test_late_arrival_check_in_is_independent_of_another_providers_no_show(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="Asia/Kolkata")
+    desk = staff_session(c, owner, "receptionist")
+    arriving, absent = login(c), login(c)
+    alternate = ids | professional(c, owner, "Independent consultation provider")
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=4, minute=30, second=0, microsecond=0)
+    arr, no_show = [book(c, customer, slot(c, owner, provider, start))
+                    for customer, provider in ((arriving, ids), (absent, alternate))]
+    bookings = SCHEDULE + "/bookings"
+
+    class Clock(datetime):
+        at: datetime
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.at.astimezone(tz)
+
+    Clock.at = start + timedelta(minutes=10)
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    def stable(receipt: dict) -> tuple:
+        return (receipt["id"], receipt["token_number"], receipt["version"], receipt["status"],
+                receipt["slot"]["id"], receipt["slot"]["starts_at"])
+
+    assert [stable(row) for row in c.get(bookings, headers=arriving).json()] == [stable(arr)]
+    assert [stable(row) for row in c.get(bookings, headers=absent).json()] == [stable(no_show)]
+    first_code = issue(c, arriving, f"{bookings}/{arr['id']}/check-in-code")["code"]
+    second_code = issue(c, absent, f"{bookings}/{no_show['id']}/check-in-code")["code"]
+    previous = f"{SCHEDULE}/reception-bookings/{no_show['id']}"
+    decision = c.patch(previous, headers=desk, json={"action": "no_show", "expected_version": no_show["version"]})
+    assert decision.status_code == 200 and decision.json()["status"] == "no_show", decision.text
+    assert c.post(f"{REDEEM}/preview", headers=desk, json={"code": second_code}).status_code == 409
+    assert [stable(row) for row in c.get(bookings, headers=arriving).json()] == [stable(arr)]
+
+    preview = c.post(f"{REDEEM}/preview", headers=desk, json={"code": first_code})
+    assert preview.status_code == 200 and preview.json()["token_number"] == arr["token_number"], preview.text
+    checked = c.post(REDEEM, headers=desk, json={"code": first_code})
+    assert checked.status_code == 200 and checked.json()["status"] == "checked_in", checked.text
+    incoming = f"{SCHEDULE}/reception-bookings/{arr['id']}"
+    started = c.patch(incoming, headers=desk, json={
+        "action": "start", "expected_version": checked.json()["version"],
+    })
+    assert started.status_code == 200 and started.json()["status"] == "serving", started.text
+    assert (started.json()["id"], started.json()["token_number"], started.json()["slot"]["id"]) == (
+        arr["id"], arr["token_number"], arr["slot"]["id"],
+    )
+    assert datetime.fromisoformat(started.json()["actual_start"]) == Clock.at
+    assert [stable(row) for row in c.get(bookings, headers=absent).json()] == [stable(decision.json())]

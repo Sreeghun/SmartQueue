@@ -1563,3 +1563,8 @@ The offline PostgreSQL tool preflight now leaves caller input untouched
 while checking installed client versions. Its local fixture tests do not
 open a database or run a backup or restore. The portable recovery gate
 remains open.
+
+Directional branch travel is covered by a local PostgreSQL regression:
+disabling or re-enabling one route leaves its reverse unchanged. A
+stale revision cannot re-enable the disabled route. No production
+database was accessed.

@@ -138,3 +138,39 @@ def test_strict_validation_and_concurrent_optimistic_update(schedule_client: Tes
         results = list(pool.map(change, [20, 35]))
     assert sorted(status for status, _ in results) == [200, 409]
     assert next(body for status, body in results if status == 409)["code"] == "STALE_VERSION"
+
+
+def test_disabling_and_reenabling_one_direction_preserves_the_reverse_route(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    a, b = [_branch(c, owner, name)["id"] for name in ("Main", "Annex")]
+    path, reverse_path = f"{TRAVEL}/{a}/{b}", f"{TRAVEL}/{b}/{a}"
+    tenant = UUID(owner["X-Tenant-ID"])
+
+    def active_minutes() -> dict[tuple[UUID, UUID], int]:
+        with Session(c.app.state.engine) as db:
+            return {
+                (route.origin, route.destination): route.minutes
+                for route in active_travel_routes(db, tenant, {UUID(a), UUID(b)})
+            }
+
+    outbound, inbound = (UUID(a), UUID(b)), (UUID(b), UUID(a))
+    create_outbound = c.put(path, headers=owner, json=settings(minutes=12))
+    create_inbound = c.put(reverse_path, headers=owner, json=settings(minutes=27))
+    assert create_outbound.status_code == create_inbound.status_code == 200
+    assert active_minutes() == {outbound: 12, inbound: 27}
+
+    disabled = c.put(path, headers=owner, json=settings(version=1, minutes=12, enabled=False))
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["version"] == 2 and disabled.json()["state"] == "disabled"
+    assert active_minutes() == {inbound: 27}
+    assert c.get(f"{TRAVEL}/{b}", headers=owner).json()["items"] == [create_inbound.json()]
+
+    stale_enable = c.put(path, headers=owner, json=settings(version=1, minutes=14))
+    assert stale_enable.status_code == 409 and stale_enable.json()["code"] == "STALE_VERSION"
+    assert active_minutes() == {inbound: 27}
+    enabled = c.put(path, headers=owner, json=settings(version=2, minutes=14))
+    assert enabled.status_code == 200, enabled.text
+    assert enabled.json()["version"] == 3 and enabled.json()["state"] == "active"
+    assert active_minutes() == {outbound: 14, inbound: 27}
+    assert c.get(f"{TRAVEL}/{b}", headers=owner).json()["items"] == [create_inbound.json()]

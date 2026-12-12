@@ -1,6 +1,6 @@
 # Phase 1: disposable portable recovery evidence
 
-This is an operator checklist, not a completed rehearsal. See
+This is the operator checklist and local synthetic rehearsal receipt. See
 [managed-business-data-isolation.md](managed-business-data-isolation.md)
 for the design, existing evidence and production gates.
 
@@ -42,3 +42,57 @@ same-cluster template copy, row replay, stopped data-directory copy or
 successful version probe does not meet that requirement. A passing local
 rehearsal still does not demonstrate production encryption, off-host
 retention, audit controls or real tenant recovery.
+
+### Trusted local client toolchain
+
+For this synthetic rehearsal, use the official PGDG Debian 13 amd64
+`postgresql-client-17` package, not unverified executables or substitutes.
+The 17.12-1.pgdg13+1 artifact used in this run was obtained from the
+[PostgreSQL Debian repository](https://www.postgresql.org/download/linux/debian/).
+The repository signature was checked against the published fingerprint
+`B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8`. The signed package index
+matched SHA-256
+`8454e2eb1f365718db49b7fc936fca56c97d97f148d3c1dea4426eab877ef876`;
+the extracted client package matched
+`4a8a530be4a549753bd82bec2a5032e91233c6a60ebeb1ca5311717866de4059`.
+All three clients and their loaded libpq reported 17.12. The package
+was extracted to temporary storage, not installed globally. The
+rehearsal used the existing local PostgreSQL 17.12 test server binaries.
+
+### Dec 12 local result: passed at `0aeb9529`
+
+Native PostgreSQL 17.12 created a custom archive of one synthetic
+operational database, then restored it transactionally into a freshly
+initialized, separately authenticated cluster. The original cluster
+was stopped before the restored application and neighbor were verified.
+Three independent loopback clusters used private data directories and
+the driver verified their PostgreSQL identities before access.
+
+- The restored Alembic head was `0070_public_branch_address` and the
+  complete public schema matched a fresh database loaded independently
+  from the source's schema-only archive. Both were compared after
+  PostgreSQL normalized definitions that can deparse differently after
+  replay. This does not claim original SQL text equality.
+- The restored application reproduced the exact synthetic booking,
+  queue, waiting ticket and scoped catalog responses. Its non-owner
+  runtime role was granted only the local database and application
+  privileges tested; it did not inherit source roles or ACLs.
+- The neighbor still held its exact prior booking and waiting queue and
+  accepted a separate new booking while the original cluster was down.
+  The restored database and archive did not contain the neighbor or
+  platform billing markers; synthetic booking read scopes stayed separate.
+- The final archive measured **196,764 bytes**, SHA-256
+  `64db27785b3631c02b9e4efc225a73b5b1fe44cb87cd0ec15815e83688133237`.
+  The independently rerun worker rehearsal also passed with a fresh
+  synthetic archive. Generated archives, temporary credentials and
+  clusters were removed. Fourteen offline guard/preflight tests passed.
+- Local loopback only. No live customer data, deployment, encrypted
+  off-host backup, remote retention, production failover or recovery
+  time commitment was tested.
+
+The reusable runner is `scripts/rehearse-portable-tenant-recovery.sh`.
+Start with `--preflight-only`. The separate optional server directory
+is useful when the trusted clients and PostgreSQL server are from
+different distributions. The runner refuses externally supplied database
+targets, provisions and cleans up its own temporary clusters, and emits
+only a sanitized local receipt.

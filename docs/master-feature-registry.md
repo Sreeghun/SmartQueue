@@ -1793,3 +1793,13 @@ latency improvement. Nine PostgreSQL-backed checks passed on each
 version. Retained the overrun/deadline receipt and dependent privacy
 regressions; booking runtime and admission settings remain unchanged.
 See the [experiment evidence](phase-1-mixed-load-baseline.md#december-12-extra-run-receipt-projection-candidate-not-merged).
+
+The native logical recovery checkpoint passed locally with three
+disposable PostgreSQL 17.12 clusters. After the original was stopped,
+the restricted restored API reproduced its synthetic booking, waiting
+queue and catalog, while the independent neighboring business preserved
+its records and accepted a new booking. The verified migration head
+and normalized public schema matched. See the
+[portable recovery receipt](phase-1-portable-recovery-rehearsal.md).
+Production encryption, storage, retention and tenant recovery were not
+tested.

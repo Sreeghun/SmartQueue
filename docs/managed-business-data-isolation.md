@@ -87,3 +87,16 @@ Use a trusted client distribution; a version response does not prove binary
 integrity. The local PostgreSQL 17.12 server package failed this check
 because all three clients were missing. Passing the check elsewhere still
 does not prove backup, restore, encryption, or tenant isolation.
+
+### Verified separate-cluster logical recovery
+
+On December 12, `scripts/rehearse-portable-tenant-recovery.sh` used
+verified PostgreSQL 17.12 clients to restore one synthetic operational
+database into a fresh independent loopback cluster. With the original
+shut down, scoped booking, queue and catalog responses matched. The
+neighbor kept its records and confirmed a new appointment. Schema replay
+and restricted destination runtime checks passed. Temporary archives
+and clusters were removed. See the
+[local recovery receipt](phase-1-portable-recovery-rehearsal.md).
+Production routing, encrypted off-host retention and real tenant
+recovery remain open.

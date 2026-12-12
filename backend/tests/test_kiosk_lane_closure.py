@@ -1,6 +1,7 @@
 """Cover kiosk handoff when reception closes one service lane."""
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from test_schedule_api import schedule_client as booking_fixture, setup
@@ -62,3 +63,90 @@ def test_kiosk_ticket_must_be_resolved_before_closing_only_its_lane(schedule_cli
         "token_number": second["token_number"], "business_date": second["business_date"], "status": "waiting",
     }
     assert len(client.get(second_path + "/tokens", headers=owner).json()) == 1
+
+
+def test_kiosk_device_replacement_keeps_existing_ticket_and_manual_queue_open(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from app import kiosk_api
+
+    from test_schedule_api import login
+
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    customer = login(c)
+    queue = "/api/v1/queue"
+    schedule = "/api/v1/schedule"
+
+    def create(path: str, body: dict, actor: dict = owner) -> dict:
+        response = c.post(path, headers=actor | {"Idempotency-Key": str(uuid4())}, json=body)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    lane = create(queue + "/sessions", {"service_id": ids["service_id"]})
+    path = f"{queue}/sessions/{lane['id']}"
+    kiosk = path + "/kiosk"
+
+    def kiosk_start() -> dict:
+        response = c.post(kiosk, headers=owner)
+        assert response.status_code == 200, response.text
+        return {"Authorization": "Kiosk " + response.json()["kiosk_key"]}
+
+    def status(receipt: dict) -> dict:
+        response = c.get("/api/v1/ticket-status", headers={"Authorization": "Ticket " + receipt["reference"]})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    class Clock(datetime):
+        stamp: datetime
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    Clock.stamp = now
+    monkeypatch.setattr(kiosk_api, "datetime", Clock)
+    first = create("/api/v1/kiosk/check-in", {}, kiosk_start())
+    counter = create(queue + "/counters", {"name": "Synthetic reception desk", "service_id": ids["service_id"]})
+    staff = c.get(queue + "/counter-staff", headers=owner).json()
+    owner_id = next(person["user_id"] for person in staff if person["role"] == "owner")
+    assigned = c.put(f"{queue}/counters/{counter['id']}/assignments/{owner_id}", headers=owner,
+                     json={"assigned": True})
+    assert assigned.status_code == 200, assigned.text
+    reserve = create(schedule + "/slots", ids | {
+        "starts_at": (now + timedelta(minutes=20)).isoformat(), "allocation": "walk_in", "buffer_min": 0,
+    })
+    visit = create(schedule + "/slots", ids | {
+        "starts_at": (now + timedelta(minutes=60)).isoformat(), "published": True, "buffer_min": 0,
+    })
+    appointment = create(schedule + "/bookings", {"slot_id": visit["id"]}, customer)
+    stopped = c.delete(kiosk, headers=owner)
+    assert stopped.status_code == 200 and stopped.json()["enabled"] is False, stopped.text
+    assert status(first) == {
+        "token_number": first["token_number"], "business_date": first["business_date"], "status": "waiting",
+    }
+    manual = create(path + "/tokens", {})
+    new_device = kiosk_start()
+    still_cooling = c.post("/api/v1/kiosk/check-in", headers=new_device | {"Idempotency-Key": str(uuid4())}, json={})
+    assert still_cooling.status_code == 429 and still_cooling.json()["code"] == "KIOSK_COOLDOWN", still_cooling.text
+    Clock.stamp += timedelta(seconds=kiosk_api.COOLDOWN_SECONDS)
+    last = create("/api/v1/kiosk/check-in", {}, new_device)
+    assert first["token_number"] < manual["token_number"] < last["token_number"]
+    initial = c.get(path + "/tokens", headers=owner).json()
+    assert [row["token_number"] for row in initial] == [
+        first["token_number"], manual["token_number"], last["token_number"],
+    ]
+    assert last["reference"] != first["reference"]
+    assert status(first)["status"] == status(last)["status"] == "waiting"
+
+    called = create(path + "/call-next", {
+        "counter_id": counter["id"], "slot_id": reserve["id"],
+        "expected_token_id": initial[0]["id"], "expected_version": initial[0]["version"],
+    })
+    assert called["token_number"] == first["token_number"]
+    assert status(first)["status"] == "called" and status(last)["status"] == "waiting"
+    assert c.get(path + "/tokens", headers=owner).json() == initial[1:]
+    assert c.get(schedule + "/bookings", headers=customer).json() == [appointment]

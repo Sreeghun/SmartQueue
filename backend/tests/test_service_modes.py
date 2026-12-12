@@ -216,3 +216,60 @@ def test_walk_in_only_switch_preserves_reception_receipt_and_restores_manual_boo
     assert {row["id"]: row for row in c.get(reception, headers=desk).json()} == {
         item["id"]: item for item in (preserved, call, receipt)
     }
+
+
+def test_appointment_only_keeps_live_waitlist_hold_and_neighboring_queue(
+    schedule_client: TestClient,
+) -> None:
+    from test_appointment_offers import OFFERS, _issue, _join, _slot
+    from test_schedule_api import login
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    desk = _member(c, owner, "receptionist")
+    first, second = login(c), login(c)
+    service = c.post("/api/v1/services", headers=owner, json={
+        "name": "Adjacent hybrid service", "duration_min": 30, "capacity": 1,
+    })
+    assert service.status_code == 201, service.text
+    neighbor = c.post(QUEUE + "/sessions", headers=owner, json={"service_id": service.json()["id"]})
+    assert neighbor.status_code == 201, neighbor.text
+    tokens = f"{QUEUE}/sessions/{neighbor.json()['id']}/tokens"
+
+    def issue_token() -> dict:
+        response = c.post(tokens, headers=desk | {"Idempotency-Key": uuid4().hex})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    first_ticket = issue_token()
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=10, minute=0, second=0, microsecond=0)
+    original, next_slot = [_slot(c, owner, ids, start + timedelta(hours=i)) for i in range(2)]
+    for customer in first, second:
+        _join(c, customer, ids, start)
+    issued = _issue(c, desk, original)
+    assert issued.status_code == 201, issued.text
+    hold = issued.json()
+    mode = f"/api/v1/services/{ids['service_id']}/mode"
+    changed = c.patch(mode, headers=owner, json={"mode": "appointment_only", "expected_version": 1})
+    assert changed.status_code == 200 and changed.json()["mode"] == "appointment_only", changed.text
+    refuses_queue = c.post(QUEUE + "/sessions", headers=owner, json={"service_id": ids["service_id"]})
+    assert refuses_queue.status_code == 409 and refuses_queue.json()["code"] == "SERVICE_MODE_CONFLICT", refuses_queue.text
+    assert c.get(OFFERS, headers=first).json() == {"items": [hold]}
+    assert c.get(OFFERS, headers=second).json() == {"items": []}
+    bookings = "/api/v1/schedule/bookings"
+    assert c.get(bookings, headers=first).json() == []
+
+    second_ticket = issue_token()
+    assert c.get(tokens, headers=desk).json() == [first_ticket, second_ticket]
+    accepted = c.post(f"{OFFERS}/{hold['id']}/accept", headers=first | {"Idempotency-Key": uuid4().hex},
+                      json={"expected_version": hold["version"]})
+    assert accepted.status_code == 201 and accepted.json()["slot"]["id"] == original, accepted.text
+    new = _issue(c, desk, next_slot)
+    assert new.status_code == 201, new.text
+    assert c.get(OFFERS, headers=second).json() == {"items": [new.json()]}
+    assert c.get(bookings, headers=second).json() == []
+    restored = c.patch(mode, headers=owner, json={"mode": "hybrid", "expected_version": 2})
+    assert restored.status_code == 200 and restored.json()["mode"] == "hybrid", restored.text
+    assert c.get(bookings, headers=first).json() == [accepted.json()]
+    assert c.get(OFFERS, headers=second).json() == {"items": [new.json()]}
+    assert c.get(tokens, headers=desk).json() == [first_ticket, second_ticket]

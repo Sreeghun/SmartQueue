@@ -466,6 +466,12 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const [visitFinish,setVisitFinish]=useState("");
   const [visitFinishError,setVisitFinishError]=useState("");
   const clearVisitFinish=useCallback(()=>{setVisitFinishDraft("");setVisitFinish("");setVisitFinishError("");},[]);
+  const applyVisitDay=()=>{
+    const value=visitDayDraft.trim();
+    if(value&&!isVisitDay(value)){setVisitDayError("Enter a valid date in YYYY-MM-DD format.");return;}
+    if(value!==visitDay)clearVisitFinish();
+    setVisitDayError("");setVisitDay(value);setRefreshSequence(n=>n+1);
+  };
   const applyVisitFinish=()=>{
     const {clock,error}=discoveryFinishClock(visitDay,visitFinishDraft);
     setVisitFinishError(error);
@@ -866,13 +872,10 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     </View>
     <Copy muted>Uses the average of visible ratings from completed visits.</Copy>
     <Field inputRef={dateField} label="Visit date (YYYY-MM-DD)" value={visitDayDraft} maxLength={10} placeholder="YYYY-MM-DD"
-      onChange={v=>{setVisitDayDraft(v);setVisitDayError("");}}/>
-    <Button onPress={()=>{
-      const value=visitDayDraft.trim();
-      if(value&&!isVisitDay(value)){setVisitDayError("Enter a valid date in YYYY-MM-DD format.");return;}
-      if(value!==visitDay)clearVisitFinish();
-      setVisitDayError("");setVisitDay(value);setRefreshSequence(n=>n+1);
-    }}>Apply visit date</Button>
+      onChange={v=>{setVisitDayDraft(v);setVisitDayError("");}} onSubmit={applyVisitDay}/>
+    <Button onPress={applyVisitDay}>Apply visit date</Button>
+    {visitDay&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Applied visit date: {visitDay}</Text>}
+    {visitDayDraft.trim()!==visitDay&&<Copy muted>Apply the edited date to update these results.</Copy>}
     {visitDay&&<Button secondary onPress={()=>{setVisitDay("");setVisitDayDraft("");setVisitDayError("");clearVisitFinish();setRefreshSequence(n=>n+1);dateField.current?.focus();}}>Clear visit date</Button>}
     {visitDayError&&<Text accessibilityRole="alert" style={{color:colors.text}}>{visitDayError}</Text>}
     <Copy muted>Search the date in each business’s timezone.</Copy>

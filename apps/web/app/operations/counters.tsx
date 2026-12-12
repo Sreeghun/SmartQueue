@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Service, Session, Tenant } from "../../lib/schedule-api";
@@ -236,6 +236,8 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
     return save(assignmentPath(counter.id,member),"PUT",{assigned},assigned?"Staff assigned.":"Assignment removed.",
       person?{counterId:counter.id,counterName:counter.name,member:person}:undefined);
   }
+  const guidanceId=useId();
+  const activeServices=services.filter(service=>service.active);
   const changesPaused=busy||checking||Boolean(approval)||Boolean(removal);
   return <section className="sq-section" id="service-counters">
     <div className={`sq-section-head ${styles.header}`}><div><p className="sq-kicker">Service floor</p><h2 ref={counterHeading} tabIndex={-1}>Service counters</h2></div>
@@ -258,16 +260,20 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
       <div className="sq-panel"><form className="sq-form" onSubmit={create}>
         <h3>Create a counter</h3>
         <label>Counter name<input name="name" required maxLength={60} disabled={changesPaused}/></label>
-        <label>Counter service<select name="service" required disabled={changesPaused}><option value="">Choose service</option>
-          {services.filter(service=>service.active).map(service=><option key={service.id} value={service.id}>{service.name}</option>)}
+        <label>Counter service<select name="service" required disabled={changesPaused||!activeServices.length}><option value="">Choose service</option>
+          {activeServices.map(service=><option key={service.id} value={service.id}>{service.name}</option>)}
         </select></label>
-        <button className="sq-primary" disabled={changesPaused||!services.some(service=>service.active)}>Create counter</button>
+        {!activeServices.length&&<p id={guidanceId+"-service"} className={styles.setupGuidance}>No active services are listed. Check Configuration for services, then return here to create a counter.</p>}
+        <button className="sq-primary" aria-describedby={!activeServices.length?guidanceId+"-service":undefined}
+          disabled={changesPaused||!activeServices.length}>Create counter</button>
       </form></div>
       {!counters.length&&<p>No service counters have been created.</p>}
       <div className="sq-list">{counters.map(counter=>{
         const candidates=staff.filter(member=>!counter.assigned_user_ids.includes(member.user_id));
+        const noCandidateId=guidanceId+"-staff-"+counter.id;
+        const counterService=services.find(service=>service.id===counter.service_id);
         return <article className="sq-panel" key={counter.id}>
-          <div><h3>{counter.name}</h3><p>{services.find(service=>service.id===counter.service_id)?.name??"Service unavailable"}</p>
+          <div><h3>{counter.name}</h3><p>{counterService?counterService.name+(counterService.active?"":" · Inactive service"):"Service unavailable"}</p>
           {counter.assigned_user_ids.length===0?<p>No assigned staff.</p>:<ul>{counter.assigned_user_ids.map(id=>{
             const member=staff.find(candidate=>candidate.user_id===id);
             return <li key={id}>{member?staffLabel(member):id.slice(0,8)}{" "}
@@ -306,7 +312,13 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
               <option value="">Choose active staff</option>
               {candidates.map(member=><option key={member.user_id} value={member.user_id}>{staffLabel(member)}</option>)}
             </select></label>
-            <button type="submit" className="sq-primary" disabled={changesPaused||!candidates.length}>Assign staff</button>
+            {!candidates.length&&<p id={noCandidateId} className={styles.setupGuidance}>{staff.length
+              ?"Everyone in the loaded staff list is already assigned to this counter."
+              :tenant.role==="owner"
+                ?"No eligible active staff are listed. Check Staff access, then refresh counters."
+                :"No eligible active staff are listed. Ask a business owner to check Staff access, then refresh counters."}</p>}
+            <button type="submit" className="sq-primary" aria-describedby={!candidates.length?noCandidateId:undefined}
+              disabled={changesPaused||!candidates.length}>Assign staff</button>
           </form>
         </article>;
       })}</div>

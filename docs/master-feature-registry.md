@@ -1736,3 +1736,11 @@ receipts and tokens stay unchanged; returning to hybrid restores the
 target choices, and only a deliberate retry moves both once. The
 [UI audit](phase-1-ui-ux-audit.md) records separate waitlist-receipt,
 Reception QR and mobile history recovery.
+
+A disposable PostgreSQL pause/resume journey confirms that an already
+reviewed priority and the protected FIFO head survive a lane pause.
+Resume does not dispatch anyone: the assigned counter explicitly calls
+the priority once, and the protected head cannot be bypassed again.
+The same-service confirmed appointment stays unchanged. The
+[UI audit](phase-1-ui-ux-audit.md) records complementary kiosk
+availability, counter setup and mobile applied-date behavior.

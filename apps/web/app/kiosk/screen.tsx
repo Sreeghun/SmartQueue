@@ -7,7 +7,7 @@ import { kioskCopy, kioskLanguages } from "./copy";
 import { TicketQr } from "../queue/ticket-qr";
 
 type Ticket = { token_number: number; business_date: string; reference: string };
-type State = { phase: "loading" | "refreshing" | "ready" | "paused" | "closed" | "sending" | "cooldown" | "retryReady" | "retry" | "done" | "offline"; ticket?: Ticket };
+type State = { phase: "loading" | "refreshing" | "ready" | "paused" | "closed" | "sending" | "cooldown" | "retryReady" | "retry" | "done" | "offline" | "unverified"; ticket?: Ticket };
 const base = apiBase.replace(/\/$/, "") + "/api/v1/kiosk";
 
 export function KioskScreen() {
@@ -84,11 +84,15 @@ export function KioskScreen() {
             return;
           }
           if (!response.ok) throw new Error("Unavailable");
-          const ready = await response.json() as { accepting_walk_ins?: boolean };
-          if (version === generation.current) {
-            if (ready.accepting_walk_ins === true) transferRecheckFocus();
-            setState({ phase: ready.accepting_walk_ins === true ? "ready" : "paused" });
+          const ready: unknown = await response.json().catch(() => null);
+          if (version !== generation.current) return;
+          if (!ready || typeof ready !== "object" || !("accepting_walk_ins" in ready) ||
+              typeof ready.accepting_walk_ins !== "boolean") {
+            setState({ phase: "unverified" });
+            return;
           }
+          if (ready.accepting_walk_ins) transferRecheckFocus();
+          setState({ phase: ready.accepting_walk_ins ? "ready" : "paused" });
         } catch {
           if (version === generation.current) setState({ phase: "offline" });
         } finally {
@@ -192,7 +196,7 @@ export function KioskScreen() {
       {state.phase === "done" && <button ref={next} type="button" className="sq-primary"
         onKeyDown={event=>{if(event.repeat&&(event.key==="Enter"||event.key===" "))event.preventDefault();}}
         onClick={() => refresh.current()}>{copy.done}</button>}
-      {(state.phase === "paused" || state.phase === "offline" || state.phase === "refreshing") &&
+      {(state.phase === "paused" || state.phase === "offline" || state.phase === "unverified" || state.phase === "refreshing") &&
         <button ref={recheck} type="button" className="sq-outline" aria-disabled={state.phase === "refreshing"}
           onClick={() => { if (state.phase !== "refreshing") refresh.current(true); }}>{copy.refresh}</button>}
     </div>

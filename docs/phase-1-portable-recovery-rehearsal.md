@@ -59,6 +59,21 @@ All three clients and their loaded libpq reported 17.12. The package
 was extracted to temporary storage, not installed globally. The
 rehearsal used the existing local PostgreSQL 17.12 test server binaries.
 
+To repeat this receipt's exact client toolchain, run the offline preflight
+against the independently verified binaries:
+
+```sh
+python scripts/check-logical-recovery-tools.py \
+  --pg-bin /path/to/verified/postgresql/bin \
+  --expected-major 17 --expected-version 17.12
+```
+
+The exact-version check rejects a different minor release in any of the
+three clients. It checks version output only; verify package provenance
+and the loaded library separately. A different supported 17.x client
+set can be assessed with the same-major preflight, but label that an
+updated rehearsal rather than an exact repeat of this receipt.
+
 ### Dec 12 local result: passed at `0aeb9529`
 
 Native PostgreSQL 17.12 created a custom archive of one synthetic

@@ -1777,3 +1777,12 @@ p95 was 121–130 ms in the measured mixed bursts versus 2.6–5.0 ms
 one request at a time. Admission remained the larger observed delay,
 and both burst targets are still open. See
 [the baseline and next comparison](phase-1-mixed-load-baseline.md).
+
+A controlled booking-placement experiment under the same 100-request
+mix increased median tenant acquisition when placing all 20 bookings
+on either one of two synthetic businesses, but did not show a
+consistent change at p95. All five bursts returned 20 correct
+receipts and zero errors. The independent single-slot PostgreSQL
+race verified one booking, event and token, with stable winner replay.
+Both performance targets remain open; see
+[controlled tenant concentration](phase-1-mixed-load-baseline.md#december-12-extra-run-controlled-tenant-concentration-6221cfaa).

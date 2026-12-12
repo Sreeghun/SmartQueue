@@ -387,3 +387,47 @@ concentrated in one tenant. Reverse which tenant receives the
 concentrated traffic on repeat, and keep exact receipts and no
 duplicates as hard controls. This can test tenant concentration
 without removing a lock or mixing in repeat-account contention.
+
+### December 12 extra run: controlled tenant concentration, `6221cfaa`
+
+Five instrumented 100-attempt bursts alternated spread between the two
+single-tenant mirrors. Each run started with fresh equivalent two-tenant
+fixtures, locked the same logical slot-time and actor ordinals, and sent
+the same route order and counts: 60 catalog, 20 staff queue and 20 booking
+requests. Both tenants published 20 identically spaced slots each. The
+20 unique booking accounts include two synthetic owners at fixed ordinals,
+also used on staff reads. Owner booking requests used the normal self
+route without staff scope, and the signup limit was unchanged. The layout
+mode is opt-in and does not replace the original acceptance fixture.
+
+All five bursts matched 20 receipts each with zero invalid or duplicate
+bookings and no unexpected errors. All timing series were complete.
+Every catalog response returned 20 rows and queue responses returned
+zero; the queue therefore was not a populated-board test. Matching
+response counts do not establish identical contents or server work. Read
+order on the wire, database scheduling, warmed pages, and growing provider
+appointment state may still differ. No application limits changed.
+
+| Run | Booking layout | Read p95 (ms) | Booking p95 (ms) | Tenant acquisition p50 / p95 (ms) | Lock return through commit p95 (ms) | Booking admission p95 (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | spread | 1308.6 | 1829.7 | 79.1 / 284.2 | 49.5 | 1636.6 |
+| 2 | concentrated-first | 1168.7 | 1772.2 | 173.6 / 211.5 | 42.9 | 1468.3 |
+| 3 | spread | 1076.5 | 1542.7 | 66.8 / 263.6 | 46.5 | 1354.0 |
+| 4 | concentrated-second | 1349.5 | 2124.0 | 140.5 / 497.6 | 72.5 | 1725.5 |
+| 5 | spread | 973.5 | 1399.1 | 67.6 / 242.7 | 41.0 | 1217.7 |
+
+Median tenant acquisition was 67–79 ms across spread and 141–174 ms
+concentrated, but acquisition p95 was lower for one mirror and higher
+for the other; there was no consistent tail improvement from changing
+layout. Admission remained the largest measured delay in all runs.
+The layout diagnostic still misses both end-to-end targets and does not
+attribute the tail to a single lock. Next, evaluate whether reducing
+redundant receipt projection work inside the protected booking
+transaction improves the original workload without changing receipt
+semantics, locking, or admission. Use matched baseline/candidate trials
+and leave the candidate unmerged if the improvement is not repeatable.
+
+On fresh PostgreSQL, three distinct customers racing for one published
+slot also produced one confirmation, token and event. The winner's
+exact retry returned the same receipt; neither rejection consumed a
+token. This is separate from the workload's deliberately distinct slots.

@@ -157,6 +157,19 @@ export function SavedBusinesses({session}: {session:Session}) {
   return <SavedBusinessesForSession key={session.session_id} sessionRef={session.session_id}/>;
 }
 
+// Bound each phase separately: a missing write receipt is not a failed read
+// after acknowledged removal. Neither timeout automatically repeats a write.
+async function savedAccountRequest(path:string,sessionRef:string,owner:AbortSignal,removing=false){
+  const deadline=new AbortController();
+  const timer=setTimeout(()=>deadline.abort(),12_000);
+  const signal=AbortSignal.any([owner,deadline.signal]);
+  try{
+    return await request<unknown>(apiBase,path,removing
+      ? {sessionRef,signal,method:"POST",body:{saved:false}}
+      : {sessionRef,signal});
+  }finally{clearTimeout(timer);}
+}
+
 function SavedBusinessesForSession({sessionRef}: {sessionRef:string}) {
   const [result,setResult]=useState<SavedList>({status:"loading"});
   const active=useRef<AbortController|null>(null);
@@ -167,7 +180,7 @@ function SavedBusinessesForSession({sessionRef}: {sessionRef:string}) {
       ?"Business removed. The remaining saved list could not be loaded. Try refreshing."
       :null;
     try{
-      const payload=await request<unknown>(apiBase,"/account/favorites",{sessionRef,signal});
+      const payload=await savedAccountRequest("/account/favorites",sessionRef,signal);
       if(signal.aborted)return;
       const rows=decodeSavedBusinesses(payload);
       if(removedId&&rows?.some(row=>row.id===removedId)){
@@ -210,9 +223,7 @@ function SavedBusinessesForSession({sessionRef}: {sessionRef:string}) {
     if(document.activeElement===button)refresh.current?.focus();
     setResult({status:"removing"});
     try{
-      const response=await request<unknown>(apiBase,`/account/favorites/${encodeURIComponent(id)}`,{
-        method:"POST",sessionRef,body:{saved:false},signal
-      });
+      const response=await savedAccountRequest(`/account/favorites/${encodeURIComponent(id)}`,sessionRef,signal,true);
       if(signal.aborted)return;
       if(!response||typeof response!=="object"||!("saved" in response)||response.saved!==false)
         throw new Error("Removal not confirmed");

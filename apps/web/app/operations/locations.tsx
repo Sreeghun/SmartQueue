@@ -141,8 +141,8 @@ function BranchAddressForm({branch, disabled, save}: {branch: Branch; disabled: 
   </form>;
 }
 
-function InventoryItem({item, branch, disabled, save}: {
-  item: Branch | Resource; branch?: Branch; disabled: boolean; save: Save;
+function InventoryItem({item, branch, disabled, save, onViewResources}: {
+  item: Branch | Resource; branch?: Branch; disabled: boolean; save: Save; onViewResources?: () => void;
 }) {
   const isBranch = "timezone" in item;
   const titleId = useId();
@@ -175,6 +175,11 @@ function InventoryItem({item, branch, disabled, save}: {
       <summary>Branch opening hours</summary>
       <BranchHoursForm key={item.id+":"+item.version} branch={item} disabled={disabled} save={save}/>
     </details>}
+    {isBranch && onViewResources && <div>
+      {item.active && <p>Archive this branch only after all its active resources have been archived.</p>}
+      <button type="button" className={`sq-outline ${styles.viewResources}`} disabled={disabled}
+        aria-label={"View resources for " + item.name} onClick={onViewResources}>View resources</button>
+    </div>}
     <button type="button" className="sq-outline" disabled={disabled || activationDisabled}
       aria-label={(item.active ? "Archive " : "Reactivate ") + label + " " + item.name}
       onClick={() => void save(path, "PATCH", {expected_version: item.version, active: !item.active},
@@ -382,6 +387,17 @@ function Inventory({tenant, session, onExpired}: Props) {
     }, true);
   };
 
+  function selectResourceBranch(id: string, fromBranchCard: boolean) {
+    if (inFlight.current || needsInventoryCheck) return;
+    restoreResourceFocus.current = !fromBranchCard && Boolean(id) && document.activeElement === branchSelector.current;
+    setBranchId(id);
+    setResources(null);
+    setResourceFailed(false);
+    setNotice("");
+    if (fromBranchCard) resourceHeading.current?.focus();
+    if (id) void loadResources(id);
+  }
+
   const branch = branches?.items.find(item => item.id === branchId);
   const inventoryLocked = busy || needsInventoryCheck;
   return <details className={`sq-panel ${styles.inventory}`} id="locations-inventory" onToggle={event => {
@@ -406,21 +422,13 @@ function Inventory({tenant, session, onExpired}: Props) {
       </InventoryForm>
       {!branches.items.length && <p>No branches yet.</p>}
       <div className="sq-list">{branches.items.map(item => <InventoryItem key={item.id + ":" + item.version}
-        item={item} disabled={inventoryLocked} save={save}/>)}</div>
+        item={item} disabled={inventoryLocked} save={save} onViewResources={() => selectResourceBranch(item.id, true)}/>)}</div>
       {branches.next_cursor && <button type="button" className="sq-outline" disabled={inventoryLocked}
         onClick={() => void loadBranches(branches.next_cursor)}>Load more branches</button>}
 
       <h3 tabIndex={-1} ref={resourceHeading} className={styles.resourceHeading}>Resources</h3>
       <label className={styles.resourceBranch}>Branch for resources<select ref={branchSelector} value={branchId} disabled={inventoryLocked} onChange={event => {
-        const id = event.target.value;
-        setBranchId(id);
-        setResources(null);
-        setResourceFailed(false);
-        setNotice("");
-        if (id) {
-          restoreResourceFocus.current = document.activeElement === branchSelector.current;
-          void loadResources(id);
-        }
+        selectResourceBranch(event.target.value, false);
       }}>
         <option value="">Choose a branch</option>
         {branches.items.map(item => <option key={item.id} value={item.id}>

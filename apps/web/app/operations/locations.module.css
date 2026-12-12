@@ -70,3 +70,7 @@
 .hoursReview input {
   flex:none;
 }
+
+.viewResources {
+  min-block-size: 44px;
+}

@@ -1721,3 +1721,11 @@ offsets. Stop and resume preserve the existing confirmed visits and
 create no duplicate slots. See the [UI audit](phase-1-ui-ux-audit.md)
 for the saved rolling policy review, professional preview recheck and
 mobile booking preference continuity.
+
+A disposable PostgreSQL branch-closure journey confirms that a blocked
+waitlist hold does not silently become an appointment at a different
+branch. Staff explicitly withdraw and issue a fresh offer, and the
+customer explicitly accepts before any visit changes. Reopening the
+branch does not revive the withdrawn offer or alter neighbors. See the
+[UI audit](phase-1-ui-ux-audit.md) for exact branch and appointment
+handoffs and interrupted saved-business removal.

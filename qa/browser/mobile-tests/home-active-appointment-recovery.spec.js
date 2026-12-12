@@ -113,6 +113,17 @@ for(const width of [320,390]){
     expect(box.y+box.height).toBeLessThanOrEqual(tabs.y+1);
     await page.getByRole("button",{name:"View booking",exact:true}).press("Enter");
     await expect(page.getByRole("tab",{name:"My Token",exact:true})).toHaveAttribute("aria-selected","true");
+    const exactVisit=page.getByRole("heading",{name:"Synthetic private visit",exact:true});
+    const differentVisit=page.getByRole("heading",{name:"Other checked-in visit",exact:true});
+    await expect(differentVisit).toBeVisible();
+    await expect(exactVisit).toBeFocused();
+    const visitBox=await exactVisit.boundingBox();
+    expect(visitBox.x).toBeGreaterThanOrEqual(0);
+    expect(visitBox.x+visitBox.width).toBeLessThanOrEqual(width+1);
+    expect(visitBox.y+visitBox.height).toBeLessThanOrEqual((await page.getByRole("tablist").boundingBox()).y+1);
+    await page.getByRole("tab",{name:"Home",exact:true}).click();
+    await page.getByRole("button",{name:"View booking",exact:true}).press("Enter");
+    await expect(exactVisit).toBeFocused();
     expect(writes).toEqual([]);
   });
 }

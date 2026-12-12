@@ -284,3 +284,65 @@ def test_stop_serializes_with_rolling_refresh_and_preserves_confirmed_visit(
             WorkspaceAudit.subject_id == rule_id, WorkspaceAudit.action == "recurring_stopped",
         ))
     assert count == 1
+
+
+def test_holiday_in_hybrid_rolling_rule_preserves_exact_reserve_when_reopened(
+    schedule_client: TestClient,
+) -> None:
+    from test_locations import _branch, _resource
+
+    c = schedule_client
+    zone = ZoneInfo("Asia/Kolkata")
+    owner, ids = setup(c, timezone=zone.key)
+    customer = login(c)
+    branch = _branch(c, owner, "Synthetic hybrid branch")
+    equipment = _resource(c, owner, branch["id"], "Shared hybrid treatment room")
+    local_day = datetime.now(zone).date() + timedelta(days=3)
+    holiday = local_day + timedelta(days=1)
+    schedule = "/api/v1/schedule"
+    closures = schedule + "/appointment-closures"
+    closed = c.put(closures, headers=owner, json={"day": holiday.isoformat()})
+    assert closed.status_code == 200, closed.text
+    reserved = c.post(schedule + "/recurring", headers=owner, json=ids | {
+        "branch_id": branch["id"], "resource_id": equipment["id"],
+        "first_date": local_day.isoformat(), "opens": "07:00", "closes": "08:30",
+        "weekdays": [local_day.weekday(), holiday.weekday()], "buffer_min": 0,
+        "walk_in_every": 2, "horizon_days": 7,
+    })
+    assert reserved.status_code == 201, reserved.text
+    rule = reserved.json()
+    assert (rule["created"], rule["existing"], rule["conflicts"], rule["skipped_days"]) == (4, 0, 0, 1)
+
+    def slots(day, path: str) -> list[dict]:
+        response = c.get(schedule + path, headers=owner if path == "/slots" else {},
+                         params={"day": day.isoformat(), "tenant_id": owner["X-Tenant-ID"]})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    regular = slots(local_day, "/catalog")
+    assert len(regular) == 2
+    bookings = schedule + "/bookings"
+    confirmed = c.post(bookings, headers=customer | {"Idempotency-Key": uuid4().hex},
+                       json={"slot_id": regular[0]["id"]})
+    assert confirmed.status_code == 201, confirmed.text
+    [holiday_reserve] = slots(holiday, "/slots")
+    assert holiday_reserve["allocation"] == "walk_in" and holiday_reserve["published"] is False
+    assert datetime.fromisoformat(holiday_reserve["starts_at"]) == datetime.combine(holiday, time(7, 30), zone)
+    assert slots(holiday, "/catalog") == []
+
+    state = f"{schedule}/recurring/{rule['id']}"
+    stopped = c.post(state + "/stop", headers=owner)
+    assert stopped.status_code == 200 and stopped.json()["active"] is False, stopped.text
+    reopened = c.delete(f"{closures}/{holiday}", headers=owner)
+    assert reopened.status_code == 200 and reopened.json()["closed"] is False, reopened.text
+    assert slots(holiday, "/catalog") == [] and slots(holiday, "/slots") == [holiday_reserve]
+    resumed = c.post(state + "/resume", headers=owner)
+    assert resumed.status_code == 200, resumed.text
+    result = resumed.json()
+    assert (result["created"], result["existing"], result["conflicts"], result["skipped_days"]) == (2, 4, 0, 0)
+    restored = slots(holiday, "/slots")
+    assert [row for row in restored if row["allocation"] == "walk_in"] == [holiday_reserve]
+    assert [datetime.fromisoformat(row["starts_at"]) for row in slots(holiday, "/catalog")] == [
+        datetime.combine(holiday, time(7), zone), datetime.combine(holiday, time(8), zone),
+    ]
+    assert c.get(bookings, headers=customer).json() == [confirmed.json()]

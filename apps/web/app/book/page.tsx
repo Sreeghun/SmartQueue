@@ -58,7 +58,7 @@ function receiptSnapshotRevision(value:unknown):string|null {
 const categories=["All", "healthcare", "salon", "diagnostics", "bank", "spa", "other"];
 function BookingCard({booking,onCancel,onReschedule,session,asOf,readOnly}:{booking:Booking;readOnly:boolean;onCancel:(next:Booking,restoreFocus:boolean)=>void;onReschedule:()=>void;session:Session;asOf:number}){const {expireSession}=useSession();const s=booking.slot, finish=finishLabel(booking), deadlineState=deadlineLabel(booking), qrMode=!readOnly&&asOf>0?appointmentQrMode(booking,asOf):null;return <article className="sq-booking-card"><div className="sq-ticket-head"><span className="sq-kicker">{appointmentStatus(booking.status)}</span><span className="sq-ticket-code">{tokenLabel(booking.token_number)}</span></div><h3>{s.service}</h3>{booking.dependent&&<p>Booked for {booking.dependent.name}</p>}<p>{s.business} · {s.professional}</p>{s.branch_name&&<p>{s.branch_name}</p>}<div className="sq-timing"><div><small>Scheduled start</small><strong>{safeAppointmentTime(s.starts_at,s.timezone)??"Time unavailable"}</strong></div></div>{finish&&<p>{finish}</p>}{activeAppointment(booking.status)&&booking.ahead!=null&&<p>{booking.ahead} earlier active reservations with this professional</p>}{deadlineState&&booking.deadline&&<p className={booking.risk==="at_risk"||booking.risk==="tight"?"sq-error":"sq-positive"}>Finish by {safeAppointmentTime(booking.deadline,s.timezone)??"Time unavailable"} · {deadlineState}</p>}{!readOnly&&["confirmed","checked_in"].includes(booking.status)&&<CancelAppointment key={session.session_id+":"+booking.version} booking={booking} sessionRef={session.session_id} snapshotAt={asOf} onCancelled={onCancel} onExpired={()=>expireSession(session.session_id)}/>}{!readOnly&&booking.status==="confirmed"&&booking.source==="self"&&s.allocation==="appointment"&&Date.parse(s.starts_at)>asOf&&<button type="button" className="sq-outline" onClick={onReschedule}>Change appointment time</button>}{qrMode&&<AppointmentCheckInCode key={session.session_id+":"+booking.version+":"+qrMode} bookingId={booking.id} sessionRef={session.session_id} mode={qrMode} timezone={s.timezone}/>}{!readOnly&&booking.status==="completed"&&<RateVisit key={`${session.session_id}:${booking.id}`} booking={booking.id} session={session}/>}</article>}
 export default function Book(){
-  const [business,setBusiness]=useState<string|null>(null);const [businessInfo,setBusinessInfo]=useState<Slot|null>(null);const [browseDay,setBrowseDay]=useState("");const [browseDays,setBrowseDays]=useState<string[]>([]);const [detailSlots,setDetailSlots]=useState<Slot[]>([]);const [detailError,setDetailError]=useState("");const [theme,setTheme]=useState("dark");const [catalog,setCatalog]=useState<{filter:string;slots:Slot[];error:string}|null>(null);const [serviceDraft,setServiceDraft]=useState("");const [serviceFilter,setServiceFilter]=useState("");const [detailFilter,setDetailFilter]=useState("");const catalogSequence=useRef(0);const [bookingSnapshot,setBookingSnapshot]=useState<{sessionRef:string;rows:Booking[];asOf:number}|null>(null);const [query,setQuery]=useState("");const [category,setCategory]=useState("All");const {session,setSession,expireSession,signOut,checking,unavailable,logoutPending}=useSession();const [selected,setSelected]=useState<Slot|null>(null);const [deadline,setDeadline]=useState("");const [acceptedRiskReview,setAcceptedRiskReview]=useState<string|null>(null);const [busy,setBusy]=useState(false);const [notice,setNotice]=useState("");const dialog=useRef<HTMLDialogElement>(null);const key=useRef<{payload:string;key:string}|null>(null);
+  const [business,setBusiness]=useState<string|null>(null);const [businessInfo,setBusinessInfo]=useState<Slot|null>(null);const [browseDay,setBrowseDay]=useState("");const [browseDays,setBrowseDays]=useState<string[]>([]);const [detailSlots,setDetailSlots]=useState<Slot[]>([]);const [detailError,setDetailError]=useState("");const [theme,setTheme]=useState("dark");const [catalog,setCatalog]=useState<{filter:string;slots:Slot[];error:string;requiresNarrowing?:boolean}|null>(null);const [serviceDraft,setServiceDraft]=useState("");const [serviceFilter,setServiceFilter]=useState("");const [detailFilter,setDetailFilter]=useState("");const catalogSequence=useRef(0);const [bookingSnapshot,setBookingSnapshot]=useState<{sessionRef:string;rows:Booking[];asOf:number}|null>(null);const [query,setQuery]=useState("");const [category,setCategory]=useState("All");const {session,setSession,expireSession,signOut,checking,unavailable,logoutPending}=useSession();const [selected,setSelected]=useState<Slot|null>(null);const [deadline,setDeadline]=useState("");const [acceptedRiskReview,setAcceptedRiskReview]=useState<string|null>(null);const [busy,setBusy]=useState(false);const [notice,setNotice]=useState("");const dialog=useRef<HTMLDialogElement>(null);const key=useRef<{payload:string;key:string}|null>(null);
   const bookingsHeading=useRef<HTMLHeadingElement>(null);
   const retryDetail=useRef<(() => void)|null>(null);
   const rejectedSlots=useRef(new Set<string>());
@@ -86,6 +86,9 @@ export default function Book(){
   const discoveryFinishField=useRef<HTMLInputElement>(null);
   const businessSearchField=useRef<HTMLInputElement>(null);
   const allCategoriesButton=useRef<HTMLButtonElement>(null);
+  const discoveryResults=useRef<HTMLDivElement>(null);
+  const catalogRetryRead=useRef<{path:string;controller:AbortController}|null>(null);
+  const [catalogRetry,setCatalogRetry]=useState<{path:string;controller:AbortController}|null>(null);
   const [discoveryFinishClock,setDiscoveryFinishClock]=useState("");
   const activeFinishClock=isVisitDay(visitDay)&&localClockPattern.test(discoveryFinishClock)?discoveryFinishClock:"";
   const catalogPath="/schedule/catalog?limit=100&one_per_business=true"+serviceParam(serviceFilter)+
@@ -150,7 +153,7 @@ export default function Book(){
       }
     }
   },[bookingSessionRef,expireSession]);
-  const refreshCatalog=useCallback(async(signal?:AbortSignal)=>{
+  const refreshCatalog=useCallback(async(signal?:AbortSignal,onVerified?:()=>void)=>{
     const revision=++catalogSequence.current;
     try{
       const slots=catalogResponse(await request<unknown>(apiBase,catalogPath,{signal}));
@@ -162,10 +165,14 @@ export default function Book(){
           error:"The available prices could not be verified for this budget. Apply budget again to retry."});
         return;
       }
-      if(!signal?.aborted&&revision===catalogSequence.current)setCatalog({filter:catalogPath,slots,error:""});
+      if(!signal?.aborted&&revision===catalogSequence.current){
+        onVerified?.();
+        setCatalog({filter:catalogPath,slots,error:""});
+      }
     }catch(e){
       if(!signal?.aborted&&revision===catalogSequence.current)setCatalog(old=>({filter:catalogPath,
         slots:!unreadableCatalog(e)&&budget===null&&!activeFinishClock&&!localityFilter&&old?.filter===catalogPath?old.slots:[],
+        requiresNarrowing:e instanceof ApiFailure&&e.code==="CATALOG_FINISH_LIMIT",
         error:unreadableCatalog(e)?"Appointments could not be read. Refresh to try again.":e instanceof ApiFailure&&e.code==="CATALOG_FINISH_LIMIT"
           ?"Too many appointments to estimate safely. Narrow by service or locality, or remove the finish-by filter."
           :localityFilter?"Locality results could not be refreshed. Choose Find locality again to retry.":e instanceof Error?e.message:"Unable to load appointments."}));
@@ -179,7 +186,35 @@ export default function Book(){
       if(previous?.sessionRef===bookingSessionRef){historyRead.current=null;previous?.controller.abort();}
     };
   },[bookingSessionRef,refreshBookings]);
-  useEffect(()=>{const controller=new AbortController();const update=()=>void refreshCatalog(controller.signal);update();const timer=setInterval(update,activeFinishClock?60000:20000);return()=>{controller.abort();clearInterval(timer);};},[refreshCatalog,activeFinishClock]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    const update=()=>{if(!catalogRetryRead.current)void refreshCatalog(controller.signal);};
+    update();
+    const timer=setInterval(update,activeFinishClock?60000:20000);
+    return()=>{
+      controller.abort();
+      clearInterval(timer);
+      catalogRetryRead.current?.controller.abort();
+      catalogRetryRead.current=null;
+    };
+  },[refreshCatalog,activeFinishClock]);
+
+  async function retryDiscovery(button:HTMLButtonElement){
+    if(catalogRetryRead.current)return;
+    const active={path:catalogPath,controller:new AbortController()};
+    catalogRetryRead.current=active;
+    setCatalogRetry(active);
+    const timeout=setTimeout(()=>active.controller.abort(),12_000);
+    try{
+      await refreshCatalog(active.controller.signal,()=>{
+        if(document.activeElement===button)discoveryResults.current?.focus({preventScroll:true});
+      });
+    }finally{
+      clearTimeout(timeout);
+      if(catalogRetryRead.current===active)catalogRetryRead.current=null;
+      setCatalogRetry(previous=>previous===active?null:previous);
+    }
+  }
   const refresh=()=>Promise.all([refreshCatalog(),refreshBookings("reconcile")]);
   useEffect(()=>{
     const controller=new AbortController();
@@ -407,7 +442,16 @@ export default function Book(){
       </label>
       <small id="discovery-order-help">Sorts these results by the service shown on each card. Unlisted prices go last.</small>
     </div>
-    <div className="sq-carousel" role="group" aria-label="Business categories">{categories.map(c=><button className="sq-pill" ref={c==="All"?allCategoriesButton:null} aria-pressed={category===c} key={c} onClick={()=>setCategory(c)}>{c}</button>)}</div>{visibleCatalog&&!visibleCatalog.error&&groups.length>0&&<p role="status" aria-atomic="true">Showing {groups.length} {groups.length===1?"business":"businesses"}{discoveryScoped?" matching your search and filters":""}. Each card shows one published appointment time.</p>}{visibleCatalog?.error&&<p className="sq-error" role="alert">{visibleCatalog.error}</p>}{!visibleCatalog?<p role="status">Loading available appointments…</p>:visibleCatalog.error&&(activeFinishClock||!slots.length)?null:filtered.length===0?<div className="sq-empty" style={businessSearchMiss||categoryMiss?{paddingBlock:"clamp(1rem, 5vw, 2rem)",paddingInline:"clamp(1rem, 4vw, 2rem)"}:undefined}><CalendarDays size={32} aria-hidden="true"/>
+    <div className="sq-carousel" role="group" aria-label="Business categories">{categories.map(c=><button className="sq-pill" ref={c==="All"?allCategoriesButton:null} aria-pressed={category===c} key={c} onClick={()=>setCategory(c)}>{c}</button>)}</div>
+    <div ref={discoveryResults} role="group" aria-label="Appointment search results" tabIndex={-1}>
+      {visibleCatalog&&!visibleCatalog.error&&groups.length>0&&<p role="status" aria-atomic="true">Showing {groups.length} {groups.length===1?"business":"businesses"}{discoveryScoped?" matching your search and filters":""}. Each card shows one published appointment time.</p>}
+      {visibleCatalog?.error&&<div className="sq-form">
+        {catalogRetry?.path===catalogPath?<p role="status">Checking the same appointment search…</p>:<p className="sq-error" role="alert">{visibleCatalog.error}</p>}
+        {!visibleCatalog.requiresNarrowing&&<button type="button" className="sq-outline" style={{minHeight:44}}
+          aria-disabled={catalogRetry?.path===catalogPath} onClick={event=>void retryDiscovery(event.currentTarget)}>Retry appointment search</button>}
+      </div>}
+      {!visibleCatalog&&<p role="status">Loading available appointments…</p>}
+    </div>{!visibleCatalog?null:visibleCatalog.error&&(activeFinishClock||!slots.length)?null:filtered.length===0?<div className="sq-empty" style={businessSearchMiss||categoryMiss?{paddingBlock:"clamp(1rem, 5vw, 2rem)",paddingInline:"clamp(1rem, 4vw, 2rem)"}:undefined}><CalendarDays size={32} aria-hidden="true"/>
       {categoryMiss?<><h3>No matching businesses in this category</h3>
         <p>Clear the category to see matches. Your search and other filters stay applied.</p>
         <button type="button" className="sq-outline" style={{minHeight:44}} onClick={()=>{

@@ -15,6 +15,14 @@
   white-space: normal;
 }
 
+.pauseNote {
+  min-inline-size:0;
+  padding-block:.4rem;
+  padding-inline-start:.7rem;
+  border-inline-start:2px solid var(--sq-line);
+  overflow-wrap:anywhere;
+}
+
 .nextStep {
   display:grid;
   min-inline-size:0;

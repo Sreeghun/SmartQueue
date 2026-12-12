@@ -223,6 +223,12 @@ export function CounterWorkspace({session,tenant,onExpired}:{
       return <section key={row.id} className={`sq-panel sq-form ${styles.station}`} aria-label={row.name}>
         <div><p className="sq-kicker">{row.service}</p><h2>{row.name}</h2>
           <p>{row.waiting} waiting · {row.session_status==="open"?"Queue open":row.session_status==="paused"?"Queue paused":"No open queue"}</p></div>
+        {row.session_status==="paused"&&<p className={styles.pauseNote}>
+          <strong>New calls are paused.</strong>{" "}
+          {active?"Keep managing the visit already at this counter. ":""}
+          {row.waiting>0?"Waiting tickets keep their place. ":""}
+          Calling the next ticket becomes available when the queue resumes.
+        </p>}
         {active?<><p><strong>{tokenLabel(active.number)}</strong> · {active.status==="serving"?"In service":active.call_held?"On hold · service not started":(active.call_repeated?"Called again · ":"Called · ")+(scheduledLabel??"Time unavailable")}</p>
           {nextStep&&<div id={guidanceId} className={styles.nextStep} tabIndex={-1}>
             <p className="sq-kicker">Next step</p>

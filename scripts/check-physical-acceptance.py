@@ -75,7 +75,10 @@ def summarize(payload, revision):
             result[case] = {"pass": "recorded-pass", "fail": "recorded-fail",
                             "skipped": "skipped"}[outcome]
         elif case not in candidates:
-            result[case] = "fallback-only"
+            if outcome != "skipped":
+                result[case] = "fallback-only"
+            elif result[case] == "pending":
+                result[case] = "fallback-skipped"
     if len(native_builds) == 2 and len(set(native_builds.values())) == 1:
         raise ValueError("Android and iOS must identify different installed artifacts")
     return {

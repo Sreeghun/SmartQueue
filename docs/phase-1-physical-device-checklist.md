@@ -155,8 +155,10 @@ resulting serving state, not just check-in. Use `expo-go`, `expo-export`,
 `emulator` or `desktop-browser` for fallback evidence; those results
 cannot cover any physical case.
 
-The command reports pending, fallback-only, skipped, recorded-fail or
-recorded-pass for each case. Exit codes: 0 = all required observations
+The command reports pending, fallback-skipped, fallback-only, skipped,
+recorded-fail or recorded-pass for each case. Fallback-skipped means no
+fallback ran; fallback-only means a fallback ran but cannot cover the
+physical case. Exit codes: 0 = all required observations
 recorded as passes, 1 = incomplete coverage, 2 = invalid or mismatched
 record. It does not verify artifacts, observation truth, signing, or
 release readiness. Retain a separate redacted test note with device/OS,

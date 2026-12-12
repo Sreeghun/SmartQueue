@@ -297,3 +297,61 @@ def test_walk_in_only_mode_revokes_offer_and_reopen_preserves_eligible_fifo(
                       json={"expected_version": fresh["version"]})
     assert accepted.status_code == 201 and accepted.json()["slot"]["id"] == offer_slot, accepted.text
     assert c.get(bookings, headers=visitor).json() == [kept.json()]
+
+
+def test_offer_fifo_uses_kolkata_visit_day_when_two_slots_share_one_utc_date(
+    schedule_client: TestClient,
+) -> None:
+    from test_appointment_offers import OFFERS, _issue, _slot
+
+    c = schedule_client
+    zone = ZoneInfo("Asia/Kolkata")
+    owner, ids = setup(c, timezone=zone.key)
+    earlier_guest, first_next_day, second_next_day = [login(c) for _ in range(3)]
+    tomorrow = datetime.now(zone).date() + timedelta(days=3)
+    midnight = datetime.combine(tomorrow, datetime.min.time(), tzinfo=zone)
+    earlier_start, later_start = midnight - timedelta(minutes=30), midnight + timedelta(minutes=5)
+    assert earlier_start.astimezone(UTC).date() == later_start.astimezone(UTC).date()
+    assert earlier_start.date() != later_start.date()
+    early_slot, late_slot = [_slot(c, owner, ids, start) for start in (earlier_start, later_start)]
+
+    def join(customer: dict, start: datetime) -> dict:
+        response = c.post(PATH, headers=customer, json={
+            "service_id": ids["service_id"], "day": start.date().isoformat(),
+        })
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    earlier = join(earlier_guest, earlier_start)
+    first = join(first_next_day, later_start)
+    second = join(second_next_day, later_start)
+    assert earlier["day"] != first["day"] == second["day"]
+
+    issued = _issue(c, owner, late_slot)
+    assert issued.status_code == 201, issued.text
+    offer = issued.json()
+    assert offer["timezone"] == zone.key and datetime.fromisoformat(offer["starts_at"]) == later_start
+    assert c.get(OFFERS, headers=first_next_day).json() == {"items": [offer]}
+    for guest in (earlier_guest, second_next_day):
+        assert c.get(OFFERS, headers=guest).json() == {"items": []}
+    declined = c.patch(f"{OFFERS}/{offer['id']}/decline", headers=first_next_day,
+                       json={"expected_version": offer["version"]})
+    assert declined.status_code == 200 and declined.json()["status"] == "declined", declined.text
+
+    next_offer = _issue(c, owner, late_slot)
+    assert next_offer.status_code == 201, next_offer.text
+    previous_day = _issue(c, owner, early_slot)
+    assert previous_day.status_code == 201, previous_day.text
+    assert c.get(OFFERS, headers=second_next_day).json() == {"items": [next_offer.json()]}
+    assert c.get(OFFERS, headers=earlier_guest).json() == {"items": [previous_day.json()]}
+    assert c.get(OFFERS, headers=first_next_day).json() == {"items": [declined.json()]}
+    bookings = "/api/v1/schedule/bookings"
+    for guest in (earlier_guest, first_next_day, second_next_day):
+        assert c.get(bookings, headers=guest).json() == []
+    fresh = next_offer.json()
+    accepted = c.post(f"{OFFERS}/{fresh['id']}/accept", headers=second_next_day | {
+        "Idempotency-Key": uuid4().hex,
+    }, json={"expected_version": fresh["version"]})
+    assert accepted.status_code == 201 and accepted.json()["slot"]["id"] == late_slot, accepted.text
+    assert c.get(bookings, headers=earlier_guest).json() == []
+    assert c.get(OFFERS, headers=earlier_guest).json() == {"items": [previous_day.json()]}

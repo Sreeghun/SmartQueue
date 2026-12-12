@@ -34,6 +34,25 @@ class AcceptanceEvidenceTests(unittest.TestCase):
         self.assertEqual(report["cases"]["ios:booking"], "pending")
         self.assertEqual(report["cases"]["reception-qr-start-serving"], "pending")
 
+    def test_skipped_fallback_is_distinct_and_never_replaces_a_run(self):
+        case = "android:booking"
+        skipped = {"case": case, "mode": "expo-go", "outcome": "skipped"}
+        ran = {"case": case, "mode": "emulator", "outcome": "pass"}
+        code, report = self.check([skipped])
+        self.assertEqual(code, 1)
+        self.assertEqual(report["cases"][case], "fallback-skipped")
+        for rows in ([skipped, ran], [ran, skipped]):
+            with self.subTest(rows=rows):
+                code, report = self.check(rows)
+                self.assertEqual(code, 1)
+                self.assertEqual(report["cases"][case], "fallback-only")
+        for rows in ([skipped, native("booking", "android")],
+                     [native("booking", "android"), skipped]):
+            with self.subTest(rows=rows):
+                code, report = self.check(rows)
+                self.assertEqual(code, 1)
+                self.assertEqual(report["cases"][case], "recorded-pass")
+
     def test_checkin_does_not_cover_start_and_serving(self):
         code, report = self.check([{"case": "reception-qr-check-in",
                                     "mode": "android-physical-browser", "outcome": "pass"}])

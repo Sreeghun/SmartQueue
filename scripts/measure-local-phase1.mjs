@@ -3,19 +3,31 @@ import {randomUUID} from "node:crypto";
 import assert from "node:assert/strict";
 
 const base = "http://127.0.0.1:8190/api/v1";
-async function request(path, method = "GET", headers = {}, payload) {
-  const started = performance.now();
+export async function measureResponse(send, now = () => performance.now()) {
+  const started = now();
   try {
-    const res = await fetch(base + path, {
-      method, headers: { ...headers, ...(payload === undefined ? {} : {"Content-Type": "application/json"}) },
-      body: payload === undefined ? undefined : JSON.stringify(payload),
-      signal: AbortSignal.timeout(15000), redirect: "error",
-    });
-    const body = await res.json().catch(() => null);
-    return {status:res.status, body, ms:performance.now()-started};
+    const res = await send();
+    const headersAt = now();
+    const headers_ms = headersAt - started;
+    try {
+      const body = await res.json();
+      const ended = now();
+      return {status: res.status, body, ms: ended - started, headers_ms, body_json_ms: ended - headersAt};
+    } catch {
+      // Headers were seen, but the response body did not complete or parse.
+      return {status: res.status, body: null, ms: now() - started, headers_ms, body_json_ms: null};
+    }
   } catch {
-    return {status:0, ms:performance.now()-started, body:null};
+    return {status: 0, ms: now() - started, body: null, headers_ms: null, body_json_ms: null};
   }
+}
+
+function request(path, method = "GET", headers = {}, payload) {
+  return measureResponse(() => fetch(base + path, {
+    method, headers: { ...headers, ...(payload === undefined ? {} : {"Content-Type": "application/json"}) },
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+    signal: AbortSignal.timeout(15000), redirect: "error",
+  }));
 }
 async function fixture(path, method, headers, payload, status) {
   const got = await request(path,method,headers,payload);
@@ -50,9 +62,18 @@ async function tenantFixture(start, mockOtp) {
   }
   return {tenant:tenant.id,staff,customers,slots};
 }
-function percentile(data,p) {
-  const ms = data.map(result=>result.ms).sort((a,b)=>a-b);
-  return Math.round(ms[Math.max(0,Math.ceil(ms.length*p)-1)]*10)/10;
+function percentile(data,p,key = "ms") {
+  const ms = data.map(result=>result[key]).sort((a,b)=>a-b);
+  return ms.length ? Math.round(ms[Math.max(0,Math.ceil(ms.length*p)-1)]*10)/10 : null;
+}
+
+export function phaseStats(rows, key) {
+  const sampled = rows.filter(row => Number.isFinite(row[key]) && row[key] >= 0);
+  return {count: sampled.length, p50_ms: percentile(sampled, .5, key), p95_ms: percentile(sampled, .95, key)};
+}
+
+function clientPhases(rows) {
+  return {headers: phaseStats(rows, "headers_ms"), body_json: phaseStats(rows, "body_json_ms")};
 }
 // Keep all attempts in latency statistics, but only count matching receipts
 // as confirmed. A missing or wrong receipt is not proof the write did not commit.
@@ -130,7 +151,8 @@ async function measure() {
   const rows=await Promise.all(jobs.map(async job=>({...job,...await job.run()})));
   const {unexpected, bookings, invalidReceipts, invalidReads} = classifyResults(rows);
   const rowsOf = kind => rows.filter(row=>row.kind===kind);
-  const readStats = data => ({count:data.length,p50_ms:percentile(data,.5),p95_ms:percentile(data,.95)});
+  const readStats = data => ({count:data.length,p50_ms:percentile(data,.5),
+    p95_ms:percentile(data,.95),client_phases:clientPhases(data)});
   const count = new Set(bookings.map(row=>row.tenant+":"+row.body.token_number)).size;
   console.log(JSON.stringify({
     environment:"loopback HTTP, disposable PostgreSQL, 2 synthetic tenants, 100 simultaneous requests",
@@ -139,7 +161,7 @@ async function measure() {
     reads:{...readStats(rowsOf("reads")),invalid_responses:invalidReads.length,catalog:readStats(rows.filter(row=>row.route==="catalog")),
       staff_queue:readStats(rows.filter(row=>row.route==="staff_queue"))},
     bookings:{count:rowsOf("bookings").length,confirmed:bookings.length,invalid_receipts:invalidReceipts.length,p50_ms:percentile(rowsOf("bookings"),.5),
-      p95_ms:percentile(rowsOf("bookings"),.95),duplicate_tokens:bookings.length-count},
+      p95_ms:percentile(rowsOf("bookings"),.95),client_phases:clientPhases(rowsOf("bookings")),duplicate_tokens:bookings.length-count},
   }));
   if (unexpected.length || count !== bookings.length) process.exitCode=1;
 }

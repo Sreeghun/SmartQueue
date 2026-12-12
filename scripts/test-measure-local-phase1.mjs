@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {checkCatalogWarmup, classifyResults} from "./measure-local-phase1.mjs";
+import {checkCatalogWarmup, classifyResults, measureResponse, phaseStats} from "./measure-local-phase1.mjs";
 
 function booking(body, status = 201) {
   return {kind: "bookings", status, expected: 201, tenant: "expected-tenant", slotId: "expected-slot", body, ms: 60};
@@ -64,4 +64,22 @@ test("counts malformed or mismatched timed reads as unexpected despite HTTP 200"
   assert.deepEqual(results.invalidReads, malformed);
   assert.deepEqual(results.unexpected, malformed);
   assert.deepEqual(results.invalidReceipts, []);
+});
+
+test("records separate client header and body timing only where observed", async () => {
+  const clock = (...times) => () => times.shift();
+  const completed = await measureResponse(async () => ({status: 200, json: async () => []}),
+    clock(10, 47, 51));
+  const unparsed = await measureResponse(async () => ({
+    status: 200, json: async () => { throw new Error("fixture parse failure"); },
+  }), clock(10, 30, 43));
+  const timeout = await measureResponse(async () => { throw new Error("fixture timeout"); }, clock(20, 75));
+
+  assert.deepEqual(completed, {status: 200, body: [], ms: 41, headers_ms: 37, body_json_ms: 4});
+  assert.deepEqual(unparsed, {status: 200, body: null, ms: 33, headers_ms: 20, body_json_ms: null});
+  assert.deepEqual(timeout, {status: 0, body: null, ms: 55, headers_ms: null, body_json_ms: null});
+  const rows = [completed, unparsed, timeout];
+  assert.deepEqual(phaseStats(rows, "headers_ms"), {count: 2, p50_ms: 20, p95_ms: 37});
+  assert.deepEqual(phaseStats(rows, "body_json_ms"), {count: 1, p50_ms: 4, p95_ms: 4});
+  assert.deepEqual(phaseStats([timeout], "body_json_ms"), {count: 0, p50_ms: null, p95_ms: null});
 });

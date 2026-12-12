@@ -23,6 +23,14 @@ An empty list is valid while the slots are being booked. A malformed or
 mismatched list is reported as an unexpected result, and its latency
 remains in the attempted-request percentiles.
 
+Diagnostic client phases separately report time to response headers and
+time from headers through receiving and decoding the JSON body. Sample
+counts are reported per phase: a transport failure has neither
+observation and a body failure may still have header timing. These
+percentiles must not be subtracted from each other or treated as pure
+server, admission, database, network, or JSON parse duration. The main
+end-to-end percentiles still cover every attempt.
+
 | Local run | Unexpected errors | Read p95 | Booking p95 | Confirmed / duplicate tokens |
 |---|---:|---:|---:|---:|
 | `e2f8cdc` reference API | 99/100; all 99 hit the 15 s client timeout | timeout-capped | timeout-capped | 0 / no successful writes to assess |

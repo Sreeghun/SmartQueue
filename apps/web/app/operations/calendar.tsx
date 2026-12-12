@@ -205,10 +205,19 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
     </div> : !daySlots.length
       ? <div className={styles.empty}>
         <p role="status">{emptyMessage}</p>
-        {loadedDaySlots.length>0&&<button type="button" className="sq-outline" onClick={()=>{
+        {loadedDaySlots.length>0?<button type="button" className="sq-outline" onClick={()=>{
           setCapacity("all");
           selectedContext.current?.focus({preventScroll:true});
-        }}>Show all intervals</button>}
+        }}>Show all intervals</button>:offset>0?
+          <button type="button" className="sq-outline" onClick={()=>{
+            selectedContext.current?.focus();
+            setRetrying(false);
+            onPageChange(Math.max(0,offset-100));
+          }}>Back to previous page</button>:
+          <button type="button" className="sq-outline" onClick={()=>{
+            selectedContext.current?.focus();
+            moveAdjacentDay(1);
+          }}>Check next date</button>}
       </div>
       : <div className={styles.grid} role="list" aria-label="Loaded intervals">{daySlots.map(slot => {
         const hint=calendarMoveHint(source,scope,bookings,slot,selectedDate,asOf);

@@ -1,12 +1,19 @@
 "use client";
 import staffStyles from "./staff-access.module.css";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, formatTime, request } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
 
 type Invitation = { id: string; business: string; role: string; expires_at: string };
-const staffRoles = ["receptionist", "counter_staff", "manager"];
+const roleGuide = {
+  receptionist:"Receptionists handle bookings, arrivals and live queues.",
+  counter_staff:"Counter operators see only their assigned stations. After they accept, assign a station in Service counters.",
+  manager:"Managers manage services and availability. This role does not grant ownership.",
+} as const;
+type StaffRole=keyof typeof roleGuide;
+const staffRoles=Object.keys(roleGuide);
+const staffPhonePattern=String.raw`\+[1-9][0-9]{7,14}`;
 const invitationId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 function isFutureExpiry(value: unknown): boolean {
   return typeof value === "string" && Date.parse(value) > Date.now();
@@ -33,6 +40,9 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
   const [checkingRemoval, setCheckingRemoval] = useState(false);
   const [removalUnconfirmed, setRemovalUnconfirmed] = useState(false);
   const [inviteUnconfirmed, setInviteUnconfirmed] = useState(false);
+  const [inviteChannel,setInviteChannel]=useState<"email"|"sms">("email");
+  const [inviteRole,setInviteRole]=useState<StaffRole>("receptionist");
+  const inviteHelp=useId();
   const invitationCheck = useRef<HTMLButtonElement>(null);
   const needsInviteCheck = useRef(false);
   const inviteOperation = useRef(false);
@@ -125,13 +135,19 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
     setCheckingRemoval(false);
   }
   const staffHeading = useRef<HTMLHeadingElement>(null);
+  function resetInvitationDraft(form:HTMLFormElement){
+    form.reset();
+    setInviteChannel("email");setInviteRole("receptionist");
+  }
+
   async function createInvitation(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy || !loaded || approval || removalUnconfirmed || needsInviteCheck.current || inviteOperation.current) return;
     const form = e.currentTarget;
     const data = new FormData(form);
     const role = data.get("role");
-    if (typeof role !== "string" || !staffRoles.includes(role)) return;
+    const channel = data.get("channel");
+    if (typeof role !== "string" || !staffRoles.includes(role) || (channel!=="email"&&channel!=="sms")) return;
     inviteOperation.current = true;
     mutationFocus.current = document.activeElement;
     const controller = new AbortController();
@@ -143,15 +159,15 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
       needsInviteCheck.current = true;
       setInvites([]);
       setInviteUnconfirmed(true);
-      form.reset();
+      resetInvitationDraft(form);
     };
     try {
       const receipt = await request<unknown>(apiBase, "/staff/invitations", { method: "POST",
         sessionRef: session.session_id, tenant: tenant.id, signal: controller.signal,
-        body: { channel: data.get("channel"), identifier: data.get("identifier"), role } });
+        body: { channel, identifier: data.get("identifier"), role } });
       if (!live.current) return;
       if (controller.signal.aborted || !isPendingInvitation(receipt, tenant, role)) { requireCheck(); return; }
-      form.reset();
+      resetInvitationDraft(form);
       setNotice("Invitation created. The recipient can accept it from Account.");
       if (!await refresh(AbortSignal.timeout(10000), true) && live.current) requireCheck();
     } catch (e) {
@@ -245,6 +261,7 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
       if (approvalRequest.current === controller) { approvalRequest.current = null; setBusy(false); }
     }
   }
+  const invitePaused=busy||!loaded||removalUnconfirmed||inviteUnconfirmed||Boolean(approval);
   return <section className="sq-section" id="staff-access"><div className={`sq-section-head ${staffStyles.heading}`}><div><p className="sq-kicker">People / permissions</p><h2 tabIndex={-1} ref={staffHeading}>Staff access</h2></div><button className="sq-outline" disabled={busy||removalUnconfirmed||inviteUnconfirmed} onClick={() => void refresh()}>Refresh staff</button></div>
     {removalUnconfirmed&&<section className="sq-panel" aria-label="Removal outcome check">
       <p role="alert">Removal could not be confirmed. Refresh the staff list to review access. WINTERFELL will not submit another removal.</p>
@@ -257,13 +274,27 @@ export function StaffStudio({ session, tenant }: { session: Session; tenant: Ten
         onClick={()=>void checkInvitations()}>{busy?"Checking invitations…":"Check pending invitations"}</button>
     </section>}
     <div className="sq-ops-grid"><section className="sq-panel"><h3>Invite verified staff</h3><p>Invitations expire after seven days. The recipient must sign in with the exact invited email or phone and accept from Account. No external message is sent.</p>
-      <form className="sq-form" onSubmit={createInvitation}>
-        <label>Identity channel<select name="channel"><option value="email">Email</option><option value="sms">Phone</option></select></label>
-        <label>Staff identity<input name="identifier" required maxLength={254} placeholder="Email or +91…" autoComplete="off"/></label>
-        <label>Staff role<select name="role"><option value="receptionist">Receptionist</option><option value="counter_staff">Counter operator</option><option value="manager">Manager</option></select></label>
-        <button className="sq-primary" disabled={busy || !loaded || removalUnconfirmed || inviteUnconfirmed || Boolean(approval)}>Create invitation</button>
+      <form className={`sq-form ${staffStyles.inviteForm}`} onSubmit={createInvitation}>
+        <label>Identity channel<select name="channel" value={inviteChannel} disabled={invitePaused} aria-describedby={inviteHelp+"-channel"}
+          onChange={event=>setInviteChannel(event.target.value==="sms"?"sms":"email")}>
+          <option value="email">Email</option><option value="sms">Phone</option>
+        </select></label>
+        <small id={inviteHelp+"-channel"}>Changing the channel clears the identity field.</small>
+        <label>Staff identity<input key={inviteChannel} name="identifier" required maxLength={254}
+          inputMode={inviteChannel==="sms"?"tel":"email"} pattern={inviteChannel==="sms"?staffPhonePattern:undefined}
+          placeholder={inviteChannel==="sms"?"+12025550123":"name@example.com"} autoComplete="off"
+          aria-describedby={inviteHelp+"-identity"} disabled={invitePaused}/></label>
+        <small id={inviteHelp+"-identity"}>{inviteChannel==="sms"
+          ?"Enter the exact phone number used to sign in, including + and the country code, with no spaces or dashes."
+          :"Enter the exact email address the staff member will use to sign in."}</small>
+        <label>Staff role<select name="role" value={inviteRole} disabled={invitePaused} aria-describedby={inviteHelp+"-role"}
+          onChange={event=>{if(Object.hasOwn(roleGuide,event.target.value))setInviteRole(event.target.value as StaffRole);}}>
+          <option value="receptionist">Receptionist</option><option value="counter_staff">Counter operator</option><option value="manager">Manager</option>
+        </select></label>
+        <p id={inviteHelp+"-role"}>{roleGuide[inviteRole]}</p>
+        <button className="sq-primary" disabled={invitePaused}>Create invitation</button>
       </form>
-      <p>Managers manage availability and services. Receptionists handle queues and bookings. Counter operators only see their assigned stations and must be assigned separately. Ownership cannot be delegated here.</p>
+      <p>Ownership cannot be delegated here.</p>
     </section><section className="sq-panel"><h3>Active staff</h3><div className="sq-list">{members.map(m => <article key={m.user_id}><div><strong>{m.role} {m.user_id===session.user_id?"· You":""}</strong><p>Member {m.user_id.slice(0,8)}</p></div>{m.role!=="owner"&&<button className="sq-outline" disabled={busy||!loaded||removalUnconfirmed||inviteUnconfirmed||Boolean(approval)} onClick={()=>{if(window.confirm("Remove "+m.role+" "+m.user_id.slice(0,8)+" from "+tenant.name+"?"))void change("/staff/members/"+encodeURIComponent(m.user_id)+"/revoke",undefined,m);}}>Revoke access</button>}</article>)}</div>
       {approval&&<form className="sq-panel sq-form" aria-label="Approve staff removal" onSubmit={approveRevocation}>
         <h4>Confirm staff removal with your authenticator</h4>

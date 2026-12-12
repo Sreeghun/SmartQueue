@@ -10,3 +10,18 @@
     white-space: normal;
   }
 }
+
+.inviteForm {
+  grid-template-columns:minmax(0,1fr);
+}
+
+.inviteForm :is(label,select,input,button,small,p) {
+  min-inline-size:0;
+  max-inline-size:100%;
+  overflow-wrap:anywhere;
+}
+
+.inviteForm button {
+  min-block-size:44px;
+  white-space:normal;
+}

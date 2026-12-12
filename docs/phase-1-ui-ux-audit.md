@@ -1638,3 +1638,10 @@ including focus, no horizontal overflow and no booking writes.
 - **Business Workspace, listed prices:** Clearing the input no longer removes a public price on Enter. Staff can restore the old amount locally or explicitly remove the listing. A saved ₹0.00 remains a listed price, not an unlisted service.
 - **Mobile, visit dates:** Choosing another date keeps the preferred branch, service, and professional but clears the previous time and its deadline or consent. Missing choices are explained without quietly widening the search.
 - **Waitlist:** Disposable PostgreSQL confirmed an expired offer stays expired after reopening. A fresh offer can be made to the next eligible customer without creating an appointment until explicit acceptance or changing an existing visit.
+
+### December 12: empty history, profile recovery and mobile move receipts, 17:30 IST
+
+- **Customer web, My bookings:** Verified empty and past-only history offers a keyboard-accessible return to Discover without refreshing, dropping filters, or reopening a booking. An unavailable or pending history does not imply no bookings.
+- **Staff web, Business Profile:** An unavailable or incomplete saved profile can be retried in place. Editing and publishing stay paused until the saved description, locality and hours are verified. Retrying reads only; it does not publish.
+- **Mobile, My Token:** A replacement is confirmed only from a receipt matching the selected slot, attendee, deadline and new visit reference. An unverified outcome keeps the exact selection for deliberate same-request retry. Expo Web evidence does not establish native acceptance.
+- **Finish-by proposals:** Disposable PostgreSQL verified that a late forecast after a staff overrun cannot move the original appointment without consent. After the forecast recovered, an explicit retry produced one matched replacement, with stable receipt replay.

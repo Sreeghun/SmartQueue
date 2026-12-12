@@ -1723,3 +1723,31 @@ including focus, no horizontal overflow and no booking writes.
 | --- | --- | --- |
 | Customer web: private group receipt → cancellation review | At 320 px/200% and 390 px/175%, the review puts focus on Keep, and both Keep and Escape restore focus to the opener on the same receipt. With long synthetic labels, the two actions wrap without overlap and remain reachable. Adjacent group cancellation receipt handling is unchanged. The old production fixture failed the new focus assertion at both widths; the patched offline production build passed them and three adjacent cancellation/checkout cases. | Physical device, other engines and assistive technology. |
 | Expo web: My Token → appointment QR after rate limiting | The current appointment's request button pauses for 30 seconds after a 429. Repeated key or pointer actions during the pause do not issue another request. Expiry never sends a request; a fresh action is required. Another appointment remains independent. Browser focus is recovered only if focus fell to the page body; the app does not steal it from another action. Fifteen Chromium QR recovery/lifecycle scenarios passed, including enlarged 320/390 px widths. | Installed-native lifecycle, physical camera, and actual server recovery interval. The local UI pause does not promise that the server will accept the next request. |
+
+### December 12: mobile waitlist receipt checks
+
+At 320 and 390 px with 25 px text and reduced motion, a join receipt
+that reused an already-loaded entry ID and a cancel receipt that jumped
+past the exact next revision stayed unconfirmed. The affected flow
+required a deliberate scoped reload and did not repeat the write.
+Ten Expo web Chromium recovery/pagination checks passed. Installed
+native and physical-device acceptance remain open.
+
+### December 12: public profile booking-link return focus
+
+Following the business profile's contextual booking link opens the
+matching booking sheet without auto-selecting a time. Direct arrivals
+have no button to restore focus to when they close the sheet, so the
+Discover heading provides a keyboard return point unless an existing
+control already had focus. At 320 px/200% and 390 px/175%, real Chromium
+on the local offline production build verified that Escape or Close
+returns to that heading in the viewport, the next Tab reaches Refresh,
+and no booking request is sent. The same checks failed on the previous
+build because focus landed on the page body. The adjacent branch-profile
+handoff also passed.
+
+Separately, the ordinary 320 px Discover-card rapid reopen regression
+still failed at the same second provider-time assertion on both the
+baseline and candidate. The original card regained focus on the first
+close in both builds. Rapid reopen remains unresolved; this comparison
+does not establish the underlying cause.

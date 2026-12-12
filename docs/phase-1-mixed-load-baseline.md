@@ -20,11 +20,14 @@ The catalog warm-up response is checked separately: the catalog
 must return a fixture slot for each of the two newly seeded businesses
 and no other rows. A failed warm-up ends the script before the timed
 workload rather than reporting it as a valid mixed-load result.
-During measurement, a successful read must also contain a list of
-slots or queued bookings scoped to the requested synthetic business.
-An empty list is valid while the slots are being booked. A malformed or
-mismatched list is reported as an unexpected result, and its latency
-remains in the attempted-request percentiles.
+During measurement, a successful read must contain a list of slots or
+queued bookings scoped to the requested synthetic business. The catalog
+must not duplicate slots or include slots outside the seeded fixture.
+Serial catalog reads run before booking attempts and must include all
+published fixtures. During a burst, slots targeted by a parallel booking
+may disappear; slots untouched by the workload must remain visible.
+An empty staff queue remains valid. A malformed or mismatched list counts
+as an unexpected result and stays in the attempted-request percentiles.
 
 Diagnostic client phases separately report time to response headers and
 time from headers through receiving and decoding the JSON body. Sample

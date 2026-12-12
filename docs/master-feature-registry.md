@@ -1848,3 +1848,30 @@ No production identity or MFA enforcement was enabled.
   after a rate-limit response and requires an explicit retry; 15 Expo web
   Chromium scenarios passed. Read the UI audit for exact scope. The integrated
   client run passed 54 web and 117 mobile unit checks and both type checks.
+
+### December 12, 11:00 p.m. IST: migration and scoped integrity
+
+- A fresh offline PostgreSQL 17.12 instance passed the CI migration
+  sequence through `0070_public_branch_address`: upgrade, downgrade
+  to an otherwise-empty schema, re-upgrade, and no migration drift.
+  This used cached Python 3.12 and did not exercise hosted CI or a
+  rollback with populated records. No migration changed.
+- Six real disposable PostgreSQL disruption API tests passed. An
+  equipment fault overlapping a booking's turnaround blocks new
+  conflicting bookings, not the appointment at the exact fault end.
+  Resolving restores the unavailable time and preserves the original
+  and neighboring business receipts.
+- Catalog load checks now reject same-business duplicates, unseeded
+  slots, and omission of slots guaranteed to be visible. A real
+  concentrated-loopback correctness run returned all 80 valid reads
+  and 20 confirmed bookings with no duplicates; 22 offline harness
+  checks include the negative fixture. No target or speed claim.
+- The bounded source bundle header check now covers legacy as well as
+  exact-prerequisite receipts; 8 offline synthetic Git checks passed.
+- Mobile waitlist now verifies a new join receipt and the exact next
+  cancellation revision before showing success; unsupported receipts
+  require a read-only reload. Business profile booking links now have
+  a keyboard return target instead of losing focus on close. Ten Expo
+  web Chromium checks and the focused production web fixtures passed.
+  The integrated clients passed 54 web and 117 mobile unit checks and
+  both type checks. Physical devices and hosted CI remain open.

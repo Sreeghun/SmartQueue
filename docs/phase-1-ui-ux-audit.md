@@ -1353,3 +1353,20 @@ including focus, no horizontal overflow and no booking writes.
   confirmation button, the status receives focus and remains visible.
   A customer who moved focus while waiting keeps that focus. No
   physical phone or assistive-technology output was verified.
+
+### Public branch published-date retry
+
+- At 320/390 px with 175% text and reduced motion, production Chromium
+  retained focus in the named Published date preview region while a
+  repeated read was pending and after recovery. The focus outline and
+  retry control remained visible and unobstructed, with no horizontal
+  overflow, full-profile refetch, or write.
+
+### Staff equipment inventory pagination
+
+- Chromium at 320 px/200% and 390 px/175% text with reduced motion:
+  after 25 resources, the next-page control retained keyboard focus
+  through a failed and pending read. Repeated Enter sent no duplicate
+  read. When the final page arrived, focus landed on the first new
+  resource without clipping the long label or covering controls.
+  No write occurred; physical/device and assistive validation remain open.

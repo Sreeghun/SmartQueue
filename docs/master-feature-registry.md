@@ -1583,3 +1583,14 @@ The portable recovery checklist separates a logical restore into a
 fresh cluster from the existing same-cluster rehearsal. The cloud
 client preflight still lacks pg_dump, pg_restore and psql; no logical
 archive or restore was attempted.
+
+The public branch's limited published-date preview has a named,
+visibly focused recovery region. Repeated failure and recovery were
+verified in narrow Chromium viewports without a write or a refetch
+of the full profile.
+
+Staff equipment pagination retains keyboard position through an
+unconfirmed next page and moves to the first newly shown item on
+success when staff were still on the pagination control. The
+responsive gated-read test exercises failure and retry with 25 prior
+items and sends no mutation.

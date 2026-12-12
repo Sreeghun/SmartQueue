@@ -133,11 +133,12 @@ function InventoryItem({item, branch, disabled, save}: {
   item: Branch | Resource; branch?: Branch; disabled: boolean; save: Save;
 }) {
   const isBranch = "timezone" in item;
+  const titleId = useId();
   const label = isBranch ? "branch" : "resource";
   const path = "/" + (isBranch ? "branches" : "resources") + "/" + encodeURIComponent(item.id);
   const activationDisabled = !isBranch && !item.active && !branch?.active;
-  return <article className="sq-panel">
-    <div><h4>{item.name}</h4><p>{item.active ? "Active" : "Archived"} / {isBranch ? item.timezone : item.kind}</p></div>
+  return <article className="sq-panel" {...(!isBranch ? {tabIndex: -1, "aria-labelledby": titleId, "data-resource-id": item.id} : {})}>
+    <div><h4 id={isBranch ? undefined : titleId}>{item.name}</h4><p>{item.active ? "Active" : "Archived"} / {isBranch ? item.timezone : item.kind}</p></div>
     <details>
       <summary>Edit {label}</summary>
       <InventoryForm label={"Edit " + label + " " + item.name} submitLabel={"Save " + label} disabled={disabled}
@@ -182,6 +183,10 @@ function Inventory({tenant, session, onExpired}: Props) {
   const resourceRetry = useRef<HTMLButtonElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
   const restoreResourceFocus = useRef(false);
+  const resourceHeading = useRef<HTMLHeadingElement>(null);
+  const resourceList = useRef<HTMLDivElement>(null);
+  const moreResources = useRef<HTMLButtonElement>(null);
+  const nextResourceFocus = useRef<{id?: string; button: HTMLButtonElement} | null>(null);
   const [busy, setBusy] = useState(false);
   const [needsInventoryCheck, setNeedsInventoryCheck] = useState(false);
   const [error, setError] = useState("");
@@ -198,6 +203,17 @@ function Inventory({tenant, session, onExpired}: Props) {
       (resourceFailed ? resourceRetry.current : branchSelector.current)?.focus();
     }
   }, [busy, resourceFailed, resourceLoading]);
+
+  useEffect(() => {
+    const target = nextResourceFocus.current;
+    if (!target) return;
+    nextResourceFocus.current = null;
+    if (document.activeElement !== target.button
+      && (target.button.isConnected || document.activeElement !== document.body)) return;
+    const item = target.id && resourceList.current?.querySelector<HTMLElement>(
+      '[data-resource-id="' + CSS.escape(target.id) + '"]');
+    (item || resourceHeading.current)?.focus();
+  }, [resources]);
 
   useEffect(() => {
     if (needsInventoryCheck) refreshButton.current?.focus();
@@ -273,6 +289,12 @@ function Inventory({tenant, session, onExpired}: Props) {
       try {
         const page = await resourcePage(id, cursor, signal);
         if (signal.aborted) return;
+        const button = moreResources.current;
+        if (cursor && button && document.activeElement === button) {
+          const existing = new Set(resources?.items.map(item => item.id));
+          const firstNew = page.items.find(item => !existing.has(item.id));
+          if (firstNew || !page.next_cursor) nextResourceFocus.current = {id: firstNew?.id, button};
+        }
         setResources(previous => ({...page, items: cursor && previous ? merged(previous.items, page.items) : page.items}));
         if (!cursor) setResourceFailed(false);
       } catch (cause) {
@@ -356,7 +378,7 @@ function Inventory({tenant, session, onExpired}: Props) {
       {branches.next_cursor && <button type="button" className="sq-outline" disabled={inventoryLocked}
         onClick={() => void loadBranches(branches.next_cursor)}>Load more branches</button>}
 
-      <h3>Resources</h3>
+      <h3 tabIndex={-1} ref={resourceHeading} className={styles.resourceHeading}>Resources</h3>
       <label className={styles.resourceBranch}>Branch for resources<select ref={branchSelector} value={branchId} disabled={inventoryLocked} onChange={event => {
         const id = event.target.value;
         setBranchId(id);
@@ -391,10 +413,12 @@ function Inventory({tenant, session, onExpired}: Props) {
           <label>Resource type<input name="kind" required maxLength={60} placeholder="Room or equipment"/></label>
         </InventoryForm>}
         {!resources.items.length && <p>No resources in this branch.</p>}
-        <div className="sq-list">{resources.items.map(item => <InventoryItem key={item.id + ":" + item.version}
+        <div className="sq-list" ref={resourceList}>{resources.items.map(item => <InventoryItem key={item.id + ":" + item.version}
           item={item} branch={branch} disabled={inventoryLocked} save={save}/>)}</div>
-        {resources.next_cursor && <button type="button" className="sq-outline" disabled={inventoryLocked}
-          onClick={() => void loadResources(branch.id, resources.next_cursor)}>Load more resources</button>}
+        {resources.next_cursor && <button ref={moreResources} type="button" className="sq-outline"
+          aria-disabled={inventoryLocked} onClick={() => {
+            if (!inventoryLocked) void loadResources(branch.id, resources.next_cursor);
+          }}>Load more resources</button>}
       </>}
     </>}
   </details>;

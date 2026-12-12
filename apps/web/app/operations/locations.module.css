@@ -40,3 +40,15 @@
     padding-inline: 12px;
   }
 }
+
+
+.inventory [data-resource-id],
+.resourceHeading {
+  scroll-margin-block-start: 110px;
+}
+
+.inventory [data-resource-id]:focus,
+.resourceHeading:focus {
+  outline: 2px solid var(--sq-accent);
+  outline-offset: 2px;
+}

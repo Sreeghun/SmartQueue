@@ -454,7 +454,8 @@ function BranchPublishedDay({business,branch,day}:{business:Profile;branch:Publi
   const slots=result.phase==="ready"?publishedAppointments(result.data,business.id,result.receivedAt)
     .filter(slot=>slot.branch_name===branch.name&&slot.published===true&&
       tenantDay(Date.parse(slot.starts_at),business.timezone)===day):[];
-  return <div className={styles.branchPreview} data-preview-focus tabIndex={-1}>
+  return <section className={styles.branchPreview} data-preview-focus tabIndex={-1} aria-labelledby="branch-published-date-heading">
+    <h3 id="branch-published-date-heading">Published date preview</h3>
     <p className={styles.muted}>More times at this branch. Times are shown in the branch’s time zone. This is not a complete schedule.</p>
     {result.phase==="loading"&&<p role="status">Checking the branch’s published date…</p>}
     {result.phase==="ready"&&!slots.length&&<p role="status">No matching branch times in this limited preview. Use booking to check more availability.</p>}
@@ -463,5 +464,5 @@ function BranchPublishedDay({business,branch,day}:{business:Profile;branch:Publi
       <RetryProfile retry={retry}>Retry published date</RetryProfile>
     </>}
     <AppointmentTimes slots={slots.map(slot=>({...slot,timezone:branch.timezone}))}/>
-  </div>;
+  </section>;
 }

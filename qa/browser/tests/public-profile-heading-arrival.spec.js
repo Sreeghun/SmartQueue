@@ -12,7 +12,7 @@ async function setup(page){
   await page.goto('/business/'+id);
   const heading=page.getByRole('heading',{name:'Upcoming published times'});
   await expect(heading).toBeVisible();
-  const cta=page.getByRole('link',{name:'Go to appointment booking'});
+  const cta=page.getByRole('link',{name:'Browse other appointments'});
   await expect(cta).toHaveAttribute('href','/book#discover');
   return {heading,cta,title:heading.locator('span')};
 }

@@ -38,7 +38,7 @@ test("malformed public previews retry independently without reporting empty or r
   await expect(appointments.getByRole("alert")).toHaveText("Appointment availability is temporarily unavailable.");
   await expect(branches.getByText("No branch appointments are currently listed.")).toHaveCount(0);
   await expect(appointments.getByText("No available appointments are currently published.")).toHaveCount(0);
-  await expect(appointments.getByRole("link",{name:"Go to appointment booking"})).toHaveAttribute("href","/book#discover");
+  await expect(appointments.getByRole("link",{name:"Browse other appointments"})).toHaveAttribute("href","/book#discover");
   const branchRetry=branches.getByRole("button",{name:"Retry branches"});
   await branchRetry.focus();
   expect((await branchRetry.boundingBox()).height).toBeGreaterThanOrEqual(44);

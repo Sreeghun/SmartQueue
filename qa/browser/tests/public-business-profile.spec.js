@@ -25,7 +25,7 @@ test("shows a public business and only its own bookable times",async ({page})=>{
   await expect(page.getByText("Published service")).toBeVisible();
   await expect(page.getByText("Wrong business")).toHaveCount(0);
   await expect(page.getByText("Walk in",{exact:true})).toHaveCount(0);
-  await expect(page.getByRole("link",{name:"Go to appointment booking"})).toHaveAttribute("href","/book#discover");
+  await expect(page.getByRole("link",{name:"Browse other appointments"})).toHaveAttribute("href","/book#discover");
   await page.getByRole("button",{name:"Use light mode"}).click();
   await expect(page.locator("[data-theme=light]")).toHaveCount(1);
 });
@@ -138,7 +138,7 @@ for(const width of [320,390,1280])test(`failed category art keeps the business p
   await expect(page.getByText("Illustration · salon",{exact:true})).toHaveCount(0);
   await expect(page.locator(".wf-editorial-art img")).toHaveCount(0);
   await expect(page.getByRole("heading",{name:profile.name})).toBeVisible();
-  const booking=page.getByRole("link",{name:"Go to appointment booking"});
+  const booking=page.getByRole("link",{name:"Browse other appointments"});
   await booking.focus();
   await expect(booking).toBeFocused();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

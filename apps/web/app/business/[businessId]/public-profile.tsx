@@ -105,6 +105,10 @@ function Appointments({businessId,path,timezone}:{businessId:string;path:string;
   const {result,retry}=useAppointmentPreview(path,businessId,clearFocus);
   const slots=result.phase==="ready"?publishedAppointments(result.data,businessId,result.receivedAt):[];
   const professionals=result.phase==="ready"?professionalComparison(explicitlyPublished(result.data),businessId,result.receivedAt):[];
+  const browse="/book#discover";
+  const bookingHref=result.phase==="ready"
+    ?profileBookingHref(result.data,businessId,timezone,result.receivedAt,{},result.receivedAt)
+    :browse;
   return <section className={"sq-panel "+styles.panel} aria-labelledby="profile-appointments" ref={panel} data-preview-focus tabIndex={-1}>
     <p className="sq-kicker">Appointments</p>
     <ProfileHeadingArrival id="profile-appointments">Upcoming published times</ProfileHeadingArrival>
@@ -115,7 +119,10 @@ function Appointments({businessId,path,timezone}:{businessId:string;path:string;
       <RetryProfile retry={retry}>Retry availability</RetryProfile>
     </>}
     {result.phase==="expired"&&<><p role="status">Availability preview expired. Refresh before choosing a time.</p><RetryProfile retry={retry}>Refresh availability</RetryProfile></>}
-    {result.phase==="ready"&&slots.length===0&&<p role="status">No available appointments are currently published.</p>}
+    {result.phase==="ready"&&slots.length===0&&<>
+      <p role="status">No available appointments are currently published.</p>
+      <RetryProfile retry={retry}>Check published times again</RetryProfile>
+    </>}
     {professionals.length>0&&<nav className={`${styles.directory} ${styles.comparison}`} aria-label="Professionals in these appointments" data-profile-directory>
       <strong>Professionals in these appointments</strong>
       <ul>{professionals.map(professional=><li key={professional.id}>
@@ -127,7 +134,9 @@ function Appointments({businessId,path,timezone}:{businessId:string;path:string;
     </nav>}
     {slots.length>0&&<p className={styles.muted}>Showing {Math.min(slots.length,6)} of {slots.length} available {slots.length===1?"time":"times"} in this preview.</p>}
     <AppointmentTimes slots={slots} showBranch/>
-    <Link className="sq-primary" href={result.phase==="ready"?profileBookingHref(result.data,businessId,timezone,result.receivedAt,{},result.receivedAt):"/book#discover"}>{result.phase==="expired"?"Browse other appointments":"Go to appointment booking"}</Link>
+    {result.phase!=="loading"&&(bookingHref===browse
+      ?<Link className="sq-outline" href={browse}>Browse other appointments</Link>
+      :<Link className="sq-primary" href={bookingHref}>Go to appointment booking</Link>)}
   </section>;
 }
 

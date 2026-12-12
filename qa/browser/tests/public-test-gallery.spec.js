@@ -42,7 +42,7 @@ test('public gallery route respects the frontend opt-in',async({page})=>{
   const panel=page.getByRole('region',{name:'Business photos'});
   if(process.env.SMARTQUEUE_TEST_GALLERY_UI==='1')await expect(panel.getByRole('img')).toHaveCount(2);
   else{
-    await expect(page.getByRole('link',{name:'Go to appointment booking'})).toBeVisible();
+    await expect(page.getByRole('link',{name:'Browse other appointments'})).toBeVisible();
     await expect(panel).toHaveCount(0);
     expect(requested).toEqual([]);
   }
@@ -64,7 +64,7 @@ test.describe('approved test gallery',()=>{
     await page.clock.fastForward(31000);
     await expect(panel).toHaveCount(0);
     expect(calls.at(-1)).toBe(prefix);
-    await expect(page.getByRole('link',{name:'Go to appointment booking'})).toBeVisible();
+    await expect(page.getByRole('link',{name:'Browse other appointments'})).toBeVisible();
   });
 
   test('fails closed on unsafe manifest IDs, duplicate IDs and disabled API',async({page})=>{

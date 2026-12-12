@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import test from "node:test";
-import {benchmarkProfile, runTimedJobs, timedJobs, bookingIntegrity, checkCatalogWarmup, classifyResults, measureResponse, phaseStats, readServerTiming, serverPhaseStats} from "./measure-local-phase1.mjs";
+import {benchmarkProfile, runTimedJobs, timedJobs, bookingIntegrity, catalogExpectations, checkCatalogWarmup, classifyResults, measureResponse, phaseStats, readServerTiming, serverPhaseStats} from "./measure-local-phase1.mjs";
 
 function booking(body, status = 201) {
   return {kind: "bookings", status, expected: 201, tenant: "expected-tenant", slotId: "expected-slot", body, ms: 60};
@@ -70,6 +70,26 @@ test("counts malformed or mismatched timed reads as unexpected despite HTTP 200"
   assert.deepEqual(results.invalidReads, malformed);
   assert.deepEqual(results.unexpected, malformed);
   assert.deepEqual(results.invalidReceipts, []);
+});
+
+test("catalog integrity distinguishes missing quiet slots and legitimately exhausted burst slots", () => {
+  const tenants = [
+    {tenant:"a", slots:[{id:"a-booked"},{id:"a-free"}]},
+    {tenant:"b", slots:[{id:"b-booked"}]},
+  ];
+  const bookingJobs = [
+    {kind:"bookings",tenant:"a",slotId:"a-booked"},
+    {kind:"bookings",tenant:"b",slotId:"b-booked"},
+  ];
+  const row = (tenant, ids) => ({kind:"reads",route:"catalog",status:200,expected:200,tenant,
+    body:ids.map(id=>({id,tenant_id:tenant}))});
+  const good = [row("a",["a-free"]),row("a",["a-booked","a-free"]),row("b",[])];
+  const bad = [row("a",[]),row("a",["a-booked"]),row("a",["a-free","a-free"]),
+    row("a",["a-free","unseeded"]),row("b",["a-free"])];
+  const burst=catalogExpectations(tenants,bookingJobs,"burst");
+  assert.deepEqual(classifyResults([...good,...bad],burst).invalidReads,bad);
+  const serial=catalogExpectations(tenants,bookingJobs,"serial-by-route");
+  assert.deepEqual(classifyResults(good,serial).invalidReads,[good[0],good[2]]);
 });
 
 test("records separate client header and body timing only where observed", async () => {
@@ -361,7 +381,9 @@ function installLayoutCliFetch() {
     pending--;
     if(path==="/schedule/catalog"){
       const tenant=url.searchParams.get("tenant_id");
-      return reply(200,Array.from({length:index%3},(_,i)=>slots.get(tenant+"-slot-"+i)));
+      const own=[...slots.values()].filter(slot=>slot.tenant_id===tenant);
+      const missing=process.env.CLI_FIXTURE_MISSING_CATALOG==="yes" && tenant==="tenant-2";
+      return reply(200,missing?own.slice(0,-1):own);
     }
     if(path==="/schedule/queue")return reply(200,index%2?[{slot:slots.get(scoped+"-slot-0")}]:[]);
     if(path==="/schedule/bookings"){
@@ -379,10 +401,10 @@ function installLayoutCliFetch() {
   };
 }
 
-function runLayoutCli({layout,profile,crossTenant}={}) {
+function runLayoutCli({layout,profile,crossTenant,missingCatalog}={}) {
   const env={...process.env,WINTERFELL_BENCH_DISPOSABLE_TEST:"yes",SMARTQUEUE_MOCK_OTP_CODE:"123456"};
   for(const [key,value] of Object.entries({
-    WINTERFELL_BENCH_PROFILE:profile, WINTERFELL_BENCH_TENANT_LAYOUT:layout, CLI_FIXTURE_CROSS_TENANT:crossTenant,
+    WINTERFELL_BENCH_PROFILE:profile, WINTERFELL_BENCH_TENANT_LAYOUT:layout, CLI_FIXTURE_CROSS_TENANT:crossTenant, CLI_FIXTURE_MISSING_CATALOG:missingCatalog,
   })){
     if(value===undefined)delete env[key];
     else env[key]=value;
@@ -436,7 +458,7 @@ for(const [layout,firstCount,secondCount] of [
     assert.equal(report.reads.catalog.count,60);
     assert.equal(report.reads.staff_queue.count,20);
     assert.deepEqual(report.read_response_rows,{
-      catalog:{count:60,min:0,max:2,total:60},
+      catalog:{count:60,min:20,max:20,total:1200},
       staff_queue:{count:20,min:0,max:1,total:10},
     });
     assert.equal(report.bookings.count,20);
@@ -476,4 +498,14 @@ test("CLI rejects a mismatched tenant receipt instead of counting it as a bookin
   assert.equal(report.bookings.confirmed,19);
   assert.equal(report.bookings.invalid_receipts,1);
   assert.equal(report.unexpected_errors,1);
+});
+
+test("CLI does not accept omitted untouched inventory as a faster successful run",()=>{
+  const {status,report}=runLayoutCli({layout:"concentrated-first",missingCatalog:"yes"});
+  assert.equal(status,1);
+  assert.equal(report.bookings.confirmed,20);
+  assert.equal(report.reads.count,80);
+  assert.equal(report.reads.catalog.count,60);
+  assert.equal(report.reads.invalid_responses,30);
+  assert.equal(report.unexpected_errors,30);
 });

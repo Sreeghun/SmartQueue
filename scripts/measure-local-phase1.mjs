@@ -117,9 +117,21 @@ export function serverPhaseStats(rows, {booking = false} = {}) {
   }));
 }
 
+// These are synthetic fixture IDs, not output data. Serial catalog reads
+// finish before the first write. In a burst only slots not targeted by any
+// booking are guaranteed to remain publicly available through every read.
+export function catalogExpectations(tenants, jobs, profile) {
+  const possibleBookings = new Set(jobs.filter(row=>row.kind==="bookings").map(row=>row.slotId));
+  return new Map(tenants.map(tenant=>{
+    const all = new Set(tenant.slots.map(slot=>slot.id));
+    const required = new Set([...all].filter(id=>profile==="serial-by-route" || !possibleBookings.has(id)));
+    return [tenant.tenant,{all,required}];
+  }));
+}
+
 // Keep all attempts in latency statistics, but only count matching receipts
 // as confirmed. A missing or wrong receipt is not proof the write did not commit.
-export function classifyResults(rows) {
+export function classifyResults(rows, catalogFixture) {
   const unexpected = [];
   const bookings = [];
   const invalidReceipts = [];
@@ -131,11 +143,18 @@ export function classifyResults(rows) {
     }
     if (row.kind === "reads") {
       const entries = row.body;
-      // An empty list can be valid while the synthetic slots are being booked.
+      const catalog = row.route === "catalog";
+      const fixture = catalogFixture?.get(row.tenant);
+      const seen = new Set();
       const scoped = Array.isArray(entries) && entries.every(entry => {
-        const slot = row.route === "catalog" ? entry : entry?.slot;
-        return typeof slot?.id === "string" && slot.id.length > 0 && slot.tenant_id === row.tenant;
-      });
+        const slot = catalog ? entry : entry?.slot;
+        if (typeof slot?.id !== "string" || !slot.id.length || slot.tenant_id !== row.tenant) return false;
+        if (catalog && (seen.has(slot.id) || (catalogFixture && !fixture?.all.has(slot.id)))) return false;
+        seen.add(slot.id);
+        return true;
+      }) && (!catalog || !catalogFixture || (fixture && [...fixture.required].every(id=>seen.has(id))));
+      // An empty catalog is valid only when nothing is guaranteed to remain.
+      // Queue results have no analogous visibility lower bound in a burst.
       if (!scoped) {
         invalidReads.push(row);
         unexpected.push(row);
@@ -242,9 +261,10 @@ async function measure() {
   const tenants = [await tenantFixture(start, mockOtp, fixtureShape),await tenantFixture(start, mockOtp, fixtureShape)];
   checkCatalogWarmup(await request("/schedule/catalog?limit=20&one_per_business=true"), tenants);
   const jobs = timedJobs(tenants, request, layout);
+  const expectedCatalog = catalogExpectations(tenants,jobs,profile);
   const began = performance.now();
   const rows=await runTimedJobs(jobs,profile);
-  const {unexpected, bookings, invalidReceipts, invalidReads} = classifyResults(rows);
+  const {unexpected, bookings, invalidReceipts, invalidReads} = classifyResults(rows, expectedCatalog);
   const rowsOf = kind => rows.filter(row=>row.kind===kind);
   const timedServerPhases = (data, booking = false) => includeServerTiming ? {server_phases:serverPhaseStats(data, {booking})} : {};
   const readStats = (data, route = false) => ({count:data.length,p50_ms:percentile(data,.5),

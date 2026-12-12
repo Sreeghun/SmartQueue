@@ -7,6 +7,7 @@ import type {AppointmentQrCredential,AppointmentQrMode} from "../../packages/sch
 import {safeAppointmentTime} from "../../packages/schedule-client/appointment-history";
 
 const issueTimeoutMs=12_000;
+const retryPauseMs=30_000;
 const unconfirmed="Could not confirm a check-in code. Try again or check in at reception.";
 type PendingIssue={controller:AbortController;timer:ReturnType<typeof setTimeout>};
 
@@ -19,9 +20,13 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,onRefreshStat
   const [notice,setNotice]=useState("");
   const [refreshRecommended,setRefreshRecommended]=useState(false);
   const [busy,setBusy]=useState(false);
+  const [retryUntil,setRetryUntil]=useState(0);
+  const retryBlocked=retryUntil>Date.now();
   const pageHidden=useRef(false);
   const androidBlurred=useRef(false);
   const pending=useRef<PendingIssue|null>(null);
+  const issueControl=useRef<View>(null);
+  const returnRetryFocus=useRef(false);
   const fresh=credential&&Date.parse(credential.expires_at)>Date.now()?credential:null;
   const qr=useMemo(()=>fresh?qrRuns(fresh.code):null,[fresh]);
   // Keep whole modules (including the quiet zone) within the measured card, not the device viewport.
@@ -75,8 +80,27 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,onRefreshStat
     expire();
     return ()=>clearTimeout(timer);
   },[credential]);
+  useEffect(()=>{
+    if(!retryUntil)return;
+    let timer:ReturnType<typeof setTimeout>;
+    const tick=()=>{
+      const remaining=retryUntil-Date.now();
+      if(remaining>0)timer=setTimeout(tick,remaining);
+      else {
+        setRetryUntil(0);
+        setNotice("You can try requesting a check-in code again, or ask reception for help.");
+      }
+    };
+    tick();
+    return ()=>clearTimeout(timer);
+  },[retryUntil]);
+  useEffect(()=>{
+    if(Platform.OS!=="web"||retryUntil||!returnRetryFocus.current)return;
+    returnRetryFocus.current=false;
+    if(document.activeElement===document.body)issueControl.current?.focus();
+  },[retryUntil]);
   async function issue(){
-    if(pending.current||pageHidden.current||androidBlurred.current||AppState.currentState!=="active")return;
+    if(retryUntil>Date.now()||pending.current||pageHidden.current||androidBlurred.current||AppState.currentState!=="active")return;
     const controller=new AbortController();
     const timer=setTimeout(()=>{
       if(pending.current?.controller!==controller)return;
@@ -104,9 +128,12 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,onRefreshStat
       if(error instanceof ApiFailure&&error.status===401){onExpired();return;}
       // Never show upstream diagnostics on a customer-facing credential screen.
       setRefreshRecommended(error instanceof ApiFailure&&error.status===409&&error.code==="CHECK_IN_UNAVAILABLE");
-      setNotice(error instanceof ApiFailure&&error.status===429
-        ?"Too many attempts. Wait a moment before trying again, or ask reception for help."
-        :error instanceof ApiFailure&&([403,404].includes(error.status) ||
+      if(error instanceof ApiFailure&&error.status===429){
+        returnRetryFocus.current=Platform.OS==="web"&&document.activeElement===(issueControl.current as unknown as Element);
+        setRetryUntil(Date.now()+retryPauseMs);
+        return;
+      }
+      setNotice(error instanceof ApiFailure&&([403,404].includes(error.status) ||
           (error.status===409&&error.code==="CHECK_IN_UNAVAILABLE"))
           ?"A check-in code isn’t available. Ask reception for help."
           :unconfirmed);
@@ -136,11 +163,13 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,onRefreshStat
         ?`Valid from ${safeAppointmentTime(fresh.valid_from,timezone)} until ${safeAppointmentTime(fresh.expires_at,timezone)} (${timezone}). A new code replaces this one.`
         :`Expires at ${safeAppointmentTime(fresh.expires_at,timezone)} (${timezone}).`}</Text>
     </View>}
-    <Pressable accessibilityRole="button" accessibilityState={{disabled:busy,busy}} aria-busy={busy} aria-disabled={busy}
-      onPress={()=>{if(!busy){if(qr)setCredential(null);else void issue();}}} style={[styles.button,{borderColor:colors.border,opacity:busy?.55:1}]}>
-      <Text style={{color:colors.text,fontWeight:"600"}}>{qr?"Hide check-in QR":busy?"Generating code…":mode==="appointment-day"?"Get QR for appointment day":"Show check-in QR"}</Text>
+    <Pressable ref={issueControl} disabled={retryBlocked} accessibilityRole="button" accessibilityState={{disabled:busy||retryBlocked,busy}} aria-busy={busy} aria-disabled={busy||retryBlocked}
+      onPress={()=>{if(!busy&&!retryBlocked){if(qr)setCredential(null);else void issue();}}} style={[styles.button,{borderColor:colors.border,opacity:busy||retryBlocked?.55:1}]}>
+      <Text style={{color:colors.text,fontWeight:"600",textAlign:"center"}}>{qr?"Hide check-in QR":busy?"Generating code…":mode==="appointment-day"?"Get QR for appointment day":"Show check-in QR"}</Text>
     </Pressable>
-    {notice!==""&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{notice}</Text>}
+    {(retryBlocked||notice!=="")&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{retryBlocked
+      ?"Too many attempts. Wait a moment before trying again, or ask reception for help."
+      :notice}</Text>}
     {refreshRecommended&&<Pressable accessibilityRole="button" onPress={()=>{
       if(!pending.current)onRefreshStatus();
     }} style={[styles.button,{borderColor:colors.border}]}>

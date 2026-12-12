@@ -28,11 +28,14 @@ async function setup(page,width,variant="timeout"){
         await held;
         return route.fulfill({json:[{...booking,status:"checked_in",version:2}]});
       }
+      if(variant==="429-context")return route.fulfill({json:[booking,{...booking,id:"other-advance",token_number:12,
+        slot:{...booking.slot,id:"other-slot",service:"Independent consultation"}}]});
       return route.fulfill({json:[variant==="today"?{...booking,slot:{...booking.slot,timezone:"Asia/Kolkata"}}:booking]});
     }
     if(path==="/api/v1/schedule/bookings/"+booking.id+"/check-in-code"){
       writes.push({method:req.method(),bearer:req.headers().authorization,query:url.search});
       if(variant==="status-changed")return route.fulfill({status:409,json:{code:"CHECK_IN_UNAVAILABLE"}});
+      if(variant==="429-context")return route.fulfill({status:429,json:{code:"RATE_LIMITED"}});
       if(typeof variant==="number"&&writes.length===1)return route.fulfill({
         status:variant,json:{code:variant===409?"CHECK_IN_UNAVAILABLE":"FIXTURE_PRIVATE_CODE",message:"Fixture diagnostic: internal appointment lookup"},
       });
@@ -46,6 +49,10 @@ async function setup(page,width,variant="timeout"){
         finally{finishLate();}
         return;
       }
+      return route.fulfill({json:credential});
+    }
+    if(variant==="429-context"&&path==="/api/v1/schedule/bookings/other-advance/check-in-code"){
+      writes.push({method:req.method(),bearer:req.headers().authorization,query:url.search});
       return route.fulfill({json:credential});
     }
     if(path.startsWith("/api/v1/appointment-waitlist"))return route.fulfill({json:{items:[]}});
@@ -150,6 +157,7 @@ test("390px My Token reports the supplied same-day expiry and hides the QR witho
 
 for(const [width,status,copy] of [
   [320,429,"Too many attempts. Wait a moment before trying again, or ask reception for help."],
+  [390,429,"Too many attempts. Wait a moment before trying again, or ask reception for help."],
   [390,403,"A check-in code isn’t available. Ask reception for help."],
   [390,404,"A check-in code isn’t available. Ask reception for help."],
   [390,409,"A check-in code isn’t available. Ask reception for help."],
@@ -163,7 +171,7 @@ for(const [width,status,copy] of [
     await page.keyboard.press("Enter");
     const recovery=page.getByText(copy,{exact:true});
     await expect(recovery).toBeVisible();
-    await expect(request).toBeFocused();
+    if(status!==429)await expect(request).toBeFocused();
     await expect(code).toHaveCount(0);
     await expect(page.getByText(/Fixture diagnostic|FIXTURE_PRIVATE_CODE/)).toHaveCount(0);
     expect(fixture.writes).toHaveLength(1);
@@ -172,8 +180,22 @@ for(const [width,status,copy] of [
     const bounds=await recovery.boundingBox();
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.x+bounds.width).toBeLessThanOrEqual(width+1);
-    if(status===429)await page.screenshot({path:info.outputPath("mobile-qr-recovery.png"),animations:"disabled"});
-    await page.keyboard.press("Enter");
+    if(status===429){
+      await page.screenshot({path:info.outputPath("mobile-qr-recovery.png"),animations:"disabled"});
+      await expect(request).toHaveAttribute("aria-disabled","true");
+      await page.keyboard.press("Enter");
+      expect(fixture.writes).toHaveLength(1);
+      await page.clock.fastForward(20_000);
+      await expect(request).toHaveAttribute("aria-disabled","true");
+      await expect(code).toHaveCount(0);
+      await page.clock.fastForward(11_000);
+      await expect(request).toBeEnabled();
+      await expect(page.getByText(/You can try requesting a check-in code again/)).toBeVisible();
+      await expect(request).toBeFocused();
+      expect(fixture.writes).toHaveLength(1);
+    }
+    if(width===390&&status===429)await request.tap();
+    else await page.keyboard.press("Enter");
     await expect(code).toBeVisible();
     expect(fixture.writes).toHaveLength(2);
   });
@@ -209,4 +231,19 @@ for(const width of [320,390])test(`Refresh appointment status after unavailable 
     await expect(refresh).toHaveCount(0);
     expect(fixture.writes).toHaveLength(1);
   }finally{fixture.release();}
+});
+
+
+test("QR retry pause belongs to its appointment and does not block another card",async({page})=>{
+  const f=await setup(page,390,"429-context");
+  const card=service=>page.getByRole("heading",{name:service,exact:true}).locator("..");
+  const original=card(booking.slot.service).getByRole("button",{name:"Get QR for appointment day",exact:true});
+  const unrelated=card("Independent consultation").getByRole("button",{name:"Get QR for appointment day",exact:true});
+  await original.press("Enter");
+  await expect(original).toHaveAttribute("aria-disabled","true");
+  await expect(unrelated).toBeEnabled();
+  await unrelated.press("Enter");
+  await expect(card("Independent consultation").getByLabel("Appointment check-in QR code")).toBeVisible();
+  await expect(card(booking.slot.service).getByLabel("Appointment check-in QR code")).toHaveCount(0);
+  expect(f.writes).toHaveLength(2);
 });

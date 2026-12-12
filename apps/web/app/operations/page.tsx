@@ -6,6 +6,7 @@ import type { FormEvent, MouseEvent } from "react";
 import { apiBase, ApiFailure, formatTime, localDate, request, tokenLabel } from "../../lib/schedule-api";
 import type { Booking, Professional, Service, Slot, Tenant } from "../../lib/schedule-api";
 import { AppointmentCheckIn } from "./appointment-check-in";
+import receptionStyles from "./reception-reservation.module.css";
 import { useSession } from "../session-provider";
 import { WorkspaceGate } from "../workspace-gate";
 import { SignIn } from "../book/auth";
@@ -216,6 +217,17 @@ function OperationsWorkspace({onRecovered}:{onRecovered:(reference:string)=>void
   const canSeeTabs=Boolean(session&&activeTenant);
   const links=tabs.filter(({access})=>access==="all"||canSeeTabs&&(access==="staff"||access==="manager"&&manager||access==="owner"&&activeTenant?.role==="owner"));
   const tab=links.find(item=>item.id===requestedTab)?.id??"overview";
+  const [lostReceptionScope,setLostReceptionScope]=useState<string|null>(null);
+  const receptionReady=slotsLoaded&&boardAvailable;
+  const receptionSlots=slots.filter(slot=>slot.available);
+  const receptionSelection=receptionSlots.find(slot=>slot.id===slotId);
+  const receptionSelectionGone=Boolean(slotId&&!receptionSelection&&receptionReady);
+  useEffect(()=>{
+    if(tab!=="reception"||!receptionSelectionGone)return;
+    setLostReceptionScope(overviewScope);
+    setSlotId("");setAcceptRisk(false);
+  },[tab,receptionSelectionGone,overviewScope]);
+
   const extraLinks=links.filter(item=>!dailyTabs.has(item.id));
   const toolsExpanded=moreTools??!dailyTabs.has(tab);
   function sectionLink({id,label,icon:Icon}:(typeof tabs)[number]){
@@ -332,7 +344,30 @@ function OperationsWorkspace({onRecovered}:{onRecovered:(reference:string)=>void
         <small>{label}{overviewStatus==="available"?" · loaded view":""}</small>
         <strong>{overviewStatus==="available"?value:overviewStatus==="unavailable"?"Unavailable":"Loading…"}</strong>
       </div>)}</div>
-  </section></>}{tab==="calendar"&&<div id="ops-calendar">{activeTenant&&session&&<OperationsCalendar selectedDate={selectedDay} key={activeTenant.id+":"+session.session_id} slots={slots} bookings={bookings} asOf={bookingsAsOf} tenant={activeTenant} session={session} onExpired={onCounterSessionExpired} timezone={activeTenant.timezone} busy={busy||!slotsLoaded||overviewStatus!=="available"} loaded={slotsLoaded&&overviewStatus==="available"} loadStatus={overviewStatus} onRetry={()=>void refresh(undefined,true)} offset={calendarOffset} onDayChange={day=>{viewVersion.current++;setOverviewRead(null);setCalendarDay(day);setCalendarOffset(0);setSlots([]);setSlotsLoaded(false);setSlotId("");}} onPageChange={offset=>{viewVersion.current++;setOverviewRead(null);setCalendarOffset(offset);setSlots([]);setSlotsLoaded(false);setSlotId("");}} onReserve={slot=>{setSlotId(slot.id);setDeadline("");setAcceptRisk(false);openTab("reception");}}/>}</div>}{tab==="reception"&&<section className="sq-section" id="reception-form"><h2>Reception booking</h2>{session&&activeTenant&&<AppointmentCheckIn key={session.session_id+":"+tenant} tenant={tenant} sessionRef={session.session_id} onExpired={onCounterSessionExpired} onCheckedIn={()=>void refresh()} onOpenReservations={()=>openTab("reservations")}/>}<div className="sq-panel"><form className="sq-form" onSubmit={async e=>{e.preventDefault();const body={slot_id:slotId,deadline:deadline?new Date(deadline).toISOString():null,accept_risk:acceptRisk};const signature=JSON.stringify([tenant,body]);if(retry.current?.signature!==signature)retry.current={signature,key:crypto.randomUUID()};if(await mutate("/schedule/reception-bookings",body,"POST",retry.current.key)){setSlotId("");setDeadline("");setAcceptRisk(false);retry.current=null;}}}><label>Reserved interval<select value={slotId} onChange={e=>setSlotId(e.target.value)} required><option value="">Select an available slot</option>{slots.filter(s=>s.available).map(s=><option key={s.id} value={s.id}>{s.professional} · {formatTime(s.starts_at,s.timezone)} · {s.allocation}{s.branch_name&&` · ${s.branch_name}`}</option>)}</select></label><label>Finish by (optional, device local time)<input type="datetime-local" value={deadline} onChange={e=>{setDeadline(e.target.value);setAcceptRisk(false);}}/></label><label className="sq-check"><input type="checkbox" checked={acceptRisk} onChange={e=>setAcceptRisk(e.target.checked)}/> Customer accepts deadline risk if applicable</label><button className="sq-primary" disabled={busy||!slotsLoaded||!slotId}>Confirm reception reservation</button><small>Staff-created anonymous reservation; give the customer their booking reference. No smartphone required.</small></form></div></section>}{tab==="reservations"&&<section className={"sq-section "+reservationLookupStyles.reservations} id="ops-bookings"><div className="sq-section-head"><h2 ref={reservationsHeading} tabIndex={-1}>Bookings & service progress</h2><span className="sq-kicker">{boardAvailable?`${upcoming.length} active`:"Read-only"}</span></div>{!boardAvailable&&<p role="status">{boardPending?
+  </section></>}{tab==="calendar"&&<div id="ops-calendar">{activeTenant&&session&&<OperationsCalendar selectedDate={selectedDay} key={activeTenant.id+":"+session.session_id} slots={slots} bookings={bookings} asOf={bookingsAsOf} tenant={activeTenant} session={session} onExpired={onCounterSessionExpired} timezone={activeTenant.timezone} busy={busy||!slotsLoaded||overviewStatus!=="available"} loaded={slotsLoaded&&overviewStatus==="available"} loadStatus={overviewStatus} onRetry={()=>void refresh(undefined,true)} offset={calendarOffset} onDayChange={day=>{viewVersion.current++;setOverviewRead(null);setCalendarDay(day);setCalendarOffset(0);setSlots([]);setSlotsLoaded(false);setSlotId("");}} onPageChange={offset=>{viewVersion.current++;setOverviewRead(null);setCalendarOffset(offset);setSlots([]);setSlotsLoaded(false);setSlotId("");}} onReserve={slot=>{setSlotId(slot.id);setDeadline("");setAcceptRisk(false);setLostReceptionScope(null);openTab("reception");}}/>}</div>}{tab==="reception"&&<section className="sq-section" id="reception-form"><h2>Reception booking</h2>{session&&activeTenant&&<AppointmentCheckIn key={session.session_id+":"+tenant} tenant={tenant} sessionRef={session.session_id} onExpired={onCounterSessionExpired} onCheckedIn={()=>void refresh()} onOpenReservations={()=>openTab("reservations")}/>}<div className={`sq-panel ${receptionStyles.card}`}><form className={`sq-form ${receptionStyles.form}`} onSubmit={async e=>{
+    e.preventDefault();
+    if(!receptionReady||!receptionSelection||busy)return;
+    const body={slot_id:receptionSelection.id,deadline:deadline?new Date(deadline).toISOString():null,accept_risk:acceptRisk};
+    const signature=JSON.stringify([tenant,body]);
+    if(retry.current?.signature!==signature)retry.current={signature,key:crypto.randomUUID()};
+    if(await mutate("/schedule/reception-bookings",body,"POST",retry.current.key)){
+      setSlotId("");setDeadline("");setAcceptRisk(false);retry.current=null;
+    }
+  }}><label>Reserved interval<select value={receptionSelection?.id??""} disabled={!receptionReady||busy}
+    onChange={e=>{setSlotId(e.target.value);setAcceptRisk(false);setLostReceptionScope(null);}} required>
+    <option value="">Select an available slot</option>{receptionSlots.map(s=><option key={s.id} value={s.id}>
+      {s.professional} · {formatTime(s.starts_at,s.timezone)} · {s.allocation}{s.branch_name&&` · ${s.branch_name}`}
+    </option>)}</select></label>
+    {overviewStatus==="unavailable"?<p role="status">Reception times could not be checked. Use Refresh in Business workspace before confirming a reservation.</p>:
+      !receptionReady?<p role="status">Checking available reception times.</p>:
+      (receptionSelectionGone||lostReceptionScope===overviewScope)?<p role="status">The selected interval is no longer available. Choose an available time to continue.</p>:
+      !receptionSlots.length?<p role="status">No intervals are available on this loaded page. Check another date or page in Calendar.</p>:null}
+    <label>Finish by (optional, device local time)<input type="datetime-local" value={deadline}
+      onChange={e=>{setDeadline(e.target.value);setAcceptRisk(false);}}/></label>
+    <label className="sq-check"><input type="checkbox" checked={acceptRisk} disabled={!receptionReady||!receptionSelection||busy}
+      onChange={e=>setAcceptRisk(e.target.checked)}/> Customer accepts deadline risk if applicable</label>
+    <button className="sq-primary" disabled={busy||!receptionReady||!receptionSelection}>Confirm reception reservation</button>
+    <small>Staff-created anonymous reservation; give the customer their booking reference. No smartphone required.</small></form></div></section>}{tab==="reservations"&&<section className={"sq-section "+reservationLookupStyles.reservations} id="ops-bookings"><div className="sq-section-head"><h2 ref={reservationsHeading} tabIndex={-1}>Bookings & service progress</h2><span className="sq-kicker">{boardAvailable?`${upcoming.length} active`:"Read-only"}</span></div>{!boardAvailable&&<p role="status">{boardPending?
       "Refreshing reservations. You can look up a reference, but service actions are paused.":
       "Reservations are unavailable. You can look up a reference, but service actions are paused until you refresh."}</p>}
     {review&&<ReservationStatusReview review={review} available={boardAvailable&&!busy} pending={boardPending||busy}

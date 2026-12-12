@@ -1631,3 +1631,10 @@ including focus, no horizontal overflow and no booking writes.
 - **Business Workspace, closures:** Selecting a date that is already closed explains why another closure is unavailable and offers an exact-date reopening review. Staff still confirm separately; cancel keeps the date and returns focus to the inline action.
 - **Mobile, dependent profiles:** Archiving an existing profile no longer discards an unrelated unsaved Add draft. Permission applies only to the same draft name and clears when the name changes. The draft itself is never submitted by archive.
 - **Shared equipment:** Disposable PostgreSQL verified that a cancellation during an equipment fault leaves the slot unavailable and the neighboring confirmed appointment unchanged. Resolving the fault restored only the original slot. An explicit booking retry produced one receipt and stable replay.
+
+### December 12: booking filters, price removal and waitlist expiry, extra run
+
+- **Customer web, booking filters:** Reactivating the chosen location, service, or professional leaves the selected time and finish-by draft intact. Choosing a different filter removes the previous time as before; no filter press books anything.
+- **Business Workspace, listed prices:** Clearing the input no longer removes a public price on Enter. Staff can restore the old amount locally or explicitly remove the listing. A saved ₹0.00 remains a listed price, not an unlisted service.
+- **Mobile, visit dates:** Choosing another date keeps the preferred branch, service, and professional but clears the previous time and its deadline or consent. Missing choices are explained without quietly widening the search.
+- **Waitlist:** Disposable PostgreSQL confirmed an expired offer stays expired after reopening. A fresh offer can be made to the next eligible customer without creating an appointment until explicit acceptance or changing an existing visit.

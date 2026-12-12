@@ -277,6 +277,11 @@ export default function Book(){
         setDetailFilter("");setDetailBudget(null);setDetailSlots(matching);setDetailError("");setSelected(null);
         setDeadline("");setAcceptedRiskReview(null);key.current=null;
         setProfileNotice("");
+        // A profile deep link has no on-page opener. Give the native dialog
+        // a meaningful return target without replacing an existing focus.
+        const active=document.activeElement;
+        if(!active||active===document.body||active===document.documentElement)
+          discoverHeading.current?.focus({preventScroll:true});
         dialog.current?.showModal();
       }).catch(()=>{if(!controller.signal.aborted)fallback();}).finally(()=>clearTimeout(deadlineTimer));
     },0);

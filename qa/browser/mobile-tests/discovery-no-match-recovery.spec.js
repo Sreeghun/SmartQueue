@@ -64,7 +64,9 @@ for(const width of [320,390])test("Explore no-match recheck and focused clearing
     await expect.poll(()=>combined).toBe(2);
     expect(reads.at(-1)).toEqual(["Consultation","North",day,"10:00"]);
   }finally{release();}
+  const clearBusiness=page.getByRole("button",{name:"Clear business search",exact:true});
   await expect(empty).toBeVisible();
+  await expect(clearBusiness).toHaveCount(0);
   await expect(retry).toBeFocused();
   await expect(text).toHaveValue("Fixture");
   await expect(finish).toHaveValue("10:00");
@@ -80,6 +82,31 @@ for(const width of [320,390])test("Explore no-match recheck and focused clearing
   await expect(finish).toHaveValue("");
   await expect.poll(()=>reads.at(-1)).toEqual([null,"North",day,null]);
 
+  const category=page.getByRole("button",{name:"salon",exact:true});
+  await category.press("Enter");
+  await text.fill("No such studio");
+  await expect(empty).toBeVisible();
+  await expect(page.getByText("There are results for your filters outside this business search.",{exact:true})).toBeVisible();
+  const beforeClear=reads.slice();
+  await clearBusiness.focus();
+  const bounds=await clearBusiness.boundingBox();
+  expect(bounds.height).toBeGreaterThanOrEqual(44);
+  expect(bounds.x).toBeGreaterThanOrEqual(0);
+  expect(bounds.x+bounds.width).toBeLessThanOrEqual(width+1);
+  expect(await clearBusiness.evaluate(node=>{
+    const {x,y,width,height}=node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint(x+width/2,y+height/2));
+  })).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue("");
+  await expect(result).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(area).toHaveValue("North");
+  await expect(date).toHaveValue(day);
+  await expect(priceOrder).toBeChecked();
+  await expect(category).toHaveAttribute("aria-pressed","true");
+  expect(reads).toEqual(beforeClear);
   await text.fill("No such studio");
   await expect(empty).toBeVisible();
   await page.getByRole("button",{name:"Clear advanced filters",exact:true}).click();

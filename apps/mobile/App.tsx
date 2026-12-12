@@ -431,6 +431,7 @@ function SignIn(){
 }
 function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const a=useApp();const {colors}=useTheme();
+  const searchField=useRef<TextInput>(null);
   const serviceField=useRef<TextInput>(null),areaField=useRef<TextInput>(null),budgetField=useRef<TextInput>(null);
   const dateField=useRef<TextInput>(null),finishField=useRef<TextInput>(null);
   const [retryFocused,setRetryFocused]=useState(false);
@@ -598,12 +599,14 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   // Keep the current choice visible until the customer explicitly changes it.
   const categories=Array.from(new Set(["All",...a.slots.map(s=>s.category),
     ...visibleCatalog.map(s=>s.category),category]));
-  const groups=orderDiscovery(groupBusinesses(visibleCatalog.filter(s=>s.available&&
-    (category==="All"||s.category===category)&&`${s.business} ${s.category}`.toLowerCase().includes(query.toLowerCase()))),discoveryOrder);
+  const categoryCatalog=visibleCatalog.filter(s=>s.available&&(category==="All"||s.category===category));
+  const groups=orderDiscovery(groupBusinesses(categoryCatalog.filter(s=>
+    `${s.business} ${s.category}`.toLowerCase().includes(query.toLowerCase()))),discoveryOrder);
   const searchLoading=filtered?Boolean(base&&!matchingSearch):a.loading&&!a.catalogReady;
   const searchFailure=filtered?matchingSearch?.error:a.catalogFailure;
   const noMatch=Boolean((filtered?matchingSearch:a.catalogReady)&&!searchFailure&&!groups.length);
   const rechecking=filtered?searchLoading:a.loading;
+  const hiddenByBusinessSearch=noMatch&&!rechecking&&query!==""&&categoryCatalog.length>0;
   const showSearchStatus=(filtered&&!base)||searchLoading||Boolean(searchFailure)||(!filtered&&!a.catalogReady)||noMatch||retryFocused;
   const retryName=filtered?"Retry search":"Retry appointments";
   function retryCatalog(){
@@ -778,7 +781,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   return <Screen scrollRef={exploreScroll} masthead={<DiscoveryMasthead reduced={a.reduced}/>} refreshExtra={()=>setRefreshSequence(n=>n+1)}>{bookingConfirmed&&<Panel>
     <Text ref={bookingNotice} onLayout={revealBookingNotice} {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})} accessibilityLiveRegion="polite" style={{color:colors.text}}>Appointment confirmed. See My Token for details.</Text>
     <Button onPress={()=>{setConfirmed(null);navigation.navigate("My Token");}}>View My Token</Button>
-  </Panel>}{!business&&recoveryPanel}<Field label="Search" value={query} onChange={setQuery} placeholder="Businesses and categories"/><Panel>
+  </Panel>}{!business&&recoveryPanel}<Field inputRef={searchField} label="Search" value={query} onChange={setQuery} placeholder="Businesses and categories"/><Panel>
       <Text accessibilityRole="header" style={{color:colors.text,fontSize:18,fontWeight:"700"}}>Sort appointments</Text>
       <View accessibilityRole="radiogroup" accessibilityLabel="Sort appointments" style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
         {([["soonest","Soonest available"],["price","Lowest listed service price"]] as const).map(([value,label])=>{
@@ -883,12 +886,17 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       {filtered&&!base?<Copy muted>Set an approved API endpoint to search appointments.</Copy>
         :rechecking?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{filtered?"Finding matching appointments.":"Loading appointments."}</Text>
         :searchFailure?<Text accessibilityRole="alert" style={{color:colors.text}}>{searchFailure}</Text>
-        :noMatch?<><Copy>No available appointments found.</Copy><Copy muted>Check again or adjust your search filters.</Copy></>:null}
+        :noMatch?<><Copy>No available appointments found.</Copy><Copy muted>{hiddenByBusinessSearch
+          ?"There are results for your filters outside this business search."
+          :"Check again or adjust your search filters."}</Copy></>:null}
       {base&&(searchFailure||noMatch||retryFocused)&&<Pressable accessibilityRole="button" aria-busy={rechecking}
         accessibilityState={{disabled:rechecking}} onFocus={()=>setRetryFocused(true)} onBlur={()=>setRetryFocused(false)}
         onPress={retryCatalog} style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>
         <Copy weight="700">{retryName}</Copy>
       </Pressable>}
+      {hiddenByBusinessSearch&&<Button secondary onPress={()=>{
+        setQuery("");searchField.current?.focus();
+      }}>Clear business search</Button>}
       {noMatch&&filtered&&<Button secondary onPress={()=>{clearFilters();serviceField.current?.focus();}}>Clear advanced filters</Button>}
     </Panel>}{groups.map(group=>{const s=group[0];const price=s.price_currency==="INR"?listedPrice(s.price_minor):null;return <Panel key={s.tenant_id}><CategoryArtwork category={s.category}/><Copy size={22} weight="700">{s.business}</Copy><Copy muted>{serviceQuery?"Next available service: "+s.service:"Explore services, specialists and dates"}</Copy><Copy>{s.service} · {price?"Listed price "+price:"Price not listed"}</Copy><Copy>{visitFinish?"Matching start: ":"Next: "}{formatTime(s.starts_at,s.timezone)}</Copy>{visitFinish&&<Copy muted>With buffer: {formatTime(s.upper_finish,s.timezone)}</Copy>}<Button disabled={openingSaved!==null} onPress={()=>openBusiness({id:s.tenant_id,name:s.business,category:s.category,timezone:s.timezone},s,serviceQuery,budget,visitFinish)}>Explore availability</Button></Panel>;})}
   <Modal visible={business!==null} transparent animationType={a.reduced?"none":"slide"} onRequestClose={()=>{if(!busy)closeBusiness();}}><View style={styles.backdrop}><SafeAreaView edges={["bottom"]} style={[styles.sheet,{backgroundColor:colors.card}]}><ScrollView ref={sheetScroll} contentContainerStyle={{gap:14,padding:20}} keyboardShouldPersistTaps="handled"><View style={styles.handle}/><Button secondary disabled={busy} onPress={closeBusiness}>Close</Button><PremiumHeading compact eyebrow="Your visit / availability" title={businessInfo?.name??"Choose a time"}/>{businessInfo&&<CategoryArtwork category={businessInfo.category}/>}{business&&<TestBusinessGallery key={business} base={base} businessId={business}/>}{business&&<BusinessOpeningHours key={business} base={base} businessId={business}/>}

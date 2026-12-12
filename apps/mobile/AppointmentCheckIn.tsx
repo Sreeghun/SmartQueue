@@ -10,13 +10,14 @@ const issueTimeoutMs=12_000;
 const unconfirmed="Could not confirm a check-in code. Try again or check in at reception.";
 type PendingIssue={controller:AbortController;timer:ReturnType<typeof setTimeout>};
 
-export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt,timezone}:{
-  bookingId:string;base:string;token:string;onExpired:()=>void;mode:AppointmentQrMode;startsAt:string;timezone:string;
+export function AppointmentCheckIn({bookingId,base,token,onExpired,onRefreshStatus,mode,startsAt,timezone}:{
+  bookingId:string;base:string;token:string;onExpired:()=>void;onRefreshStatus:()=>void;mode:AppointmentQrMode;startsAt:string;timezone:string;
 }){
   const {colors}=useTheme();
   const [contentWidth,setContentWidth]=useState(0);
   const [credential,setCredential]=useState<AppointmentQrCredential|null>(null);
   const [notice,setNotice]=useState("");
+  const [refreshRecommended,setRefreshRecommended]=useState(false);
   const [busy,setBusy]=useState(false);
   const pageHidden=useRef(false);
   const androidBlurred=useRef(false);
@@ -36,6 +37,7 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
       stopPending();
       setCredential(null);
       setNotice("");
+      setRefreshRecommended(false);
       setBusy(false);
     }
     const sub=AppState.addEventListener("change",state=>{if(state!=="active")clearPrivateCode();});
@@ -85,6 +87,7 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
     },issueTimeoutMs);
     pending.current={controller,timer};
     setNotice("");
+    setRefreshRecommended(false);
     setBusy(true);
     try{
       const data=await request<unknown>(base,`/schedule/bookings/${encodeURIComponent(bookingId)}/check-in-code${mode==="appointment-day"?"?appointment_day=true":""}`,
@@ -100,6 +103,7 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
       if(controller.signal.aborted)return;
       if(error instanceof ApiFailure&&error.status===401){onExpired();return;}
       // Never show upstream diagnostics on a customer-facing credential screen.
+      setRefreshRecommended(error instanceof ApiFailure&&error.status===409&&error.code==="CHECK_IN_UNAVAILABLE");
       setNotice(error instanceof ApiFailure&&error.status===429
         ?"Too many attempts. Wait a moment before trying again, or ask reception for help."
         :error instanceof ApiFailure&&([403,404].includes(error.status) ||
@@ -137,6 +141,11 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,mode,startsAt
       <Text style={{color:colors.text,fontWeight:"600"}}>{qr?"Hide check-in QR":busy?"Generating code…":mode==="appointment-day"?"Get QR for appointment day":"Show check-in QR"}</Text>
     </Pressable>
     {notice!==""&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{notice}</Text>}
+    {refreshRecommended&&<Pressable accessibilityRole="button" onPress={()=>{
+      if(!pending.current)onRefreshStatus();
+    }} style={[styles.button,{borderColor:colors.border}]}>
+      <Text style={{color:colors.text,fontWeight:"600",textAlign:"center"}}>Refresh appointment status</Text>
+    </Pressable>}
   </View>;
 }
 const styles=StyleSheet.create({

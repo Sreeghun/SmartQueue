@@ -11,18 +11,28 @@ test.use({hasTouch:true,reducedMotion:"reduce"});
 
 async function setup(page,width,variant="timeout"){
   await page.setViewportSize({width,height:760});
-  await page.clock.install({time:new Date(variant==="today"?"2026-12-12T07:00:00Z":"2026-12-10T10:00:00Z")});
+  const sameDay=variant==="today"||variant==="status-changed";
+  await page.clock.install({time:new Date(sameDay?"2026-12-12T07:00:00Z":"2026-12-10T10:00:00Z")});
   let release,finishLate;
   const held=new Promise(resolve=>{release=resolve;});
   const late=new Promise(resolve=>{finishLate=resolve;});
   const writes=[];
+  let historyReads=0;
   await page.route("**/api/v1/**",async route=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname;
     if(path==="/api/v1/auth/login")return route.fulfill({json:{challenge_id:"fixture-challenge"}});
-    if(path==="/api/v1/auth/verify-otp")return route.fulfill({json:variant==="today"?{...session,expires_at:"2026-12-13T10:00:00Z"}:session});
-    if(path==="/api/v1/schedule/bookings")return route.fulfill({json:[variant==="today"?{...booking,slot:{...booking.slot,timezone:"Asia/Kolkata"}}:booking]});
+    if(path==="/api/v1/auth/verify-otp")return route.fulfill({json:sameDay?{...session,expires_at:"2026-12-13T10:00:00Z"}:session});
+    if(path==="/api/v1/schedule/bookings"){
+      historyReads++;
+      if(variant==="status-changed"&&writes.length){
+        await held;
+        return route.fulfill({json:[{...booking,status:"checked_in",version:2}]});
+      }
+      return route.fulfill({json:[variant==="today"?{...booking,slot:{...booking.slot,timezone:"Asia/Kolkata"}}:booking]});
+    }
     if(path==="/api/v1/schedule/bookings/"+booking.id+"/check-in-code"){
       writes.push({method:req.method(),bearer:req.headers().authorization,query:url.search});
+      if(variant==="status-changed")return route.fulfill({status:409,json:{code:"CHECK_IN_UNAVAILABLE"}});
       if(typeof variant==="number"&&writes.length===1)return route.fulfill({
         status:variant,json:{code:variant===409?"CHECK_IN_UNAVAILABLE":"FIXTURE_PRIVATE_CODE",message:"Fixture diagnostic: internal appointment lookup"},
       });
@@ -49,7 +59,7 @@ async function setup(page,width,variant="timeout"){
   await page.getByRole("button",{name:"Verify",exact:true}).click();
   await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
   await page.getByRole("tab",{name:"My Token",exact:true}).click();
-  return {writes,release,late};
+  return {writes,release,late,historyReads:()=>historyReads};
 }
 async function reachable(control,width){
   await control.evaluate(node=>node.scrollIntoView({block:"center"}));
@@ -168,3 +178,35 @@ for(const [width,status,copy] of [
     expect(fixture.writes).toHaveLength(2);
   });
 }
+
+for(const width of [320,390])test(`Refresh appointment status after unavailable QR is read-only at ${width}px`,async({page})=>{
+  const fixture=await setup(page,width,"status-changed");
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px !important;line-height:1.4 !important}'});
+  const issue=page.getByRole("button",{name:"Show check-in QR",exact:true});
+  const refresh=page.getByRole("button",{name:"Refresh appointment status",exact:true});
+  const code=page.getByLabel("Appointment check-in QR code",{exact:true});
+  const checked=page.getByText("Reception has checked you in. Wait for staff to call you.",{exact:true});
+  try{
+    await issue.press("Enter");
+    await expect(page.getByText("A check-in code isn’t available. Ask reception for help.",{exact:true})).toBeVisible();
+    await expect(refresh).toBeVisible();
+    await expect(checked).toHaveCount(0);
+    expect(fixture.historyReads()).toBe(1);
+    await reachable(refresh,width);
+    await refresh.press("Enter");
+    const loading=page.getByRole("button",{name:"Refreshing appointments…",exact:true});
+    await expect(loading).toBeFocused();
+    await expect(loading).toHaveAttribute("aria-busy","true");
+    await expect(checked).toHaveCount(0);
+    await expect(issue).toHaveCount(0);
+    await expect(code).toHaveCount(0);
+    await expect.poll(fixture.historyReads).toBe(2);
+    expect(fixture.writes).toHaveLength(1);
+    fixture.release();
+    await expect(checked).toBeVisible();
+    await expect(page.getByRole("button",{name:"Refresh appointments",exact:true})).toBeFocused();
+    await expect(issue).toHaveCount(0);
+    await expect(refresh).toHaveCount(0);
+    expect(fixture.writes).toHaveLength(1);
+  }finally{fixture.release();}
+});

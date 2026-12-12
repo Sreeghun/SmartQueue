@@ -1,7 +1,8 @@
 "use client";
 
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
+import styles from "./group-booking.module.css";
 import type {GroupBookingReceipt} from "../../lib/schedule-api";
 import {groupCancellationInput,groupCancellationPath} from "../../../../packages/schedule-client/group-cancellation";
 
@@ -14,6 +15,19 @@ export function GroupCancellation({group,sessionRef,onCheckReceipt,onExpired}:{
   const [uncertain,setUncertain]=useState(false);
   const [error,setError]=useState("");
   const running=useRef<AbortController|null>(null);
+  const opener=useRef<HTMLButtonElement>(null);
+  const keep=useRef<HTMLButtonElement>(null);
+  const restoreFocus=useRef(false);
+  useLayoutEffect(()=>{
+    if(!restoreFocus.current)return;
+    restoreFocus.current=false;
+    (confirming?keep.current:opener.current)?.focus();
+  },[confirming]);
+  function dismiss(){
+    if(busy||uncertain)return;
+    restoreFocus.current=true;
+    setConfirming(false);
+  }
   useEffect(()=>()=>running.current?.abort(),[]);
   const eligible=groupCancellationInput(group,clock)!==null;
   if(!eligible)return null;
@@ -42,14 +56,20 @@ export function GroupCancellation({group,sessionRef,onCheckReceipt,onExpired}:{
     }
   }
   return <div className="sq-form">
-    {confirming?<fieldset>
+    {confirming?<fieldset className={styles.cancellationReview} onKeyDown={event=>{
+      if(event.key==="Escape"&&!busy&&!uncertain){event.preventDefault();event.stopPropagation();dismiss();}
+    }}>
       <legend>Cancel all {group.items.length} appointments?</legend>
       <p>This releases every time in the group, not just one appointment.</p>
-      {!uncertain&&<button type="button" className="sq-outline" disabled={busy} onClick={()=>setConfirming(false)}>Keep appointments</button>}
+      <div className={`sq-actions ${styles.cancellationActions}`}>
+      {!uncertain&&<button ref={keep} type="button" className="sq-outline" disabled={busy} onClick={dismiss}>Keep appointments</button>}
       <button type="button" className="sq-outline" aria-disabled={busy||uncertain} onClick={()=>void submit()}>{busy?"Cancelling…":"Confirm group cancellation"}</button>
       {uncertain&&<button type="button" className="sq-outline" style={{minHeight:44}}
         onClick={onCheckReceipt}>Check group receipt</button>}
-    </fieldset>:<button type="button" className="sq-outline" onClick={()=>{setError("");setConfirming(true);}}>Cancel entire group</button>}
+      </div>
+    </fieldset>:<button ref={opener} type="button" className={`sq-outline ${styles.cancellationOpener}`} onClick={()=>{
+      restoreFocus.current=true;setError("");setConfirming(true);
+    }}>Cancel entire group</button>}
     {error&&<p className="sq-error" role="alert">{error}</p>}
   </div>;
 }

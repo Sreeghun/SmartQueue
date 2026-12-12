@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiBase, ApiFailure, bookingGroupsPath, formatTime, request, tokenLabel } from "../../lib/schedule-api";
 import type { GroupBookingPreview, GroupBookingReceipt, GroupBookingRequest, Session, Slot } from "../../lib/schedule-api";
 
+import styles from "./group-booking.module.css";
 import { GroupCancellation } from "./group-cancellation";
 import { GroupRescheduleAction } from "./group-reschedule";
 
@@ -264,7 +265,7 @@ export function PrivateGroupReceipts({ session, recent, revision, onExpired, onC
     {pendingConfirmation&&<p>Group booking confirmed: {pendingConfirmation.items.length} appointments · {tokenLabel(pendingConfirmation.items[0].token_number)}. Checking your receipt.</p>}
     {displayed?.map(group=>{
         const first=group.items[0];
-        return <details key={group.id} className="wf-config-card" open={expanded.has(group.id)} onToggle={event=>{
+        return <details key={group.id} className={`wf-config-card ${styles.receipt}`} open={expanded.has(group.id)} onToggle={event=>{
           const open=event.currentTarget.open;
           setExpanded(previous=>{
             if(previous.has(group.id)===open)return previous;

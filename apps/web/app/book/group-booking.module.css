@@ -1,0 +1,18 @@
+.receipt,
+.cancellationReview {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.cancellationActions {
+  flex-wrap: wrap;
+}
+
+.cancellationActions > button,
+.cancellationOpener {
+  min-block-size: 44px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

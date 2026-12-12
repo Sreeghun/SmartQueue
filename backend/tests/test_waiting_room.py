@@ -318,3 +318,80 @@ def test_paused_lane_preserves_held_call_until_explicit_transfer_after_resume(
     assert resumed.status_code == 200, resumed.text
     assert resumed.json() == called | {"counter_id": target, "version": 4}
     projection(target, public_counter="Counter 2", state="Called", version=4)
+
+
+def test_held_walk_in_waits_for_destination_to_clear_before_transfer(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    customer = login(c)
+    queue = "/api/v1/queue"
+    schedule = "/api/v1/schedule"
+
+    def create(path: str, payload: dict, actor: dict = owner) -> dict:
+        response = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=payload)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    source, destination = [create(f"{queue}/counters", {"name": label, "service_id": ids["service_id"]})["id"]
+                           for label in ("Synthetic source", "Synthetic destination")]
+    assigned_staff = c.get(f"{queue}/counter-staff", headers=owner)
+    assert assigned_staff.status_code == 200, assigned_staff.text
+    staff_id = next(row["user_id"] for row in assigned_staff.json() if row["role"] == "owner")
+    for counter in (source, destination):
+        assigned = c.put(f"{queue}/counters/{counter}/assignments/{staff_id}", headers=owner, json={"assigned": True})
+        assert assigned.status_code == 200, assigned.text
+    session = create(f"{queue}/sessions", {"service_id": ids["service_id"]})
+    lane = f"{queue}/sessions/{session['id']}"
+    tokens = [create(lane + "/tokens", {}) for _ in range(3)]
+    visits = [create(schedule + "/slots", ids | {
+        "starts_at": (now + timedelta(minutes=minutes)).isoformat(), "buffer_min": 0,
+        "allocation": allocation, "published": allocation == "appointment",
+    })["id"] for minutes, allocation in ((15, "walk_in"), (50, "walk_in"), (85, "walk_in"), (120, "appointment"))]
+    preserved = create(schedule + "/bookings", {"slot_id": visits[3]}, customer)
+
+    def call(index: int, counter: str) -> dict:
+        return create(lane + "/call-next", {
+            "counter_id": counter, "slot_id": visits[index],
+            "expected_token_id": tokens[index]["id"], "expected_version": tokens[index]["version"],
+        })
+
+    first, second = call(0, source), call(1, destination)
+    first_path, second_path = [f"{schedule}/reception-bookings/{visit['id']}" for visit in (first, second)]
+
+    def patch(path: str, action: str, version: int, **extra):
+        return c.patch(path, headers=owner, json={"action": action, "expected_version": version, **extra})
+
+    hold = patch(first_path, "hold_call", first["version"])
+    assert hold.status_code == 200 and hold.json()["call_held"] is True, hold.text
+    held = hold.json()
+    displayed = c.post(lane + "/display", headers=owner)
+    assert displayed.status_code == 200, displayed.text
+    display = {"Authorization": "Display " + displayed.json()["display_key"]}
+
+    def board() -> dict[int, tuple[str, str]]:
+        response = c.get("/api/v1/waiting-room", headers=display)
+        assert response.status_code == 200, response.text
+        return {row["token_number"]: (row["counter"], row["state"]) for row in response.json()["tokens"]}
+
+    blocked = patch(first_path, "transfer_call", held["version"], target_counter_id=destination)
+    assert blocked.status_code == 409 and blocked.json()["code"] == "COUNTER_BUSY", blocked.text
+    assert board() == {first["token_number"]: ("Counter 1", "On hold"), second["token_number"]: ("Counter 2", "Called")}
+    assert c.get(lane + "/tokens", headers=owner).json() == [tokens[2]]
+
+    cleared = patch(second_path, "cancel", second["version"])
+    assert cleared.status_code == 200 and cleared.json()["status"] == "cancelled", cleared.text
+    assert board() == {first["token_number"]: ("Counter 1", "On hold")}
+    transfer = patch(first_path, "transfer_call", held["version"], target_counter_id=destination)
+    assert transfer.status_code == 200, transfer.text
+    assert transfer.json() == held | {"counter_id": destination, "version": held["version"] + 1}
+    assert board() == {first["token_number"]: ("Counter 2", "On hold")}
+    assert c.get(lane + "/tokens", headers=owner).json() == [tokens[2]]
+    resumed = patch(first_path, "resume_call", transfer.json()["version"])
+    assert resumed.status_code == 200, resumed.text
+    third = call(2, source)
+    assert third["token_number"] == tokens[2]["token_number"]
+    assert board() == {first["token_number"]: ("Counter 2", "Called"), third["token_number"]: ("Counter 1", "Called")}
+    assert c.get(schedule + "/bookings", headers=customer).json() == [preserved]

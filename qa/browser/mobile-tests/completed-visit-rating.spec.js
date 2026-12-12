@@ -202,3 +202,50 @@ for(const width of [320,390])test(`${width}px rating save timeout requires a fre
     expect(fixture.writes).toEqual([{method:"POST",body:{stars:4}}]);
   }finally{release({json:{stars:4}});}
 });
+
+for(const width of [320,390])test(`A stalled rating recheck offers another read without guessing the old rating at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  let release;const stalled=new Promise(resolve=>{release=resolve;});
+  const fixture=await setup(page,n=>n===1?{status:503,json:{}}:n===2?stalled:{json:{stars:2}});
+  await page.addStyleTag({content:"html{zoom:1.25}"});
+  await page.clock.install({time:new Date("2026-12-10T10:00:00Z")});
+  const retry=page.getByRole("button",{name:"Check rating again",exact:true});
+  const save=page.getByRole("button",{name:"Save rating",exact:true});
+  const message=page.getByRole("alert").filter({hasText:"Checking the rating took too long. Try again."});
+  await page.getByRole("button",{name:"Rate completed visit",exact:true}).press("Enter");
+  await expect(retry).toBeVisible();
+  let aborted=false;
+  page.on("requestfailed",request=>{
+    if(new URL(request.url()).pathname===ratingPath&&request.method()==="GET")aborted=true;
+  });
+  try{
+    await retry.press("Enter");
+    await expect(retry).toHaveAttribute("aria-busy","true");
+    await expect(retry).toBeFocused();
+    await expect(page.getByText("Checking rating…",{exact:true})).toBeVisible();
+    await expect(save).toHaveCount(0);
+    await retry.press("Enter");
+    await expect.poll(()=>fixture.reads.length).toBe(2);
+    await page.clock.fastForward(10_001);
+    await expect(message).toBeVisible();
+    await expect.poll(()=>aborted).toBe(true);
+    await expect(retry).toBeFocused();
+    await expect(page.getByText("Checking rating…",{exact:true})).toHaveCount(0);
+    await expect(save).toHaveCount(0);
+    release({json:{stars:5}});
+    await expect(page.getByText(/Saved rating: 5 out of 5 stars/)).toHaveCount(0);
+    const box=await retry.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Saved rating: 2 out of 5 stars",{exact:true})).toBeVisible();
+    await expect(message).toHaveCount(0);
+    await expect(save).toBeDisabled();
+    expect(fixture.reads).toHaveLength(3);
+    expect(fixture.writes).toEqual([]);
+  }finally{
+    release({json:{stars:5}});
+    await page.unrouteAll({behavior:"wait"});
+  }
+});

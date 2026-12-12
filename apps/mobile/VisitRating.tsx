@@ -47,6 +47,12 @@ function RatingEditor({base,token,bookingId,onSaving}:Props&{onSaving:(value:boo
     const controller=new AbortController();
     active.current=controller;
     setResult({kind:"loading"});
+    const deadline=setTimeout(()=>{
+      if(active.current!==controller||controller.signal.aborted)return;
+      controller.abort();
+      active.current=null;
+      setResult({kind:"failed",message:"Checking the rating took too long. Try again."});
+    },10_000);
     try{
       const stars=readVisitStars(await request<unknown>(base,url,{token,signal:controller.signal}));
       if(stars===undefined)throw new Error("Unreadable rating");
@@ -54,6 +60,7 @@ function RatingEditor({base,token,bookingId,onSaving}:Props&{onSaving:(value:boo
     }catch{
       if(!controller.signal.aborted)setResult({kind:"failed",message:"Rating unavailable. Check again."});
     }finally{
+      clearTimeout(deadline);
       if(active.current===controller)active.current=null;
     }
   },[base,url,token]);
@@ -149,6 +156,7 @@ function RatingEditor({base,token,bookingId,onSaving}:Props&{onSaving:(value:boo
     </View>}
     {result.kind==="failed"&&<Text accessibilityRole="alert" style={copy}>{result.message}</Text>}
     {(result.kind==="failed"||retryFocused)&&<Pressable ref={retry} accessibilityRole="button" aria-busy={loading||saving}
+      accessibilityState={{disabled:loading||saving}}
       onFocus={()=>setRetryFocused(true)} onBlur={()=>setRetryFocused(false)}
       onPress={()=>{if(!loading&&!saving)void read();}} style={control}>
       <Text style={[styles.label,copy]}>Check rating again</Text>

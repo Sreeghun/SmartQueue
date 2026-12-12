@@ -242,3 +242,77 @@ def test_staff_proposal_waits_for_willing_release_of_a_waitlist_hold(
     assert {row["id"]: row["status"] for row in c.get(booking_path, headers=customer).json()} == {
         original["id"]: "cancelled", replacement["id"]: "confirmed",
     }
+
+
+def test_confirming_proposal_rechecks_deadline_after_alternate_staff_overrun(
+    schedule_client: TestClient, monkeypatch,
+) -> None:
+    from app import schedule_api
+    from test_service_modes import _member
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    desk = _member(c, owner, "receptionist")
+    customer, earlier_customer = login(c), login(c)
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    alternate = ids | professional(c, owner, "Alternate synthetic staff")
+    earlier = book(c, earlier_customer, slot(c, owner, alternate, start))
+    old_slot = slot(c, owner, ids, start + timedelta(minutes=55))
+    target = slot(c, owner, alternate, start + timedelta(minutes=60))
+    deadline = start + timedelta(minutes=90)
+    bookings = f"{SCHEDULE}/bookings"
+    initial = c.post(bookings, headers=key(customer), json={"slot_id": old_slot, "deadline": deadline.isoformat()})
+    assert initial.status_code == 201, initial.text
+    original = initial.json()
+
+    class Clock(datetime):
+        stamp: datetime
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    Clock.stamp = start
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    proposed = offer(c, desk, original, target)
+    assert proposed.status_code == 201, proposed.text
+    proposal = proposed.json()
+    assert datetime.fromisoformat(proposal["replacement"]["upper_finish"]) == deadline
+    assert datetime.fromisoformat(proposal["deadline"]) == deadline
+    action = f"{SCHEDULE}/reception-bookings/{earlier['id']}"
+    checked = c.patch(action, headers=desk, json={"action": "check_in", "expected_version": earlier["version"]})
+    assert checked.status_code == 200, checked.text
+
+    active = c.patch(action, headers=desk, json={"action": "start", "expected_version": checked.json()["version"]})
+    assert active.status_code == 200, active.text
+    Clock.stamp = start + timedelta(minutes=20)
+    extending = c.patch(action, headers=desk, json={
+        "action": "extend", "expected_version": active.json()["version"], "remaining_min": 50,
+    })
+    assert extending.status_code == 200, extending.text
+    [fresh] = c.get(PROPOSALS, headers=customer).json()
+    assert fresh["id"] == proposal["id"] and fresh["status"] == "pending" and fresh["replacement"]["available"]
+    assert datetime.fromisoformat(fresh["replacement"]["upper_finish"]) == deadline + timedelta(minutes=10)
+    accept = f"{PROPOSALS}/{proposal['id']}/accept"
+    consent = key(customer)
+    stopped = c.post(accept, headers=consent, json={})
+    assert stopped.status_code == 409 and stopped.json()["code"] == "DEADLINE_RISK", stopped.text
+    assert c.get(bookings, headers=customer).json() == [original]
+
+    Clock.stamp = start + timedelta(minutes=45)
+    done = c.patch(action, headers=desk, json={"action": "complete", "expected_version": extending.json()["version"]})
+    assert done.status_code == 200 and done.json()["status"] == "completed", done.text
+    [recovered] = c.get(PROPOSALS, headers=customer).json()
+    assert recovered["status"] == "pending"
+    assert datetime.fromisoformat(recovered["replacement"]["upper_finish"]) == deadline
+    assert c.get(bookings, headers=customer).json() == [original]
+
+    moved = c.post(accept, headers=consent, json={})
+    assert moved.status_code == 201, moved.text
+    receipt = moved.json()
+    assert receipt["slot"]["id"] == target and datetime.fromisoformat(receipt["deadline"]) == deadline
+    assert receipt["token_number"] == original["token_number"] + 1
+    replay = c.post(accept, headers=consent, json={})
+    assert replay.status_code == 201 and replay.json() == receipt
+    assert c.get(bookings, headers=earlier_customer).json()[0]["id"] == earlier["id"]

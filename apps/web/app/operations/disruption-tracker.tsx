@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, formatTime, request, tokenLabel } from "../../lib/schedule-api";
 import type { Booking, Professional, Session } from "../../lib/schedule-api";
@@ -10,6 +10,7 @@ import { RecoveryOptionsAction } from "./recovery-options";
 import { ProposalDialog } from "./reschedule-proposal";
 import type { RecoveryProposalSelection } from "./recovery-proposal-selection";
 import { activeLocations } from "./slot-assignment";
+import styles from "./disruption-tracker.module.css";
 
 const endpoint = "/schedule/disruptions";
 const reasons = {branch_closure:"Branch closure", staff_absence:"Staff absence", equipment_failure:"Equipment failure"};
@@ -43,6 +44,8 @@ export function DisruptionTracker({tenant,session,timezone,canManage,professiona
   const retryFocus=useRef(false);
   const exactResources=resources?.branch===branch&&resources.revision===resourceReload?resources.items:null;
   const selectedResource=exactResources?.find(row=>row.id===resourceId);
+  const emptyEquipment=exactResources?.length===0;
+  const emptyEquipmentHelp=useId();
   const [snapshot,setSnapshot] = useState<Page|null>(null);
   const [includeResolved,setIncludeResolved] = useState(false);
   const [offset,setOffset] = useState(0);
@@ -103,7 +106,8 @@ export function DisruptionTracker({tenant,session,timezone,canManage,professiona
   useEffect(()=>{
     if(!resources||!retryFocus.current)return;
     retryFocus.current=false;
-    if(document.activeElement===document.body||document.activeElement===retryControl.current)equipmentControl.current?.focus();
+    if(resources.items.length&&(document.activeElement===document.body||document.activeElement===retryControl.current))
+      equipmentControl.current?.focus();
   },[resources]);
 
   function clearEquipment(){
@@ -197,7 +201,7 @@ export function DisruptionTracker({tenant,session,timezone,canManage,professiona
       setOffset(0);refresh();setNotice("Disruption marked resolved. No appointments changed.");
     });
   }
-  return <details className="sq-panel wf-config-card" onToggle={e=>{setOpen(e.currentTarget.open);if(!e.currentTarget.open){retryFocus.current=false;clearEquipment();setRecovery(null);setProposal(null);}}}>
+  return <details className={`sq-panel wf-config-card ${styles.card}`} onToggle={e=>{setOpen(e.currentTarget.open);if(!e.currentTarget.open){retryFocus.current=false;clearEquipment();setRecovery(null);setProposal(null);}}}>
     <summary>Disruption tracker</summary>
     <p>Log a branch closure, staff absence, or equipment failure. Recording alone does not block availability. Existing appointments and walk-ins are not changed.</p>
     {open&&<>
@@ -213,19 +217,21 @@ export function DisruptionTracker({tenant,session,timezone,canManage,professiona
             </select></label>:<label>Branch<select required value={branch} onChange={event=>{
               setBranch(event.target.value);setInventoryError("");retryFocus.current=false;clearEquipment();
             }}><option value="">Choose a branch</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
-            {cause==="equipment_failure"&&<div>
+            {cause==="equipment_failure"&&<div className={styles.equipment}>
               <label>Equipment<select ref={equipmentControl} name="resource" required
-                disabled={!branch||!exactResources} value={resourceId} onChange={event=>setResourceId(event.target.value)}>
+                aria-describedby={emptyEquipment?emptyEquipmentHelp:undefined}
+                disabled={!branch||!exactResources||emptyEquipment} value={resourceId} onChange={event=>setResourceId(event.target.value)}>
                 <option value="">Choose equipment</option>
                 {exactResources?.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
               </select></label>
-              {branch&&resourceError?<>
-                {resourceRetrying?<p role="status">Checking equipment for this branch.</p>
-                  :<p role="alert" className="sq-error">{resourceError}</p>}
+              {branch&&(resourceError||emptyEquipment||resourceRetrying)?<>
+                {resourceRetrying?<p role="status">Checking equipment for this branch.</p>:
+                  resourceError?<p role="alert" className="sq-error">{resourceError}</p>:
+                  <p id={emptyEquipmentHelp} role="status">No active equipment is listed for this branch. Choose another branch, or update equipment in Locations and recheck.</p>}
                 <button type="button" ref={retryControl} className="sq-outline" aria-disabled={resourceRetrying} onClick={()=>{
                   if(resourceRetrying)return;
-                  setResourceRetrying(true);setResourceReload(n=>n+1);
-                }}>Retry equipment</button>
+                  setResourceId("");setResourceRetrying(true);setResourceReload(n=>n+1);
+                }}>{resourceError?"Retry equipment":"Recheck equipment inventory"}</button>
               </>:branch&&!exactResources?<p role="status">Loading equipment for this branch.</p>:null}
             </div>}
             <label>Disruption start<input name="start" type="datetime-local" required/></label>

@@ -1,0 +1,27 @@
+.equipment {
+  min-inline-size:0;
+  overflow-wrap:anywhere;
+}
+
+.equipment button {
+  min-block-size:44px;
+  max-inline-size:100%;
+  white-space:normal;
+}
+
+@media(max-width:480px) {
+  .card:global(.sq-panel) {
+    min-inline-size:0;
+    padding-inline:clamp(12px,4vw,16px);
+  }
+
+  .card :global(.wf-form-grid) {
+    grid-template-columns:minmax(0,1fr);
+  }
+
+  .card :is(fieldset,label,input,select,button) {
+    min-inline-size:0;
+    max-inline-size:100%;
+    overflow-wrap:anywhere;
+  }
+}

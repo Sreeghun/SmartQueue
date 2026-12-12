@@ -19,6 +19,8 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
   const help=useId();
   const readOnlyHelp=useId();
   const [draft,setDraft]=useState("");
+  const [progress,setProgress]=useState("all");
+  const loadedHint=useId();
   const [lookup,setLookup]=useState<Lookup>({phase:"idle"});
   const [invalid,setInvalid]=useState(false);
   const activeRequest=useRef<AbortController|null>(null);
@@ -41,7 +43,8 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
     :current?null:onBoard
     ?"This result is newer than the reservations board. Select Refresh to check the latest version before taking action."
     :"This result is not on the current reservations board. Service actions aren’t available here.";
-  const visible=lookup.phase==="idle"?bookings:found?[current??found]:[];
+  const boardRows=progress==="all"?bookings:bookings.filter(row=>row.status===progress);
+  const visible=lookup.phase==="idle"?boardRows:found?[current??found]:[];
 
   async function find(){
     const number=positiveReference(draft);
@@ -121,6 +124,21 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
       Booking lookup timed out. Your reference is still entered. Select Find booking to try again.
     </p>}
     {lookup.phase==="ready"&&<p role="status">{lookup.booking?"1 matching booking.":"No matching reference for this business."}</p>}
+    {lookup.phase==="idle"&&boardAvailable&&bookings.length>0&&<div className={styles.progress}>
+      <label>Show loaded reservations
+        <select value={progress} aria-describedby={loadedHint} onChange={event=>setProgress(event.target.value)}>
+          <option value="all">All loaded reservations</option>
+          <option value="confirmed">Confirmed</option>
+          <option value="checked_in">Checked in</option>
+          <option value="serving">In service</option>
+          <option value="completed">Completed</option>
+        </select>
+      </label>
+      <p id={loadedHint}>Filters the latest loaded bookings only (up to 100). Use the exact reference to find an older booking.</p>
+      {progress!=="all"&&<p role="status">{boardRows.length
+        ?`${boardRows.length} matching loaded ${boardRows.length===1?"reservation":"reservations"}.`
+        :"No loaded reservations match this status."}</p>}
+    </div>}
     {lookup.phase==="idle"&&boardAvailable&&!bookings.length&&<p>No appointments recorded.</p>}
     {found&&<h3 ref={resultHeading} className={styles.resultHeading} tabIndex={-1} aria-describedby={readOnlyNote?readOnlyHelp:undefined}>
       Booking result

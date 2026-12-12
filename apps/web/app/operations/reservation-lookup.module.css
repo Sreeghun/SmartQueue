@@ -53,3 +53,21 @@
     white-space:normal;
   }
 }
+
+.progress {
+  min-inline-size: 0;
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.progress label {
+  display: grid;
+  gap: .35rem;
+  max-inline-size: 25rem;
+}
+
+.progress select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+}

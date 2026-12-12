@@ -147,13 +147,23 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
     setError("");
   }
 
-  async function run(job: (signal: AbortSignal) => Promise<void>) {
+  async function run(job: (signal: AbortSignal) => Promise<void>, previewOnly = false) {
     if (pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
     setWorking(true);
     onWorking(true);
     setError("");
+    // A preview checks availability; it never sends the final checkout.
+    const timer = previewOnly ? setTimeout(() => {
+      if (pending.current !== controller || controller.signal.aborted) return;
+      pending.current = null;
+      controller.abort();
+      reviewFocus.current = null;
+      setWorking(false);
+      onWorking(false);
+      setError("Group availability is taking too long. Your draft is still here. Review availability again.");
+    }, 12000) : undefined;
     try {
       await job(controller.signal);
     } catch (cause) {
@@ -164,10 +174,13 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
       }
       setError(cause instanceof Error ? cause.message : "Could not reach the booking service. Try again.");
     } finally {
-      pending.current = null;
-      if (!controller.signal.aborted) {
-        setWorking(false);
-        onWorking(false);
+      clearTimeout(timer);
+      if (pending.current === controller) {
+        pending.current = null;
+        if (!controller.signal.aborted) {
+          setWorking(false);
+          onWorking(false);
+        }
       }
     }
   }
@@ -187,7 +200,7 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
       const checked=readGroupBookingPreview(result,items,body.deadline);
       if(!checked)throw new Error("Could not verify the group availability. Review your draft and check again.");
       setPreview(checked);
-    });
+    }, true);
   }
 
   function confirm() {

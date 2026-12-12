@@ -1,6 +1,6 @@
 # Private business photo review
 
-Status: local development/test staff workflow only. Approval grants eligibility for a potential downstream publication workflow; it does not expose any photo. There is no public byte route, gallery, deletion, or automatic publisher.
+Status: local development/test staff workflow only. Approval makes a derivative eligible for a separate publication action; it does not expose a photo. The review routes do not publish or delete bytes. The repository also has independently guarded, opt-in test cover and gallery routes and an explicit test purge. None of these enables automatic or production publication.
 
 ## Setup
 
@@ -22,6 +22,14 @@ Fetch preview through the same-origin API proxy with auth and tenant headers. Us
 
 ## Release gaps
 
-Before public or production activation: wire an authenticated staff interface, require privileged step-up for actual publication, implement durable derivatives/operational lifecycle, signature monitoring and scanner isolation, independently test browser access/cache and downstream revocation, approve moderation/content policies, and verify production role/secret/edge limits and least-privilege filesystem/storage permissions. Neither upload nor staff approval publishes an asset. No production readiness is claimed.
+Before production activation: approve and verify the staff review and
+privileged publication roles, the durable derivative/storage lifecycle,
+and current scanner signatures and scanner isolation in the intended
+environment. Independently verify cache and downstream revocation,
+moderation policy, edge limits, and least-privilege storage access. A
+local clean scanner control does not verify signature freshness. Local
+approval, withdrawal and synthetic test purge are distinct observations,
+not evidence of a deployed publication or retention policy. Neither
+upload nor staff approval publishes an asset.
 
 Local test withdrawal is now available to the owner only, with explicit confirmation and separate test switches. Use `NEXT_PUBLIC_SMARTQUEUE_ENABLE_TEST_MEDIA_WITHDRAWAL=true` on the loopback development UI and `SMARTQUEUE_ENABLE_TEST_MEDIA_WITHDRAWAL=true` on the loopback test API. It blocks future previews and test covers, does not delete files, and remains disabled in production.

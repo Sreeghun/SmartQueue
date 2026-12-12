@@ -26,8 +26,11 @@ function fixtureSlot(id, service, professional, start, finish, upper) {
   };
 }
 
+test.use({reducedMotion:"reduce"});
+
 for (const width of [320, 390]) test('Expo web reviews two attendees and recovers a private receipt at '+width, async ({ page },testInfo) => {
   await page.setViewportSize({width,height:844});
+  await page.clock.install({time:new Date()});
   const day = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
   const at = time => day + 'T' + time + ':00Z';
   const slots = [
@@ -48,7 +51,8 @@ for (const width of [320, 390]) test('Expo web reviews two attendees and recover
   };
   const submissions = [];
   let reviewed,reviewReads=0;
-  let releasePreview;
+  let releasePreview,releaseLate;
+  const latePreview=new Promise(resolve=>{releaseLate=resolve;});
   const previewReady=new Promise(resolve=>{releasePreview=resolve;});
   let committed = false;
   let receiptReads = 0;
@@ -72,6 +76,7 @@ for (const width of [320, 390]) test('Expo web reviews two attendees and recover
         expect(req.headers().authorization).toBe(privateHeader);
         reviewed = req.postDataJSON();
         if(++reviewReads===1)return respond({...preview,slots:[slots[0]]});
+        if(reviewReads===2){await latePreview;return respond(preview);}
         await previewReady;
         return respond(preview);
       case '/api/v1/schedule/booking-groups':
@@ -163,8 +168,18 @@ for (const width of [320, 390]) test('Expo web reviews two attendees and recover
   const failedBody = reviewed;
   await review.focus();
   await page.keyboard.press('Enter');
+  await expect.poll(()=>reviewReads).toBe(2);
+  await page.clock.fastForward(13_000);
+  await expect(page.getByRole('alert').filter({hasText:'Group availability is taking too long.'})).toBeVisible();
+  await expect(review).toBeEnabled();
+  await expect(page.getByText('2 of 5 appointments added',{exact:true})).toBeVisible();
+  await expect(page.getByLabel('Group finish-by time')).toHaveValue('08:27');
+  await expect(page.getByRole('button',{name:'Confirm all appointments'})).toHaveCount(0);
+  expect(submissions).toHaveLength(0);
+  await review.press('Enter');
   try {
-    await expect.poll(()=>reviewReads).toBe(2);
+    await expect.poll(()=>reviewReads).toBe(3);
+    releaseLate();
     expect(reviewed).toEqual(failedBody);
     await expect.poll(()=>reviewed?.items?.length).toBe(2);
     await expect(page.getByRole('heading',{name:'Group availability review'})).toHaveCount(0);

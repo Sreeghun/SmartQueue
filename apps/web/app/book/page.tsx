@@ -2,6 +2,7 @@
 import { ArrowUpRight, CalendarDays, MapPin, Moon, RefreshCw, Search, Sun } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { appointmentTimeOffset } from "./appointment-time-offset";
 import { apiBase, ApiFailure, formatTime, request, riskFor, groupBusinesses, tokenLabel, localDate, calendarDays, catalogDayPath } from "../../lib/schedule-api";
 import type { Booking, GroupBookingReceipt, Slot } from "../../lib/schedule-api";
 import { useSession } from "../session-provider";
@@ -574,8 +575,8 @@ export default function Book(){
           busy={busy} setBusy={setBusy} onExpired={onWaitlistSessionExpired} onConfirmed={confirmGroup}/>
       </div>:!current?<div className="wf-review-empty"><CalendarDays size={28}/><h3>Your visit, at a glance</h3><p>Select an available time to review the selected start, estimated finish and optional finish-by deadline.</p></div>:<><p className="sq-kicker">Review · Not booked yet</p><h2>{current.service}</h2><p>{current.business} · {current.professional}</p>{current.branch_name&&<p>{current.branch_name}</p>}<p>Times shown in {current.timezone}. An estimated finish is not guaranteed.</p>
     <div className="sq-timing">
-      <div><small>Selected appointment start</small><strong><time dateTime={current.starts_at}>{formatTime(current.starts_at,current.timezone)}</time></strong></div>
-      <div><small>Estimated finish</small><strong><time dateTime={current.estimated_finish}>{formatTime(current.estimated_finish,current.timezone)}</time></strong></div>
+      <div><small>Selected appointment start</small><strong><time dateTime={current.starts_at}>{formatTime(current.starts_at,current.timezone)} ({appointmentTimeOffset(current.starts_at,current.timezone)})</time></strong></div>
+      <div><small>Estimated finish</small><strong><time dateTime={current.estimated_finish}>{formatTime(current.estimated_finish,current.timezone)} ({appointmentTimeOffset(current.estimated_finish,current.timezone)})</time></strong></div>
     </div><button type="button" className="sq-outline" disabled={busy} onClick={event=>{
       const scroller=event.currentTarget.closest(".wf-booking-body");
       const target=scroller?.querySelector<HTMLButtonElement>(".wf-time-grid button[aria-pressed='true']:not(:disabled)")

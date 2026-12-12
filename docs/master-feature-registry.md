@@ -1744,3 +1744,11 @@ the priority once, and the protected head cannot be bypassed again.
 The same-service confirmed appointment stays unchanged. The
 [UI audit](phase-1-ui-ux-audit.md) records complementary kiosk
 availability, counter setup and mobile applied-date behavior.
+
+Disposable PostgreSQL verifies independent late-arrival handling:
+staff record a no-show for one provider without changing the status,
+token or original slot of the other provider's appointment. The late
+arrival can still present its QR and begin service only after the
+authorized staff action. See the [UI audit](phase-1-ui-ux-audit.md)
+for repeated-time labels, loaded reservation filters and mobile
+group preview recovery.

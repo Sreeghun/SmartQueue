@@ -38,7 +38,12 @@ def _timing_requested(scope: Scope, path: str) -> bool:
     if os.getenv("SMARTQUEUE_ENV") != "test" or os.getenv("WINTERFELL_PHASE1_TIMINGS") != "1":
         return False
     server = scope.get("server")
-    return _loopback_peer(server) and server[1] == _TIMING_PORT and _loopback_peer(scope.get("client"))
+    return (
+        server is not None
+        and _loopback_peer(server)
+        and server[1] == _TIMING_PORT
+        and _loopback_peer(scope.get("client"))
+    )
 
 
 def _timing_field(metrics: dict[str, float]) -> bytes:

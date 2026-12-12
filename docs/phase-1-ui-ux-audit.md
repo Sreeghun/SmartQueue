@@ -1645,3 +1645,10 @@ including focus, no horizontal overflow and no booking writes.
 - **Staff web, Business Profile:** An unavailable or incomplete saved profile can be retried in place. Editing and publishing stay paused until the saved description, locality and hours are verified. Retrying reads only; it does not publish.
 - **Mobile, My Token:** A replacement is confirmed only from a receipt matching the selected slot, attendee, deadline and new visit reference. An unverified outcome keeps the exact selection for deliberate same-request retry. Expo Web evidence does not establish native acceptance.
 - **Finish-by proposals:** Disposable PostgreSQL verified that a late forecast after a staff overrun cannot move the original appointment without consent. After the forecast recovered, an explicit retry produced one matched replacement, with stable receipt replay.
+
+### December 12: invitation lookup, disruption equipment and group review, extra run
+
+- **Customer web, Account:** The invitation panel distinguishes unavailable or pending reads from a verified empty list. An explicit retry checks the authorized list and does not accept any invitation. Old choices are not actionable while checking.
+- **Staff web, disruptions:** A verified branch with no active equipment explains why equipment actions are unavailable and lets staff check that branch again without losing the incident draft. When equipment appears, a staff member must select it deliberately.
+- **Mobile, group booking:** A partial or mismatched availability preview cannot open group review or confirm booking. The original draft remains available for another explicit check. Verified in Expo Web, not an installed native build.
+- **Queue transfer:** Disposable PostgreSQL verified that an occupied counter rejects a held-ticket transfer without changing either ticket. Clearing the destination permits the transfer while held; staff resume explicitly, and the original counter can call the next waiting ticket without changing the confirmed appointment.

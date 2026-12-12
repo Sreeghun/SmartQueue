@@ -1,0 +1,46 @@
+# Phase 1: verify and recover a differential Git bundle
+
+A source-code bundle carries committed Git history. It is not a backup
+of untracked work, databases, or deployment state. This checklist keeps
+the live working branch untouched during verification and does not
+authorize publishing, deployment, or updating another computer.
+
+## Handoff receipt
+
+Record the approved private artifact reference, byte count and SHA-256;
+the **full** prerequisite and expected tip commits; the advertised full
+ref name; and the focused checks actually passed on that tip. Keep the
+receipt with the artifact reference, not in public project history.
+Review the committed scope before export; do not include local data or
+secrets. A hash match checks the artifact against a trusted receipt; it
+does not by itself prove the source or readiness.
+
+## Isolated verification
+
+- Copy the artifact into a disposable local verification workspace.
+  Compare its byte count and SHA-256 with the trusted receipt. Compare
+  `git bundle list-heads <bundle>` with the expected ref and full tip.
+  If any value is absent or differs, stop before importing.
+- In a separate verification clone containing the prerequisite, run
+  `git bundle verify <bundle>`. If prerequisites are missing, stop; do
+  not assume the available remote head is equivalent. Fetch only the
+  advertised ref **from the local bundle file** into a new,
+  unused verification ref, not into a working branch.
+- Resolve the imported ref to the exact expected full commit and use
+  `git merge-base --is-ancestor` to verify the recorded prerequisite is
+  its ancestor. Review the commit range, diff, and status; rerun the
+  agreed checks against the isolated imported tip. Verification
+  errors, a divergent base, or unrelated changes leave the original
+  checkout untouched.
+
+## Decide before integration
+
+Compare the verified tip with the intended destination. If the
+destination is an ancestor, it can be considered for an authorized
+fast-forward after recording local changes and protecting any untracked
+files. If the imported tip is an ancestor, the destination is already
+at or ahead of the recovered work; do not reset it backward. If neither
+is an ancestor, preserve both histories and review reconciliation in
+isolation. Record the only verified outcome (artifact received, import
+verified, checks passed, or explicitly integrated) without treating
+one step as proof of the next.

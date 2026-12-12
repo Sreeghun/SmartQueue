@@ -10,6 +10,8 @@
   scroll-margin-block-start: 7rem;
 }
 
+.resultNote { min-inline-size: 0; overflow-wrap: anywhere; }
+
 .timeout {
   min-inline-size:0;
   padding:clamp(10px,3vw,16px);

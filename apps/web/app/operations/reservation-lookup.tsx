@@ -17,6 +17,7 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
   bookings:Booking[];renderBooking:(row:Booking,readOnly:boolean)=>ReactNode;tenant:string;sessionRef?:string;boardAvailable:boolean;
 }){
   const help=useId();
+  const readOnlyHelp=useId();
   const [draft,setDraft]=useState("");
   const [lookup,setLookup]=useState<Lookup>({phase:"idle"});
   const [invalid,setInvalid]=useState(false);
@@ -33,7 +34,13 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
       resultHeading.current?.focus();
   },[lookup]);
   const found=lookup.phase==="ready"?lookup.booking:null;
-  const current=found?bookings.find(row=>row.id===found.id&&row.version>=found.version):undefined;
+  const onBoard=found?bookings.find(row=>row.id===found.id):undefined;
+  const current=found&&onBoard&&onBoard.version>=found.version?onBoard:undefined;
+  const readOnlyNote=!found?null:!boardAvailable
+    ?"The reservations board isn’t ready. You can read this result, but service actions stay paused until the board is current."
+    :current?null:onBoard
+    ?"This result is newer than the reservations board. Select Refresh to check the latest version before taking action."
+    :"This result is not on the current reservations board. Service actions aren’t available here.";
   const visible=lookup.phase==="idle"?bookings:found?[current??found]:[];
 
   async function find(){
@@ -115,10 +122,10 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
     </p>}
     {lookup.phase==="ready"&&<p role="status">{lookup.booking?"1 matching booking.":"No matching reference for this business."}</p>}
     {lookup.phase==="idle"&&boardAvailable&&!bookings.length&&<p>No appointments recorded.</p>}
-    {found&&<h3 ref={resultHeading} className={styles.resultHeading} tabIndex={-1}>
+    {found&&<h3 ref={resultHeading} className={styles.resultHeading} tabIndex={-1} aria-describedby={readOnlyNote?readOnlyHelp:undefined}>
       Booking result
     </h3>}
-    {found&&!current&&<p>This older result is read-only. No service actions are available here.</p>}
+    {readOnlyNote&&<p id={readOnlyHelp} role="status" className={styles.resultNote}>{readOnlyNote}</p>}
     <div className="sq-list">{visible.map(row=>renderBooking(row,Boolean(found&&!current)))}</div>
   </>;
 }

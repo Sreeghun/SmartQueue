@@ -63,7 +63,12 @@ export function BusinessOnboardingChecklist(){
   },[active]);
 
   function select(index:number){
-    if(index===active)return;
+    if(index===active){
+      // Center the current preview so the sticky header cannot cover it.
+      heading.current?.focus({preventScroll:true});
+      heading.current?.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+      return;
+    }
     focusAfterChange.current=true;
     setActive(index);
     setReviewed(previous=>previous.has(index)?previous:new Set([...previous,index]));

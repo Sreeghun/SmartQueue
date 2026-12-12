@@ -1413,3 +1413,27 @@ including focus, no horizontal overflow and no booking writes.
   Confirm dismisses only the active device-session review and returns
   focus to the originating row. No revocation or additional list read
   occurs, including with enlarged text and reduced motion.
+
+### Mobile Home appointment status
+
+- Expo Chromium at 320/390 px with 125% zoom and reduced motion:
+  Home distinguishes the verified appointment status from scheduled
+  time. A failed read hides prior status and offers read-only retry;
+  keyboard activation of View booking goes to My Token. Physical
+  device testing remains open.
+
+### Staff Reservations exact lookup versus board status
+
+- Production Chromium at 320 px/200% and 390 px/175%: exact lookup
+  names why the result stays read-only when the reservations board
+  is unavailable or behind the lookup. A matching refreshed board
+  restores eligible actions without sending a write. Keyboard focus
+  and the long synthetic reference and label fit in the narrow panel.
+
+### Business onboarding: returning to the current setup preview
+
+- In Chromium at 320/390 px with 175% text and reduced motion,
+  reopening the already-current step by keyboard moves focus to
+  its named preview heading and scrolls it clear of the header.
+  Open guidance remains open. Nothing is saved, submitted, published
+  or paid; checkout stays unavailable.

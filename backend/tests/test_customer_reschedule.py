@@ -134,3 +134,52 @@ def test_customer_move_rechecks_business_local_closure_and_retries_after_reopen(
         original["id"]: "cancelled",
         new["id"]: "confirmed",
     }
+
+
+def test_customer_move_preserves_original_until_waitlist_customer_declines_target(
+    schedule_client: TestClient,
+) -> None:
+    from test_appointment_offers import OFFERS, _issue, _join
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    customer, waiting = login(c), login(c)
+    start = datetime.now(UTC) + timedelta(days=2)
+    original_slot, target_slot = [slot(c, owner, ids, start + timedelta(hours=i)) for i in range(2)]
+    original = book(c, customer, original_slot)
+    _join(c, waiting, ids, start + timedelta(hours=1))
+    issued = _issue(c, owner, target_slot)
+    assert issued.status_code == 201, issued.text
+    offer = issued.json()
+    bookings = f"{SCHEDULE}/bookings"
+    reschedule_path = f"{bookings}/{original['id']}/reschedule"
+    headers = key(customer)
+    payload = {"slot_id": target_slot, "expected_version": original["version"]}
+
+    refused = c.post(reschedule_path, headers=headers, json=payload)
+    assert refused.status_code == 409 and refused.json()["code"] == "SLOT_UNAVAILABLE", refused.text
+    assert c.get(bookings, headers=customer).json() == [original]
+    assert c.get(OFFERS, headers=waiting).json() == {"items": [offer]}
+    assert c.get(bookings, headers=waiting).json() == []
+
+    declined = c.patch(f"{OFFERS}/{offer['id']}/decline", headers=waiting,
+                       json={"expected_version": offer["version"]})
+    assert declined.status_code == 200 and declined.json()["status"] == "declined", declined.text
+    assert c.get(bookings, headers=customer).json() == [original]
+
+    moved = c.post(reschedule_path, headers=headers, json=payload)
+    assert moved.status_code == 201, moved.text
+    replacement = moved.json()
+    assert replacement["slot"]["id"] == target_slot
+    assert replacement["token_number"] == original["token_number"] + 1
+    replay = c.post(reschedule_path, headers=headers, json=payload)
+    assert replay.status_code == 201 and replay.json() == replacement
+    assert c.get(OFFERS, headers=waiting).json() == {"items": [declined.json()]}
+    assert c.get(bookings, headers=waiting).json() == []
+    mine = {booking["id"]: booking for booking in c.get(bookings, headers=customer).json()}
+    assert set(mine) == {original["id"], replacement["id"]}
+    assert mine[original["id"]] == original | {
+        "status": "cancelled", "version": original["version"] + 1,
+        "slot": original["slot"] | {"available": True},
+    }
+    assert mine[replacement["id"]] == replacement

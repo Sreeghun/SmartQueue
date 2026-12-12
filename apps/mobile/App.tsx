@@ -310,9 +310,12 @@ function Home({navigation}:BottomTabScreenProps<AppTabs,"Home">){
         :homeFailed?<Text accessibilityRole="alert" style={{color:colors.text}}>Could not confirm your active appointment. Check again for the latest status.</Text>
         :active?<>
           <Copy weight="700" size={22}>{active.slot.service}</Copy>
+          <Text accessibilityLiveRegion="polite" style={{color:colors.text,fontSize:15,fontWeight:"600"}}>
+            Status: {appointmentStatus(active.status)}
+          </Text>
           <Copy>{active.slot.business} · {active.slot.professional}</Copy>
           {active.slot.branch_name&&<Copy>{active.slot.branch_name}</Copy>}
-          <Copy>Booked {safeAppointmentTime(active.slot.starts_at,active.slot.timezone)??"Time unavailable"}</Copy>
+          <Copy>Scheduled time: {safeAppointmentTime(active.slot.starts_at,active.slot.timezone)??"Time unavailable"}</Copy>
           <Copy muted>{finishLabel(active)}</Copy>
           <Button secondary onPress={()=>navigation.navigate("My Token")}>View booking</Button>
         </>:<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>No active appointment right now.</Text>}

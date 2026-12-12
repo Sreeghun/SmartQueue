@@ -53,7 +53,7 @@ test('reference lookup uses the active business only and never changes a reserva
   await input.fill('WF-0077');
   await find.click();
   await expect(reservations.getByText(/Older East visit/)).toBeVisible();
-  await expect(reservations.getByText(/This older result is read-only/)).toBeVisible();
+  await expect(reservations.getByText(/This result is not on the current reservations board/)).toBeVisible();
   await expect(reservations.getByRole('button',{name:'cancel',exact:true})).toHaveCount(0);
   await input.fill('888');
   await find.click();

@@ -12,9 +12,9 @@ const session={access_token:"sample-appointment-session",user_id:"fixture-user",
 test.use({reducedMotion:"reduce",hasTouch:true});
 
 for(const width of [320,390]){
-  test(`${width}px Home hides an unverified private appointment and offers read-only recovery`,async({page},info)=>{
+  test(`${width}px Home shows verified visit progress and hides it during read-only recovery`,async({page},info)=>{
     await page.setViewportSize({width,height:790});
-    await page.clock.install({time:new Date("2026-12-11T09:00:00Z")});
+    await page.clock.install({time:new Date("2026-12-12T09:59:30Z")});
     let phase="initial",reads=0,finish;
     const waiting=new Promise(resolve=>{finish=resolve;});
     const writes=[];
@@ -29,7 +29,9 @@ for(const width of [320,390]){
         reads++;
         if(phase==="failed")return route.fulfill({status:503,json:{}});
         if(phase==="held")await waiting;
-        return route.fulfill({json:[booking]});
+        const status=phase==="held"?"checked_in":phase==="serving"?"serving":"confirmed";
+        const version=phase==="held"?2:phase==="serving"?3:1;
+        return route.fulfill({json:[{...booking,status,version}]});
       }
       return route.fulfill({json:[]});
     });
@@ -44,7 +46,11 @@ for(const width of [320,390]){
     await page.addStyleTag({content:"html{zoom:1.25}"});
     await expect(page.getByRole("heading",{name:"Active appointment",exact:true})).toBeVisible();
     const reference=page.getByText("WF-0034",{exact:true});
+    const status=label=>page.getByText("Status: "+label,{exact:true});
+    const scheduled=page.getByText(/^Scheduled time: /);
     await expect(reference).toBeVisible();
+    await expect(status("Confirmed")).toHaveAttribute("aria-live","polite");
+    await expect(scheduled).toBeVisible();
     await expect(page.getByText("Estimated finish unavailable",{exact:true})).toBeVisible();
     await expect(page.getByText(/1970/)).toHaveCount(0);
 
@@ -53,6 +59,8 @@ for(const width of [320,390]){
     const failure=page.getByText("Could not confirm your active appointment. Check again for the latest status.",{exact:true});
     await expect(failure).toBeVisible();
     await expect(reference).toHaveCount(0);
+    await expect(status("Confirmed")).toHaveCount(0);
+    await expect(scheduled).toHaveCount(0);
     await expect(page.getByText("Synthetic private visit",{exact:true})).toHaveCount(0);
     await expect(page.getByRole("button",{name:"View booking",exact:true})).toHaveCount(0);
     await expect(page.getByRole("button",{name:"Explore appointments for Independent Demo Studio",exact:true})).toBeVisible();
@@ -80,5 +88,23 @@ for(const width of [320,390]){
     await expect(failure).toHaveCount(0);
     await expect(page.getByText("Estimated finish unavailable",{exact:true})).toBeVisible();
     if(width===320)await expect(retry).toBeFocused();
+
+    const checkedIn=status("Checked in");
+    await expect(checkedIn).toBeVisible();
+    await expect(status("Confirmed")).toHaveCount(0);
+    phase="serving";
+    await page.clock.fastForward(21_000);
+    const serving=status("In service");
+    await expect(serving).toBeVisible();
+    await expect(checkedIn).toHaveCount(0);
+    await expect(scheduled).toBeVisible();
+    await serving.evaluate(node=>node.scrollIntoView({block:"center"}));
+    const [box,tabs]=await Promise.all([serving.boundingBox(),page.getByRole("tablist").boundingBox()]);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+    expect(box.y+box.height).toBeLessThanOrEqual(tabs.y+1);
+    await page.getByRole("button",{name:"View booking",exact:true}).press("Enter");
+    await expect(page.getByRole("tab",{name:"My Token",exact:true})).toHaveAttribute("aria-selected","true");
+    expect(writes).toEqual([]);
   });
 }

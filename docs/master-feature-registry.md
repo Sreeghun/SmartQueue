@@ -1630,3 +1630,27 @@ confirmed 20 unique bookings out of 100 mixed requests with no
 unexpected results or invalid receipts. Read and booking p95 missed
 their targets in both runs; no tuning, production validation or
 controlled performance comparison was performed.
+
+The source recovery checklist records how to verify a committed
+differential bundle in isolation and preserve local changes when
+histories diverge. It is not a database backup, deployment, or
+restoration of an actual user checkout.
+
+A fresh local PostgreSQL regression confirms that a waitlist hold
+prevents an explicit reschedule while retaining the original booking.
+Once the hold is declined, only an explicit retry moves the booking;
+the original slot is released and replay returns the same receipt.
+
+Mobile Home labels Confirmed, Checked in and In service independently
+of scheduled time. It hides status when verification fails and uses a
+read-only recovery from the home card.
+
+An exact Reservations lookup now distinguishes an unavailable board,
+a newer lookup than the board, and an entry absent from the current
+board. The existing authorization and current-board action checks
+are unchanged. Narrow Chromium verified the recovery descriptions.
+
+The public Business setup guide now centers and focuses the current
+step when that step is activated from the list. At narrow widths,
+this preserves open guidance without changing setup state, making
+a payment, or activating the workspace.

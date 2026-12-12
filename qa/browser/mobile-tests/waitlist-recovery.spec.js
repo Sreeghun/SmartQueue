@@ -5,7 +5,7 @@ const option={service_id:serviceId,business:"Synthetic Studio",service:"Consulta
 const entry={...option,id,day:"2027-01-02",status:"waiting",version:1};
 const endpoint="/api/v1/appointment-waitlist";
 const account={access_token:"waitlist-profile-fixture",user_id:"sample-user",expires_at:"2027-01-03T10:00:00Z"};
-async function setup(page,respond,respondOptions=()=>({json:{items:[option]}})){
+async function setup(page,respond,respondOptions=()=>({json:{items:[option]}}),mutate=()=>({status:503,json:{detail:"Synthetic write failure"}})){
   await page.clock.setFixedTime(new Date("2027-01-02T10:00:00Z"));
   let reads=0,optionsReads=0;const writes=[];
   await page.route("**/api/v1/**", async route=>{
@@ -19,7 +19,7 @@ async function setup(page,respond,respondOptions=()=>({json:{items:[option]}})){
     }
     if(path.startsWith(endpoint+"/")&&req.method()!=="GET"||path===endpoint&&req.method()==="POST"){
       writes.push({method:req.method(),body:req.postDataJSON()});
-      return route.fulfill({status:503,json:{detail:"Synthetic write failure"}});
+      return route.fulfill(await mutate(req));
     }
     if(path.includes("/schedule/")||path.endsWith("/account/favorites"))return route.fulfill({json:[]});
     return route.fulfill({json:{items:[]}});
@@ -154,4 +154,40 @@ for(const width of [320,390])test(`Customer can explicitly recheck a verified em
   expect(fixture.optionsReads()).toBe(2);
   expect(fixture.reads()).toBe(2);
   expect(fixture.writes).toEqual([]);
+});
+
+
+for(const width of [320,390])test(`${width}px waitlist rejects a plausible 2xx receipt that cannot match the selected action`,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  const joining=width===320;
+  const previous=joining?{...entry,day:"2027-01-03"}:entry;
+  const joined={...entry,id:"def12345-1234-4234-8234-123456789abc"};
+  const cancelled={...entry,status:"cancelled",version:2};
+  const fixture=await setup(page,n=>({json:{items:[previous,...(joining&&n>1?[joined]:[])]
+    .map(row=>!joining&&n>1?cancelled:row)}}),undefined,()=>joining?
+    {status:201,json:{...entry,id:previous.id.toUpperCase()}}:{status:200,json:{...cancelled,version:3}});
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:25px!important;line-height:1.35!important}'});
+  const choose=page.getByRole("button",{name:"Synthetic Studio / Consultation",exact:true});
+  await choose.press("Enter");
+  await page.getByRole("button",{name:"2 Jan 2027",exact:true}).press("Enter");
+  if(!joining)await page.getByRole("button",{name:/Cancel waitlist entry for Consultation/}).press("Enter");
+  const action=page.getByRole("button",{name:joining?"Join waitlist":"Confirm waitlist cancellation",exact:true});
+  const box=await action.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  await action.press("Enter");
+  await expect(page.getByText(/The change was not confirmed/)).toBeVisible();
+  await expect(page.getByText(/Added to the waitlist|Waitlist entry cancelled/)).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Join waitlist",exact:true})).toBeDisabled();
+  expect(fixture.reads()).toBe(1);
+  expect(fixture.writes).toHaveLength(1);
+
+  await page.getByRole("button",{name:"Reload waitlist",exact:true}).press("Enter");
+  await expect(page.getByText(joining?/2 Jan 2027 · Waiting/:/2 Jan 2027 · Cancelled/)).toBeVisible();
+  await expect(page.getByText(/Added to the waitlist|Waitlist entry cancelled/)).toHaveCount(0);
+  expect(fixture.reads()).toBe(2);
+  expect(fixture.writes).toEqual(joining?[{method:"POST",body:{service_id:serviceId,day:"2027-01-02"}}]:
+    [{method:"PATCH",body:{expected_version:1}}]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 });

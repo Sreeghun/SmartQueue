@@ -164,7 +164,9 @@ function ScopedWaitlist({base, token, headingRef}: Props) {
     void run("mutation",async signal => {
       const entry=readWaitlistEntry(await request<unknown>(base,waitlistPath,{method:"POST",token,signal,body:{service_id:serviceId,day}}));
       if(signal.aborted)return;
-      if(entry.service_id!==serviceId||entry.day!==day||entry.status!=="waiting")throw new Error("Unexpected waitlist entry.");
+      // A new or idempotently re-read waiting entry is always version 1.
+      if(entry.service_id!==serviceId||entry.day!==day||entry.status!=="waiting"||entry.version!==1||
+        entries.some(row=>row.id.toLowerCase()===entry.id.toLowerCase()))throw new Error("Unexpected waitlist entry.");
       setNote("Added to the waitlist. No appointment was reserved.");
       await refreshAfterMutation(signal);
     });
@@ -178,7 +180,7 @@ function ScopedWaitlist({base, token, headingRef}: Props) {
       }));
       if(signal.aborted)return;
       if(updated.id!==entry.id||updated.service_id!==entry.service_id||updated.day!==entry.day||
-        updated.version<=entry.version||updated.status!=="cancelled")throw new Error("Unexpected waitlist entry.");
+        updated.version!==entry.version+1||updated.status!=="cancelled")throw new Error("Unexpected waitlist entry.");
       setNote("Waitlist entry cancelled.");
       await refreshAfterMutation(signal);
     });

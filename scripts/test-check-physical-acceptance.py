@@ -70,6 +70,20 @@ class AcceptanceEvidenceTests(unittest.TestCase):
         self.assertEqual(report["cases"]["android:foreground-privacy"], "recorded-fail")
         self.assertEqual(report["cases"]["android:notification-delivery"], "skipped")
 
+    def test_skipped_native_case_can_be_recorded_without_an_installed_artifact(self):
+        skipped = {"case": "ios:notification-delivery", "mode": "ios-installed-build", "outcome": "skipped"}
+        code, report = self.check([skipped, native("booking", "ios")])
+        self.assertEqual(code, 1)
+        self.assertEqual(report["cases"]["ios:notification-delivery"], "skipped")
+        self.assertEqual(report["cases"]["ios:booking"], "recorded-pass")
+        self.assertFalse(report["physical_coverage_complete"])
+        for outcome in ("pass", "fail"):
+            with self.subTest(outcome=outcome):
+                self.assertEqual(self.check([dict(skipped, outcome=outcome)])[0], 2)
+        self.assertEqual(self.check([dict(skipped, artifact_sha256="invalid")])[0], 2)
+        self.assertEqual(self.check([dict(skipped, artifact_sha256="f" * 64),
+                                    native("booking", "ios")])[0], 2)
+
     def test_all_exact_observations_complete_coverage_only(self):
         code, report = self.check([
             *(native(case, platform) for platform in ("android", "ios")

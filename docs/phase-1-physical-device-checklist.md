@@ -146,10 +146,13 @@ Add one object per observed result with `case`, `mode`, and `outcome`
 | `ios:booking`, `ios:foreground-privacy`, `ios:notification-delivery` | `ios-installed-build` |
 | `reception-qr-check-in`, `reception-qr-start-serving`, `kiosk-status-qr`, `waiting-room-narrow-layout` | `android-physical-browser` or `ios-physical-browser` |
 
-Installed builds also require `artifact_sha256`, calculated from the
-actual candidate APK/IPA or release-test artifact used for installation,
-not a JS bundle. Collect all native results for each platform from the
-same build. A notification pass includes real synthetic delivery, tap
+An installed-build pass or fail requires `artifact_sha256`, calculated
+from the candidate APK/IPA or release-test artifact actually installed,
+not a JS bundle. If the check did not run, record `skipped`; omit the hash
+when there was no candidate artifact. Any hash supplied for a skipped
+case still has to match the candidate for that platform. Collect all
+native results for each platform from the same build. A notification
+pass includes real synthetic delivery, tap
 routing and permission denial; a reception start pass requires the
 resulting serving state, not just check-in. Use `expo-go`, `expo-export`,
 `emulator` or `desktop-browser` for fallback evidence; those results

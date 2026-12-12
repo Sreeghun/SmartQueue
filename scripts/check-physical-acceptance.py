@@ -57,11 +57,15 @@ def summarize(payload, revision):
             raise ValueError("Unrecognized or mismatched case, mode, or outcome")
         installed = mode.endswith("-installed-build")
         required = {"case", "mode", "outcome"}
+        optional = set()
         if installed:
-            required.add("artifact_sha256")
-        if set(row) != required:
+            if outcome == "skipped":
+                optional.add("artifact_sha256")
+            else:
+                required.add("artifact_sha256")
+        if not required <= row.keys() <= required | optional:
             raise ValueError("Invalid observation fields")
-        if installed:
+        if "artifact_sha256" in row:
             digest = row["artifact_sha256"]
             if not isinstance(digest, str) or not ARTIFACT.fullmatch(digest):
                 raise ValueError("Installed build requires its artifact SHA-256")

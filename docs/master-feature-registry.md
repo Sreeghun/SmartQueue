@@ -1729,3 +1729,10 @@ customer explicitly accepts before any visit changes. Reopening the
 branch does not revive the withdrawn offer or alter neighbors. See the
 [UI audit](phase-1-ui-ux-audit.md) for exact branch and appointment
 handoffs and interrupted saved-business removal.
+
+A disposable PostgreSQL group move verifies that disabling appointment
+capacity for one service cannot move only part of a group. Both original
+receipts and tokens stay unchanged; returning to hybrid restores the
+target choices, and only a deliberate retry moves both once. The
+[UI audit](phase-1-ui-ux-audit.md) records separate waitlist-receipt,
+Reception QR and mobile history recovery.

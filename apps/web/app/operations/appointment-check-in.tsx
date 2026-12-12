@@ -29,6 +29,7 @@ function readReceipt(value:unknown,expectedToken:number,expectedState:Receipt["s
 
 const endpoint="/schedule/appointment-check-in";
 const previewTimeoutMs=10_000;
+const actionTimeoutMs=15_000;
 
 export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOpenReservations}:{
   tenant:string;sessionRef:string;onExpired:()=>void;onCheckedIn:()=>void;onOpenReservations:()=>void;
@@ -81,14 +82,20 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
     const focusStayed=()=>!trigger||document.activeElement===trigger||document.activeElement===document.body;
     const controller=new AbortController();
     active.current=controller;
-    const timeout=action==="preview"?window.setTimeout(()=>{
-      if(active.current!==controller)return;
+    const timeout=window.setTimeout(()=>{
+      if(active.current!==controller||controller.signal.aborted)return;
       active.current=null;
       controller.abort();
-      focusAfter.current="field";
-      setError("Appointment lookup timed out. Your code is still entered. Review it again.");
+      if(action==="preview"){
+        focusAfter.current="field";
+        setError("Appointment lookup timed out. Your code is still entered. Review it again.");
+      }else if(reviewedToken!==undefined){
+        // Dropping the wait does not mean the server withdrew the action.
+        focusReceipt.current=focusStayed();
+        markUnconfirmed(reviewedToken);
+      }
       setBusy(false);
-    },previewTimeoutMs):null;
+    },action==="preview"?previewTimeoutMs:actionTimeoutMs);
     setBusy(true);
     setError("");
     setCamera(false);setCameraNote("");setResult(null);
@@ -127,7 +134,7 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
       }
       setError(failure instanceof Error?failure.message:"Unable to update this appointment.");
     }finally{
-      if(timeout!==null)window.clearTimeout(timeout);
+      window.clearTimeout(timeout);
       if(active.current===controller)active.current=null;
       if(!controller.signal.aborted)setBusy(false);
     }

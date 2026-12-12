@@ -32,16 +32,31 @@ function optionsPage(value: unknown): {items: Option[]} {
   })};
 }
 
+function decodeEntry(row: unknown): Entry {
+  if (!isLabel(row) || typeof row.id !== "string" || !row.id ||
+      typeof row.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.day) ||
+      typeof row.status !== "string" || !["waiting", "cancelled", "expired", "fulfilled"].includes(row.status) ||
+      typeof row.version !== "number" || !Number.isSafeInteger(row.version) || row.version < 1) throw new Error(unreadable);
+  return row as Entry;
+}
+
 function entriesPage(value: unknown): EntryPage {
   if (!isRecord(value) || !Array.isArray(value.items) ||
       (value.next_after != null && typeof value.next_after !== "string")) throw new Error(unreadable);
-  return {items: value.items.map((row: unknown) => {
-    if (!isLabel(row) || typeof row.id !== "string" || !row.id ||
-        typeof row.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.day) ||
-        typeof row.status !== "string" || !["waiting", "cancelled", "expired", "fulfilled"].includes(row.status) ||
-        typeof row.version !== "number" || !Number.isSafeInteger(row.version) || row.version < 1) throw new Error(unreadable);
-    return row as Entry;
-  }), next_after: value.next_after as EntryPage["next_after"]};
+  return {items: value.items.map(decodeEntry), next_after: value.next_after as EntryPage["next_after"]};
+}
+
+type Change =
+  | {kind: "join"; serviceId: string; day: string}
+  | {kind: "leave"; entry: Entry};
+
+function verifyChangeReceipt(value: unknown, change: Change) {
+  const receipt = decodeEntry(value);
+  const matches = change.kind === "join"
+    ? receipt.service_id === change.serviceId && receipt.day === change.day && receipt.status === "waiting"
+    : receipt.id === change.entry.id && receipt.service_id === change.entry.service_id &&
+      receipt.day === change.entry.day && receipt.status === "cancelled" && receipt.version === change.entry.version + 1;
+  if (!matches) throw new Error("Waitlist receipt did not match the requested change.");
 }
 
 const nextCursor = (page: EntryPage) => page.next_after && page.next_after === page.items.at(-1)?.id
@@ -125,7 +140,7 @@ function Waitlist({session, onExpired}: Props) {
   const duplicate = active.some(entry => entry.service_id === serviceId && entry.day === day);
   const valid = Boolean(selected && /^\d{4}-\d{2}-\d{2}$/.test(day) && cutoff && day >= today && day <= cutoff);
 
-  async function mutate(path: string, method: "POST" | "PATCH", body: unknown, success: string) {
+  async function mutate(change: Change) {
     if (!loaded || pending.current || reading.current) return;
     const next = new AbortController();
     pending.current = next;
@@ -133,11 +148,18 @@ function Waitlist({session, onExpired}: Props) {
     setError("");
     setNotice("");
     try {
-      await request<unknown>(apiBase, path, {method, body, signal: next.signal,
-        sessionRef: session.session_id, ...(method === "POST" ? {key: crypto.randomUUID()} : {})});
+      const joining = change.kind === "join";
+      const path = joining ? endpoint : endpoint + "/" + encodeURIComponent(change.entry.id) + "/cancel";
+      const receipt = await request<unknown>(apiBase, path, {
+        method: joining ? "POST" : "PATCH",
+        body: joining ? {service_id: change.serviceId, day: change.day} : {expected_version: change.entry.version},
+        signal: next.signal, sessionRef: session.session_id,
+        ...(joining ? {key: crypto.randomUUID()} : {}),
+      });
       if (next.signal.aborted) return;
-      setNotice(success);
-      if (method === "POST") setDay("");
+      verifyChangeReceipt(receipt, change);
+      setNotice(joining ? "You joined the appointment waitlist. No appointment was reserved." : "Waitlist entry cancelled.");
+      if (joining) setDay("");
       await load(true);
     } catch (cause) {
       if (next.signal.aborted) return;
@@ -210,7 +232,7 @@ function Waitlist({session, onExpired}: Props) {
   function join(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!valid || duplicate) return;
-    void mutate(endpoint, "POST", {service_id: serviceId, day}, "You joined the appointment waitlist. No appointment was reserved.");
+    void mutate({kind: "join", serviceId, day});
   }
 
   async function cancel(entry: Entry) {
@@ -218,8 +240,7 @@ function Waitlist({session, onExpired}: Props) {
         cancelReview.version !== entry.version || entry.status !== "waiting") return;
     setCancelReview(null);
     heading.current?.focus();
-    await mutate(endpoint + "/" + encodeURIComponent(entry.id) + "/cancel", "PATCH",
-      {expected_version: entry.version}, "Waitlist entry cancelled.");
+    await mutate({kind: "leave", entry});
   }
 
   return <section className="sq-section" aria-labelledby={appointmentWaitlistHeading}>

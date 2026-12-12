@@ -11,16 +11,21 @@ function booking(day){
       ends_at:end,estimated_start:start,estimated_finish:end,upper_finish:end}};
 }
 
+test.use({reducedMotion:"reduce"});
+
 for(const width of [320,390])test("past history pages stay explicit and read-only at "+width+"px",async({page},info)=>{
   await page.setViewportSize({width,height:790});
   await page.clock.setFixedTime(new Date("2026-12-11T10:00:00Z"));
   const privateRequests=[];
+  let phase="initial",release;
+  const held=new Promise(resolve=>{release=resolve;});
   await page.route("**/api/v1/**",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"sample-challenge"}});
     if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:session});
     if(path.endsWith("/schedule/bookings")){
       privateRequests.push([req.method(),path]);
+      if(phase==="held"){await held;return route.fulfill({status:503,json:{}});}
       return route.fulfill({json:Array.from({length:8},(_,i)=>booking(i+1))});
     }
     if(path.includes("/account/ratings/")||req.method()!=="GET")privateRequests.push([req.method(),path]);
@@ -60,4 +65,22 @@ for(const width of [320,390])test("past history pages stay explicit and read-onl
   await disclosure.click();
   await expect(latest).toHaveCount(5);
   expect(privateRequests).toEqual(initialRequests);
+  const none=page.getByText("No active or upcoming appointments.",{exact:true});
+  await expect(none).toBeVisible();
+  phase="held";
+  const refresh=page.getByRole("button",{name:"Refresh appointments",exact:true});
+  await refresh.press("Enter");
+  try{
+    await expect(page.getByText("Checking your appointments.",{exact:true})).toBeVisible();
+    await expect(none).toHaveCount(0);
+    await expect(latest).toHaveCount(5);
+    await expect.poll(()=>privateRequests.length).toBe(initialRequests.length+1);
+  }finally{release();}
+  await expect(page.getByText("Could not refresh appointments. Last loaded visits are read-only.")).toBeVisible();
+  await expect(none).toHaveCount(0);
+  phase="recovered";
+  await refresh.press("Enter");
+  await expect(none).toBeVisible();
+  await expect(latest).toHaveCount(5);
+  expect(privateRequests).toEqual([...initialRequests,["GET","/api/v1/schedule/bookings"],["GET","/api/v1/schedule/bookings"]]);
 });

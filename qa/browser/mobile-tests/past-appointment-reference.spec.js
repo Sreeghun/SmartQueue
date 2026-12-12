@@ -12,6 +12,8 @@ function booking(day){
 }
 
 
+test.use({reducedMotion:"reduce"});
+
 for(const width of [320,390])test("past references find all matching loaded appointments at "+width+"px",async({page},info)=>{
   await page.setViewportSize({width,height:790});
   await page.clock.setFixedTime(new Date("2026-12-11T10:00:00Z"));
@@ -107,9 +109,13 @@ for(const width of [320,390])test("past references find all matching loaded appo
   await field.fill("3");
   await completed.press("Enter");
   await expect(filteredOut).toHaveCount(0);
+  await expect(page.getByText("This reference matches a past appointment in the last loaded history, outside the selected status.")).toBeVisible();
+  await searchAll.press("Enter");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("3");
+  await expect(cards).toHaveText(["Sample past visit 3"]);
   await expect(searchAll).toHaveCount(0);
-  await expect(page.getByText("No match in the last loaded history. Refresh to check again.")).toBeVisible();
-  await all.press("Enter");
+  await expect(page.getByText("Could not refresh appointments. Last loaded visits are read-only.")).toBeVisible();
   await page.getByRole("button",{name:"Clear reference search",exact:true}).click();
   await expect(field).toBeFocused();
   await expect(cards).toHaveCount(5);

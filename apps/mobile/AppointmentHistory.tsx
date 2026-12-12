@@ -27,7 +27,8 @@ export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,
   const referenceMatches=sections[2].items.filter(booking=>
     !query||(token!==null&&token!=="Token unavailable"&&tokenLabel(booking.token_number)===token));
   const past=filtering?referenceMatches.filter(booking=>booking.status===pastFilter):referenceMatches;
-  const hiddenByStatus=ready&&!failed&&!loading&&!!query&&filtering&&!past.length&&referenceMatches.length>0;
+  const currentHistory=ready&&!failed&&!loading;
+  const hiddenByStatus=!!query&&filtering&&!past.length&&referenceMatches.length>0;
   const shown=Math.min(pastLimit,past.length);
   const morePast=shown<past.length;
   return <View style={styles.stack}>
@@ -46,7 +47,7 @@ export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,
       <Text accessibilityRole="header" style={[styles.heading,{color:colors.text}]}>{section.title} ({section.items.length})</Text>
       {section.items.map(renderBooking)}
     </View>)}
-    {ready&&!failed&&bookings.length>0&&sections[0].items.length+sections[1].items.length===0&&<Text style={{color:colors.text}}>No active or upcoming appointments.</Text>}
+    {currentHistory&&bookings.length>0&&sections[0].items.length+sections[1].items.length===0&&<Text style={{color:colors.text}}>No active or upcoming appointments.</Text>}
     {sections[2].items.length>0&&<View style={styles.stack}>
       <Pressable accessibilityRole="button" accessibilityState={{expanded:showPast}} aria-expanded={showPast} onPress={()=>{setShowPast(!showPast);if(showPast){setPastLimit(PAST_PAGE_SIZE);setReference("");setPastFilter("all");}}} style={[styles.control,{borderColor:colors.border,backgroundColor:colors.card}]}>
         <Text style={[styles.heading,{color:colors.text}]}>{showPast?"Hide":"Show"} past appointments ({sections[2].items.length})</Text>
@@ -75,8 +76,9 @@ export function AppointmentHistory({bookings,now,loading,ready,failed,onRefresh,
           {query&&(!token||token==="Token unavailable")?"Enter a reference like WF-0042 or just its number."
             :!query&&!filtering?`Showing ${shown} of ${past.length} past appointments, newest first.`
             :past.length?`Showing ${shown} of ${past.length} matching past appointments.`
-            :failed||loading||!ready?"No match in the last loaded history. Refresh to check again."
-            :hiddenByStatus?"This reference matches a past appointment outside the selected status."
+            :hiddenByStatus?(currentHistory?"This reference matches a past appointment outside the selected status."
+              :"This reference matches a past appointment in the last loaded history, outside the selected status.")
+            :!currentHistory?(loading?"No match in the last loaded history. Still checking.":"No match in the last loaded history. Refresh to check again.")
             :filtering?"No past appointments match the selected filters."
             :"No past appointments match this reference."}
         </Text>

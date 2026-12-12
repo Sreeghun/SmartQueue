@@ -1660,3 +1660,9 @@ absence and equipment failure at once. Resolving staff absence
 restores only that slot to the catalog. Group checkout remains atomic
 until both are available; the explicit same-key retry then creates two
 visits and replay returns the original group receipt.
+
+A disposable PostgreSQL regression verifies a missed walk-in can
+rejoin the same day while the lane is paused. Its number is unchanged,
+it joins behind the already-waiting guest, and rejoin claims no reserve.
+Resuming neither calls nor reorders tickets; the earlier guest receives
+the available reserve only through explicit in-order dispatch.

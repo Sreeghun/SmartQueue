@@ -36,6 +36,7 @@ for (const width of [320, 390]) {
         return emptyAvailable ? route.fulfill({ json: [] }) : route.fulfill({ status: 503, json: {} });
       }
       if (url.pathname.endsWith("/schedule/catalog")) return route.fulfill({ json: [slot] });
+      if (url.pathname.includes("/account/favorites/")) return route.fulfill({ json: { saved: false } });
       if (url.pathname.endsWith("/profile")) return route.fulfill({ json: { id: slot.tenant_id, name: slot.business, timezone: slot.timezone } });
       if (url.pathname.endsWith("/schedule/bookings")) return route.fulfill({ json: [] });
       return route.fulfill({ json: { items: [] } });
@@ -52,10 +53,11 @@ for (const width of [320, 390]) {
     const handoff = sheet.getByRole("button", { name: "See appointment waitlist" });
     await expect(sheet.getByRole("button", { name: /Sample stylist.*Sample consultation/ })).toBeVisible();
     await sheet.getByRole("button", { name: /Sunday, 13 December 2026/ }).press("Enter");
-    await expect(sheet.getByRole("alert")).toBeVisible();
+    const refresh = sheet.getByRole("group", { name: "Availability refresh" });
+    await expect(refresh.getByRole("alert")).toContainText("503");
     await expect(handoff).toHaveCount(0);
     emptyAvailable = true;
-    await sheet.getByRole("button", { name: "Check this date again" }).press("Enter");
+    await refresh.getByRole("button", { name: "Check this date again" }).click();
     await expect(sheet.getByRole("status").filter({ hasText: "No appointments are available to book on this date." })).toBeVisible();
     await expect(sheet.getByText(/choose a service and date in the waitlist.*Nothing is reserved/)).toBeVisible();
     await handoff.scrollIntoViewIfNeeded();

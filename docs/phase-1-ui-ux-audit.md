@@ -1458,3 +1458,24 @@ including focus, no horizontal overflow and no booking writes.
   focus to results on success. It does not refresh private history
   or make a booking. Overbroad finish-by searches still ask for narrower
   filters instead of offering the identical search again.
+
+### Staff calendar empty-state recovery and mobile waitlist options
+
+- Production web Chromium at 320 px/200% and 390 px/175%: Calendar
+  offers a next-date check for a verified empty date and a previous-page
+  action for an empty later page. Both preserve the capacity filter
+  and view; they move focus to the chosen date and send only scoped reads.
+- Expo Chromium at 320/390 px with enlarged text and reduced motion:
+  mobile Waitlist can explicitly reload a verified empty service list
+  without leaving the panel. Existing entries stay visible; a newly
+  returned service is not selected or joined automatically. No physical
+  device acceptance was established.
+
+### Web booking to waitlist after a verified empty date
+
+- Production web Chromium at 320/390 px with 175% text and reduced
+  motion: a signed-in customer can leave an empty, unfiltered booking
+  date for the waitlist without making another read or writing anything.
+  It focuses the waitlist heading, leaves service and date unselected,
+  and explains that nothing is reserved. An unreadable date does not
+  offer this empty-state action.

@@ -345,3 +345,68 @@ def test_equipment_outage_respects_buffer_end_and_independent_backup(
     assert (restored_backup["id"], restored_backup["status"], restored_backup["slot"]["id"]) == (
         str(backup_receipt), "confirmed", alternate,
     )
+
+
+def test_closed_branch_offer_is_not_silently_replaced_with_another_location(
+    schedule_client: TestClient,
+) -> None:
+    from test_appointment_offers import STAFF
+    from test_customer_reschedule import book, key
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    manager = _member(c, owner, "manager")
+    first, second, existing = [login(c) for _ in range(3)]
+    east, west = [_branch(c, owner, label) for label in ("Synthetic East branch", "Synthetic West branch")]
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=10, minute=0, second=0, microsecond=0)
+    original_slot = _slot(c, owner, ids | {"branch_id": east["id"]}, start)
+    alternate = _slot(c, owner, ids | {"branch_id": west["id"]}, start + timedelta(hours=1))
+    retained_slot = _slot(c, owner, ids | {"branch_id": east["id"]}, start + timedelta(hours=2))
+    retained = book(c, existing, retained_slot)
+    for customer in (first, second):
+        _join(c, customer, ids, start)
+    original = _issue(c, manager, original_slot)
+    assert original.status_code == 201, original.text
+    old_hold = original.json()
+    assert old_hold["branch_name"] == east["name"]
+
+    incident = f"{PATH}/{uuid4()}"
+    closed = c.put(incident, headers=manager, json=window(start, start + timedelta(minutes=45)) | {
+        "cause": "branch_closure", "branch_id": east["id"], "blocks_appointments": True,
+    })
+    assert closed.status_code == 200, closed.text
+    old_path = f"{OFFERS}/{old_hold['id']}/accept"
+    rejected = c.post(old_path, headers=key(first), json={"expected_version": old_hold["version"]})
+    assert rejected.status_code == 409 and rejected.json()["code"] == "SLOT_UNAVAILABLE", rejected.text
+    assert c.get(OFFERS, headers=first).json() == {"items": [old_hold]}
+    assert c.get(OFFERS, headers=second).json() == {"items": []}
+    bookings = SCHEDULE + "/bookings"
+    assert c.get(bookings, headers=first).json() == []
+    public = c.get(SCHEDULE + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": start.date()})
+    assert public.status_code == 200, public.text
+    assert {row["id"] for row in public.json()} == {alternate}
+
+    withdrawn = c.patch(f"{STAFF}/{old_hold['id']}/withdraw", headers=manager,
+                        json={"expected_version": old_hold["version"]})
+    assert withdrawn.status_code == 200 and withdrawn.json() == {"status": "revoked"}, withdrawn.text
+    revoked = old_hold | {"status": "revoked", "version": old_hold["version"] + 1}
+    replacement = _issue(c, manager, alternate)
+    assert replacement.status_code == 201, replacement.text
+    fresh = replacement.json()
+    assert fresh["id"] != old_hold["id"] and fresh["branch_name"] == west["name"]
+    assert c.get(OFFERS, headers=first).json() == {"items": [fresh, revoked]}
+    assert c.get(OFFERS, headers=second).json() == {"items": []}
+    assert c.get(bookings, headers=first).json() == []
+    accepted = c.post(f"{OFFERS}/{fresh['id']}/accept", headers=key(first),
+                      json={"expected_version": fresh["version"]})
+    assert accepted.status_code == 201 and accepted.json()["slot"]["id"] == alternate, accepted.text
+
+    assert c.put(incident + "/resolve", headers=manager).status_code == 200
+    blocked_old = c.post(old_path, headers=key(first), json={"expected_version": revoked["version"]})
+    assert blocked_old.status_code == 409 and blocked_old.json()["code"] == "OFFER_NOT_ACTIVE", blocked_old.text
+    next_offer = _issue(c, manager, original_slot)
+    assert next_offer.status_code == 201, next_offer.text
+    assert c.get(OFFERS, headers=second).json() == {"items": [next_offer.json()]}
+    assert c.get(bookings, headers=second).json() == []
+    assert c.get(bookings, headers=first).json() == [accepted.json()]
+    assert c.get(bookings, headers=existing).json() == [retained]

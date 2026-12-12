@@ -136,6 +136,10 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
   const validDeadline = !deadlineInput || deadlineResult?.ok === true;
   const deadline = deadlineResult?.ok ? deadlineResult.value : "";
   const attendeeName = (id?: string) => id ? dependents?.find(person => person.id === id)?.name ?? "Dependent" : "Myself";
+  const existingCandidate=candidate&&items.find(item=>item.slot.id===candidate.slot.id);
+  const updatingAttendee=!!candidate&&!!existingCandidate&&
+    (existingCandidate.dependentId??null)!==(candidate.dependentId??null)&&
+    canAddGroupAppointment(items.filter(item=>item!==existingCandidate),candidate);
 
   function resetReview() {
     setPreview(null);
@@ -230,6 +234,19 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
           setItems(previous => canAddGroupAppointment(previous, candidate) ? [...previous, candidate] : previous);
           resetReview();
         }}/>
+      {existingCandidate&&<Text accessibilityLiveRegion="polite" style={text}>
+        This time is already in the group for {attendeeName(existingCandidate.dependentId)}.
+        {updatingAttendee&&` Change the group attendee to ${attendeeName(candidate?.dependentId)}?`}
+      </Text>}
+      {updatingAttendee&&<GroupButton label="Update group attendee" disabled={locked} onPress={()=>{
+        if(!candidate||!existingCandidate||locked)return;
+        setItems(previous=>{
+          const added=previous.find(item=>item.slot.id===candidate.slot.id);
+          if(!added||!canAddGroupAppointment(previous.filter(item=>item!==added),candidate))return previous;
+          return previous.map(item=>item===added?candidate:item);
+        });
+        resetReview();
+      }}/>}
       {items.map(item => <View key={item.slot.id} style={[styles.item, { borderColor: colors.border }]}>
         <AppointmentDetails slot={preview?.slots.find(slot => slot.id === item.slot.id) ?? item.slot}
           attendee={attendeeName(item.dependentId)}/>

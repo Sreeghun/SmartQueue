@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Session, Tenant } from "../../lib/schedule-api";
 import { isBusinessId } from "../business/[businessId]/profile-data";
+import { publicBusinessResponse } from "../business/[businessId]/public-business-response";
+import studioStyles from "./business-profile-studio.module.css";
 
 import { listedHoursValid, OpeningHoursFields, type OpeningInterval } from "./opening-hours";
 
@@ -250,25 +252,51 @@ export function BusinessProfileStudio({tenant,session}:{tenant:Tenant;session:Se
   const [locality,setLocality]=useState("");
   const [hours,setHours]=useState<OpeningInterval[]>([]);
   const [hoursEdited,setHoursEdited]=useState(false);
-  const [loaded,setLoaded]=useState(false);
+  const [loadState,setLoadState]=useState<"loading"|"failed"|"ready">("loading");
+  const [loadAttempt,setLoadAttempt]=useState(0);
+  const retry=useRef<HTMLButtonElement>(null);
+  const descriptionInput=useRef<HTMLTextAreaElement>(null);
+  const focusLoadedDraft=useRef(false);
+  const loaded=loadState==="ready";
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const [error,setError]=useState("");
   useEffect(()=>{
     const c=new AbortController();
-    void request<Profile>(apiBase,`/businesses/${tenant.id}/profile`,{signal:c.signal}).then(r=>{
+    const signal=AbortSignal.any([c.signal,AbortSignal.timeout(10_000)]);
+    void request<unknown>(apiBase,`/businesses/${tenant.id}/profile`,{signal}).then(value=>{
       if(c.signal.aborted)return;
-      setDescription(r.description);setLocality(r.locality);setHours(r.opening_hours??[]);setLoaded(true);
-    }).catch(()=>{if(!c.signal.aborted)setError("Profile unavailable.");});
+      if(signal.aborted)throw new Error("Profile read timed out");
+      const profile=publicBusinessResponse(value,tenant.id);
+      focusLoadedDraft.current=!!retry.current&&document.activeElement===retry.current;
+      setDescription(profile.description);setLocality(profile.locality);setHours(profile.opening_hours??[]);
+      setError("");setLoadState("ready");
+    }).catch(()=>{
+      if(c.signal.aborted)return;
+      setLoadState("failed");
+      setError("Could not load the saved public profile. Retry before publishing. Nothing was published.");
+    });
     return()=>c.abort();
-  },[tenant.id]);
+  },[tenant.id,loadAttempt]);
+  useEffect(()=>{
+    if(!loaded||!focusLoadedDraft.current)return;
+    focusLoadedDraft.current=false;
+    if(document.activeElement===document.body)descriptionInput.current?.focus();
+  },[loaded]);
   function changeDay(day:number,rows:OpeningInterval[]){
     setHoursEdited(true);
     setHours(current=>[...current.filter(entry=>entry.weekday!==day),...rows]);
   }
-  return <section className="sq-section sq-panel" id="business-profile">
+  return <section className={`sq-section sq-panel ${studioStyles.panel}`} id="business-profile">
     <h2>Public business profile</h2>
     <p>These details appear to customers. Do not include private staff or patient data. Location is business-provided, not independently verified.</p>
+    {!loaded&&<div className={studioStyles.load}>
+      {loadState==="loading"&&<p role="status">Checking saved public profile.</p>}
+      <button type="button" ref={retry} className="sq-outline" aria-disabled={loadState==="loading"} onClick={()=>{
+        if(loadState!=="failed")return;
+        setError("");setLoadState("loading");setLoadAttempt(value=>value+1);
+      }}>Retry public profile</button>
+    </div>}
     <form className="sq-form" onSubmit={async e=>{
       e.preventDefault();
       if(busy||!loaded)return;
@@ -288,7 +316,7 @@ export function BusinessProfileStudio({tenant,session}:{tenant:Tenant;session:Se
     }}>
       <fieldset disabled={!loaded||busy} className="sq-form">
         <legend>Profile details</legend>
-        <label>Business description<textarea value={description} onChange={e=>setDescription(e.target.value)} maxLength={1000} rows={4}/></label>
+        <label>Business description<textarea ref={descriptionInput} value={description} onChange={e=>setDescription(e.target.value)} maxLength={1000} rows={4}/></label>
         <label>Public locality<input value={locality} onChange={e=>setLocality(e.target.value)} maxLength={200}/></label>
         <details>
           <summary>Listed opening hours</summary>

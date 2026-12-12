@@ -2,7 +2,7 @@
 .heading{display:flex;gap:.8rem;align-items:flex-start}
 .heading>span{display:grid;place-items:center;flex:0 0 2.65rem;height:2.65rem;border-radius:12px;color:var(--sq-accent);background:color-mix(in srgb,var(--sq-accent) 14%,var(--sq-surface))}
 .heading h3{font-size:clamp(1.18rem,2vw,1.5rem);line-height:1.2;letter-spacing:-.025em;margin:.25rem 0 .4rem}
-.heading p:not(:first-child),.intro p,.choices p,.camera p,.camera small,.receipt p+p,.fallback,.summary>p{color:var(--sq-muted);font-size:.86rem;line-height:1.5}
+.heading p:not(:first-child),.intro p,.choices p,.camera p,.camera small,.receipt p+p,.fallback,.summary>p,.reviewState{color:var(--sq-muted);font-size:.86rem;line-height:1.5}
 .steps{display:flex;flex-wrap:wrap;gap:.45rem 1.1rem;margin:0;padding:.7rem 0;list-style:none;border-block:1px solid var(--sq-line)}
 .steps li{display:flex;gap:.35rem;align-items:center;font-size:.76rem;color:var(--sq-muted)}
 .steps span{display:grid;place-items:center;width:1.2rem;height:1.2rem;border:1px solid var(--sq-line);border-radius:50%;font-size:.68rem}
@@ -27,6 +27,7 @@
 .choiceHeading{grid-column:1/-1;margin:0;font-size:.95rem;line-height:1.4}
 .choices>div{display:grid;min-width:0;align-content:start;gap:.35rem}
 .choices button{width:100%;min-width:0;white-space:normal}
+.choices button[aria-disabled=true]{opacity:.65;cursor:wait}
 .receipt{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.65rem}
 .receipt>svg{color:var(--sq-accent)}
 .receipt .intro{justify-content:flex-start}

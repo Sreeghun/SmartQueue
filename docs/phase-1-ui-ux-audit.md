@@ -1379,3 +1379,21 @@ including focus, no horizontal overflow and no booking writes.
   held it. Moving focus before the response preserves the new target.
   The recheck performs no mutation or continued proposal polling;
   physical-device testing remains open.
+
+### My Bookings past-appointment refresh
+
+- At 320/390 px and 175% text with reduced motion, a background history
+  refresh kept keyboard focus on the paging control while it remained
+  present. When the updated result no longer needed paging, focus
+  returned to the past-appointments disclosure. Production Chromium
+  fixtures performed no booking write.
+
+### Reception QR pending actions
+
+- Production Chromium at 320 px/200% and 390 px/175%, with reduced
+  motion: the review identifies Confirmed as the state under review,
+  and a pending arrival action retains keyboard focus and will not
+  send a duplicate action. The verified result receives focus only
+  when staff did not move elsewhere. The receipt controls did not
+  overlap at either width. This used a synthetic pasted code, not a
+  physical scan.

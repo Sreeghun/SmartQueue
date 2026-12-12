@@ -1605,3 +1605,10 @@ closure blocks new appointment bookings without changing a confirmed
 visit or the walk-in order. The reserved walk-in slot still dispatches
 the first token exactly once, and reopening restores appointment
 availability without dispatching the next walk-in.
+
+Reception QR review keeps focus on the chosen arrival action while
+pending without allowing duplicate activation. An explicit check-in
+or start shows its verified receipt without stealing focus if staff
+moved to another control. My Bookings keeps keyboard context when a
+background refresh removes past-appointment pagination. Both were
+verified in narrow production-build Chromium with synthetic data.

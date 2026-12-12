@@ -1,6 +1,6 @@
 "use client";
 
-import {useRef,useState} from "react";
+import {useCallback,useRef,useState} from "react";
 import type { ReactNode } from "react";
 import type { Booking } from "../../lib/schedule-api";
 import { appointmentSections } from "../../../../packages/schedule-client/appointment-history";
@@ -16,6 +16,13 @@ export function BookingHistory({bookings,asOf,failure,refreshing,renderBooking}:
 }){
   const [limit,setLimit]=useState(pastBatch);
   const pastSummary=useRef<HTMLElement>(null);
+  const recoverPagingFocus=useCallback((button:HTMLButtonElement|null)=>{
+    if(!button)return;
+    return ()=>{
+      // Fresh history can make a paging control disappear while it has focus.
+      if(document.activeElement===button)pastSummary.current?.focus();
+    };
+  },[]);
   const [attention,upcoming,past]=appointmentSections(bookings,asOf);
   if(!asOf&&!failure)return <p role="status">Loading your appointments…</p>;
   return <div className="sq-form">
@@ -36,11 +43,11 @@ export function BookingHistory({bookings,asOf,failure,refreshing,renderBooking}:
       {past.items.length>pastBatch&&<div className="sq-form">
         <p role="status">Showing {Math.min(limit,past.items.length)} of {past.items.length} past appointments, newest first.</p>
         <div className="sq-actions">
-          {limit<past.items.length&&<button type="button" className="sq-outline" onClick={()=>{
+          {limit<past.items.length&&<button ref={recoverPagingFocus} type="button" className="sq-outline" onClick={()=>{
             if(limit+pastBatch>=past.items.length)pastSummary.current?.focus();
             setLimit(limit+pastBatch);
           }}>Show older appointments</button>}
-          {limit>pastBatch&&<button type="button" className="sq-outline" onClick={()=>{
+          {limit>pastBatch&&<button ref={recoverPagingFocus} type="button" className="sq-outline" onClick={()=>{
             pastSummary.current?.focus();
             setLimit(pastBatch);
           }}>Show newest five only</button>}

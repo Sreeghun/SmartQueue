@@ -46,16 +46,23 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
   const alert=useRef<HTMLParagraphElement>(null);
   const recovery=useRef<HTMLHeadingElement>(null);
   const focusAfter=useRef<"camera"|"field"|"error"|null>(null);
+  const actionErrorTrigger=useRef<HTMLButtonElement|null>(null);
+  const focusReceipt=useRef(false);
   const field=useRef<HTMLInputElement>(null),review=useRef<HTMLHeadingElement>(null),success=useRef<HTMLParagraphElement>(null);
   useEffect(()=>{if(preview)review.current?.focus();},[preview]);
-  useEffect(()=>{if(result)success.current?.focus();},[result]);
-  useEffect(()=>{if(unconfirmed!==null)recovery.current?.focus();},[unconfirmed]);
+  useEffect(()=>{
+    if(!focusReceipt.current||(!result&&unconfirmed===null))return;
+    focusReceipt.current=false;
+    if(document.activeElement===document.body)(result?success.current:recovery.current)?.focus();
+  },[result,unconfirmed]);
   useEffect(()=>{
     if(busy||camera||!focusAfter.current)return;
     const target=focusAfter.current;
     focusAfter.current=null;
     const current=document.activeElement;
-    if(current!==document.body&&current!==cameraButton.current&&current!==field.current)return;
+    const trigger=actionErrorTrigger.current;
+    actionErrorTrigger.current=null;
+    if(current!==document.body&&current!==cameraButton.current&&current!==field.current&&current!==trigger)return;
     if(target==="camera")cameraButton.current?.focus();
     else if(target==="field")field.current?.focus();
     else alert.current?.focus();
@@ -68,9 +75,10 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
     onCheckedIn(); // Refresh the staff board only; never retry the QR action automatically.
   }
 
-  async function submit(action:"preview"|"check_in"|"start",scanned=code){
+  async function submit(action:"preview"|"check_in"|"start",scanned=code,trigger?:HTMLButtonElement){
     if(active.current||unconfirmed!==null||!appointmentCode.test(scanned.trim())||(action!=="preview"&&!preview))return;
     const reviewedToken=preview?.token_number;
+    const focusStayed=()=>!trigger||document.activeElement===trigger||document.activeElement===document.body;
     const controller=new AbortController();
     active.current=controller;
     const timeout=action==="preview"?window.setTimeout(()=>{
@@ -90,6 +98,7 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
         const response=await request<unknown>(apiBase,endpoint,options);
         if(controller.signal.aborted)return;
         const booking=readReceipt(response,reviewedToken,action==="start"?"serving":"checked_in");
+        focusReceipt.current=focusStayed();
         if(!booking){markUnconfirmed(reviewedToken);return;}
         setCode("");
         setPreview(null);
@@ -103,14 +112,18 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
       if(controller.signal.aborted)return;
       if(failure instanceof ApiFailure&&failure.status===401){onExpired();return;}
       if(action!=="preview"&&reviewedToken!==undefined&&(!(failure instanceof ApiFailure)||failure.status>=500)){
+        focusReceipt.current=focusStayed();
         markUnconfirmed(reviewedToken);
         return;
       }
-      focusAfter.current="error";
+      if(focusStayed()){
+        focusAfter.current="error";
+        actionErrorTrigger.current=trigger??null;
+      }
       if(failure instanceof ApiFailure&&failure.code==="CHECK_IN_UNAVAILABLE"){
         setCode("");
         setPreview(null);
-        focusAfter.current="field";
+        if(focusStayed())focusAfter.current="field";
       }
       setError(failure instanceof Error?failure.message:"Unable to update this appointment.");
     }finally{
@@ -168,13 +181,15 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
         <h4 ref={review} tabIndex={-1}>{preview.service}</h4></div><span className={styles.token}>{tokenLabel(preview.token_number)}</span>
         <p><Clock3 size={16} aria-hidden="true"/> Scheduled {formatTime(preview.starts_at,preview.timezone)}</p>
       </div>
+      <p className={styles.reviewState}>Reviewed as <strong>Confirmed</strong>. Reviewing the code does not record arrival.</p>
       <div role="group" aria-labelledby={id+"-arrival-action"} className={styles.choices}>
         <h5 id={id+"-arrival-action"} className={styles.choiceHeading}>Is the professional ready?</h5>
-        <div><button type="button" className="sq-primary" aria-describedby={id+"-serving"} disabled={busy} onClick={()=>void submit("start")}>Start appointment</button>
+        <div><button type="button" className="sq-primary" aria-describedby={id+"-serving"} aria-disabled={busy} onClick={event=>{if(!busy)void submit("start",code,event.currentTarget);}}>Start appointment</button>
           <p id={id+"-serving"}>Marks the visit <strong>Serving</strong>. Use when the appointment is due and the professional is ready.</p></div>
-        <div><button type="button" className="sq-outline" aria-describedby={id+"-checked-in"} disabled={busy} onClick={()=>void submit("check_in")}>Check in only</button>
+        <div><button type="button" className="sq-outline" aria-describedby={id+"-checked-in"} aria-disabled={busy} onClick={event=>{if(!busy)void submit("check_in",code,event.currentTarget);}}>Check in only</button>
           <p id={id+"-checked-in"}>Marks the customer <strong>Checked in</strong>, not Serving. Start the visit later from Reservations.</p></div>
       </div>
+      {busy&&<p role="status">Updating visit…</p>}
       <button type="button" className="sq-outline" disabled={busy} onClick={reset}>Clear code</button>
     </div>}
     {result&&<div className={styles.receipt}><CheckCircle2 size={23} aria-hidden="true"/><div className={styles.entry}>

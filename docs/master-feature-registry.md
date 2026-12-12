@@ -1672,3 +1672,10 @@ but opposite sides of Kolkata midnight. Each local visit date has
 its own waitlist ordering. After an offer is declined, the next eligible
 guest for that same local date is offered the slot; the other date
 remains independent and nothing is booked without explicit acceptance.
+
+A disposable PostgreSQL boundary check compares buffered finish times
+at two branches in the same business timezone. A slot finishing exactly
+at the chosen cutoff appears and books without late-finish consent; one
+finishing just past it is excluded, and direct booking still requires
+explicit late-finish consent. Booking one branch does not consume the
+other branch's appointment.

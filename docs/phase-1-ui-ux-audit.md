@@ -1501,3 +1501,23 @@ including focus, no horizontal overflow and no booking writes.
   Failure removes the old roster; a deliberate retry presents the
   current staff list. Duplicate activation during the read does not
   issue another request, and the retry does not assign anybody.
+
+### Mobile saved businesses report timed-out availability
+
+- Expo Chromium at 320/390 px with 125% zoom and reduced motion:
+  a timed-out saved-business lookup cancels both reads, and a failed
+  catalog read cancels its pending profile read. The focused retry is
+  explicit and only opens the matching business after verification.
+  No booking or saved-list change occurred. No physical-device test.
+
+### Check an uncertain cancellation or a timed-out roster
+
+- Production web Chromium at 320/390 px with 175% text and reduced
+  motion: Check appointment status after an uncertain cancellation
+  performs a read, leaves the visit unchanged until a verified response,
+  and reports both still-confirmed and cancelled results without
+  repeating the cancellation.
+- Production web Chromium at 320 px/200% and 390 px/175%: a 10-second
+  counter refresh timeout clears the old roster and releases the retry
+  control. Late or failed reads do not restore edits; an explicit
+  successful read restores the current roster without any write.

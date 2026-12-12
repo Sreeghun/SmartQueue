@@ -65,7 +65,7 @@ test('manager submits exact paise and clears the listed price',async({page})=>{
   const editor=page.getByRole('form',{name:'Haircut listed price'});
   await expect(editor.getByText('₹375.50',{exact:false})).toBeVisible();
   await input.fill('');
-  await page.getByRole('button',{name:'Save listed price'}).click();
+  await page.getByRole('button',{name:'Remove listed price'}).click();
   await expect(editor.getByText('No price listed',{exact:false})).toBeVisible();
   expect(writes).toEqual([
     [tenant.id,session.session_id,{price_minor:37550,expected_version:1}],

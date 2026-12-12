@@ -1,0 +1,22 @@
+.editor {
+  min-inline-size:0;
+  grid-template-columns:minmax(0,1fr);
+  overflow-wrap:anywhere;
+}
+
+.editor :is(label,input,button) {
+  min-inline-size:0;
+  max-inline-size:100%;
+}
+
+.editor button {
+  min-block-size:44px;
+  white-space:normal;
+}
+
+@media(max-width:480px) {
+  .actions {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+  }
+}

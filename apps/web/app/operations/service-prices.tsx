@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Service, Session } from "../../lib/schedule-api";
 import { listedPrice, parseRupees } from "../../lib/service-price";
+import styles from "./service-prices.module.css";
 
 type Props = {
   session: Session; tenant: string; services: Service[];
@@ -31,6 +32,9 @@ function PriceForm({session,tenant,service,onChanged,onExpired}:
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
   const [state,setState]=useState<EditorState>("ready");
+  const unlistHelp=useId();
+  const blank=text.trim()==="";
+  const reviewingRemoval=state==="ready"&&blank&&current.minor!==null;
   const operation=useRef<AbortController|null>(null);
   const recheck=useRef<HTMLButtonElement>(null);
   const input=useRef<HTMLInputElement>(null);
@@ -85,12 +89,16 @@ function PriceForm({session,tenant,service,onChanged,onExpired}:
     }
   }
 
-  async function save(event:FormEvent<HTMLFormElement>){
+  function save(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
+    void write(false);
+  }
+
+  async function write(remove:boolean){
     if(operation.current||state!=="ready")return;
     const parsed=parseRupees(text);
     if(parsed===undefined){setError("Enter a price in rupees, with up to two decimal places, or leave it blank.");return;}
-    if(parsed===current.minor)return;
+    if(parsed===current.minor||(parsed===null)!==remove)return;
     const controller=new AbortController();
     operation.current=controller;
     setBusy(true);setError("");setNotice("");
@@ -126,14 +134,21 @@ function PriceForm({session,tenant,service,onChanged,onExpired}:
     }
   }
 
-  return <form className="sq-form" onSubmit={event=>void save(event)} aria-label={service.name+" listed price"}>
+  return <form className={`sq-form ${styles.editor}`} onSubmit={save} aria-label={service.name+" listed price"}>
     <p><strong>{service.name}</strong> · {state==="ready"?listedPrice(current.minor)??"No price listed":"Current price not confirmed"}</p>
     <label>Listed price for {service.name} (₹)
       <input ref={input} inputMode="decimal" maxLength={10} value={text} disabled={busy||state!=="ready"}
+        aria-describedby={reviewingRemoval?unlistHelp:undefined}
         onChange={event=>{setText(event.target.value);setError("");setNotice("");}}/>
     </label>
-    <div className="sq-actions">
-      <button className="sq-primary" type="submit" disabled={busy||state!=="ready"}>Save listed price</button>
+    {reviewingRemoval&&<p id={unlistHelp} role="status">The saved price stays listed until you choose Remove listed price. Enter 0 to list ₹0.00 instead.</p>}
+    <div className={`sq-actions ${styles.actions}`}>
+      {reviewingRemoval?<><button className="sq-outline" type="button" disabled={busy} onClick={()=>{
+        input.current?.focus();setText(inputPrice(current.minor));setError("");setNotice("");
+      }}>Restore saved price</button>
+        <button className="sq-primary" type="button" disabled={busy} aria-describedby={unlistHelp}
+          onClick={()=>void write(true)}>Remove listed price</button></>:
+        <button className="sq-primary" type="submit" disabled={busy||state!=="ready"||blank}>Save listed price</button>}
       {state==="needs_check"&&<button ref={recheck} className="sq-outline" type="button"
         aria-disabled={busy} onClick={()=>void checkCurrent()}>Check current price</button>}
     </div>
@@ -147,7 +162,7 @@ export function ServicePrices({services,...props}:Props) {
     s.active&&typeof s.price_version==="number");
   return <section className="sq-card" aria-label="Service prices">
     <h2>Service prices</h2>
-    <p>Publish an informational price for appointment discovery. Leave it blank to remove the listing. This does not collect payment.</p>
+    <p>Publish an informational price for appointment discovery. Clearing the input lets you review removing the listing. Enter 0 to show a listed price of ₹0.00. This does not collect payment.</p>
     {editable.length===0&&<p>No services are available for price editing.</p>}
     {editable.map(service=><PriceForm key={service.id+":"+service.price_version} service={service} {...props}/>)}
   </section>;

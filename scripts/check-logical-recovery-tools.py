@@ -21,7 +21,8 @@ def check_tools(pg_bin: Path | None, major: int) -> tuple[dict[str, str], list[s
     # Don't forward ambient connection settings or credentials to client processes.
     env = {"LC_ALL": "C", "PATH": os.defpath}
     for name in TOOLS:
-        found = shutil.which(name) if pg_bin is None else shutil.which(name, path=str(pg_bin))
+        # Resolve the name inside the supplied directory, never as a PATH list.
+        found = shutil.which(name if pg_bin is None else str(pg_bin / name))
         if not found:
             issues.append(f"{name}: missing executable")
             continue
@@ -63,7 +64,17 @@ def main() -> int:
     options = parser.parse_args()
     if options.expected_major < 10:
         parser.error("--expected-major must be 10 or later")
-    directory = options.pg_bin.resolve() if options.pg_bin is not None else None
+    directory = None
+    if options.pg_bin is not None:
+        try:
+            directory = options.pg_bin.resolve(strict=True)
+            available = directory.is_dir()
+        except (OSError, RuntimeError):
+            available = False
+        if not available:
+            print("--pg-bin is not an available directory.", file=sys.stderr)
+            print("Logical recovery drill prerequisites not met; no database was opened.", file=sys.stderr)
+            return 1
     versions, issues = check_tools(directory, options.expected_major)
     if issues:
         for issue in issues:

@@ -59,6 +59,27 @@ class RecoveryToolsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("pg_dump 17.12", result.stdout)
 
+    def test_explicit_client_directory_is_not_split_as_a_search_path(self):
+        self.bin_dir /= f"postgres{os.pathsep}17"
+        self.bin_dir.mkdir()
+        for name in TOOLS:
+            self.tool(name)
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("pg_restore 17.12", result.stdout)
+
+    def test_missing_or_invalid_client_directory_is_reported_directly(self):
+        self.bin_dir /= "tool-directory"
+        for is_file in (False, True):
+            with self.subTest(is_file=is_file):
+                if is_file:
+                    self.bin_dir.touch()
+                result = self.invoke()
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("--pg-bin is not an available directory", result.stderr)
+                self.assertIn("no database was opened", result.stderr)
+                self.assertNotIn("missing executable", result.stderr)
+
     def test_missing_executable_does_not_fall_back_to_path(self):
         self.tool("pg_dump")
         self.tool("psql")

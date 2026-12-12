@@ -82,3 +82,58 @@ def test_finish_limits_fail_explicitly_without_changing_normal_search(
     reply = c.get(PATH, params=params | {"finish_by": "15:00"})
     assert reply.status_code == 503 and reply.json()["code"] == "CATALOG_FINISH_LIMIT"
     assert c.get(PATH, params=params).status_code == 200
+
+
+def test_buffer_exact_cutoff_matches_but_one_microsecond_late_does_not(
+    schedule_client: TestClient,
+) -> None:
+    from zoneinfo import ZoneInfo
+
+    from test_locations import _branch, _resource
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    zone = ZoneInfo("Asia/Kolkata")
+    owner, ids = setup(c, timezone=zone.key)
+    customer = login(c)
+    east, west = [_branch(c, owner, f"Synthetic {direction}") for direction in ("East", "West")]
+    east_device, west_device = [
+        _resource(c, owner, branch["id"], "Synthetic branch equipment") for branch in (east, west)
+    ]
+    alternate = ids | professional(c, owner, "West specialist")
+    day = datetime.now(zone).date() + timedelta(days=3)
+    deadline = datetime.combine(day, time(11), zone)
+    exact_start = deadline - timedelta(minutes=40)
+    exact = _slot(c, owner, ids | {"branch_id": east["id"], "resource_id": east_device["id"]},
+                  exact_start, buffer=10)
+    late = _slot(c, owner, alternate | {"branch_id": west["id"], "resource_id": west_device["id"]},
+                 exact_start + timedelta(microseconds=1), buffer=10)
+    params = {"tenant_id": owner["X-Tenant-ID"], "visit_day": day.isoformat()}
+    normal = c.get(PATH, params=params)
+    assert normal.status_code == 200, normal.text
+    assert {row["id"]: datetime.fromisoformat(row["upper_finish"]) for row in normal.json()} == {
+        str(exact): deadline, str(late): deadline + timedelta(microseconds=1),
+    }
+
+    def filtered(clock: str) -> list[str]:
+        response = c.get(PATH, params=params | {"finish_by": clock})
+        assert response.status_code == 200, response.text
+        return [row["id"] for row in response.json()]
+
+    assert filtered("10:59") == []
+    assert filtered("11:00") == [str(exact)]
+    assert filtered("11:01") == [str(exact), str(late)]
+    bookings = "/api/v1/schedule/bookings"
+    headers = customer | {"Idempotency-Key": uuid4().hex}
+    accepted = c.post(bookings, headers=headers, json={"slot_id": str(exact), "deadline": deadline.isoformat()})
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["slot"]["id"] == str(exact)
+    assert filtered("11:00") == []
+    assert filtered("11:01") == [str(late)]
+    other = login(c)
+    risk = c.post(bookings, headers=other | {"Idempotency-Key": uuid4().hex}, json={
+        "slot_id": str(late), "deadline": deadline.isoformat(),
+    })
+    assert risk.status_code == 409 and risk.json()["code"] == "DEADLINE_RISK", risk.text
+    assert c.get(bookings, headers=other).json() == []
+    assert c.get(bookings, headers=customer).json() == [accepted.json()]

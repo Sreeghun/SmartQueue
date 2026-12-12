@@ -1786,3 +1786,10 @@ receipts and zero errors. The independent single-slot PostgreSQL
 race verified one booking, event and token, with stable winner replay.
 Both performance targets remain open; see
 [controlled tenant concentration](phase-1-mixed-load-baseline.md#december-12-extra-run-controlled-tenant-concentration-6221cfaa).
+
+A receipt-only scheduling candidate was **not merged** after four
+paired mixed bursts and a serial sanity pair showed no repeatable
+latency improvement. Nine PostgreSQL-backed checks passed on each
+version. Retained the overrun/deadline receipt and dependent privacy
+regressions; booking runtime and admission settings remain unchanged.
+See the [experiment evidence](phase-1-mixed-load-baseline.md#december-12-extra-run-receipt-projection-candidate-not-merged).

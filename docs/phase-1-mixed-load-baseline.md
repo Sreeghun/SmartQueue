@@ -431,3 +431,53 @@ On fresh PostgreSQL, three distinct customers racing for one published
 slot also produced one confirmation, token and event. The winner's
 exact retry returned the same receipt; neither rejection consumed a
 token. This is separate from the workload's deliberately distinct slots.
+
+### December 12 extra run: receipt projection candidate not merged
+
+Baseline `a7892b8`, isolated candidate `a2b0c12b`. The candidate
+reused the already tenant-scoped locked slot and did not query anew
+whether its own just-flushed confirmed booking occupied it. The fresh
+provider forecast, authoritative checks, receipt fields, existing
+locks and commit order were unchanged. This removes two redundant
+receipt-only queries by source inspection; it does not change the
+original read path, schedule rules, or acceptance controls.
+
+Nine PostgreSQL-backed checks passed on each version, including the
+new fixed-clock overrun/deadline receipt regression and dependent
+privacy against exact replay. Also checked one-winner slot contention,
+stable replay/conflict, waitlist, closures and cross-tenant overlap.
+Both versions used byte-identical test harness code, fresh disposable
+PostgreSQL 17.12, one local API worker, and the original synthetic mix.
+Run order was AB / BA / AB / BA, then a serial AB check. Each run matched
+20 unique booking receipts with zero errors, duplicates or missing timing
+samples. Differences between p95s here compare corresponding aggregates
+between variants, not nested stages within one request.
+
+| Run | Version | Profile | Read p95 (ms) | Booking p95 (ms) | Locked through commit p95 (ms) | Booking admission p95 (ms) |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| 1 | baseline | Burst | 1064.5 | 1531.4 | 42.5 | 1339.9 |
+| 2 | candidate | Burst | 1426.3 | 1905.3 | 62.9 | 1702.5 |
+| 3 | candidate | Burst | 1142.5 | 1614.0 | 48.3 | 1373.0 |
+| 4 | baseline | Burst | 1250.2 | 1727.8 | 58.0 | 1525.1 |
+| 5 | baseline | Burst | 1034.2 | 1486.6 | 44.3 | 1287.3 |
+| 6 | candidate | Burst | 1190.5 | 1749.9 | 61.0 | 1503.1 |
+| 7 | candidate | Burst | 1068.0 | 1483.6 | 47.2 | 1274.9 |
+| 8 | baseline | Burst | 1196.0 | 1847.1 | 78.9 | 1618.6 |
+| 9 | baseline | Serial | 20.4 | 29.7 | 20.1 | 0.0 |
+| 10 | candidate | Serial | 23.3 | 35.6 | 25.7 | 0.1 |
+
+Before running, the incremental merge gate required the same direction
+in at least three of four burst pairs and a median protected-phase p95
+gain of at least 5 ms, 10 percent and the range across baseline repeats,
+with no material end-to-end regression. The protected phase only
+improved in two pairs, and the median paired gain was negative
+(-3.5 ms; required gain in this set: 36.4 ms). End-to-end read and
+booking p95 split two better and two worse; the one serial sanity pair
+did not show improvement either. This is insufficient to establish
+repeatable benefit or causally assign the regression.
+
+Only the independent receipt regression tests and evidence were
+retained. The performance candidate stayed isolated. Admission
+remains the largest measured burst delay; the read/booking targets
+remain open. Avoid changing admission or weakening booking safeguards
+to force a pass.

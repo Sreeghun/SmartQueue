@@ -192,6 +192,7 @@ function Inventory({tenant, session, onExpired}: Props) {
   const [resourceLoading, setResourceLoading] = useState(false);
   const [resourceFailed, setResourceFailed] = useState(false);
   const branchSelector = useRef<HTMLSelectElement>(null);
+  const branchPages = useRef(1);
   const resourceRetry = useRef<HTMLButtonElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
   const restoreResourceFocus = useRef(false);
@@ -291,6 +292,7 @@ function Inventory({tenant, session, onExpired}: Props) {
     return run(async signal => {
       const page = await branchPage(cursor, signal);
       if (signal.aborted) return;
+      branchPages.current=cursor?branchPages.current+1:1;
       setBranches(previous => ({...page, items: cursor && previous ? merged(previous.items, page.items) : page.items}));
     });
   }
@@ -320,10 +322,25 @@ function Inventory({tenant, session, onExpired}: Props) {
 
   function refresh() {
     return run(async signal => {
-      const page = await branchPage(null, signal);
+      let page = await branchPage(null, signal);
+      if (signal.aborted) return;
+      const cursors=new Set<string>();
+      let reviewedPages=1;
+      // Follow new cursors only through the depth the operator already loaded.
+      while (branchId && page.next_cursor && reviewedPages<branchPages.current &&
+        !page.items.some(item=>item.id===branchId)) {
+        const cursor=page.next_cursor;
+        if(cursors.has(cursor))throw new Error("The branch list could not be verified. Refresh inventory to try again.");
+        cursors.add(cursor);
+        const next=await branchPage(cursor,signal);
+        if(signal.aborted)return;
+        page={items:merged(page.items,next.items),next_cursor:next.next_cursor};
+        reviewedPages++;
+      }
       const selected = page.items.some(item => item.id === branchId);
       const detail = selected ? await resourcePage(branchId, null, signal) : null;
       if (signal.aborted) return;
+      branchPages.current=reviewedPages;
       setBranches(page);
       setResources(detail);
       setResourceFailed(false);
@@ -332,6 +349,9 @@ function Inventory({tenant, session, onExpired}: Props) {
         setNeedsInventoryCheck(false);
         setNotice("Current inventory checked. Review the latest details before making a change.");
       }
+      if(branchId&&!selected)setNotice(page.next_cursor
+        ?"The selected branch isn’t on the refreshed pages. Load more branches, then choose it again."
+        :"The selected branch isn’t in the refreshed list. Choose another branch to view its resources.");
     });
   }
 

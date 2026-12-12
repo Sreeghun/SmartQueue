@@ -25,8 +25,8 @@ async function readPreview(base:string,token:string,signal:AbortSignal):Promise<
 type Scope={base:string;token:string};
 type ProposalState=Scope&({phase:"ready";expiry:number|null}|{phase:"checking"|"failed"|"limited"|"signed-out"});
 
-export function ProposalUpdate({base,token,children}:{
-  base:string;token:string;children:(expiresAt:number)=>ReactNode;
+export function ProposalUpdate({base,token,children,onReviewSignIn}:{
+  base:string;token:string;children:(expiresAt:number)=>ReactNode;onReviewSignIn:()=>void;
 }){
   const focused=useIsFocused();
   const {colors}=useTheme();
@@ -161,6 +161,13 @@ export function ProposalUpdate({base,token,children}:{
       {message&&<Text ref={status} {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
         accessibilityRole={snapshot?.phase==="failed"?"alert":undefined} accessibilityLiveRegion="polite"
         style={{color:colors.text}}>{message}</Text>}
+      {snapshot?.phase==="signed-out"&&<>
+        <Text style={{color:colors.text}}>Use Profile to sign out and sign back in. Opening Profile won’t change your appointments.</Text>
+        <Pressable accessibilityRole="button" onPress={onReviewSignIn}
+          style={[styles.retry,{borderColor:colors.border,backgroundColor:colors.card}]}>
+          <Text style={{color:colors.text,fontWeight:"600"}}>Open Profile</Text>
+        </Pressable>
+      </>}
       {showRetry&&<Pressable ref={retryButton} accessibilityRole="button" accessibilityState={{busy:checking,disabled:retryDisabled}}
         aria-busy={checking} onPress={()=>{if(!retryDisabled)retry.current?.();}}
         style={[styles.retry,{borderColor:colors.border,backgroundColor:colors.card}]}>

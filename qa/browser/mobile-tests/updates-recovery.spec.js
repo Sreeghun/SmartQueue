@@ -203,6 +203,24 @@ for(const [width,moveFocus] of [[320,false],[390,false],[390,true]]){
       await page.clock.fastForward(65_000);
       expect(reads).toHaveLength(2);
       expect(writes).toEqual([]);
+      const openProfile=page.getByRole("button",{name:"Open Profile",exact:true});
+      await expect(page.getByText(/Opening Profile won.t change your appointments/)).toBeVisible();
+      await expect(openProfile).toBeVisible();
+      if(moveFocus)await openProfile.focus();
+      else await page.keyboard.press("Tab");
+      await expect(openProfile).toBeFocused();
+      const box=await openProfile.boundingBox();
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+      expect(await openProfile.evaluate(node=>{
+        const {x,y,width,height}=node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(x+width/2,y+height/2));
+      })).toBe(true);
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("tab",{name:"Profile",exact:true})).toHaveAttribute("aria-selected","true");
+      await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+      expect(writes).toEqual([]);
     }finally{
       settle({status:401,json:{}});
       await page.unrouteAll({behavior:"wait"});

@@ -1210,7 +1210,8 @@ function Notifications({navigation}:BottomTabScreenProps<AppTabs,"Notifications"
     </Panel>:<>
       {base&&<AppointmentOffers key={token} base={base} token={token}
         expanded={false} onOpen={()=>navigation.navigate("Explore",{openOffers:true})}/>}
-      {base&&<ProposalUpdate key={"proposal-update:"+token} base={base} token={token}>{expiresAt=>
+      {base&&<ProposalUpdate key={"proposal-update:"+token} base={base} token={token}
+        onReviewSignIn={()=>navigation.navigate("Profile")}>{expiresAt=>
         <Panel><Copy weight="700">A business proposed a new time</Copy>
           <Copy>Your current appointment is still booked. Review the proposed time in My Token.</Copy>
           <Copy size={14}>Latest proposal expiry: {new Intl.DateTimeFormat("en-IN",{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"shortOffset"}).format(expiresAt)}. Other proposals may expire sooner.</Copy>

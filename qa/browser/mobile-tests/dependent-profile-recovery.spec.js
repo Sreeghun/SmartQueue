@@ -146,6 +146,14 @@ for(const width of [320,390]){
     await signIn(page);
     await page.addStyleTag({content:"html{zoom:1.25}"});
     const archive=page.getByRole("button",{name:"Archive "+dependent.name,exact:true});
+    const draft=page.getByRole("textbox",{name:"Dependent name",exact:true});
+    const consent=page.getByRole("checkbox",{name:/I confirm I have permission/});
+    const add=page.getByRole("button",{name:"Add dependent",exact:true});
+    const draftName="Unsaved synthetic person";
+    await draft.fill(draftName);
+    await consent.focus();
+    await page.keyboard.press("Space");
+    await expect(consent).toBeChecked();
     await archive.click();
     const confirm=page.getByRole("button",{name:"Confirm archive",exact:true});
     expect((await confirm.boundingBox()).height).toBeGreaterThanOrEqual(44);
@@ -156,6 +164,7 @@ for(const width of [320,390]){
       else await confirm.tap();
       const busy=page.getByRole("button",{name:"Archiving profile…",exact:true});
       await expect(busy).toHaveAttribute("aria-busy","true");
+      await expect(add).toBeDisabled();
       if(confirmed){
         await expect(busy).toBeFocused();
         await page.keyboard.press("Enter");
@@ -175,6 +184,12 @@ for(const width of [320,390]){
     }
     await expect(page.getByRole("button",{name:"Archive "+other.name,exact:true})).toBeVisible();
     await expect.poll(()=>fixture.reads.length).toBe(2);
+    await expect(draft).toHaveValue(draftName);
+    await expect(consent).toBeChecked();
+    await expect(add).toBeEnabled();
+    await draft.fill("Different unsaved synthetic person");
+    await expect(consent).not.toBeChecked();
+    await expect(add).toBeDisabled();
     expect(fixture.writes).toHaveLength(1);
     if(!confirmed){
       await outcome.evaluate(node=>node.scrollIntoView({block:"center"}));

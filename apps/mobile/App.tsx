@@ -1314,7 +1314,8 @@ function ProfileDependents({token}:{token:string}){
       if(id)await archiveDependent(base,token,id,controller.signal);
       else await createDependent(base,token,name,controller.signal);
       if(controller.signal.aborted)return;
-      setName("");setAuthorizedName(null);setArchiving("");
+      if(!id){setName("");setAuthorizedName(null);}
+      setArchiving("");
       setMessage(id?"Profile archived. Existing appointments stay booked.":"Dependent profile added.");
       if(id)setArchiveOutcome("confirmed");
       await load();
@@ -1322,7 +1323,8 @@ function ProfileDependents({token}:{token:string}){
       if(controller.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401){a.expire(token);return;}
       if(!(e instanceof ApiFailure)||e.status>=500||e.status===408){
-        setArchiving("");setName("");setAuthorizedName(null);
+        setArchiving("");
+        if(!id){setName("");setAuthorizedName(null);}
         setMessage("The change was not confirmed. Check the profile list before making it again.");
         if(id)setArchiveOutcome("unverified");
         await load();

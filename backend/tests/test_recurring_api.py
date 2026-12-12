@@ -346,3 +346,72 @@ def test_holiday_in_hybrid_rolling_rule_preserves_exact_reserve_when_reopened(
         datetime.combine(holiday, time(7), zone), datetime.combine(holiday, time(8), zone),
     ]
     assert c.get(bookings, headers=customer).json() == [confirmed.json()]
+
+
+def test_rolling_room_skips_repeated_dst_hour_without_moving_neighboring_bookings(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import schedule_api
+    from test_locations import _resource
+
+    c = schedule_client
+    zone = ZoneInfo("America/New_York")
+    owner, ids = setup(c, timezone=zone.key)
+    before_customer, after_customer = login(c), login(c)
+    created_branch = c.post("/api/v1/branches", headers=owner,
+                            json={"name": "Synthetic overnight branch", "timezone": zone.key})
+    assert created_branch.status_code == 201, created_branch.text
+    branch = created_branch.json()
+    equipment = _resource(c, owner, branch["id"], "Overnight treatment room")
+    before = datetime(2033, 11, 5, tzinfo=zone).date()
+    repeated, after = before + timedelta(days=1), before + timedelta(days=2)
+    assert datetime.combine(repeated, time(1), zone).utcoffset() != datetime.combine(
+        repeated, time(1), zone).replace(fold=1).utcoffset()
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2033, 11, 4, 12, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    base = "/api/v1/schedule"
+    response = c.post(base + "/recurring", headers=owner, json=ids | {
+        "branch_id": branch["id"], "resource_id": equipment["id"], "first_date": before.isoformat(),
+        "opens": "01:00", "closes": "02:00", "weekdays": [before.weekday(), repeated.weekday(), after.weekday()],
+        "buffer_min": 0, "horizon_days": 7,
+    })
+    assert response.status_code == 201, response.text
+    rule = response.json()
+    assert (rule["created"], rule["conflicts"], rule["skipped_days"]) == (4, 0, 1)
+
+    def catalog(day) -> list[dict]:
+        result = c.get(base + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": day.isoformat()})
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    assert catalog(repeated) == []
+    left, right = catalog(before), catalog(after)
+    assert [datetime.fromisoformat(row["starts_at"]) for row in left] == [
+        datetime(2033, 11, 5, 5, minute, tzinfo=UTC) for minute in (0, 30)
+    ]
+    assert [datetime.fromisoformat(row["starts_at"]) for row in right] == [
+        datetime(2033, 11, 7, 6, minute, tzinfo=UTC) for minute in (0, 30)
+    ]
+    bookings = base + "/bookings"
+    preserved = []
+    for customer, pair in ((before_customer, left), (after_customer, right)):
+        booked = c.post(bookings, headers=customer | {"Idempotency-Key": uuid4().hex}, json={"slot_id": pair[0]["id"]})
+        assert booked.status_code == 201, booked.text
+        preserved.append((customer, booked.json()))
+
+    path = f"{base}/recurring/{rule['id']}"
+    assert c.post(path + "/stop", headers=owner).status_code == 200
+    reread = c.post(path + "/resume", headers=owner)
+    assert reread.status_code == 200, reread.text
+    updated = reread.json()
+    assert (updated["created"], updated["existing"], updated["conflicts"], updated["skipped_days"]) == (0, 4, 0, 1)
+    assert catalog(repeated) == []
+    assert [row["id"] for row in catalog(before)] == [left[1]["id"]]
+    assert [row["id"] for row in catalog(after)] == [right[1]["id"]]
+    for customer, existing in preserved:
+        assert c.get(bookings, headers=customer).json() == [existing]

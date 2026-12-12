@@ -52,3 +52,21 @@
   outline: 2px solid var(--sq-accent);
   outline-offset: 2px;
 }
+
+.hoursReview {
+  min-inline-size:0;
+  margin-block:.7rem;
+  padding:clamp(10px,3vw,16px);
+  border:1px solid var(--sq-line);
+  border-radius:.7rem;
+  overflow-wrap:anywhere;
+}
+
+.hoursReview label {
+  min-block-size:44px;
+  align-items:center;
+}
+
+.hoursReview input {
+  flex:none;
+}

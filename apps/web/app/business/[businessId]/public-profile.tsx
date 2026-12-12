@@ -371,22 +371,29 @@ function PublicBranchDetails({business,branchName,arriveAtPreview}:{business:Pro
   const {panel,clearFocus}=usePreviewExpiryFocus(true);
   const {result,retry}=useBranchPreview(business.id,branchName,clearFocus);
   const branch=result.phase==="ready"?visibleBranches(result.data,result.receivedAt).find(item=>item.name===branchName):null;
-  if(result.phase==="loading")return <section className={"sq-panel "+styles.panel}>
-    <h1>Branch profile</h1><p role="status">Checking branch availability.</p>
-  </section>;
-  if(result.phase==="failed"||result.phase==="missing")return <section className={"sq-panel "+styles.panel}>
-    <h1>Branch profile</h1><p role="alert" className="sq-error">Could not load branch availability right now.</p>
-    <RetryProfile retry={retry}>Retry branch</RetryProfile>
-  </section>;
-  if(result.phase==="expired")return <section className={"sq-panel "+styles.panel}><h1>Branch profile</h1><p role="status">Branch availability preview expired.</p><RetryProfile retry={retry}>Refresh branch</RetryProfile></section>;
-  if(!branch||result.phase!=="ready")return <section className={"sq-panel "+styles.panel}><h1>Branch not currently listed</h1>
-    <p>No eligible published appointments are listed for this branch right now.</p>
+  const panelProps={ref:panel,tabIndex:-1,"aria-labelledby":"public-branch-preview-title","data-preview-focus":true};
+  if(!branch||result.phase!=="ready")return <section className={"sq-panel "+styles.panel} {...panelProps}>
+    <h1 id="public-branch-preview-title">{result.phase==="ready"?"Branch not currently listed":"Branch profile"}</h1>
+    {result.phase==="loading"&&<p role="status">Checking branch availability.</p>}
+    {(result.phase==="failed"||result.phase==="missing")&&<>
+      <p role="alert" className="sq-error">Could not load branch availability right now.</p>
+      <RetryProfile retry={retry}>Retry branch</RetryProfile>
+    </>}
+    {result.phase==="expired"&&<>
+      <p role="status">Branch availability preview expired.</p>
+      <RetryProfile retry={retry}>Refresh branch</RetryProfile>
+    </>}
+    {result.phase==="ready"&&<>
+      <p role="status">No eligible published appointments are listed for this branch right now.</p>
+      <RetryProfile retry={retry}>Check this branch again</RetryProfile>
+      <Link className="sq-outline" href="/book#discover">Browse other appointments</Link>
+    </>}
   </section>;
   const publicAddress=publishedAddress(branch.public_address);
   const mapsUrl=publicAddressMapsUrl(publicAddress);
-  return <section className={"sq-panel "+styles.panel} ref={panel}>
+  return <section className={"sq-panel "+styles.panel} {...panelProps}>
     <p className="sq-kicker">Branch · {business.name}</p>
-    <h1>{branch.name}</h1>
+    <h1 id="public-branch-preview-title">{branch.name}</h1>
     <p><strong>Branch timezone:</strong> {branch.timezone}</p>
     <p><strong>Next published appointment: </strong><time dateTime={branch.next_appointment}>{formatTime(branch.next_appointment,branch.timezone)}</time></p>
     {publicAddress?<div className={styles.branchAddress}>

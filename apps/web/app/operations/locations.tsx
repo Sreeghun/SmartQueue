@@ -77,9 +77,13 @@ function InventoryForm({label, submitLabel, disabled, onSubmit, children}: {
 function BranchHoursForm({branch,disabled,save}:{branch:Branch;disabled:boolean;save:Save}){
   const [hours,setHours]=useState<OpeningInterval[]>(branch.opening_hours??[]);
   const [invalid,setInvalid]=useState(false);
+  const [confirmUnlist,setConfirmUnlist]=useState(false);
+  const unlistHelp=useId();
+  const hadListedHours=Boolean(branch.opening_hours?.length);
+  const wouldUnlist=hadListedHours&&hours.length===0;
   return <form aria-label={"Opening hours for "+branch.name} className="sq-form" onSubmit={e=>{
     e.preventDefault();
-    if(disabled)return;
+    if(disabled||(wouldUnlist&&!confirmUnlist))return;
     if(!listedHoursValid(hours)){setInvalid(true);return;}
     const expectedHours=hoursKey(hours);
     const expectedVersion=branch.version+(expectedHours===hoursKey(branch.opening_hours??[])?0:1);
@@ -90,11 +94,19 @@ function BranchHoursForm({branch,disabled,save}:{branch:Branch;disabled:boolean;
           value.version===expectedVersion && expectedHours!==null && hoursKey(value.opening_hours)===expectedHours));
   }}>
     <p>Use the branch’s local time ({branch.timezone}). These hours don’t change appointments or staff schedules.</p>
+    {!hadListedHours&&hours.length===0&&<p>No opening hours are listed. Choose a day and enter its opening and closing times to add hours.</p>}
     <fieldset disabled={disabled}>
       <OpeningHoursFields hours={hours} onChange={(day,rows)=>{
-        setInvalid(false);setHours(previous=>[...previous.filter(entry=>entry.weekday!==day),...rows]);
+        setInvalid(false);setConfirmUnlist(false);
+        setHours(previous=>[...previous.filter(entry=>entry.weekday!==day),...rows]);
       }}/>
-      <button type="submit" className="sq-outline">Save branch opening hours</button>
+      {wouldUnlist&&<div className={styles.hoursReview}>
+        <p id={unlistHelp}>Saving will remove all public opening hours from this branch profile. Existing appointments and staff schedules won’t change.</p>
+        <label className="sq-check"><input type="checkbox" checked={confirmUnlist} aria-describedby={unlistHelp}
+          onChange={event=>setConfirmUnlist(event.target.checked)}/> Unlist all opening hours for this branch</label>
+      </div>}
+      <button type="submit" className="sq-outline" disabled={wouldUnlist&&!confirmUnlist}
+        aria-describedby={wouldUnlist?unlistHelp:undefined}>Save branch opening hours</button>
     </fieldset>
     {invalid&&<p role="alert" className="sq-error">Enter up to two ranges starting per day. Opening and closing must differ, and ranges cannot overlap.</p>}
   </form>;

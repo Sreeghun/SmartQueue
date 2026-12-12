@@ -404,3 +404,69 @@ def test_group_checkout_retries_after_another_customer_releases_one_slot(schedul
     assert (unchanged["status"], unchanged["version"], unchanged["slot"]["id"]) == (
         "confirmed", previous["version"], retained_slot,
     )
+
+
+def test_multiservice_group_waits_for_both_staff_and_equipment_recovery(schedule_client: TestClient) -> None:
+    from uuid import uuid4
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    customer = login(c)
+    branch = _branch(c, owner, "Synthetic recovery branch")
+    equipment = _resource(c, owner, branch["id"], "Synthetic recovery equipment")
+    second_service = c.post("/api/v1/services", headers=owner, json={
+        "name": "Second synthetic service", "duration_min": 25, "capacity": 1,
+    })
+    assert second_service.status_code == 201, second_service.text
+    other = {"service_id": second_service.json()["id"]} | professional(c, owner, "Second synthetic professional")
+    scope = {"branch_id": branch["id"]}
+    start = (datetime.now(UTC) + timedelta(days=3)).replace(hour=10, minute=0, second=0, microsecond=0)
+    later = start + timedelta(hours=1)
+    first = slot(c, owner, ids | scope, start)
+    second = slot(c, owner, other | scope | {"resource_id": equipment["id"]}, later)
+    body = items(first, second)
+    checkout = key(customer)
+    reviewed = c.post(GROUPS + "/preview", headers=customer, json=body)
+    assert reviewed.status_code == 200, reviewed.text
+
+    staff_absence, equipment_failure = [f"{SCHEDULE}/disruptions/{uuid4()}" for _ in range(2)]
+    for incident, from_time, affected in (
+        (staff_absence, start, {"cause": "staff_absence", "professional_id": ids["professional_id"]}),
+        (equipment_failure, later, {"cause": "equipment_failure", "branch_id": branch["id"],
+                                    "resource_id": equipment["id"]}),
+    ):
+        response = c.put(incident, headers=owner, json=affected | {
+            "blocks_appointments": True, "start_at": from_time.isoformat(),
+            "end_at": (from_time + timedelta(minutes=40)).isoformat(),
+        })
+        assert response.status_code == 200, response.text
+
+    def available() -> set[str]:
+        response = c.get(SCHEDULE + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": start.date()})
+        assert response.status_code == 200, response.text
+        return {entry["id"] for entry in response.json()}
+
+    def reject_without_partial_booking() -> None:
+        result = c.post(GROUPS, headers=checkout, json=body)
+        assert result.status_code == 409 and result.json()["code"] == "SLOT_UNAVAILABLE", result.text
+        assert counts(c, owner) == (0, 0, 0)
+        assert c.get(GROUPS, headers=customer).json() == []
+
+    assert available() == set()
+    reject_without_partial_booking()
+    resolved = c.put(staff_absence + "/resolve", headers=owner)
+    assert resolved.status_code == 200, resolved.text
+    assert available() == {first}
+    reject_without_partial_booking()
+
+    resolved = c.put(equipment_failure + "/resolve", headers=owner)
+    assert resolved.status_code == 200, resolved.text
+    assert available() == {first, second}
+    assert counts(c, owner) == (0, 0, 0)
+    confirmed = c.post(GROUPS, headers=checkout, json=body)
+    assert confirmed.status_code == 201, confirmed.text
+    receipt = confirmed.json()
+    assert [(visit["slot"]["id"], visit["token_number"]) for visit in receipt["items"]] == [(first, 1), (second, 2)]
+    replay = c.post(GROUPS, headers=checkout, json=body)
+    assert replay.status_code == 201 and replay.json() == receipt
+    assert counts(c, owner) == (2, 1, 2)

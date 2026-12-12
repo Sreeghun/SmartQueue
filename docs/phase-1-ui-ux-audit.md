@@ -1334,3 +1334,14 @@ including focus, no horizontal overflow and no booking writes.
   and reduced motion verified name change and reversion require
   fresh consent, whitespace-only edits do not, and one exact payload
   follows only an explicit Add. No physical device or real personal data.
+
+### Keyboard return from customer booking and mobile Explore filters
+
+- Chromium web at 320/390/1280 px, 150% text and reduced motion:
+  Escape returns to the exact business card button. Opening a different
+  business starts with no selected time. No horizontal overflow or
+  booking write was observed.
+- Expo web Chromium at 320/390 px, enlarged button labels and reduced
+  motion: clearing only the budget returns focus to its input, preserves
+  the text and locality filters, and sends no write. The clear button
+  was unobstructed and met the 44 px target. Physical checks remain open.

@@ -1568,3 +1568,7 @@ Directional branch travel is covered by a local PostgreSQL regression:
 disabling or re-enabling one route leaves its reverse unchanged. A
 stale revision cannot re-enable the disabled route. No production
 database was accessed.
+
+Focused browser coverage now exercises exact booking-card focus return
+and independent mobile Explore budget clearing. The audit records the
+tested widths and preserves the separate native-device acceptance gate.

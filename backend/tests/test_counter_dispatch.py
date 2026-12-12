@@ -569,3 +569,73 @@ def test_parallel_services_each_call_their_own_head_and_preserve_an_appointment(
         )
         assert c.get(path + "/tokens", headers=owner).json() == [follower]
     assert c.get("/api/v1/schedule/bookings", headers=customer).json() == [appointment]
+
+
+def test_restored_walk_in_equipment_reopens_exact_reserve_without_calling_queue(
+    schedule_client: TestClient,
+) -> None:
+    from test_locations import _branch, _resource
+
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    customer = login(c)
+    queue = "/api/v1/queue"
+    schedule = "/api/v1/schedule"
+
+    def create(path: str, payload: dict, actor: dict = owner) -> dict:
+        response = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=payload)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    branch = _branch(c, owner, "Synthetic recovery branch")
+    equipment = _resource(c, owner, branch["id"], "Synthetic walk-in chair")
+    counter = create(queue + "/counters", {"name": "Return-to-service desk", "service_id": ids["service_id"]})
+    people = c.get(queue + "/counter-staff", headers=owner).json()
+    owner_id = next(person["user_id"] for person in people if person["role"] == "owner")
+    assigned = c.put(f"{queue}/counters/{counter['id']}/assignments/{owner_id}", headers=owner,
+                     json={"assigned": True})
+    assert assigned.status_code == 200, assigned.text
+    lane = create(queue + "/sessions", {"service_id": ids["service_id"]})
+    path = f"{queue}/sessions/{lane['id']}"
+    first, second = [create(path + "/tokens", {}) for _ in range(2)]
+    reserve = create(schedule + "/slots", ids | {
+        "starts_at": (now + timedelta(minutes=20)).isoformat(), "allocation": "walk_in",
+        "buffer_min": 0, "branch_id": branch["id"], "resource_id": equipment["id"],
+    })
+    planned = create(schedule + "/slots", ids | {
+        "starts_at": (now + timedelta(minutes=60)).isoformat(), "published": True, "buffer_min": 0,
+    })
+    confirmed = create(schedule + "/bookings", {"slot_id": planned["id"]}, customer)
+
+    def eligible() -> list[str]:
+        response = c.get(path + "/dispatch-options", headers=owner)
+        assert response.status_code == 200, response.text
+        return [slot["id"] for slot in response.json()["slots"]]
+
+    assert eligible() == [reserve["id"]]
+    equipment_path = f"/api/v1/resources/{equipment['id']}"
+    archived = c.patch(equipment_path, headers=owner, json={"expected_version": 1, "active": False})
+    assert archived.status_code == 200, archived.text
+    assert eligible() == []
+    call = path + "/call-next"
+    headers = owner | {"Idempotency-Key": uuid4().hex}
+    request = {"counter_id": counter["id"], "slot_id": reserve["id"],
+               "expected_token_id": first["id"], "expected_version": first["version"]}
+    blocked = c.post(call, headers=headers, json=request)
+    assert blocked.status_code == 409 and blocked.json()["code"] == "SLOT_UNAVAILABLE", blocked.text
+    assert c.get(path + "/tokens", headers=owner).json() == [first, second]
+    assert c.get(schedule + "/bookings", headers=customer).json() == [confirmed]
+
+    restored = c.patch(equipment_path, headers=owner, json={"expected_version": 2, "active": True})
+    assert restored.status_code == 200, restored.text
+    assert eligible() == [reserve["id"]]
+    assert c.get(path + "/tokens", headers=owner).json() == [first, second]
+    called = c.post(call, headers=headers, json=request)
+    assert called.status_code == 201, called.text
+    receipt = called.json()
+    assert (receipt["slot"]["id"], receipt["token_number"]) == (reserve["id"], first["token_number"])
+    replay = c.post(call, headers=headers, json=request)
+    assert replay.status_code == 201 and replay.json() == receipt
+    assert c.get(path + "/tokens", headers=owner).json() == [second]
+    assert c.get(schedule + "/bookings", headers=customer).json() == [confirmed]

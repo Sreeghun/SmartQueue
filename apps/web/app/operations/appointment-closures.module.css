@@ -78,3 +78,13 @@
 .date time {
   font-variant-numeric:tabular-nums;
 }
+
+.selectedClosure {
+  display:grid;
+  gap:.45rem;
+  min-inline-size:0;
+}
+
+.selectedClosure button {
+  justify-self:start;
+}

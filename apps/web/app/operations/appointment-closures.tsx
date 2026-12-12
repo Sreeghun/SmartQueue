@@ -46,6 +46,8 @@ export function AppointmentClosures({tenant,session,onChanged,onExpired}:{
   const sessionRef=session.session_id;
   const refreshing=reload!==settledReload;
   const loading=!snapshot&&!error;
+  const alreadyClosed=Boolean(snapshot?.days.includes(day));
+  const selectedClosureHelp=reviewId+"-selected-closure";
   const expireRead=useEffectEvent(()=>onExpired());
   useEffect(()=>()=>write.current?.abort(),[]);
   useEffect(()=>{
@@ -136,9 +138,16 @@ export function AppointmentClosures({tenant,session,onChanged,onExpired}:{
     {refreshing?<p role="status">Refreshing appointment closures.</p>:loading&&<p role="status">Loading appointment closures.</p>}
     {snapshot&&<>
       <form className="sq-form" onSubmit={e=>{e.preventDefault();reviewDate(day,true,closeTrigger.current);}}>
-        <label>Close appointment date ({snapshot.timezone})<input type="date" required min={today||undefined} value={day} onChange={e=>setDay(e.target.value)} disabled={working||refreshing} onInput={()=>{if(review)dismissReview(false);}}/></label>
-        <button ref={closeTrigger} className="sq-outline" disabled={!day||working||refreshing||snapshot.days.includes(day)}
+        <label>Close appointment date ({snapshot.timezone})<input type="date" required min={today||undefined} value={day} onChange={e=>setDay(e.target.value)}
+          aria-describedby={alreadyClosed?selectedClosureHelp:undefined} disabled={working||refreshing} onInput={()=>{if(review)dismissReview(false);}}/></label>
+        <button ref={closeTrigger} className="sq-outline" disabled={!day||working||refreshing||alreadyClosed}
           aria-expanded={review?.closed&&review.day===day} >Review date closure</button>
+        {alreadyClosed&&<div className={styles.selectedClosure}>
+          <p id={selectedClosureHelp} role="status">This date is already closed for new appointments.</p>
+          <button type="button" className="sq-outline" disabled={working||refreshing||day<today}
+            aria-expanded={review?.closed===false&&review.day===day}
+            onClick={event=>reviewDate(day,false,event.currentTarget)}>Review reopening for this date</button>
+        </div>}
       </form>
       {review&&<section className={styles.review} aria-labelledby={reviewId+"-heading"} aria-busy={working}>
         <h3 id={reviewId+"-heading"} ref={reviewHeading} tabIndex={-1}>{review.closed?"Review closure":"Review reopening"}</h3>

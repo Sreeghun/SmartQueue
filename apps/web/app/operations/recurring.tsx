@@ -46,6 +46,8 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
   const reviewTrigger=useRef<HTMLButtonElement|null>(null);
   const keep=useRef<HTMLButtonElement>(null);
   const [draftRevision,setDraftRevision]=useState(0);
+  const editorHeading=useRef<HTMLHeadingElement>(null);
+  const focusFreshEditor=useRef(false);
   const operation=useRef<AbortController|null>(null);
   const needsReview=useRef(false);
   const check=useRef<HTMLButtonElement>(null);
@@ -97,8 +99,21 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
     if(document.activeElement===document.body)check.current?.focus({preventScroll:true});
   },[busy,error]);
   useLayoutEffect(()=>{if(review)keep.current?.focus();},[review]);
+  useLayoutEffect(()=>{
+    if(!focusFreshEditor.current)return;
+    focusFreshEditor.current=false;
+    editorHeading.current?.focus();
+  },[draftRevision]);
   const writable=phase==="ready"&&!busy&&!reading;
-  const editCurrent=!editing||rules.some(row=>revisionOf(row)===revisionOf(editing));
+  const savedEdit=editing?rules.find(row=>sameRule(row,editing)):undefined;
+  const editCurrent=!editing||Boolean(savedEdit&&revisionOf(savedEdit)===revisionOf(editing));
+  function reloadSavedDraft(){
+    if(!savedEdit||editCurrent||!writable||checkingRevision||operation.current||needsReview.current)return;
+    focusFreshEditor.current=true;
+    setEditing(savedEdit);setFirst(savedEdit.first_date);
+    setError("");setNotice("");
+    setDraftRevision(value=>value+1);
+  }
   async function write(path:string,method:"POST"|"PATCH",body:unknown,
     expected:(row:RecurringRule)=>boolean,message:(row:RecurringRule)=>string,reset=false){
     if(!writable||operation.current||needsReview.current)return;
@@ -193,6 +208,14 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
         <div className="sq-actions"><button ref={keep} type="button" className="sq-outline" onClick={dismissReview}>Keep current rule</button>
           <button type="button" className="sq-primary" disabled={!writable||checkingRevision||!reviewedCurrent} onClick={confirmChange}>
             {review.action==="resume"?"Confirm resume":"Confirm stop"}</button></div></section>}
-      <form key={(editing?.id??"new")+":"+draftRevision} className="sq-form" onSubmit={create}><h3>{editing?"Revise future generation":"New recurring rule"}</h3><p>Revisions affect newly generated capacity only. Existing published slots and bookings remain unchanged. A stopped rule stays stopped until resumed. Enter times in {tenant.timezone}, the business time zone.</p>{editing&&<button type="button" className="sq-outline" onClick={()=>{setEditing(null);setFirst(localDate(new Date().toISOString(),tenant.timezone));}}>Cancel edit</button>}<div className="wf-form-grid">{!editing&&<><label>Professional<select name="professional" required><option value="">Choose</option>{candidates.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Service<select name="service" required><option value="">Choose</option>{services.filter(s=>s.active&&s.duration_min>=15).map(s=><option key={s.id} value={s.id}>{s.name} · {s.duration_min} min</option>)}</select></label></>}<SlotAssignmentFields sessionRef={session.session_id} tenant={tenant.id} initialBranch={editing?.branch_id??""} initialResource={editing?.resource_id??""}/><label>First date<input type="date" value={first} onChange={e=>setFirst(e.target.value)} required/></label><label>Rolling window (days)<input name="horizon" type="number" min={7} max={60} defaultValue={editing?.horizon_days??31} required/></label><label>Opens<input name="opens" type="time" defaultValue={editing?.opens.slice(0,5)??"09:00"} required/></label><label>Closes<input name="closes" type="time" defaultValue={editing?.closes.slice(0,5)??"17:00"} required/></label><label>Break begins<input name="break_start" type="time" defaultValue={editing?(editing.break_start?.slice(0,5)??""):"13:00"}/></label><label>Break ends<input name="break_end" type="time" defaultValue={editing?(editing.break_end?.slice(0,5)??""):"14:00"}/></label><label>Buffer (minutes)<input name="buffer" type="number" min={0} max={120} defaultValue={editing?.buffer_min??10} required/></label><label>Every Nth interval for walk-ins<input name="reserve" type="number" min={0} max={30} defaultValue={editing?.walk_in_every??4} required/></label></div><fieldset><legend>Working weekdays</legend><div className="wf-weekdays">{weekdayNames.map((d,i)=><label key={d} className="sq-check"><input name="weekday" type="checkbox" value={i} defaultChecked={editing?editing.weekdays.includes(i):i<5}/>{d}</label>)}</div></fieldset><label>Closure dates (optional, YYYY-MM-DD, comma-separated)<textarea name="closed" defaultValue={editing?.closed_dates.join(", ")??""} rows={2} maxLength={800} placeholder="2027-01-01, 2027-01-14"/></label>{!editCurrent&&<p role="status">The saved rule changed. Cancel this draft and open the current rule to edit again.</p>}<button className="sq-primary" disabled={!writable||!editCurrent||!first||(!editing&&(!candidates.length||!services.some(s=>s.active&&s.duration_min>=15)))}>{busy?"Saving…":editing?"Save future policy":"Save and publish rolling availability"}</button></form></>}
+      <form key={(editing?.id??"new")+":"+draftRevision} className="sq-form" onSubmit={create}><h3 ref={editorHeading} className={styles.editorHeading}
+        tabIndex={-1}>{editing?"Revise future generation":"New recurring rule"}</h3>
+        {editing&&<p>Editing {professionals.find(p=>p.id===editing.professional_id)?.name??"Professional"} · {services.find(s=>s.id===editing.service_id)?.name??"Service"}</p>}
+        <p>Revisions affect newly generated capacity only. Existing published slots and bookings remain unchanged. A stopped rule stays stopped until resumed. Enter times in {tenant.timezone}, the business time zone.</p>{editing&&<button type="button" className="sq-outline" onClick={()=>{setEditing(null);setFirst(localDate(new Date().toISOString(),tenant.timezone));}}>Cancel edit</button>}<div className="wf-form-grid">{!editing&&<><label>Professional<select name="professional" required><option value="">Choose</option>{candidates.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Service<select name="service" required><option value="">Choose</option>{services.filter(s=>s.active&&s.duration_min>=15).map(s=><option key={s.id} value={s.id}>{s.name} · {s.duration_min} min</option>)}</select></label></>}<SlotAssignmentFields sessionRef={session.session_id} tenant={tenant.id} initialBranch={editing?.branch_id??""} initialResource={editing?.resource_id??""}/><label>First date<input type="date" value={first} onChange={e=>setFirst(e.target.value)} required/></label><label>Rolling window (days)<input name="horizon" type="number" min={7} max={60} defaultValue={editing?.horizon_days??31} required/></label><label>Opens<input name="opens" type="time" defaultValue={editing?.opens.slice(0,5)??"09:00"} required/></label><label>Closes<input name="closes" type="time" defaultValue={editing?.closes.slice(0,5)??"17:00"} required/></label><label>Break begins<input name="break_start" type="time" defaultValue={editing?(editing.break_start?.slice(0,5)??""):"13:00"}/></label><label>Break ends<input name="break_end" type="time" defaultValue={editing?(editing.break_end?.slice(0,5)??""):"14:00"}/></label><label>Buffer (minutes)<input name="buffer" type="number" min={0} max={120} defaultValue={editing?.buffer_min??10} required/></label><label>Every Nth interval for walk-ins<input name="reserve" type="number" min={0} max={30} defaultValue={editing?.walk_in_every??4} required/></label></div><fieldset><legend>Working weekdays</legend><div className="wf-weekdays">{weekdayNames.map((d,i)=><label key={d} className="sq-check"><input name="weekday" type="checkbox" value={i} defaultChecked={editing?editing.weekdays.includes(i):i<5}/>{d}</label>)}</div></fieldset><label>Closure dates (optional, YYYY-MM-DD, comma-separated)<textarea name="closed" defaultValue={editing?.closed_dates.join(", ")??""} rows={2} maxLength={800} placeholder="2027-01-01, 2027-01-14"/></label>{!editCurrent&&<div className={styles.draftRecovery}>
+        <p role="status">{savedEdit?"The saved rule changed. This draft is kept for reference and cannot be saved.":
+          "This rule is no longer in the current list. Keep the draft for reference or cancel to choose another rule."}</p>
+        {savedEdit&&<button type="button" className="sq-outline" disabled={!writable||checkingRevision}
+          onClick={reloadSavedDraft}>Load saved rule and discard this draft</button>}
+      </div>}<button className="sq-primary" disabled={!writable||!editCurrent||!first||(!editing&&(!candidates.length||!services.some(s=>s.active&&s.duration_min>=15)))}>{busy?"Saving…":editing?"Save future policy":"Save and publish rolling availability"}</button></form></>}
     </div></section>;
 }

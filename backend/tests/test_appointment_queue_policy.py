@@ -166,3 +166,77 @@ def test_no_show_respects_exact_business_recovery_boundary_and_staff_decision(
     assert (decision.json()["status"], decision.json()["version"]) == ("no_show", 2)
     assert action(c, reception, waiting["id"], "no_show").status_code == 409
     assert c.get("/api/v1/schedule/bookings", headers=prior_customer).json() == [finished]
+
+
+def test_delayed_provider_does_not_stop_other_attendee_in_parallel_group(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from test_booking_groups import GROUPS, dependent, items
+    from test_customer_reschedule import key
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    desk = staff_session(c, owner, "receptionist")
+    customer, previous_customer = login(c), login(c)
+    other = ids | professional(c, owner, "Independent group provider")
+    starting = (datetime.now(UTC) + timedelta(days=2)).replace(hour=10, minute=0, second=0, microsecond=0)
+    previous = book(c, previous_customer, slot(c, owner, ids, starting - timedelta(hours=1)))
+    first, second = [slot(c, owner, provider, starting) for provider in (ids, other)]
+    attendee = dependent(c, customer)
+    body = items(first, second)
+    body["items"][1]["dependent_id"] = attendee["id"]
+    booking = c.post(GROUPS, headers=key(customer), json=body)
+    assert booking.status_code == 201, booking.text
+    receipt = booking.json()
+    delayed, on_time = receipt["items"]
+    address = f"{GROUPS}/{receipt['id']}"
+    assert c.put(PATH, headers=owner, json=request(5, 15)).status_code == 200
+
+    class Clock(datetime):
+        at: datetime
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.at if tz is None else cls.at.astimezone(tz)
+
+    Clock.at = starting - timedelta(hours=1)
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    entered = action(c, desk, previous["id"], "check_in", previous["version"])
+    assert entered.status_code == 200, entered.text
+    prior = action(c, desk, previous["id"], "start", entered.json()["version"])
+    assert prior.status_code == 200, prior.text
+
+    Clock.at = starting + timedelta(minutes=5)
+    blocked = action(c, desk, delayed["id"], "no_show", delayed["version"])
+    assert blocked.status_code == 409 and blocked.json()["code"] == "BUSINESS_DELAY", blocked.text
+    arrived = action(c, desk, on_time["id"], "check_in", on_time["version"])
+    assert arrived.status_code == 200, arrived.text
+    started = action(c, desk, on_time["id"], "start", arrived.json()["version"])
+    assert started.status_code == 200 and started.json()["status"] == "serving", started.text
+
+    def members() -> list[tuple[str, str, int]]:
+        read = c.get(address, headers=customer)
+        assert read.status_code == 200, read.text
+        return [(row["id"], row["status"], row["version"]) for row in read.json()["items"]]
+
+    assert members() == [(delayed["id"], "confirmed", delayed["version"]),
+                         (on_time["id"], "serving", started.json()["version"])]
+    Clock.at = starting + timedelta(minutes=8)
+    finished = action(c, desk, previous["id"], "complete", prior.json()["version"])
+    assert finished.status_code == 200 and finished.json()["status"] == "completed", finished.text
+    cutoff = Clock.at + timedelta(minutes=15)
+    Clock.at = cutoff - timedelta(microseconds=1)
+    blocked = action(c, desk, delayed["id"], "no_show", delayed["version"])
+    assert blocked.status_code == 409 and blocked.json()["code"] == "BUSINESS_DELAY", blocked.text
+    assert members() == [(delayed["id"], "confirmed", delayed["version"]),
+                         (on_time["id"], "serving", started.json()["version"])]
+    Clock.at = cutoff
+    missed = action(c, desk, delayed["id"], "no_show", delayed["version"])
+    assert missed.status_code == 200, missed.text
+    assert members() == [(delayed["id"], "no_show", missed.json()["version"]),
+                         (on_time["id"], "serving", started.json()["version"])]
+    completed = action(c, desk, on_time["id"], "complete", started.json()["version"])
+    assert completed.status_code == 200, completed.text
+    assert members() == [(delayed["id"], "no_show", missed.json()["version"]),
+                         (on_time["id"], "completed", completed.json()["version"])]

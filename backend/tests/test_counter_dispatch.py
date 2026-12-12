@@ -639,3 +639,89 @@ def test_restored_walk_in_equipment_reopens_exact_reserve_without_calling_queue(
     assert replay.status_code == 201 and replay.json() == receipt
     assert c.get(path + "/tokens", headers=owner).json() == [second]
     assert c.get(schedule + "/bookings", headers=customer).json() == [confirmed]
+
+
+def test_staff_handoff_keeps_serving_visit_and_next_fifo_ticket(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    customer = login(c)
+    queue = "/api/v1/queue"
+    schedule = "/api/v1/schedule"
+    outgoing = _member(c, owner, "counter_staff")
+
+    def staff_ids() -> set[str]:
+        response = c.get(queue + "/counter-staff", headers=owner)
+        assert response.status_code == 200, response.text
+        return {person["user_id"] for person in response.json() if person["role"] == "counter_staff"}
+
+    [outgoing_id] = staff_ids()
+    incoming = _member(c, owner, "counter_staff")
+    [incoming_id] = staff_ids() - {outgoing_id}
+
+    def create(path: str, payload: dict, actor: dict = owner) -> dict:
+        response = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=payload)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    counter = create(queue + "/counters", {"name": "Shift-change desk", "service_id": ids["service_id"]})
+    assignments = f"{queue}/counters/{counter['id']}/assignments"
+
+    def assign(member_id: str, assigned: bool) -> None:
+        reply = c.put(f"{assignments}/{member_id}", headers=owner, json={"assigned": assigned})
+        assert reply.status_code == 200, reply.text
+
+    assign(outgoing_id, True)
+    lane = create(queue + "/sessions", {"service_id": ids["service_id"]})
+    waiting = f"{queue}/sessions/{lane['id']}/tokens"
+    first, second, third = [create(waiting, {}) for _ in range(3)]
+    reserves = [create(schedule + "/slots", ids | {
+        "starts_at": (now + timedelta(minutes=minutes)).isoformat(),
+        "allocation": allocation, "published": allocation == "appointment", "buffer_min": 0,
+    })["id"] for minutes, allocation in ((20, "walk_in"), (65, "walk_in"), (110, "appointment"))]
+    kept = create(schedule + "/bookings", {"slot_id": reserves[2]}, customer)
+
+    def call(token: dict, slot_id: str, actor: dict) -> dict:
+        return create(f"{queue}/sessions/{lane['id']}/call-next", {
+            "counter_id": counter["id"], "slot_id": slot_id,
+            "expected_token_id": token["id"], "expected_version": token["version"],
+        }, actor)
+
+    called = call(first, reserves[0], outgoing)
+    booking_path = f"{schedule}/reception-bookings/{called['id']}"
+
+    class Clock(datetime):
+        stamp: datetime
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    Clock.stamp = now + timedelta(minutes=21)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(schedule_api, "datetime", Clock)
+        started = c.patch(booking_path, headers=outgoing,
+                          json={"action": "start", "expected_version": called["version"]})
+        assert started.status_code == 200 and started.json()["status"] == "serving", started.text
+        serving = started.json()
+        assign(incoming_id, True)
+        assign(outgoing_id, False)
+        [station] = c.get(queue + "/my-counters", headers=incoming).json()
+        assert station["active"]["id"] == serving["id"] and station["active"]["status"] == "serving"
+        assert station["active"]["version"] == serving["version"]
+        assert c.get(waiting, headers=owner).json() == [second, third]
+        Clock.stamp = now + timedelta(minutes=45)
+        completed = c.patch(booking_path, headers=incoming,
+                            json={"action": "complete", "expected_version": serving["version"]})
+        assert completed.status_code == 200 and completed.json()["status"] == "completed", completed.text
+        assert completed.json()["token_number"] == first["token_number"]
+        assert completed.json()["version"] == serving["version"] + 1
+        [station] = c.get(queue + "/my-counters", headers=incoming).json()
+        assert station["active"] is None
+
+    next_visit = call(second, reserves[1], incoming)
+    assert next_visit["token_number"] == second["token_number"] and next_visit["counter_id"] == counter["id"]
+    assert c.get(waiting, headers=owner).json() == [third]
+    assert c.get(schedule + "/bookings", headers=customer).json() == [kept]

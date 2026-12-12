@@ -1624,3 +1624,9 @@ filters. Staff Calendar date buttons communicate their actual load
 state, and mobile Profile's Escape dismisses a session review
 without revoking a session. The UI audit records narrow Chromium
 coverage; device and assistive checks remain separate.
+
+Two receipt-validated synthetic cloud runs at `523232c` each
+confirmed 20 unique bookings out of 100 mixed requests with no
+unexpected results or invalid receipts. Read and booking p95 missed
+their targets in both runs; no tuning, production validation or
+controlled performance comparison was performed.

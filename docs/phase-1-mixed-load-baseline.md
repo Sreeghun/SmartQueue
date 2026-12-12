@@ -156,3 +156,22 @@ unexpected result, not proof that no write committed, and its attempt
 still contributes to latency statistics. Offline fixtures verify this
 accounting. No load was generated, and the request mix and latency
 targets are unchanged.
+
+### Integrated checkpoint `523232c`: receipt-validated reruns
+
+Two runs used separately created, migrated disposable PostgreSQL 17.12
+clusters, fresh localhost APIs, and Node 24.24.0. Both API readiness and
+schema-drift checks passed. The request mix, normal admission policy and
+latency targets were unchanged. Other batch builds and checks finished
+before measurement. The one-minute load averages at API readiness
+were 2.40 and 1.94, not evidence of a dedicated host.
+
+| Run | All reads p95 | Booking p95 | Unexpected / confirmed / invalid receipts / duplicate tokens |
+|---|---:|---:|---:|
+| 1 | 1,457.3 ms | 2,189.6 ms | 0 / 20 / 0 / 0 |
+| 2 | 1,284.2 ms | 1,844.2 ms | 0 / 20 / 0 / 0 |
+
+Both runs exceeded the 500 ms read and 1,000 ms booking targets. Neither
+a speedup nor a controlled across-revision regression is established
+by these local observations. Both disposable processes and databases
+were stopped after use; no production traffic was sent.

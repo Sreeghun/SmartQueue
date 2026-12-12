@@ -195,3 +195,49 @@ Both runs exceeded the 500 ms read and 1,000 ms booking targets. Neither
 a speedup nor a controlled across-revision regression is established
 by these local observations. Both disposable processes and databases
 were stopped after use; no production traffic was sent.
+
+### Diagnostic comparison protocol (planned, not measured)
+
+Use the same isolated 100-request synthetic profile for baseline and candidate
+runs. Correlate client and server durations using an opaque, run-local attempt
+index, not timestamps from different clocks. Keep only that index, route class
+(catalog, staff board, or booking), outcome class, numeric durations and SQL
+counts in diagnostic evidence. Do not record request paths containing IDs,
+payloads, response bodies, SQL text or parameters, credentials, or customer
+details. Use monotonic clocks and include sample counts for each route, outcome
+and phase.
+
+| Phase | Boundary and interpretation |
+|---|---|
+| Admission wait | Server duration from starting the existing admission wait to permit acquisition, rejection or timeout. It excludes time before that marker (such as socket or proxy queues). Only label an ingress wait if paired ingress and admission-start markers actually observe it. |
+| Admitted app to headers | From permit acquisition to the app's first response-start event. Includes work within this window such as dispatch, handler work, DB access and response preparation; it does not measure when headers reached the client. An admission rejection has no admitted-app duration. |
+| DB acquisition | For each observed acquisition, time from requesting a connection until it is returned, or until the acquisition fails. Can include pool wait, connect/setup and pre-ping; do not label it pure pool wait. Record acquisition count as well as duration. |
+| Cumulative SQL execution | Sum of observed driver-execution intervals for the request plus count, not per-request critical-path time. This does not isolate lock waits, and where operations overlap or pre-ping is observed by both probes these totals are not additive. |
+| Client to headers / body | Client start to headers received, then headers received to body completion (including JSON decoding). These are client observations, not server phases. Missing headers/body, failed decoding and transport errors must remain distinct; do not fill absent durations with zero. |
+
+Validate the diagnostic join before using it: numbers must be finite and
+non-negative, there must be at most one client record and one server summary per
+attempt index, and matched records must agree on route class. Keep unmatched
+attempts in the end-to-end report and disclose phase coverage; do not turn a
+missing observation into a fast sample. For any per-request residual, first
+join the same attempt and subtract only verified, non-overlapping intervals
+within the enclosing elapsed time, then summarize those residuals. A residual
+without direct markers remains unattributed. Never subtract p95 values:
+different requests can supply each phase's p95, even in the same run.
+
+Before comparing, check readiness, schema and fixture warm-up on freshly
+seeded disposable clusters. On the same otherwise idle host, repeat baseline
+and candidate in alternating order with the same client/runtime, schema and
+seed, warm-up, request mix and concurrency, admission, pool, rate limits and
+instrumentation; change only the candidate factor. If measuring instrumentation
+overhead, do that as a separate same-revision on/off comparison. Keep the
+60/20/20 attempt counts and report unexpected outcomes, valid confirmed receipts
+and duplicate checks alongside every run. A run with fixture failure or an
+invalid join cannot support a phase comparison; neither successful-only latency
+nor a faster run with failed bookings establishes a speedup.
+
+This profile represents a bounded burst against two synthetic businesses, not
+steady traffic or a populated staff board. Production-like connection paths,
+larger mixed workloads, realistic occupancy and contention, and outage/reconnect
+behavior require separate evidence. This protocol adds no measurements or
+performance acceptance.

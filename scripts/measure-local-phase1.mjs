@@ -4,19 +4,40 @@ import assert from "node:assert/strict";
 
 const base = "http://127.0.0.1:8190/api/v1";
 const bookingId = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-export async function measureResponse(send, now = () => performance.now()) {
+const serverTimingKeys = ["wf_admission", "wf_app", "wf_db_acquire", "wf_sql"];
+const includeServerTiming = process.env.WINTERFELL_BENCH_SERVER_TIMING === "yes";
+
+// Only the disposable server's narrow, numeric interface is supported. No
+// raw header text, descriptions, or unknown metric values reach the report.
+export function readServerTiming(header) {
+  const timings = {};
+  if (typeof header !== "string") return timings;
+  for (const raw of header.split(",")) {
+    const member = raw.trim();
+    const name = /^[^;\s=]+/.exec(member)?.[0];
+    if (!serverTimingKeys.includes(name)) continue;
+    const duration = /^;\s*dur\s*=\s*([0-9]+(?:\.[0-9]+)?)$/.exec(member.slice(name.length).trim());
+    const value = duration ? Number(duration[1]) : NaN;
+    timings[name] = !Object.hasOwn(timings, name) && Number.isFinite(value) ? value : null;
+  }
+  return timings;
+}
+
+export async function measureResponse(send, now = () => performance.now(), {serverTiming = false} = {}) {
   const started = now();
   try {
     const res = await send();
     const headersAt = now();
     const headers_ms = headersAt - started;
+    const serverPhases = () => serverTiming
+      ? {server_timing: readServerTiming(res.headers?.get("server-timing"))} : {};
     try {
       const body = await res.json();
       const ended = now();
-      return {status: res.status, body, ms: ended - started, headers_ms, body_json_ms: ended - headersAt};
+      return {status: res.status, body, ms: ended - started, headers_ms, body_json_ms: ended - headersAt, ...serverPhases()};
     } catch {
       // Headers were seen, but the response body did not complete or parse.
-      return {status: res.status, body: null, ms: now() - started, headers_ms, body_json_ms: null};
+      return {status: res.status, body: null, ms: now() - started, headers_ms, body_json_ms: null, ...serverPhases()};
     }
   } catch {
     return {status: 0, ms: now() - started, body: null, headers_ms: null, body_json_ms: null};
@@ -28,7 +49,7 @@ function request(path, method = "GET", headers = {}, payload) {
     method, headers: { ...headers, ...(payload === undefined ? {} : {"Content-Type": "application/json"}) },
     body: payload === undefined ? undefined : JSON.stringify(payload),
     signal: AbortSignal.timeout(15000), redirect: "error",
-  }));
+  }), undefined, {serverTiming: includeServerTiming});
 }
 async function fixture(path, method, headers, payload, status) {
   const got = await request(path,method,headers,payload);
@@ -65,7 +86,9 @@ async function tenantFixture(start, mockOtp) {
 }
 function percentile(data,p,key = "ms") {
   const ms = data.map(result=>result[key]).sort((a,b)=>a-b);
-  return ms.length ? Math.round(ms[Math.max(0,Math.ceil(ms.length*p)-1)]*10)/10 : null;
+  if (!ms.length) return null;
+  const value = ms[Math.max(0,Math.ceil(ms.length*p)-1)];
+  return value <= Number.MAX_VALUE / 10 ? Math.round(value*10)/10 : value;
 }
 
 export function phaseStats(rows, key) {
@@ -76,6 +99,18 @@ export function phaseStats(rows, key) {
 function clientPhases(rows) {
   return {headers: phaseStats(rows, "headers_ms"), body_json: phaseStats(rows, "body_json_ms")};
 }
+// Each metric has its own observed population. These dimensions are not
+// additive: driver SQL time includes waiting for database round trips, and
+// does not isolate database lock time or CPU time.
+export function serverPhaseStats(rows) {
+  return Object.fromEntries(serverTimingKeys.map(key => {
+    const metric = rows.map(row => ({ms:row.server_timing?.[key]}));
+    const stats = phaseStats(metric, "ms");
+    const invalid_count = metric.filter(row => row.ms === null).length;
+    return [key, {...stats, invalid_count, missing_count: rows.length-stats.count-invalid_count}];
+  }));
+}
+
 // Keep all attempts in latency statistics, but only count matching receipts
 // as confirmed. A missing or wrong receipt is not proof the write did not commit.
 export function classifyResults(rows) {
@@ -159,17 +194,18 @@ async function measure() {
   const rows=await Promise.all(jobs.map(async job=>({...job,...await job.run()})));
   const {unexpected, bookings, invalidReceipts, invalidReads} = classifyResults(rows);
   const rowsOf = kind => rows.filter(row=>row.kind===kind);
-  const readStats = data => ({count:data.length,p50_ms:percentile(data,.5),
-    p95_ms:percentile(data,.95),client_phases:clientPhases(data)});
+  const timedServerPhases = data => includeServerTiming ? {server_phases:serverPhaseStats(data)} : {};
+  const readStats = (data, route = false) => ({count:data.length,p50_ms:percentile(data,.5),
+    p95_ms:percentile(data,.95),client_phases:clientPhases(data),...(route ? timedServerPhases(data) : {})});
   const integrity = bookingIntegrity(bookings);
   console.log(JSON.stringify({
     environment:"loopback HTTP, disposable PostgreSQL, 2 synthetic tenants, 100 simultaneous requests",
     elapsed_ms:Math.round(performance.now()-began),unexpected_errors:unexpected.length,
     unexpected_statuses:unexpected.map(row=>row.status), unexpected_error_pct:unexpected.length/rows.length*100,
-    reads:{...readStats(rowsOf("reads")),invalid_responses:invalidReads.length,catalog:readStats(rows.filter(row=>row.route==="catalog")),
-      staff_queue:readStats(rows.filter(row=>row.route==="staff_queue"))},
+    reads:{...readStats(rowsOf("reads")),invalid_responses:invalidReads.length,catalog:readStats(rows.filter(row=>row.route==="catalog"),true),
+      staff_queue:readStats(rows.filter(row=>row.route==="staff_queue"),true)},
     bookings:{count:rowsOf("bookings").length,confirmed:bookings.length,invalid_receipts:invalidReceipts.length,p50_ms:percentile(rowsOf("bookings"),.5),
-      p95_ms:percentile(rowsOf("bookings"),.95),client_phases:clientPhases(rowsOf("bookings")),...integrity},
+      p95_ms:percentile(rowsOf("bookings"),.95),client_phases:clientPhases(rowsOf("bookings")),...timedServerPhases(rowsOf("bookings")),...integrity},
   }));
   if (unexpected.length || integrity.duplicate_booking_ids || integrity.duplicate_tokens) process.exitCode=1;
 }

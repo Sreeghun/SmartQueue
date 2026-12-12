@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {bookingIntegrity, checkCatalogWarmup, classifyResults, measureResponse, phaseStats} from "./measure-local-phase1.mjs";
+import {bookingIntegrity, checkCatalogWarmup, classifyResults, measureResponse, phaseStats, readServerTiming, serverPhaseStats} from "./measure-local-phase1.mjs";
 
 function booking(body, status = 201) {
   return {kind: "bookings", status, expected: 201, tenant: "expected-tenant", slotId: "expected-slot", body, ms: 60};
@@ -102,4 +102,63 @@ test("duplicate booking IDs are separate from per-business duplicate tokens", ()
   assert.deepEqual(bookingIntegrity([first, third]), {duplicate_booking_ids: 0, duplicate_tokens: 0});
   assert.deepEqual(bookingIntegrity(bookings), {duplicate_booking_ids: 1, duplicate_tokens: 1});
   assert.deepEqual(bookingIntegrity([first, second]), {duplicate_booking_ids: 1, duplicate_tokens: 0});
+});
+
+test("only accepts distinct allowlisted finite decimal server durations", () => {
+  assert.deepEqual(readServerTiming("cache;dur=8, wf_sql;dur=2.55, wf_app;dur=15, wf_admission;dur=0"), {
+    wf_sql: 2.55, wf_app: 15, wf_admission: 0,
+  });
+  assert.deepEqual(readServerTiming("wf_db_acquire;dur=0.04, ignored;dur=33"), {wf_db_acquire: 0.04});
+  assert.deepEqual(readServerTiming(null), {});
+  for (const malformed of [
+    "wf_sql", "wf_sql;dur=-1", "wf_sql;dur=1e3", "wf_sql;dur=NaN", 'wf_sql;dur="4"',
+    "wf_sql;dur=4;desc=private", "wf_sql;duration=3", "wf_sql;dur=2,wf_sql;dur=2",
+    "wf_sql;dur=" + "9".repeat(310),
+  ]) assert.deepEqual(readServerTiming(malformed), {wf_sql: null});
+});
+
+test("server phases count missing, invalid, measured zero and percentiles independently", () => {
+  const rows = [
+    {server_timing: readServerTiming("wf_admission;dur=0, wf_app;dur=12.3, wf_sql;dur=oops")},
+    {server_timing: readServerTiming("wf_admission;dur=3.1, wf_sql;dur=0.98")},
+    {server_timing: readServerTiming("wf_app;dur=14.5, wf_db_acquire;dur=1, wf_db_acquire;dur=2")},
+    {server_timing: readServerTiming("wf_sql;dur=0")},
+    {},
+  ];
+  assert.deepEqual(serverPhaseStats(rows), {
+    wf_admission: {count: 2, p50_ms: 0, p95_ms: 3.1, invalid_count: 0, missing_count: 3},
+    wf_app: {count: 2, p50_ms: 12.3, p95_ms: 14.5, invalid_count: 0, missing_count: 3},
+    wf_db_acquire: {count: 0, p50_ms: null, p95_ms: null, invalid_count: 1, missing_count: 4},
+    wf_sql: {count: 2, p50_ms: 0, p95_ms: 1, invalid_count: 1, missing_count: 2},
+  });
+  assert.deepEqual(serverPhaseStats([{}]).wf_sql, {
+    count: 0, p50_ms: null, p95_ms: null, invalid_count: 0, missing_count: 1,
+  });
+});
+
+test("only opted-in HTTP responses read server timing, even when their body cannot be parsed", async () => {
+  let reads = 0;
+  const response = async () => ({
+    status: 503,
+    headers: {get: name => {
+      assert.equal(name, "server-timing");
+      reads++;
+      return "wf_admission;dur=0.7";
+    }},
+    json: async () => { throw new Error("synthetic partial read"); },
+  });
+  const off = await measureResponse(response);
+  assert.equal(reads, 0);
+  assert.equal(Object.hasOwn(off, "server_timing"), false);
+  const on = await measureResponse(response, undefined, {serverTiming: true});
+  assert.equal(reads, 1);
+  assert.equal(on.body_json_ms, null);
+  assert.deepEqual(on.server_timing, {wf_admission: 0.7});
+  const noHeaders = await measureResponse(async () => ({status: 200, json: async () => []}),
+    undefined, {serverTiming: true});
+  assert.deepEqual(noHeaders.server_timing, {});
+  const noResponse = await measureResponse(async () => { throw new Error("transport failed"); },
+    undefined, {serverTiming: true});
+  assert.equal(noResponse.status, 0);
+  assert.equal(Object.hasOwn(noResponse, "server_timing"), false);
 });

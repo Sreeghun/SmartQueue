@@ -1,0 +1,136 @@
+"""Exercise the diagnostic gates through a local synthetic ASGI application."""
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from app import database_admission as timing
+
+
+def scope_for(gate, **overrides):
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/v1/schedule/catalog",
+        "server": ("127.0.0.1", 8190),
+        "client": ("127.0.0.1", 41000),
+        "app": SimpleNamespace(state=SimpleNamespace(database_admission=gate)),
+        "state": {"request_id": "synthetic-request"},
+    }
+    return {**scope, **overrides}
+
+
+async def receive():
+    return {"type": "http.request", "body": b""}
+
+
+async def reply(scope, receive, send):
+    await send({"type": "http.response.start", "status": 200, "headers": [
+        (b"x-original", b"preserved"), (b"server-timing", b"origin;dur=1")
+    ]})
+    await send({"type": "http.response.body", "body": b"fixture"})
+
+
+def run_request(gate, **overrides):
+    messages = []
+
+    async def collect(message):
+        messages.append(message)
+
+    asyncio.run(timing.DatabaseAdmissionMiddleware(reply, prefix="/api/v1")(
+        scope_for(gate, **overrides), receive, collect
+    ))
+    return messages
+
+
+@pytest.mark.parametrize(("environment", "flag", "change"), [
+    ("production", "1", {}),
+    ("development", "1", {}),
+    ("test", "0", {}),
+    ("test", "true", {}),
+    ("test", "1", {"client": None}),
+    ("test", "1", {"client": ("198.51.100.7", 41000)}),
+    ("test", "1", {"server": ("0.0.0.0", 8190)}),
+    ("test", "1", {"server": ("127.0.0.1", 8189)}),
+    ("test", "1", {"server": ("localhost", 8190)}),
+    ("test", "1", {"server": None}),
+    ("test", "1", {"path": "/api/v1/schedule/catalog/details"}),
+    ("test", "1", {"path": "/api/v1/schedule/catalog/"}),
+    ("test", "1", {"path": "/api/v1/schedule/bookings", "method": "GET"}),
+    ("test", "1", {"path": "/api/v1/schedule/queue", "method": "POST"}),
+    ("test", "1", {"method": "HEAD"}),
+])
+def test_timing_is_absent_without_every_gate(monkeypatch, environment, flag, change):
+    monkeypatch.setenv("SMARTQUEUE_ENV", environment)
+    monkeypatch.setenv("WINTERFELL_PHASE1_TIMINGS", flag)
+    gate = timing.DatabaseAdmission()
+    first, body = run_request(gate, **change)
+    assert first["headers"] == [(b"x-original", b"preserved"), (b"server-timing", b"origin;dur=1")]
+    assert body["body"] == b"fixture"
+    assert gate.admitted == 0
+
+
+@pytest.mark.parametrize(("method", "endpoint", "address"), [
+    ("GET", "catalog", "127.0.0.1"),
+    ("GET", "queue", "::1"),
+    ("POST", "bookings", "127.0.0.1"),
+])
+def test_timing_appends_headers_on_exact_loopback_request(monkeypatch, method, endpoint, address):
+    monkeypatch.setenv("SMARTQUEUE_ENV", "test")
+    monkeypatch.setenv("WINTERFELL_PHASE1_TIMINGS", "1")
+    monkeypatch.setattr(timing, "perf_counter", iter([1., 1.002, 1.005]).__next__)
+    gate = timing.DatabaseAdmission()
+    first, body = run_request(gate, method=method, path=f"/api/v1/schedule/{endpoint}",
+                              server=(address, 8190), client=(address, 41000))
+    assert first["headers"] == [
+        (b"x-original", b"preserved"), (b"server-timing", b"origin;dur=1"),
+        (b"server-timing", b"wf_admission;dur=2.000, wf_app;dur=3.000"),
+    ]
+    assert body["body"] == b"fixture"
+    assert gate.admitted == 0
+
+
+def test_overload_preserves_retry_behavior_and_only_reports_admission(monkeypatch):
+    monkeypatch.setenv("SMARTQUEUE_ENV", "test")
+    monkeypatch.setenv("WINTERFELL_PHASE1_TIMINGS", "1")
+    monkeypatch.setattr(timing, "perf_counter", iter([1., 1.002]).__next__)
+    gate = timing.DatabaseAdmission(active=1, waiting=0)
+    messages = []
+
+    async def send(msg):
+        messages.append(msg)
+
+    async def check():
+        assert await gate.acquire()
+        try:
+            await timing.DatabaseAdmissionMiddleware(reply, prefix="/api/v1")(scope_for(gate), receive, send)
+            assert gate.admitted == 1
+        finally:
+            gate.release()
+
+    asyncio.run(check())
+    assert messages[0]["status"] == 503
+    assert dict(messages[0]["headers"])[b"retry-after"] == b"2"
+    assert dict(messages[0]["headers"])[b"server-timing"] == b"wf_admission;dur=2.000"
+    assert b"SERVER_BUSY" in messages[1]["body"]
+
+
+def test_uncaught_exception_preserved_and_permit_released(monkeypatch):
+    monkeypatch.setenv("SMARTQUEUE_ENV", "test")
+    monkeypatch.setenv("WINTERFELL_PHASE1_TIMINGS", "1")
+    gate = timing.DatabaseAdmission(active=1, waiting=0)
+    thrown = RuntimeError("synthetic failure")
+
+    async def broken(scope, receive, send):
+        raise thrown
+
+    async def unexpected(msg):
+        pytest.fail("exception was converted to a response")
+
+    with pytest.raises(RuntimeError) as error:
+        asyncio.run(timing.DatabaseAdmissionMiddleware(broken, prefix="/api/v1")(
+            scope_for(gate), receive, unexpected
+        ))
+    assert error.value is thrown
+    assert gate.admitted == 0

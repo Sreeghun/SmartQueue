@@ -1,12 +1,49 @@
 """Bound synchronous HTTP database work before requests occupy worker threads."""
 
 import asyncio
+import math
+import os
+from ipaddress import ip_address
+from time import perf_counter
 from typing import Any
 
 from starlette.responses import JSONResponse
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .schemas import Error
+
+
+_TIMED_REQUESTS = {
+    ("GET", "/api/v1/schedule/catalog"),
+    ("GET", "/api/v1/schedule/queue"),
+    ("POST", "/api/v1/schedule/bookings"),
+}
+_TIMING_PORT = 8190
+
+
+def _loopback_peer(peer: Any) -> bool:
+    if not isinstance(peer, (list, tuple)) or len(peer) != 2 or not isinstance(peer[0], str):
+        return False
+    try:
+        return ip_address(peer[0]).is_loopback
+    except ValueError:
+        return False
+
+
+def _timing_requested(scope: Scope, path: str) -> bool:
+    if (scope.get("method"), path) not in _TIMED_REQUESTS:
+        return False
+    if os.getenv("SMARTQUEUE_ENV") != "test" or os.getenv("WINTERFELL_PHASE1_TIMINGS") != "1":
+        return False
+    server = scope.get("server")
+    return _loopback_peer(server) and server[1] == _TIMING_PORT and _loopback_peer(scope.get("client"))
+
+
+def _timing_field(metrics: dict[str, float]) -> bytes:
+    return ", ".join(
+        f"{name};dur={value:.3f}" for name, value in metrics.items()
+        if math.isfinite(value) and value >= 0
+    ).encode("ascii")
 
 
 class DatabaseAdmission:
@@ -56,13 +93,41 @@ class DatabaseAdmissionMiddleware:
         if admission is None:
             await self.app(scope, receive, send)
             return
-        if not await admission.acquire():
+        requested = _timing_requested(scope, path)
+        began = perf_counter() if requested else None
+        accepted = await admission.acquire()
+        permitted = perf_counter() if requested else None
+        if not accepted:
             body = Error(code="SERVER_BUSY", message="The service is busy. Please retry shortly.",
                          request_id=scope.get("state", {}).get("request_id", ""))
-            await JSONResponse(body.model_dump(), status_code=503, headers={"Retry-After": "2"})(scope, receive, send)
+            headers = {"Retry-After": "2"}
+            if began is not None and permitted is not None:
+                headers["Server-Timing"] = _timing_field({"wf_admission": (permitted - began) * 1000}).decode("ascii")
+            await JSONResponse(body.model_dump(), status_code=503, headers=headers)(scope, receive, send)
             return
         try:
             # Keep the permit through response delivery and dependency cleanup.
-            await self.app(scope, receive, send)
+            if began is None or permitted is None:
+                await self.app(scope, receive, send)
+                return
+
+            from .phase1_db_timing import database_timing_metrics, start_database_timing, stop_database_timing
+
+            token = start_database_timing()
+            try:
+                async def timed_send(message: Message) -> None:
+                    if message["type"] == "http.response.start":
+                        metrics = {"wf_admission": (permitted - began) * 1000,
+                                   "wf_app": (perf_counter() - permitted) * 1000}
+                        database = database_timing_metrics()
+                        metrics.update((name, database[name]) for name in ("wf_db_acquire", "wf_sql") if name in database)
+                        # Keep existing header entries, including earlier Server-Timing fields.
+                        message = {**message, "headers": [*message.get("headers", []),
+                            (b"server-timing", _timing_field(metrics))]}
+                    await send(message)
+
+                await self.app(scope, receive, timed_send)
+            finally:
+                stop_database_timing(token)
         finally:
             admission.release()

@@ -90,7 +90,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.secret = secret.encode()
     app.state.mock_code = mock_code
     app.state.database_admission = DatabaseAdmission()
-    app.state.engine = create_engine(database_url, pool_pre_ping=True, hide_parameters=True)
+    from .phase1_db_timing import TimedQueuePool, database_timing_enabled, install_sql_timing
+
+    if database_timing_enabled(environment):
+        app.state.engine = create_engine(database_url, poolclass=TimedQueuePool, pool_pre_ping=True,
+                                         hide_parameters=True)
+        install_sql_timing(app.state.engine)
+    else:
+        app.state.engine = create_engine(database_url, pool_pre_ping=True, hide_parameters=True)
     # A bounded periodic job uses the same tenant lock as booking mutations.
     # Test processes remain deterministic; they exercise refresh explicitly.
     from .recurring import refresh_due

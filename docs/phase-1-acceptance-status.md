@@ -22,6 +22,25 @@ See the [UI audit](phase-1-ui-ux-audit.md), [physical device checklist](phase-1-
 completion also requires the individual registry items; the rows above
 are the core acceptance blockers, not a complete feature count.
 
+### What to line up next
+
+Continue scoped local browser/API checks and remaining scheduling and
+queue cases without waiting for production or device access. Keep their
+receipts against the exact source revision; passing local checks do not
+close the gates below.
+
+| What the owner can approve or supply | Evidence that would close the next checkpoint |
+| --- | --- |
+| A window with the approved laptop and supported devices, plus installable Android/iOS candidates and a disposable reachable API. | Record a full customer-to-staff shift, camera check-in and Serving, kiosk status, and native booking/foreground results against the exact artifacts. Record skips rather than substituting browser or export results. |
+| The team responsible for verification and recovery, the allowed evidence and re-review rules, and the staff actions that require MFA. | In the authorized environment, exercise real enrolled and unenrolled staff actions, reviewer decisions, identity recovery and revocation according to the approved policy. |
+| An approved media staging environment with its scanner/signature owner, restricted worker and isolated durable storage. | Show source and derivative checks, private failure/withdrawal, and authorized publication and deletion with that configuration; a local clean control alone is not sufficient. |
+| A quiet, representative isolated performance environment and synthetic workload. | Repeat with correct receipts and no unexpected errors or duplicates, under the existing read and booking p95 targets. |
+| An approved PostgreSQL 17 client distribution containing all three portable-recovery tools and an isolated test window. | Restore a synthetic logical archive into an independent fresh cluster and verify exact recovered state and an unaffected neighboring business. Production routing and encrypted off-host recovery remain separate proof. |
+
+Record approvals and evidence references only. Do not put credentials,
+real identity records, test-customer payloads or QR values in the
+checklist.
+
 ### Inputs still needed for a representative latency run
 
 - Name an approved, isolated test environment and a quiet observation

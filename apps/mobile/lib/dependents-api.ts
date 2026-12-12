@@ -26,10 +26,13 @@ export function readDependentProfiles(result:unknown):Dependent[]{
   return profiles;
 }
 
-export function createDependent(base:string,token:string,name:string,signal?:AbortSignal){
+export async function createDependent(base:string,token:string,name:string,signal?:AbortSignal){
   const clean=name.trim();
   if(!clean||Array.from(clean).length>80)throw new Error("Enter a name of up to 80 characters.");
-  return request<Dependent>(base,endpoint,{token,signal,method:"POST",body:{name:clean,confirm_authority:true}});
+  const receipt=await request<unknown>(base,endpoint,{token,signal,method:"POST",body:{name:clean,confirm_authority:true}});
+  const [profile]=readDependentProfiles({items:[receipt]});
+  if(profile.name!==clean)throw new Error("Could not confirm the added profile.");
+  return profile;
 }
 
 export async function archiveDependent(base:string,token:string,id:string,signal?:AbortSignal){

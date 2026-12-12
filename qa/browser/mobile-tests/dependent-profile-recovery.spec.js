@@ -280,3 +280,38 @@ for(const width of [320,390])test(`Refresh profiles clears stale archive review 
   expect(fixture.reads).toHaveLength(width===320?2:3);
   expect(fixture.writes).toEqual([]);
 });
+
+for(const width of [320,390])test(`${width}px a nonmatching create receipt requires read-only profile reconciliation`,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  const requested="New synthetic household member";
+  const receipt=width===320?{id:"misread",name:"Unexpected receipt name"}:{id:dependent.id.toUpperCase(),name:requested};
+  let release;
+  const checking=new Promise(resolve=>{release=resolve;});
+  const fixture=await setup(page,n=>n===1?{json:{items:[dependent]}}:checking,()=>({status:201,json:receipt}));
+  await signIn(page);
+  await page.addStyleTag({content:'[role="button"] > [dir],[role="checkbox"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  const name=page.getByRole("textbox",{name:"Dependent name",exact:true});
+  const authority=page.getByRole("checkbox",{name:/I confirm I have permission/});
+  const add=page.getByRole("button",{name:"Add dependent",exact:true});
+  await name.fill(requested);
+  await authority.press("Space");
+  await expect(authority).toBeChecked();
+  const box=await add.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  try{
+    await add.press("Enter");
+    await expect(page.getByText(/The change was not confirmed/)).toBeVisible();
+    await expect(page.getByText("Dependent profile added.",{exact:true})).toHaveCount(0);
+    await expect.poll(()=>fixture.reads.length).toBe(2);
+    await expect(add).toHaveCount(0);
+    expect(fixture.writes).toEqual([{method:"POST",body:{name:requested,confirm_authority:true}}]);
+  }finally{release({json:{items:[dependent,{id:"verified-new",name:requested}]}});}
+  await expect(page.getByRole("button",{name:"Archive "+requested,exact:true})).toBeVisible();
+  await expect(page.getByText("Dependent profile added.",{exact:true})).toHaveCount(0);
+  await expect(authority).not.toBeChecked();
+  await expect(add).toBeDisabled();
+  expect(fixture.writes).toHaveLength(1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+});

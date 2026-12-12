@@ -26,11 +26,16 @@ export function CancelAppointment({booking,sessionRef,snapshotAt,checkingStatus,
     if(pending.current||stale)return;
     const controller=new AbortController();
     pending.current=controller;
+    // A timed-out response may have committed. Keep the existing explicit
+    // status-check path and do not automatically send another cancellation.
+    const deadline=new AbortController();
+    const timer=setTimeout(()=>deadline.abort(),12_000);
+    const signal=AbortSignal.any([controller.signal,deadline.signal]);
     setBusy(true);
     setError("");
     try{
       const response=await request<unknown>(apiBase,`/schedule/bookings/${encodeURIComponent(booking.id)}`,
-        {method:"PATCH",sessionRef,signal:controller.signal,body:{action:"cancel",expected_version:booking.version}});
+        {method:"PATCH",sessionRef,signal,body:{action:"cancel",expected_version:booking.version}});
       if(controller.signal.aborted)return;
       const next=readBookingHistory([response])?.[0];
       if(!next||next.id!==booking.id||next.status!=="cancelled"||next.version!==booking.version+1||
@@ -48,6 +53,7 @@ export function CancelAppointment({booking,sessionRef,snapshotAt,checkingStatus,
         ?"This appointment changed. Refresh to review its current status."
         :"Could not verify the cancellation. Refresh the appointment before trying again.");
     }finally{
+      clearTimeout(timer);
       if(pending.current===controller)pending.current=null;
       if(!controller.signal.aborted)setBusy(false);
     }

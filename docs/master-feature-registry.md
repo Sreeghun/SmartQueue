@@ -1760,3 +1760,11 @@ cooldown. The assigned counter calls in FIFO order and leaves the
 confirmed appointment untouched. The [UI audit](phase-1-ui-ux-audit.md)
 records Discover focus continuity, disruption resolution review, and
 mobile offer-decline reconciliation.
+
+An end-of-shift PostgreSQL rehearsal verifies that closing the walk-in
+lane after its last active visit does not change a separately checked-in
+appointment for the same service. Staff start that appointment under its
+original booking and token, without opening a walk-in lane. See the
+[UI audit](phase-1-ui-ux-audit.md) for companion cancellation, reception
+lookup and mobile dependent receipt checks, and the
+[acceptance status](phase-1-acceptance-status.md) for remaining gates.

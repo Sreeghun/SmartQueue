@@ -60,3 +60,14 @@ test("dependent profiles only authorize complete bounded readable snapshots",()=
     assert.throws(()=>readDependentProfiles(payload),/Could not load dependent profiles/);
   }
 });
+
+test("dependent create must return a well-formed receipt for the exact consented name",async t=>{
+  let receipt;
+  t.mock.method(globalThis,"fetch",async ()=>Response.json(receipt,{status:201}));
+  for(const answer of [null,{id:"person",name:"Different Name"},{id:"",name:"Chosen Name"},{id:"person!",name:"Chosen Name"}]){
+    receipt=answer;
+    await assert.rejects(createDependent("http://example.invalid","account-token","Chosen Name"));
+  }
+  receipt={id:"fresh-person",name:"Chosen Name"};
+  assert.deepEqual(await createDependent("http://example.invalid","account-token"," Chosen Name "),receipt);
+});

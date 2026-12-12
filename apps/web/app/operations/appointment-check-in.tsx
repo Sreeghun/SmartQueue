@@ -32,7 +32,7 @@ const previewTimeoutMs=10_000;
 const actionTimeoutMs=15_000;
 
 export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOpenReservations}:{
-  tenant:string;sessionRef:string;onExpired:()=>void;onCheckedIn:()=>void;onOpenReservations:()=>void;
+  tenant:string;sessionRef:string;onExpired:()=>void;onCheckedIn:()=>void;onOpenReservations:(reference?:number)=>void;
 }){
   const [code,setCode]=useState("");
   const [preview,setPreview]=useState<Preview|null>(null);
@@ -202,7 +202,7 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
     {result&&<div className={styles.receipt}><CheckCircle2 size={23} aria-hidden="true"/><div className={styles.entry}>
       <p role="status" ref={success} tabIndex={-1}><strong>{tokenLabel(result.token_number)} {result.status==="serving"?"appointment started.":"checked in."}</strong></p>
       <p>{result.status==="serving"?"This visit is now Serving. Track or complete it in Reservations.":"Arrival recorded. Service hasn’t started. Start the visit from Reservations when the professional is ready."}</p>
-      <div className={styles.intro}><button type="button" className="sq-primary" onClick={onOpenReservations}>Open Reservations</button>
+      <div className={styles.intro}><button type="button" className="sq-primary" onClick={()=>onOpenReservations(result.token_number)}>Open Reservations</button>
         <button type="button" className="sq-outline" onClick={reset}>Scan next</button></div>
     </div></div>}
     {unconfirmed!==null&&<section className={styles.unconfirmed} aria-labelledby={id+"-unconfirmed"}>
@@ -211,11 +211,11 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
       <p>We couldn’t confirm the last action.</p>
       <p>Check Reservations before trying this code again.</p>
       <div className={styles.intro}>
-        <button type="button" className="sq-primary" onClick={onOpenReservations}>Check Reservations</button>
+        <button type="button" className="sq-primary" onClick={()=>onOpenReservations(unconfirmed)}>Check Reservations</button>
         <button type="button" className="sq-outline" onClick={reset}>Scan another code</button>
       </div>
     </section>}
     {error&&<p ref={alert} tabIndex={-1} role="alert" className="sq-error">{error}</p>}
-    {!result&&unconfirmed===null&&<p className={styles.fallback}>No QR? <button type="button" onClick={onOpenReservations}>Open Reservations</button> for manual check-in.</p>}
+    {!result&&unconfirmed===null&&<p className={styles.fallback}>No QR? <button type="button" onClick={()=>onOpenReservations()}>Open Reservations</button> for manual check-in.</p>}
   </section>;
 }

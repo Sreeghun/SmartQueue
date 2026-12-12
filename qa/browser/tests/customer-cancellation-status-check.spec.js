@@ -13,7 +13,7 @@ const session = { session_id: "sample-cancel-session", user_id: "sample-user",
 test.use({ reducedMotion: "reduce" });
 
 for (const [width, cancelled] of [[320, true], [390, false]]) {
-  test(`checking a lost cancellation reply makes one status read and no new write at ${width}px`, async ({ page }) => {
+  for (const mode of ["unavailable", "timeout"]) test(`checking a ${mode} cancellation reply makes one status read and no new write at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.clock.install({ time: new Date("2026-12-11T10:00:00Z") });
     const writes = [];
@@ -21,6 +21,8 @@ for (const [width, cancelled] of [[320, true], [390, false]]) {
     let historyReads = 0;
     let release;
     const pending = new Promise(resolve => { release = resolve; });
+    let releaseWrite;
+    const heldWrite = new Promise(resolve => { releaseWrite = resolve; });
     await page.route("**/api/v1/**", async route => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
@@ -34,13 +36,17 @@ for (const [width, cancelled] of [[320, true], [390, false]]) {
       if (req.method() !== "GET") {
         writes.push([req.method(), path, req.postDataJSON()]);
         if (cancelled) current = { ...booking, status: "cancelled", version: 2 };
+        if (mode === "timeout") {
+          await heldWrite;
+          return route.fulfill({ json: {...booking,status:"cancelled",version:2} }).catch(() => {});
+        }
         return route.fulfill({ status: 503, json: {} });
       }
       if (path.includes("/appointment-waitlist")) return route.fulfill({ json: { items: [] } });
       return route.fulfill({ json: [] });
     });
     await page.goto("/book#my-bookings");
-    await page.addStyleTag({ content: "html{font-size:175% !important}" });
+    await page.addStyleTag({ content: `html{font-size:${width===320&&mode==="timeout"?200:175}% !important}` });
     const history = page.locator("#my-bookings");
     const heading = history.getByRole("heading", { name: "My bookings", exact: true });
     const card = history.getByRole("article").filter({ hasText: booking.slot.service });
@@ -49,9 +55,20 @@ for (const [width, cancelled] of [[320, true], [390, false]]) {
     const check = review.getByRole("button", { name: "Check appointment status" });
     await card.getByRole("button", { name: "Cancel booking", exact: true }).press("Enter");
     await confirm.press("Enter");
+    if (mode === "timeout") {
+      await expect.poll(() => writes.length).toBe(1);
+      await expect(confirm).toHaveAttribute("aria-busy","true");
+      await expect(check).toHaveCount(0);
+      await page.clock.fastForward(12_100);
+    }
     await expect(review.getByRole("alert")).toContainText("Could not verify the cancellation");
     await expect(confirm).toBeDisabled();
     await expect(confirm).toBeFocused();
+    if (mode === "timeout") {
+      await page.keyboard.press("Tab");
+      await expect(check).toBeFocused();
+      releaseWrite();
+    }
     await expect(card.getByText("Confirmed", { exact: true })).toBeVisible();
     await page.clock.fastForward(500);
     await check.scrollIntoViewIfNeeded();

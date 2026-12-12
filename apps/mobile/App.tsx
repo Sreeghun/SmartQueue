@@ -1328,7 +1328,12 @@ function ProfileDependents({token}:{token:string}){
     setBusy(true);setMessage("");setArchiveOutcome(null);
     try{
       if(id)await archiveDependent(base,token,id,controller.signal);
-      else await createDependent(base,token,name,controller.signal);
+      else {
+        const created=await createDependent(base,token,name,controller.signal);
+        if(profiles.some(profile=>profile.id.toLowerCase()===created.id.toLowerCase())){
+          throw new Error("Could not confirm a new profile.");
+        }
+      }
       if(controller.signal.aborted)return;
       if(!id){setName("");setAuthorizedName(null);}
       setArchiving("");

@@ -1,6 +1,6 @@
 import {useEffect, useId, useRef, useState} from "react";
 import type {ReactNode} from "react";
-import {apiBase, request} from "../../lib/schedule-api";
+import {apiBase, request, tokenLabel} from "../../lib/schedule-api";
 import type {Booking} from "../../lib/schedule-api";
 import styles from "./reservation-lookup.module.css";
 
@@ -13,15 +13,17 @@ function positiveReference(value:string):number|null{
 
 type Lookup = {phase:"idle"|"editing"|"loading"|"failed"|"timedOut"}|{phase:"ready";booking:Booking|null};
 
-export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boardAvailable}:{
-  bookings:Booking[];renderBooking:(row:Booking,readOnly:boolean)=>ReactNode;tenant:string;sessionRef?:string;boardAvailable:boolean;
+export const reservationReferenceInputId="reservation-reference-input";
+
+export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boardAvailable,initialReference}:{
+  bookings:Booking[];renderBooking:(row:Booking,readOnly:boolean)=>ReactNode;tenant:string;sessionRef?:string;boardAvailable:boolean;initialReference?:number;
 }){
   const help=useId();
   const readOnlyHelp=useId();
-  const [draft,setDraft]=useState("");
+  const [draft,setDraft]=useState(()=>initialReference===undefined?"":tokenLabel(initialReference));
   const [progress,setProgress]=useState("all");
   const loadedHint=useId();
-  const [lookup,setLookup]=useState<Lookup>({phase:"idle"});
+  const [lookup,setLookup]=useState<Lookup>(()=>({phase:initialReference===undefined?"idle":"editing"}));
   const [invalid,setInvalid]=useState(false);
   const activeRequest=useRef<AbortController|null>(null);
   const input=useRef<HTMLInputElement>(null);
@@ -105,7 +107,7 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
   return <>
     <form className={`sq-form ${styles.form}`} onSubmit={event=>{event.preventDefault();void find();}}>
       <label>Booking reference
-        <input ref={input} type="search" value={draft} maxLength={21} placeholder="WF-0001"
+        <input id={reservationReferenceInputId} ref={input} type="search" value={draft} maxLength={21} placeholder="WF-0001"
           aria-describedby={help} aria-invalid={invalid} onChange={event=>edit(event.target.value)}/>
       </label>
       <small id={help}>Find an exact reference, including older bookings for the selected business.</small>

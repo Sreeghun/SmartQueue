@@ -170,3 +170,81 @@ def test_resume_does_not_reopen_previous_business_day_but_staff_can_close(
     today = replacement.json()
     assert today["business_date"] == "2030-03-04" and today["id"] != lane["id"]
     assert c.get(f"{root}/{today['id']}/tokens", headers=owner).json() == []
+
+
+def test_ending_walk_in_shift_preserves_checked_in_appointment_on_same_service(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import schedule_api
+    from test_service_modes import _member
+
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    desk = _member(c, owner, "receptionist")
+    customer = login(c)
+    queue = "/api/v1/queue"
+    schedule = "/api/v1/schedule"
+
+    def create(path: str, body: dict, actor: dict = owner) -> dict:
+        response = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=body)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    counter = create(queue + "/counters", {"name": "End-of-shift desk", "service_id": ids["service_id"]})
+    staff = c.get(queue + "/counter-staff", headers=owner).json()
+    owner_id = next(person["user_id"] for person in staff if person["role"] == "owner")
+    assigned = c.put(f"{queue}/counters/{counter['id']}/assignments/{owner_id}",
+                     headers=owner, json={"assigned": True})
+    assert assigned.status_code == 200, assigned.text
+    opened = create(queue + "/sessions", {"service_id": ids["service_id"]})
+    lane = f"{queue}/sessions/{opened['id']}"
+    ticket = create(lane + "/tokens", {})
+    walk_in = create(schedule + "/slots", ids | {
+        "starts_at": (now + timedelta(minutes=15)).isoformat(), "allocation": "walk_in", "buffer_min": 0,
+    })
+    reserved = create(schedule + "/slots", ids | {
+        "starts_at": (now + timedelta(minutes=60)).isoformat(), "published": True, "buffer_min": 0,
+    })
+    receipt = create(schedule + "/bookings", {"slot_id": reserved["id"]}, customer)
+    appointment = f"{schedule}/reception-bookings/{receipt['id']}"
+    checked = c.patch(appointment, headers=desk, json={"action": "check_in", "expected_version": receipt["version"]})
+    assert checked.status_code == 200 and checked.json()["status"] == "checked_in", checked.text
+    called = create(lane + "/call-next", {
+        "counter_id": counter["id"], "slot_id": walk_in["id"],
+        "expected_token_id": ticket["id"], "expected_version": ticket["version"],
+    })
+    visitor = f"{schedule}/reception-bookings/{called['id']}"
+    close = {"action": "close", "expected_version": opened["version"]}
+    refused = c.patch(lane, headers=owner, json=close)
+    assert refused.status_code == 409, refused.text
+
+    class Clock(datetime):
+        at: datetime
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.at.astimezone(tz)
+
+    Clock.at = now + timedelta(minutes=15)
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    serving = c.patch(visitor, headers=owner, json={"action": "start", "expected_version": called["version"]})
+    assert serving.status_code == 200 and serving.json()["status"] == "serving", serving.text
+    Clock.at = now + timedelta(minutes=45)
+    completed = c.patch(visitor, headers=owner, json={"action": "complete", "expected_version": serving.json()["version"]})
+    assert completed.status_code == 200 and completed.json()["status"] == "completed", completed.text
+    closed = c.patch(lane, headers=owner, json=close)
+    assert closed.status_code == 200 and closed.json()["status"] == "closed", closed.text
+    assert c.get(queue + "/sessions", headers=owner).json() == []
+    [preserved] = c.get(schedule + "/bookings", headers=customer).json()
+    assert (preserved["id"], preserved["version"], preserved["slot"]["id"], preserved["status"]) == (
+        receipt["id"], checked.json()["version"], reserved["id"], "checked_in",
+    )
+    assert preserved["actual_start"] is None
+
+    Clock.at = now + timedelta(minutes=60)
+    started = c.patch(appointment, headers=desk, json={"action": "start", "expected_version": preserved["version"]})
+    assert started.status_code == 200 and started.json()["status"] == "serving", started.text
+    assert started.json()["token_number"] == receipt["token_number"]
+    assert datetime.fromisoformat(started.json()["actual_start"]) == Clock.at
+    assert c.get(queue + "/sessions", headers=owner).json() == []

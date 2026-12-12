@@ -1,6 +1,6 @@
-# Native synthetic gallery — Phase 1 candidate
+# Native synthetic gallery: Phase 1 test evidence
 
-Local branch reported by owner: `0a28b27`, following `5e3a023`. This patch is derived from the committed `2865d86` archive and is restricted to mobile UI/model/test files and this new document. The two later commits affect waitlist and purge paths, not these mobile files, as shown by the supplied Git output. Apply with `git apply --check` on the actual checkout; no claim of access to its Git objects is made.
+The opt-in viewer is integrated in the source tree (`0b8b714`). These notes describe a synthetic development path and do not claim physical device coverage or require applying a separate patch.
 
 - Adds an optional photo viewer to the selected business availability modal. Owner-selected order, previous/next, explicit refresh, accessible labels and non-blocking empty/error state. Fetches one selected image per refresh; only canonical UUIDs from the manifest are used. A gallery failure never changes booking selection, authentication or availability.
 - Native development only (`__DEV__`, non-web platform, `EXPO_PUBLIC_SMARTQUEUE_ENABLE_TEST_MEDIA_GALLERY=true`, exact `http://127.0.0.1:<port>` API). It requires the existing disposable test gallery server guard. Do not expose the service on a LAN or enable a production listener. Use only synthetic images. A physical Android phone would need an approved USB loopback connection (e.g. adb reverse); no device connection is created by this patch.
@@ -11,7 +11,7 @@ Local branch reported by owner: `0a28b27`, following `5e3a023`. This patch is de
 
 - Six new model/streaming tests passed using Node 22.16.0 with type stripping.
 - Standalone strict TypeScript check passed for `lib/test-gallery.ts`.
-- Full Expo lint, typecheck, export and installed Android/iOS acceptance require the pinned local Node 24 dependencies, which are absent here.
+- The original patch-validation environment did not run full Expo lint, typecheck or export. The separate [Phase 1 native export preflight](phase-1-physical-device-checklist.md#native-export-preflight-not-a-device-pass) records inspected Android/iOS JavaScript/Hermes exports from a newer checkout. Those exported bundles are not installed app artifacts and do not prove the development-only gallery works on a physical device.
 - No backend changes, migrations, new dependencies, production publication or provider activation. Production media storage/scanning/purge and native device sign-off remain open.
 
 ## Local verification

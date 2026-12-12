@@ -10,6 +10,7 @@ type Counter = { id:string; name:string; service_id:string; assigned_user_ids:st
 type CounterStaff = { user_id:string; role:string };
 type Review = {counterId:string; counterName:string; member:CounterStaff};
 type Props = {session:Session; tenant:Tenant; services:Service[]; onExpired:()=>void};
+const rosterTimeoutMs=10_000;
 const assignmentPath=(counter:string,member:string)=>`/queue/counters/${encodeURIComponent(counter)}/assignments/${encodeURIComponent(member)}`;
 const staffLabel=(member:CounterStaff)=>`${member.role.replaceAll("_"," ")} / ${member.user_id.slice(0,8)}`;
 
@@ -23,7 +24,9 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
   const [loaded,setLoaded]=useState(false);
   const [busy,setBusy]=useState(false);
   const [checking,setChecking]=useState(false);
-  const checkingRoster=useRef(false);
+  const checkingRoster=useRef<AbortController|null>(null);
+  const checkingTimer=useRef<number|null>(null);
+  const rosterTimedOut=useRef(false);
   const [notice,setNotice]=useState("");
   const [awaitingRoster,setAwaitingRoster]=useState(false);
   const [error,setError]=useState("");
@@ -62,6 +65,9 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
     window.addEventListener("pagehide",cancel);
     return ()=>{
       command.current?.abort();invalidateRemoval();
+      checkingRoster.current?.abort();checkingRoster.current=null;
+      if(checkingTimer.current!==null)window.clearTimeout(checkingTimer.current);
+      checkingTimer.current=null;
       document.removeEventListener("visibilitychange",hide);
       window.removeEventListener("pagehide",cancel);
     };
@@ -127,14 +133,33 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
 
   async function checkCurrentRoster(){
     if(checkingRoster.current||command.current||approval||removal)return;
-    checkingRoster.current=true;setChecking(true);setNotice("");setError("");
+    const controller=new AbortController();
+    checkingRoster.current=controller;setChecking(true);setNotice("");setError("");
+    const timer=window.setTimeout(()=>{
+      if(checkingRoster.current!==controller)return;
+      rosterTimedOut.current=true;
+      checkingRoster.current=null;checkingTimer.current=null;
+      invalidateRefresh();controller.abort();
+      setCounters([]);setStaff([]);setLoaded(false);setChecking(false);
+      setError("Counter refresh timed out. Changes stay paused. Select Refresh counters to try again.");
+    },rosterTimeoutMs);
+    checkingTimer.current=timer;
     try{
-      if(await refresh())setNotice("Counters and staff refreshed. Review the current lists before making changes.");
-    }finally{checkingRoster.current=false;setChecking(false);}
+      if(await refresh(controller.signal)&&checkingRoster.current===controller){
+        rosterTimedOut.current=false;
+        setNotice("Counters and staff refreshed. Review the current lists before making changes.");
+      }
+    }finally{
+      window.clearTimeout(timer);
+      if(checkingRoster.current===controller){
+        checkingRoster.current=null;checkingTimer.current=null;
+        controller.abort();setChecking(false);
+      }
+    }
   }
 
   async function save(path:string,method:string,body:unknown,success:string,review?:Review){
-    if(!loaded||checkingRoster.current||command.current||approval)return false;
+    if(!loaded||rosterTimedOut.current||checkingRoster.current||command.current||approval)return false;
     const controller=new AbortController();
     command.current=controller;revision.current++;
     setBusy(true);setError("");setNotice("");

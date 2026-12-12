@@ -1666,3 +1666,9 @@ rejoin the same day while the lane is paused. Its number is unchanged,
 it joins behind the already-waiting guest, and rejoin claims no reserve.
 Resuming neither calls nor reorders tickets; the earlier guest receives
 the available reserve only through explicit in-order dispatch.
+
+A disposable PostgreSQL check uses two slots on the same UTC date
+but opposite sides of Kolkata midnight. Each local visit date has
+its own waitlist ordering. After an offer is declined, the next eligible
+guest for that same local date is offered the slot; the other date
+remains independent and nothing is booked without explicit acceptance.

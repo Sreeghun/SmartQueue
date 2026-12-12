@@ -1479,3 +1479,25 @@ including focus, no horizontal overflow and no booking writes.
   It focuses the waitlist heading, leaves service and date unselected,
   and explains that nothing is reserved. An unreadable date does not
   offer this empty-state action.
+
+### Mobile My Token exact history search
+
+- Expo Chromium at 320/390 px with 125% zoom and reduced motion:
+  when a current, verified past-appointment reference is hidden only
+  by the status filter, Search all statuses preserves the typed
+  reference and reveals the result from already-loaded history. An
+  unverified history read does not claim to know whether a match exists.
+  This does not establish physical-device acceptance.
+
+### Booking deadline review and counter roster refresh
+
+- Production web Chromium at 320/390 px with 175% text and reduced
+  motion: booking review clearly separates the selected, unbooked start
+  from the estimate and optional deadline. Shortcuts keep the start
+  and slot unchanged. Changing the deadline resets the required late
+  finish acknowledgement. No booking was written.
+- Production web Chromium at 320 px/200% and 390 px/175%: a manual
+  counter refresh pauses edits and keeps keyboard focus on Refresh.
+  Failure removes the old roster; a deliberate retry presents the
+  current staff list. Duplicate activation during the read does not
+  issue another request, and the retry does not assign anybody.

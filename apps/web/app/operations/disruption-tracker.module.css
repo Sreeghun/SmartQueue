@@ -25,3 +25,19 @@
     overflow-wrap:anywhere;
   }
 }
+
+@media(max-width:480px) {
+  .card :global(.sq-section-head) {
+    flex-wrap:wrap;
+  }
+
+  .card :global(.sq-section-head) h3 {
+    min-inline-size:0;
+    overflow-wrap:anywhere;
+  }
+
+  .card :global(.sq-section-head) button {
+    min-block-size:44px;
+    white-space:normal;
+  }
+}

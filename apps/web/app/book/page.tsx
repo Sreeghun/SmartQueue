@@ -232,6 +232,11 @@ export default function Book(){
       setCatalogRetry(previous=>previous===active?null:previous);
     }
   }
+  function clearDiscoveryFinish(){
+    discoveryFinishField.current?.focus();
+    setDiscoveryFinishClock("");
+  }
+
   const refresh=()=>Promise.all([refreshCatalog(),refreshBookings("reconcile")]);
   useEffect(()=>{
     const controller=new AbortController();
@@ -446,7 +451,7 @@ export default function Book(){
       <label>Estimated finish by<input ref={discoveryFinishField} type="time" value={discoveryFinishClock} disabled={!isVisitDay(visitDay)}
         aria-describedby="discovery-finish-help" onChange={e=>setDiscoveryFinishClock(e.target.value)}/></label>
       <small id="discovery-finish-help">{!isVisitDay(visitDay)&&"Choose a visit date first. "}Matches include a buffer in each business’s local time, not a guaranteed finish.</small>
-      {discoveryFinishClock&&<button type="button" className="sq-outline" onClick={()=>{discoveryFinishField.current?.focus();setDiscoveryFinishClock("");}}>Clear discovery finish-by</button>}
+      {discoveryFinishClock&&<button type="button" className="sq-outline" onClick={clearDiscoveryFinish}>Clear discovery finish-by</button>}
       {visitDay&&<button type="button" className="sq-outline" onClick={()=>{visitDateField.current?.focus();setVisitDay("");setDiscoveryFinishClock("");}}>Clear visit date</button>}
     </div>
     </div></div>
@@ -468,7 +473,7 @@ export default function Book(){
           aria-disabled={catalogRetry?.path===catalogPath} onClick={event=>void retryDiscovery(event.currentTarget)}>Retry appointment search</button>}
       </div>}
       {!visibleCatalog&&<p role="status">Loading available appointments…</p>}
-    </div>{!visibleCatalog?null:visibleCatalog.error&&(activeFinishClock||!slots.length)?null:filtered.length===0?<div className="sq-empty" style={businessSearchMiss||categoryMiss?{paddingBlock:"clamp(1rem, 5vw, 2rem)",paddingInline:"clamp(1rem, 4vw, 2rem)"}:undefined}><CalendarDays size={32} aria-hidden="true"/>
+    </div>{!visibleCatalog?null:visibleCatalog.error&&(activeFinishClock||!slots.length)?null:filtered.length===0?<div className="sq-empty" style={businessSearchMiss||categoryMiss||activeFinishClock?{paddingBlock:"clamp(1rem, 5vw, 2rem)",paddingInline:"clamp(1rem, 4vw, 2rem)"}:undefined}><CalendarDays size={32} aria-hidden="true"/>
       {categoryMiss?<><h3>No matching businesses in this category</h3>
         <p>Clear the category to see matches. Your search and other filters stay applied.</p>
         <button type="button" className="sq-outline" style={{minHeight:44}} onClick={()=>{
@@ -479,7 +484,11 @@ export default function Book(){
         <button type="button" className="sq-outline" style={{minHeight:44}} onClick={()=>{
           businessSearchField.current?.focus();setQuery("");
         }}>Clear business search</button>
-      </>:<><h3>No published appointments found</h3><p>{discoveryScoped?"No published times match this combination. Try changing a filter or choosing another visit date.":"Try another search or ask a business to publish available slots."}</p></>}
+      </>:<><h3>No published appointments found</h3>
+        {activeFinishClock?<><p>Try this date without the finish estimate. Your other filters stay applied.</p>
+          <button type="button" className="sq-outline" style={{minHeight:44}} onClick={clearDiscoveryFinish}>Search this date without finish-by</button>
+        </>:<p>{discoveryScoped?"No published times match this combination. Try changing a filter or choosing another visit date.":"Try another search or ask a business to publish available slots."}</p>}
+      </>}
     </div>:<DiscoverResults>{groups.map(group=>{const s=group[0];const price=listedPrice(displayedPrice(s));return <article className="sq-result wf-business" key={s.tenant_id}><BusinessArt category={s.category}/><div className="sq-result-body"><span className="sq-kicker">{s.category}</span><h3><span>{s.business}</span></h3><p>{serviceFilter?`Next available service: ${s.service}`:"Discover services, specialists and available dates."}</p><p>{s.service} · {price!==null?`Listed price ${price}`:"Price not listed"}</p><div className="sq-result-time"><CalendarDays size={17}/><span>{activeFinishClock?"Matching published time":"Next published time"}<br/><strong>{formatTime(s.starts_at,s.timezone)}</strong></span></div><button className="sq-primary" onClick={()=>{contextRequest.current?.abort();setProfileScope(null);setProfileNotice("");setBusiness(s.tenant_id);setBusinessInfo(s);setDetailFilter(serviceFilter);setDetailBudget(budget);const day=localDate(s.starts_at,s.timezone);setBrowseDay(day);
       setFinishFilter(activeFinishClock&&day===visitDay?{business:s.tenant_id,day,clock:activeFinishClock}:null);setBrowseDays(calendarDays(localDate(new Date().toISOString(),s.timezone),366));setDetailSlots([]);setDetailError(loadingAvailability);choose(null);dialog.current?.showModal();}}>Explore availability <ArrowUpRight size={16}/></button><Link className="sq-outline" href={`/business/${s.tenant_id}`} aria-label={`View profile for ${s.business}`}>Business profile</Link></div></article>;})}</DiscoverResults>}</section>
     <section id="my-bookings" className="sq-section"><div className="sq-section-head"><div><p className="sq-kicker">Your day</p><h2 ref={bookingsHeading} tabIndex={-1}>My bookings</h2></div>{session&&<button type="button" ref={historyRefresh} className="sq-outline" style={{minHeight:44}}

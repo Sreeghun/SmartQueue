@@ -11,6 +11,7 @@ type Props = {tenant: Tenant; session: Session; onExpired: () => void};
 const offerStatuses = ["offered", "accepted", "declined", "revoked", "expired"] as const;
 type OfferStatus = typeof offerStatuses[number];
 const statusIntervalMs = 10_000;
+const slotLoadTimeoutMs = 10_000;
 const maxAutomaticChecks = 96;
 
 type Offer = {
@@ -368,9 +369,16 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
     setSlots(null);
     setSlotId("");
     setPreview(null);
+    const timer=window.setTimeout(()=>{
+      if (signal.aborted || pending.current!==controller) return;
+      pending.current=null;
+      controller.abort();
+      setError("Loading appointment slots timed out. Your date is still selected. Select Load available slots to retry.");
+      setTask(null);
+    },slotLoadTimeoutMs);
     try {
       const result=await catalog(tenant, day, signal);
-      if (signal.aborted) return;
+      if (signal.aborted || pending.current!==controller) return;
       setSlots(result);
       if (reviewId) {
         if (result.options.some(slot=>slot.id===reviewId)) {
@@ -381,10 +389,13 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
         }
       }
     } catch {
-      if (!signal.aborted) setError("Could not load appointment slots. Try again.");
+      if (!signal.aborted && pending.current===controller) setError("Could not load appointment slots. Try again.");
     } finally {
-      if (pending.current===controller) pending.current=null;
-      if (!signal.aborted) setTask(null);
+      window.clearTimeout(timer);
+      if (pending.current===controller) {
+        pending.current=null;
+        if (!signal.aborted) setTask(null);
+      }
     }
   }
 

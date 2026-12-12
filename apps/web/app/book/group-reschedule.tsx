@@ -4,10 +4,53 @@ import {useEffect,useRef,useState} from "react";
 import {apiBase,ApiFailure,bookingGroupsPath,catalogDayPath,formatTime,localDate,request} from "../../lib/schedule-api";
 import type {GroupBookingPreview,GroupBookingReceipt,Slot} from "../../lib/schedule-api";
 import {deadlineFieldValue,resolveBookingDeadline} from "./business-local-deadline";
+import {catalogResponse} from "./catalog-response";
 
 type MemberMove={booking_id:string;expected_version:number;slot_id:string};
 type MoveRequest={items:MemberMove[];accept_risk:boolean;deadline?:string|null};
 type Quote=GroupBookingPreview&{requires_risk_acceptance:boolean;members:{booking_id:string;slot_id:string;deadline:string|null;risk:string}[]};
+
+const acceptedRisks=new Set(["none","on_track","tight","at_risk"]);
+const timestamp=(value:unknown):value is string=>typeof value==="string"&&Number.isFinite(Date.parse(value));
+const risky=(risk:string)=>risk==="tight"||risk==="at_risk";
+
+function verifiedOrderedQuote(payload:unknown,body:MoveRequest,picked:Slot[]):Quote|null{
+  if(!payload||typeof payload!=="object")return null;
+  const quote=payload as Quote;
+  if(typeof quote.requires_risk_acceptance!=="boolean"||!Array.isArray(quote.members)||
+    quote.members.length!==body.items.length||!timestamp(quote.estimated_finish)||!timestamp(quote.upper_finish)||
+    Date.parse(quote.upper_finish)<Date.parse(quote.estimated_finish)||
+    (quote.deadline!==null&&!timestamp(quote.deadline))||!acceptedRisks.has(quote.risk))return null;
+  if(body.deadline!==undefined&&(body.deadline===null?quote.deadline!==null:
+    quote.deadline===null||Date.parse(quote.deadline)!==Date.parse(body.deadline)))return null;
+
+  const members=new Map<string,Quote["members"][number]>();
+  for(const member of quote.members){
+    if(!member||typeof member.booking_id!=="string"||members.has(member.booking_id)||
+      typeof member.slot_id!=="string"||(member.deadline!==null&&!timestamp(member.deadline))||!acceptedRisks.has(member.risk))return null;
+    members.set(member.booking_id,member);
+  }
+  if(!quote.requires_risk_acceptance&&(risky(quote.risk)||quote.members.some(member=>risky(member.risk))))return null;
+
+  let offered:Slot[];
+  try{offered=catalogResponse(quote.slots);}catch{return null;}
+  if(offered.length!==body.items.length)return null;
+  const slotsById=new Map(offered.map(slot=>[slot.id,slot]));
+  const chosenById=new Map(picked.map(slot=>[slot.id,slot]));
+  const orderedSlots:Slot[]=[];
+  const orderedMembers:Quote["members"]=[];
+  // A quote can return itinerary order. The review pairs entries by their request IDs.
+  for(const item of body.items){
+    const member=members.get(item.booking_id),slot=slotsById.get(item.slot_id),chosen=chosenById.get(item.slot_id);
+    if(!member||member.slot_id!==item.slot_id||!slot||!chosen||!slot.available||
+      slot.tenant_id!==chosen.tenant_id||slot.service_id!==chosen.service_id||slot.timezone!==chosen.timezone||
+      slot.professional_id!==chosen.professional_id||(slot.branch_name??null)!==(chosen.branch_name??null)||
+      Date.parse(slot.starts_at)!==Date.parse(chosen.starts_at))return null;
+    orderedMembers.push(member);
+    orderedSlots.push(slot);
+  }
+  return {...quote,members:orderedMembers,slots:orderedSlots};
+}
 
 export function GroupRescheduleAction({group,sessionRef,onMoved,onExpired}:{
   group:GroupBookingReceipt;sessionRef:string;onMoved:(receipt:GroupBookingReceipt)=>void;onExpired:()=>void;
@@ -74,10 +117,9 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
     };
     try{
       if(mode==="preview"){
-        const result=await request<Quote>(apiBase,path+"/preview",{method:"POST",sessionRef,body,signal:controller.signal});
-        if(body.deadline!==undefined&&(body.deadline===null?result.deadline!==null:
-          !result.deadline||Date.parse(result.deadline)!==Date.parse(body.deadline)))
-          throw new Error("The review did not match the finish-by time you selected. Try again.");
+        const payload=await request<unknown>(apiBase,path+"/preview",{method:"POST",sessionRef,body,signal:controller.signal});
+        const result=verifiedOrderedQuote(payload,body,selected);
+        if(!result)throw new Error("Could not verify each replacement in this review. Review the same times again or choose different times.");
         if(!controller.signal.aborted){setQuote(result);setAcceptRisk(false);}
       }else{
         const signature=JSON.stringify(body);
@@ -140,7 +182,7 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
     {availabilityError&&<p role="alert">{availabilityError} <button type="button" className="sq-outline"
       onClick={()=>{setLoading(true);setRefresh(value=>value+1);}}>Retry availability</button></p>}
     {error&&<p className="sq-error" role="alert">{error}</p>}
-    {quote&&<div className="sq-panel sq-form" aria-label="Review group reschedule">
+    {quote&&<section className="sq-panel sq-form" aria-label="Review group reschedule">
       <h4>Review replacement appointments</h4>
       <ol>{quote.slots.map((slot,index)=><li key={slot.id}>
         {group.items[index]?.dependent?.name??"Myself"} · {slot.service} · {formatTime(slot.starts_at,slot.timezone)}
@@ -152,7 +194,7 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose}:{
         onChange={event=>setAcceptRisk(event.target.checked)}/>I accept that one or more appointments may finish after the finish-by time.</label>}
       <button type="button" className="sq-primary" disabled={busy||quote.requires_risk_acceptance&&!acceptRisk}
         onClick={()=>void submit("commit")}>{busy?"Changing appointments…":"Confirm all appointment changes"}</button>
-    </div>}
+    </section>}
     {!quote&&<button type="button" className="sq-outline" disabled={!valid||busy||loading||!!availabilityError}
       onClick={()=>void submit("preview")}>{busy?"Checking times…":"Review group changes"}</button>}
     <button type="button" className="sq-outline" disabled={busy} onClick={onClose}>Keep current appointments</button>

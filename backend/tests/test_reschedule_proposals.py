@@ -187,3 +187,58 @@ def test_simultaneous_customer_decisions_have_one_booking_outcome(schedule_clien
             WorkspaceAudit.action.in_(("reschedule_proposal_accepted", "reschedule_proposal_declined")),
         )))
     assert actions == [f"reschedule_proposal_{decision['status']}"]
+
+
+def test_staff_proposal_waits_for_willing_release_of_a_waitlist_hold(
+    schedule_client: TestClient,
+) -> None:
+    from test_appointment_offers import OFFERS, _issue, _join
+    from test_service_modes import _member
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    desk = _member(c, owner, "receptionist")
+    customer, waitlisted = login(c), login(c)
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=10, minute=0, second=0, microsecond=0)
+    old, target = [slot(c, owner, ids, start + timedelta(hours=i)) for i in range(2)]
+    original = book(c, customer, old)
+    proposed = offer(c, desk, original, target)
+    assert proposed.status_code == 201, proposed.text
+    proposal = proposed.json()
+    assert proposal["status"] == "pending" and proposal["replacement"]["available"] is True
+
+    _join(c, waitlisted, ids, start + timedelta(hours=1))
+    issued = _issue(c, desk, target)
+    assert issued.status_code == 201, issued.text
+    hold = issued.json()
+    booking_path = f"{SCHEDULE}/bookings"
+    accept = f"{PROPOSALS}/{proposal['id']}/accept"
+    accept_headers = key(customer)
+    blocked = c.post(accept, headers=accept_headers, json={})
+    assert blocked.status_code == 409 and blocked.json()["code"] == "SLOT_UNAVAILABLE", blocked.text
+    [waiting_proposal] = c.get(PROPOSALS, headers=customer).json()
+    assert waiting_proposal["id"] == proposal["id"] and waiting_proposal["status"] == "pending"
+    assert waiting_proposal["replacement"]["available"] is False
+    assert c.get(booking_path, headers=customer).json() == [original]
+    assert c.get(booking_path, headers=waitlisted).json() == []
+    assert c.get(OFFERS, headers=waitlisted).json() == {"items": [hold]}
+
+    relinquished = c.patch(f"{OFFERS}/{hold['id']}/decline", headers=waitlisted,
+                           json={"expected_version": hold["version"]})
+    assert relinquished.status_code == 200 and relinquished.json()["status"] == "declined", relinquished.text
+    assert c.get(PROPOSALS, headers=customer).json() == [proposal]
+    assert c.get(booking_path, headers=customer).json() == [original]
+
+    retry = c.post(accept, headers=accept_headers, json={})
+    assert retry.status_code == 201, retry.text
+    replacement = retry.json()
+    assert replacement["slot"]["id"] == target and replacement["token_number"] == original["token_number"] + 1
+    replay = c.post(accept, headers=accept_headers, json={})
+    assert replay.status_code == 201 and replay.json() == replacement
+    [recorded] = c.get(PROPOSALS, headers=customer).json()
+    assert recorded["status"] == "accepted" and recorded["id"] == proposal["id"]
+    assert c.get(booking_path, headers=waitlisted).json() == []
+    assert c.get(OFFERS, headers=waitlisted).json() == {"items": [relinquished.json()]}
+    assert {row["id"]: row["status"] for row in c.get(booking_path, headers=customer).json()} == {
+        original["id"]: "cancelled", replacement["id"]: "confirmed",
+    }

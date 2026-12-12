@@ -1,16 +1,16 @@
 import {useIsFocused,useTheme} from "@react-navigation/native";
 import {useEffect,useRef,useState} from "react";
 import {Platform,Pressable,StyleSheet,Text,View} from "react-native";
-import {ApiFailure,formatTime,request,tokenLabel} from "../../packages/schedule-client/index";
+import {ApiFailure,request,tokenLabel} from "../../packages/schedule-client/index";
 import type {Booking} from "../../packages/schedule-client/index";
-import {deadlineRisk,proposalDecision,proposalPath,proposalPending,proposalReviewKey,readCustomerProposals,readProposalAcceptanceReceipt,sameProposalIdentity} from "./lib/reschedule-proposals";
+import {deadlineRisk,formatProposalTime,proposalDecision,proposalPath,proposalPending,proposalReviewKey,readCustomerProposals,readProposalAcceptanceReceipt,sameProposalIdentity} from "./lib/reschedule-proposals";
 import type {Proposal,ProposalSlot} from "./lib/reschedule-proposals";
 
 type Props={base:string;token:string;bookings:Booking[];blockedBookings:ReadonlySet<string>;onExpired:()=>void;onChanged:(id:string,booking:Booking)=>void};
 type Attempt={proposal:Proposal;key:string;risk:boolean};
 const proposalReadDeadline=10000;
 const labels={pending:"Awaiting your decision",accepted:"Accepted",declined:"Declined",expired:"Expired",superseded:"Booking changed"};
-const slotTime=(slot:ProposalSlot)=>formatTime(slot.starts_at,slot.timezone)+" · "+slot.professional+(slot.branch_name?" · "+slot.branch_name:"");
+const slotTime=(slot:ProposalSlot)=>formatProposalTime(slot.starts_at,slot.timezone)+" · "+slot.professional+(slot.branch_name?" · "+slot.branch_name:"");
 
 function Action({label,onPress,disabled,primary=false,checked,buttonRef}:{label:string;onPress:()=>void;disabled:boolean;primary?:boolean;checked?:boolean;buttonRef?:(node:View|null)=>void}){
   const {colors}=useTheme();
@@ -218,7 +218,7 @@ export function RescheduleProposals({base,token,bookings,blockedBookings,onExpir
         <Text style={text}>Current: {slotTime(proposal.current)}</Text>
         <Text style={text}>Proposed: {slotTime(proposal.replacement)}</Text>
         {pending&&<>
-          <Text style={text}>Respond by {formatTime(proposal.expires_at,proposal.replacement.timezone)}. The proposed time is not held.</Text>
+          <Text style={text}>Respond by {formatProposalTime(proposal.expires_at,proposal.replacement.timezone)}. The proposed time is not held.</Text>
           {review===proposalReviewKey(proposal)?<>
             <Text style={text}>Accepting replaces your current time only if the new appointment can be confirmed.</Text>
             <Action label="Back without changing appointment" disabled={busy} onPress={()=>moveReview(proposal,false)} buttonRef={node=>focusReview(proposal.id,"back",node)}/>

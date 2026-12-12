@@ -29,8 +29,9 @@ async function assertReachable(control){
 
 test.use({hasTouch:true});
 
-test("320px enlarged proposal review preserves keyboard focus and explicit deadline consent",async({page})=>{
-  await page.setViewportSize({width:320,height:720});
+for(const width of [320,390])test(`${width}px enlarged proposal review shows exact timezones and preserves explicit consent`,async({page})=>{
+  await page.setViewportSize({width,height:720});
+  const mixed={...proposal,replacement:{...replacement,timezone:"Asia/Kolkata"}};
   await page.clock.setFixedTime(new Date("2026-12-10T10:00:00Z"));
   const writes=[];
   await page.route("**/api/v1/**",route=>{
@@ -38,7 +39,7 @@ test("320px enlarged proposal review preserves keyboard focus and explicit deadl
     if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture-challenge"}});
     if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:session});
     if(path==="/api/v1/schedule/bookings")return route.fulfill({json:[booking]});
-    if(path===endpoint)return route.fulfill({json:[proposal]});
+    if(path===endpoint)return route.fulfill({json:[mixed]});
     if(path.startsWith(endpoint+"/")){
       writes.push({path,body:req.postDataJSON()});
       return route.fulfill({status:409,json:{code:"TEST_ONLY"}});
@@ -60,6 +61,19 @@ test("320px enlarged proposal review preserves keyboard focus and explicit deadl
   const accept=page.getByRole("button",{name:"Accept new time",exact:true});
   const decline=page.getByRole("button",{name:"Decline and keep current appointment",exact:true});
   await expect(review).toBeVisible();
+  const summaries=[
+    page.getByText(/^Current:.*10:00 am GMT(?:\+0)? \(UTC\)/i),
+    page.getByText(/^Proposed:.*4:30 pm GMT\+5:30 \(Asia\/Kolkata\)/i),
+    page.getByText(/^Respond by.*5:30 pm GMT\+5:30 \(Asia\/Kolkata\)/i)
+  ];
+  for(const line of summaries){
+    await expect(line).toBeVisible();
+    await line.evaluate(node=>{node.style.fontSize="26px";node.style.lineHeight="1.4";node.scrollIntoView({block:"center"});});
+    expect(await line.evaluate(node=>{
+      const r=document.createRange();r.selectNodeContents(node);
+      return [...r.getClientRects()].every(rect=>rect.left>=0&&rect.right<=innerWidth+1);
+    })).toBe(true);
+  }
   await page.addStyleTag({content:`[aria-label="Review proposed time"] > [dir],
     [aria-label="Back without changing appointment"] > [dir],
     [aria-label="Accept new time"] > [dir],

@@ -1696,3 +1696,12 @@ prevents accepting a receptionist-proposed replacement. Neither the
 original visit nor hold changes. A waitlist decline releases the slot;
 only explicit customer acceptance replaces the visit, and replay returns
 the same replacement receipt without duplicating a token.
+
+A disposable PostgreSQL group journey verifies that one delayed
+provider does not block an attendee assigned to an independent provider.
+The delayed member keeps the original booking through the recovery grace
+window; reaching its cutoff does not change the booking until staff act.
+The other member's service can start and finish without a group-wide
+status or receipt-version change. See the [UI audit](phase-1-ui-ux-audit.md)
+for complementary Calendar-to-Reception selection, offer review consent,
+and mobile proposal timezone evidence.

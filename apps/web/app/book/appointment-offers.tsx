@@ -55,10 +55,20 @@ function Offers({session, onExpired, onAccepted}: Props) {
   const [busy, setBusy] = useState(false);
   const [reviewing, setReviewing] = useState("");
   const keepOffer = useRef<HTMLButtonElement>(null);
+  const backToOffer = useRef<HTMLButtonElement>(null);
+  const acceptTrigger = useRef<HTMLElement|null>(null);
+  const restoreAccept = useRef(false);
   const declineTrigger = useRef<HTMLElement | null>(null);
   const restoreDecline = useRef(false);
   useLayoutEffect(() => {
     if (reviewing.startsWith("decline:")) keepOffer.current?.focus();
+    else if (reviewing) backToOffer.current?.focus();
+    if (!reviewing && restoreAccept.current) {
+      restoreAccept.current = false;
+      const origin = acceptTrigger.current?.querySelector<HTMLButtonElement>("[data-accept-review-trigger]");
+      if (origin?.isConnected && !origin.disabled) origin.focus();
+      else summary.current?.focus();
+    }
     if (!reviewing && restoreDecline.current) {
       restoreDecline.current = false;
       const origin = declineTrigger.current?.querySelector<HTMLButtonElement>("[data-decline-trigger]");
@@ -68,6 +78,10 @@ function Offers({session, onExpired, onAccepted}: Props) {
   }, [reviewing]);
   function keep() {
     restoreDecline.current = true;
+    setReviewing("");
+  }
+  function goBack() {
+    restoreAccept.current = true;
     setReviewing("");
   }
   const [uncertain, setUncertain] = useState<Attempt | null>(null);
@@ -301,7 +315,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
     </div>}
   <details ref={details} className="sq-panel" onToggle={event => {
     if (event.currentTarget.open && !opened) {setOpened(true); if (!items) void reload();}
-    if (!event.currentTarget.open) setReviewing(previous => previous.startsWith("decline:") ? "" : previous);
+    if (!event.currentTarget.open) setReviewing("");
   }}>
     <summary ref={summary}>Appointment offers</summary>
     <p>An offer is not a booking. To book, review its time and confirm before it expires.</p>
@@ -327,7 +341,10 @@ function Offers({session, onExpired, onAccepted}: Props) {
         const localSlot = formatTime(offer.starts_at, offer.timezone);
         const localExpiry = formatTime(offer.expires_at, offer.timezone);
         return <article key={offer.id} className="sq-panel" onKeyDown={event => {
-          if (event.key === "Escape" && confirmingDecline && !busy) {event.preventDefault(); keep();}
+          if (event.key === "Escape" && !busy) {
+            if (confirmingDecline) {event.preventDefault();keep();}
+            else if (confirming) {event.preventDefault();goBack();}
+          }
         }}>
           <div><h3>{offer.business} / {offer.service}</h3>
             {offer.branch_name && <p>{offer.branch_name}</p>}
@@ -338,9 +355,9 @@ function Offers({session, onExpired, onAccepted}: Props) {
           {open && <div className="sq-actions">
             {confirming ? <>
               <p>Confirm to book the {localSlot} appointment ({offer.timezone}).</p>
+              <button ref={backToOffer} type="button" className="sq-outline" style={{minHeight:44}} disabled={busy} onClick={goBack}>Go back</button>
               <button type="button" className="sq-primary" disabled={busy || Boolean(uncertain)}
                 onClick={() => accept(offer, Date.now())}>Confirm and book</button>
-              <button type="button" className="sq-outline" disabled={busy} onClick={() => setReviewing("")}>Go back</button>
             </> : confirmingDecline ? <>
               <p>Declining releases this offer. No appointment will be booked.</p>
               <button ref={keepOffer} type="button" className="sq-outline" disabled={busy} onClick={keep}>Keep offer</button>
@@ -348,7 +365,10 @@ function Offers({session, onExpired, onAccepted}: Props) {
                 onClick={() => decline(offer, Date.now())}>Confirm decline</button>
             </> : <>
               <button type="button" className="sq-primary" disabled={busy || Boolean(uncertain)}
-                onClick={() => {setReviewing(signature(offer)); setNotice(""); setError("");}}>Review offer</button>
+                data-accept-review-trigger onClick={event => {
+                  acceptTrigger.current=event.currentTarget.closest("article");
+                  setReviewing(signature(offer));setNotice("");setError("");
+                }}>Review offer</button>
               <button type="button" className="sq-outline" disabled={busy || Boolean(uncertain)}
                 data-decline-trigger onClick={event => {declineTrigger.current = event.currentTarget.closest("article"); setReviewing(declineSignature(offer)); setNotice(""); setError("");}}>Decline offer</button>
             </>}

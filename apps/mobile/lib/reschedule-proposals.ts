@@ -5,6 +5,15 @@ export type ProposalSlot=Pick<Slot,"id"|"tenant_id"|"starts_at"|"upper_finish"|"
 export type Proposal={id:string;booking_id:string;current:ProposalSlot;replacement:ProposalSlot;expires_at:string;status:"pending"|"accepted"|"declined"|"expired"|"superseded"};
 export const proposalPath="/schedule/reschedule-proposals";
 
+export function formatProposalTime(value:string,timezone:string):string{
+  const instant=new Date(value);
+  const label=new Intl.DateTimeFormat("en-IN",{
+    day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit",timeZone:timezone,
+    timeZoneName:"shortOffset",
+  }).format(instant);
+  return `${label} (${timezone})`;
+}
+
 export const proposalPending=(proposal:Proposal,now:number)=>proposal.status==="pending"&&Date.parse(proposal.expires_at)>now;
 export function deadlineRisk(proposal:Proposal,bookings:Booking[]){
   const deadline=bookings.find(booking=>booking.id===proposal.booking_id)?.deadline;

@@ -11,6 +11,7 @@ import { useSession } from "../session-provider";
 import { WorkspaceGate } from "../workspace-gate";
 import { SignIn } from "../book/auth";
 import { OperationsCalendar } from "./calendar";
+import { intervalState, timeBand } from "./calendar-grid-model";
 import { RecurringStudio } from "./recurring";
 import { SlotAssignmentFields, slotAssignment } from "./slot-assignment";
 import { StaffStudio } from "./staff";
@@ -221,6 +222,7 @@ function OperationsWorkspace({onRecovered}:{onRecovered:(reference:string)=>void
   const receptionReady=slotsLoaded&&boardAvailable;
   const receptionSlots=slots.filter(slot=>slot.available);
   const receptionSelection=receptionSlots.find(slot=>slot.id===slotId);
+  const receptionDate=receptionSelection?new Intl.DateTimeFormat("en-GB",{dateStyle:"long",timeZone:receptionSelection.timezone}).format(new Date(receptionSelection.starts_at)):null;
   const receptionSelectionGone=Boolean(slotId&&!receptionSelection&&receptionReady);
   // Discard the stale choice in this render so later refreshes cannot restore it.
   if(tab==="reception"&&receptionSelectionGone){
@@ -354,15 +356,22 @@ function OperationsWorkspace({onRecovered}:{onRecovered:(reference:string)=>void
     if(await mutate("/schedule/reception-bookings",body,"POST",retry.current.key)){
       setSlotId("");setDeadline("");setAcceptRisk(false);retry.current=null;
     }
-  }}><label>Reserved interval<select value={receptionSelection?.id??""} disabled={!receptionReady||busy}
+  }}><label>Reserved interval<select aria-describedby={receptionReady&&receptionSelection?"reception-selected-interval":undefined} value={receptionSelection?.id??""} disabled={!receptionReady||busy}
     onChange={e=>{setSlotId(e.target.value);setAcceptRisk(false);setLostReceptionScope(null);}} required>
     <option value="">Select an available slot</option>{receptionSlots.map(s=><option key={s.id} value={s.id}>
-      {s.professional} · {formatTime(s.starts_at,s.timezone)} · {s.allocation}{s.branch_name&&` · ${s.branch_name}`}
+      {s.service} · {s.professional} · {timeBand(s.starts_at,s.timezone)} · {s.allocation}{s.branch_name&&` · ${s.branch_name}`}
     </option>)}</select></label>
     {overviewStatus==="unavailable"?<p role="status">Reception times could not be checked. Use Refresh in Business workspace before confirming a reservation.</p>:
       !receptionReady?<p role="status">Checking available reception times.</p>:
       (receptionSelectionGone||lostReceptionScope===overviewScope)?<p role="status">The selected interval is no longer available. Choose an available time to continue.</p>:
       !receptionSlots.length?<p role="status">No intervals are available on this loaded page. Check another date or page in Calendar.</p>:null}
+    {receptionReady&&receptionSelection&&<div id="reception-selected-interval" className={receptionStyles.summary}>
+      <strong>Selected interval</strong>
+      <p>{receptionSelection.service} · {receptionSelection.professional}</p>
+      <p>{receptionDate} · {timeBand(receptionSelection.starts_at,receptionSelection.timezone)} · {receptionSelection.timezone}</p>
+      {receptionSelection.branch_name&&<p>{receptionSelection.branch_name}</p>}
+      <p>{intervalState(receptionSelection)}</p>
+    </div>}
     <label>Finish by (optional, device local time)<input type="datetime-local" value={deadline}
       onChange={e=>{setDeadline(e.target.value);setAcceptRisk(false);}}/></label>
     <label className="sq-check"><input type="checkbox" checked={acceptRisk} disabled={!receptionReady||!receptionSelection||busy}

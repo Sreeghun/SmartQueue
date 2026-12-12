@@ -328,3 +328,61 @@ def test_two_attendees_crossing_branches_need_both_routes_and_keep_confirmed_rec
     retry = c.post(GROUPS, headers=receipt_key, json=payload)
     assert retry.status_code == 201 and retry.json() == receipt, retry.text
     assert counts(c, owner) == (4, 1, 4)
+
+
+def test_group_move_waits_for_branch_reopening_and_restored_direction(
+    schedule_client: TestClient,
+) -> None:
+    from uuid import uuid4
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="Asia/Kolkata")
+    customer = login(c)
+    east, west = [_branch(c, owner, name) for name in ("Synthetic East", "Synthetic West")]
+    west_room = _resource(c, owner, west["id"], "Synthetic West room")
+    start = (datetime.now(UTC) + timedelta(days=3)).replace(hour=4, minute=30, second=0, microsecond=0)
+    old_slots = [slot(c, owner, ids | {"branch_id": east["id"]}, start + timedelta(hours=i)) for i in range(2)]
+    original = group(c, customer, old_slots)
+    saved_path = f"{GROUPS}/{original['id']}"
+    new_start = start + timedelta(days=1)
+    depart = str(_slot(c, owner, ids | {"branch_id": east["id"]}, new_start, buffer=10))
+    arrival = new_start + timedelta(hours=1)
+    destination = slot(c, owner, ids | {"branch_id": west["id"], "resource_id": west_room["id"]}, arrival)
+    route = f"{TRAVEL}/{east['id']}/{west['id']}"
+    assert c.put(route, headers=owner, json=settings(minutes=20)).status_code == 200
+    body = move(original, [depart, destination])
+    preview = c.post(saved_path + "/reschedule/preview", headers=customer, json=body)
+    assert preview.status_code == 200, preview.text
+    assert counts(c, owner) == (2, 1, 2)
+
+    interruption = f"/api/v1/schedule/disruptions/{uuid4()}"
+    closure = c.put(interruption, headers=owner, json={
+        "cause": "branch_closure", "branch_id": west["id"], "blocks_appointments": True,
+        "start_at": arrival.isoformat(), "end_at": (arrival + timedelta(hours=1)).isoformat(),
+    })
+    assert closure.status_code == 200, closure.text
+    headers = key(customer)
+    action = saved_path + "/reschedule"
+
+    def blocked(code: str) -> None:
+        result = c.post(action, headers=headers, json=body)
+        assert result.status_code == 409 and result.json()["code"] == code, result.text
+        assert c.get(saved_path, headers=customer).json() == original
+        assert counts(c, owner) == (2, 1, 2)
+
+    blocked("SLOT_UNAVAILABLE")
+    assert c.put(route, headers=owner, json=settings(version=1, minutes=20, enabled=False)).status_code == 200
+    assert c.put(interruption + "/resolve", headers=owner).status_code == 200
+    blocked("GROUP_BRANCH_CHANGE")
+
+    assert c.put(route, headers=owner, json=settings(version=2, minutes=20)).status_code == 200
+    assert c.get(saved_path, headers=customer).json() == original
+    moved = c.post(action, headers=headers, json=body)
+    assert moved.status_code == 201, moved.text
+    receipt = moved.json()
+    assert [(visit["slot"]["id"], visit["token_number"]) for visit in receipt["items"]] == [
+        (depart, 3), (destination, 4),
+    ]
+    repeated = c.post(action, headers=headers, json=body)
+    assert repeated.status_code == 201 and repeated.json() == receipt
+    assert counts(c, owner) == (4, 1, 4)

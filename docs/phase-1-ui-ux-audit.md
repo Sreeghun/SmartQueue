@@ -1562,3 +1562,23 @@ including focus, no horizontal overflow and no booking writes.
   refresh the same date from an unavailable waitlist preview. Stale
   time and automatic-reoffer consent clear; an available replacement
   requires deliberate selection and review. No offer is sent.
+
+### Mobile dependent-profile refresh
+
+- Expo Chromium at 320/390 px with 125% zoom and reduced motion:
+  Refresh profiles preserves an unsaved name, closes an outdated
+  archive review, and hides archive/add actions until a successful
+  read. Failed or pending reads are distinct from a verified empty
+  list. Retry is explicit, with no archive or create write. No actual
+  phone or native build was tested.
+
+### Empty finish-by search and timed-out waitlist slot read
+
+- Production web Chromium at 320/390 px with 175% text and reduced
+  motion: a verified empty finish-by search offers a deliberate
+  retry on the same date without the finish-by filter. Other search
+  options remain; an outage still offers the regular retry.
+- Production web Chromium at 320 px/200% and 390 px/175%: a staff
+  waitlist slot read aborts at 10 seconds. It keeps the chosen date
+  and focus on the retry, clears the old slot and consent, and
+  ignores the old response. Rechecking never issues an offer.

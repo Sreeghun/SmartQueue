@@ -1690,3 +1690,9 @@ to walk-in-only preserves an existing reception booking, blocks new
 manual appointments, and permits in-order walk-in dispatch. Switching
 back to hybrid preserves both receipts and permits an explicit
 same-key manual appointment retry exactly once.
+
+A disposable PostgreSQL regression verifies an active waitlist hold
+prevents accepting a receptionist-proposed replacement. Neither the
+original visit nor hold changes. A waitlist decline releases the slot;
+only explicit customer acceptance replaces the visit, and replay returns
+the same replacement receipt without duplicating a token.

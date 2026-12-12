@@ -589,7 +589,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const account=a.session?JSON.stringify([a.session.user_id,a.session.expires_at]):undefined;
   const saved=useSavedBusinesses(base,account,a.session?.access_token);
   const [savedRetryFocused,setSavedRetryFocused]=useState<string|undefined>();
-  const [openingSaved,setOpeningSaved]=useState<string|null>(null);const [savedError,setSavedError]=useState<{account:string|undefined;id:string}|null>(null);
+  const [openingSaved,setOpeningSaved]=useState<string|null>(null);const [savedError,setSavedError]=useState<{account:string|undefined;id:string;timedOut:boolean}|null>(null);
   const savedLookup=useRef<{id:string;controller:AbortController}|null>(null);
   useEffect(()=>()=>{savedLookup.current?.controller.abort();},[account]);
   const matchingSearch=currentDiscoverySearch(searchResult,searchPath,refreshSequence);
@@ -704,7 +704,11 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
         openBusiness(profile,rows.find(slot=>slot.available));
       }
     }catch{
-      if(savedLookup.current===lookup&&(timedOut||!controller.signal.aborted))setSavedError({account,id:favorite.id});
+      if(savedLookup.current===lookup&&(timedOut||!controller.signal.aborted)){
+        // A failed profile or catalog request must cancel its companion before a retry.
+        controller.abort();
+        setSavedError({account,id:favorite.id,timedOut});
+      }
     }finally{
       clearTimeout(timer);
       if(savedLookup.current===lookup){savedLookup.current=null;setOpeningSaved(null);}
@@ -866,7 +870,9 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       onFocus={()=>setSavedRetryFocused(token)} onBlur={()=>setSavedRetryFocused(undefined)} onPress={()=>{if(!saved.busy)void saved.load();}}
       style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>
       <Copy weight="700">Reload saved businesses</Copy>
-    </Pressable>}{saved.rows===null&&!saved.error&&<Copy muted>Loading saved businesses.</Copy>}{saved.rows?.length===0&&<Copy muted>Save a business from its availability screen.</Copy>}{saved.rows?.map(item=><View key={item.id} style={styles.stack}><Copy weight="600">{item.name}</Copy>{item.category!=="unavailable"&&<Button secondary busy={openingSaved===item.id} disabled={openingSaved!==null&&openingSaved!==item.id||saved.busy} onPress={()=>void openSaved(item)}>View availability for {item.name}</Button>}<Button secondary disabled={saved.busy} onPress={()=>removeSaved(item)}>Remove {item.name} from saved</Button>{openingSaved===item.id&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking available appointments.</Text>}{savedError?.account===account&&savedError?.id===item.id&&!saved.error&&<Text accessibilityRole="alert" style={{color:colors.text}}>Could not open this business. Try again.</Text>}</View>)}</Panel>}{showSearchStatus&&<Panel>
+    </Pressable>}{saved.rows===null&&!saved.error&&<Copy muted>Loading saved businesses.</Copy>}{saved.rows?.length===0&&<Copy muted>Save a business from its availability screen.</Copy>}{saved.rows?.map(item=><View key={item.id} style={styles.stack}><Copy weight="600">{item.name}</Copy>{item.category!=="unavailable"&&<Button secondary busy={openingSaved===item.id} disabled={openingSaved!==null&&openingSaved!==item.id||saved.busy} onPress={()=>void openSaved(item)}>View availability for {item.name}</Button>}<Button secondary disabled={saved.busy} onPress={()=>removeSaved(item)}>Remove {item.name} from saved</Button>{openingSaved===item.id&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking available appointments.</Text>}{savedError?.account===account&&savedError?.id===item.id&&!saved.error&&<Text accessibilityRole="alert" style={{color:colors.text}}>{savedError.timedOut
+      ?"Availability check timed out. Use View availability to try again."
+      :"Could not open this business. Try again."}</Text>}</View>)}</Panel>}{showSearchStatus&&<Panel>
       {filtered&&!base?<Copy muted>Set an approved API endpoint to search appointments.</Copy>
         :rechecking?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{filtered?"Finding matching appointments.":"Loading appointments."}</Text>
         :searchFailure?<Text accessibilityRole="alert" style={{color:colors.text}}>{searchFailure}</Text>

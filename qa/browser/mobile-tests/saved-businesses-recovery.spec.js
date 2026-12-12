@@ -18,8 +18,9 @@ async function signIn(page){
   await page.getByRole("tab",{name:"Explore"}).click();
 }
 
-async function setup(page,respond){
-  await page.clock.setFixedTime(new Date("2026-12-10T10:00:00Z"));
+async function setup(page,respond,advancing=false){
+  const time=new Date("2026-12-10T10:00:00Z");
+  if(advancing)await page.clock.install({time});else await page.clock.setFixedTime(time);
   const writes=[],reads=[];let login=0,catalog=0;
   await page.route("**/api/v1/**",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
@@ -147,3 +148,65 @@ for(const width of [320,390]){
     expect(fixture.writes[0].body).toEqual({saved:false});
   });
 }
+
+for(const width of [320,390])test(`Saved availability ends incomplete reads before an explicit retry at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  const fixture=await setup(page,()=>({json:[item]}),true);
+  const counts={profile:0,catalog:0};
+  const aborted=[];
+  function part(url){
+    if(url.pathname.endsWith(`/businesses/${item.id}/profile`))return "profile";
+    if(url.pathname.endsWith("/schedule/catalog")&&url.searchParams.get("tenant_id")===item.id&&!url.searchParams.has("day"))return "catalog";
+    return null;
+  }
+  page.on("requestfailed",req=>{
+    const kind=part(new URL(req.url()));
+    if(kind)aborted.push(kind);
+  });
+  let releaseProfile,releaseCatalog;
+  const firstProfile=new Promise(resolve=>{releaseProfile=resolve;});
+  const firstCatalog=new Promise(resolve=>{releaseCatalog=resolve;});
+  await page.route("**/api/v1/**",async route=>{
+    const kind=part(new URL(route.request().url()));
+    if(!kind)return route.fallback();
+    if(++counts[kind]===1){
+      const response=await (kind==="profile"?firstProfile:firstCatalog);
+      await route.fulfill(response).catch(()=>undefined);
+      return;
+    }
+    return route.fulfill({json:kind==="profile"?{...item,timezone:"UTC"}:[]});
+  });
+  try{
+    await signIn(page);
+    await page.addStyleTag({content:"html{zoom:1.25}"});
+    const open=page.getByRole("button",{name:"View availability for "+item.name,exact:true});
+    await open.press("Enter");
+    await expect(open).toHaveAttribute("aria-busy","true");
+    await expect.poll(()=>({...counts})).toEqual({profile:1,catalog:1});
+    if(width===320)await page.clock.fastForward(12_001);
+    else releaseCatalog({status:503,json:{}});
+    const message=width===320
+      ?"Availability check timed out. Use View availability to try again."
+      :"Could not open this business. Try again.";
+    const alert=page.getByRole("alert").filter({hasText:message});
+    await expect(alert).toBeVisible();
+    await expect.poll(()=>aborted.slice().sort()).toEqual(width===320?["catalog","profile"]:["profile"]);
+    await expect(open).toBeFocused();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await open.evaluate(node=>node.scrollIntoView({block:"center"}));
+    const box=await open.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+    await page.keyboard.press("Enter");
+    const dialog=page.getByRole("dialog");
+    await expect(dialog.getByRole("heading",{name:item.name,exact:true})).toBeVisible();
+    await expect(dialog.getByText("Your reservation",{exact:true})).toHaveCount(0);
+    expect(counts).toEqual({profile:2,catalog:2});
+    expect(fixture.writes).toEqual([]);
+  }finally{
+    releaseCatalog({json:[]});
+    releaseProfile({json:{...item,timezone:"UTC"}});
+    await page.unrouteAll({behavior:"wait"});
+  }
+});

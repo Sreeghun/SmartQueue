@@ -226,3 +226,79 @@ def test_cancelled_priority_returns_protected_head_without_changing_neighboring_
     assert promoted_next.status_code == 200 and promoted_next.json()["priority_pending"] is True, promoted_next.text
     assert [row["id"] for row in c.get(token_path, headers=desk).json()] == [last["id"], next_waiting["id"]]
     assert c.get(adjacent, headers=desk).json() == neighboring
+
+
+def test_pause_keeps_reviewed_priority_pending_but_never_calls_it(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    now = datetime.now(UTC)
+    owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
+    manager = _member(c, owner, "manager")
+    customer = login(c)
+    queue = "/api/v1/queue"
+    schedule = "/api/v1/schedule"
+
+    def create(path: str, data: dict, actor: dict = owner) -> dict:
+        response = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=data)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    session = create(queue + "/sessions", {"service_id": ids["service_id"]})
+    lane = f"{queue}/sessions/{session['id']}"
+    tokens = lane + "/tokens"
+    first, chosen, last = [create(tokens, {}) for _ in range(3)]
+    counter = create(queue + "/counters", {"name": "Paused priority desk", "service_id": ids["service_id"]})
+    owner_id = next(person["user_id"] for person in c.get(queue + "/counter-staff", headers=owner).json()
+                    if person["role"] == "owner")
+    assigned = c.put(f"{queue}/counters/{counter['id']}/assignments/{owner_id}",
+                     headers=owner, json={"assigned": True})
+    assert assigned.status_code == 200, assigned.text
+
+    reserve = create(schedule + "/slots", ids | {
+        "starts_at": (now + timedelta(minutes=15)).isoformat(), "allocation": "walk_in", "buffer_min": 0,
+    })
+    reserved_slot = create(schedule + "/slots", ids | {
+        "starts_at": (now + timedelta(minutes=60)).isoformat(), "published": True, "buffer_min": 0,
+    })
+    appointment = create(schedule + "/bookings", {"slot_id": reserved_slot["id"]}, customer)
+
+    def promote(target: dict, head: dict):
+        return c.patch(f"{tokens}/{target['id']}/priority", headers=manager, json={
+            "expected_head_id": head["id"], "expected_head_version": head["version"],
+            "expected_version": target["version"], "reason": "accessibility_support",
+        })
+
+    marked = promote(chosen, first)
+    assert marked.status_code == 200 and marked.json()["priority_pending"], marked.text
+    priority = marked.json()
+    ordered = c.get(tokens, headers=owner).json()
+    assert [entry["id"] for entry in ordered] == [chosen["id"], first["id"], last["id"]]
+    protected = ordered[1]
+    assert protected["priority_bypassed"] is True
+
+    pause = c.patch(lane, headers=owner, json={"action": "pause", "expected_version": session["version"]})
+    assert pause.status_code == 200 and pause.json()["status"] == "paused", pause.text
+    guidance = c.get(lane + "/fairness", headers=owner).json()
+    assert guidance["next_is_priority"] is True and guidance["dispatch_guidance"]["state"] == "queue_not_open"
+    call = lane + "/call-next"
+    headers = owner | {"Idempotency-Key": uuid4().hex}
+    request = {"counter_id": counter["id"], "slot_id": reserve["id"],
+               "expected_token_id": priority["id"], "expected_version": priority["version"]}
+    blocked = c.post(call, headers=headers, json=request)
+    assert blocked.status_code == 409 and blocked.json()["code"] == "QUEUE_NOT_DISPATCHABLE", blocked.text
+    assert c.get(tokens, headers=owner).json() == ordered
+    assert c.get(queue + "/my-counters", headers=owner).json()[0]["active"] is None
+
+    resumed = c.patch(lane, headers=owner, json={"action": "resume", "expected_version": pause.json()["version"]})
+    assert resumed.status_code == 200 and resumed.json()["status"] == "open", resumed.text
+    assert c.get(tokens, headers=owner).json() == ordered
+    assert c.get(queue + "/my-counters", headers=owner).json()[0]["active"] is None
+    dispatched = c.post(call, headers=headers, json=request)
+    assert dispatched.status_code == 201 and dispatched.json()["token_number"] == chosen["token_number"], dispatched.text
+    repeated = c.post(call, headers=headers, json=request)
+    assert repeated.status_code == 201 and repeated.json() == dispatched.json()
+    assert c.get(tokens, headers=owner).json() == [protected, last]
+    denied = promote(last, protected)
+    assert denied.status_code == 409 and denied.json()["code"] == "PRIORITY_UNAVAILABLE", denied.text
+    assert c.get(schedule + "/bookings", headers=customer).json() == [appointment]

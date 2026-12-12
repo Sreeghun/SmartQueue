@@ -60,12 +60,25 @@ export function classifyResults(rows) {
   const unexpected = [];
   const bookings = [];
   const invalidReceipts = [];
+  const invalidReads = [];
   for (const row of rows) {
     if (row.status !== row.expected) {
       unexpected.push(row);
       continue;
     }
-    if (row.kind !== "bookings") continue;
+    if (row.kind === "reads") {
+      const entries = row.body;
+      // An empty list can be valid while the synthetic slots are being booked.
+      const scoped = Array.isArray(entries) && entries.every(entry => {
+        const slot = row.route === "catalog" ? entry : entry?.slot;
+        return typeof slot?.id === "string" && slot.id.length > 0 && slot.tenant_id === row.tenant;
+      });
+      if (!scoped) {
+        invalidReads.push(row);
+        unexpected.push(row);
+      }
+      continue;
+    }
     const receipt = row.body;
     if (receipt?.status !== "confirmed" || !receipt.slot || receipt.slot.id !== row.slotId ||
         receipt.slot.tenant_id !== row.tenant || !Number.isSafeInteger(receipt.token_number) || receipt.token_number < 1) {
@@ -75,7 +88,7 @@ export function classifyResults(rows) {
     }
     bookings.push(row);
   }
-  return {unexpected, bookings, invalidReceipts};
+  return {unexpected, bookings, invalidReceipts, invalidReads};
 }
 
 export function checkCatalogWarmup(response, tenants) {
@@ -104,8 +117,8 @@ async function measure() {
   checkCatalogWarmup(await request("/schedule/catalog?limit=20&one_per_business=true"), tenants);
   const jobs = [];
   for (const t of tenants) {
-    for (let i=0;i<30;i++) jobs.push({kind:"reads",route:"catalog",expected:200,run:()=>request("/schedule/catalog?tenant_id="+t.tenant+"&limit=20")});
-    for (let i=0;i<10;i++) jobs.push({kind:"reads",route:"staff_queue",expected:200,run:()=>request("/schedule/queue", "GET", t.staff)});
+    for (let i=0;i<30;i++) jobs.push({kind:"reads",route:"catalog",tenant:t.tenant,expected:200,run:()=>request("/schedule/catalog?tenant_id="+t.tenant+"&limit=20")});
+    for (let i=0;i<10;i++) jobs.push({kind:"reads",route:"staff_queue",tenant:t.tenant,expected:200,run:()=>request("/schedule/queue", "GET", t.staff)});
     for (let i=0;i<10;i++) {
       const headers={...t.customers[i%t.customers.length],"Idempotency-Key":randomUUID()};
       const slotId = t.slots[i].id;
@@ -115,7 +128,7 @@ async function measure() {
   }
   const began = performance.now();
   const rows=await Promise.all(jobs.map(async job=>({...job,...await job.run()})));
-  const {unexpected, bookings, invalidReceipts} = classifyResults(rows);
+  const {unexpected, bookings, invalidReceipts, invalidReads} = classifyResults(rows);
   const rowsOf = kind => rows.filter(row=>row.kind===kind);
   const readStats = data => ({count:data.length,p50_ms:percentile(data,.5),p95_ms:percentile(data,.95)});
   const count = new Set(bookings.map(row=>row.tenant+":"+row.body.token_number)).size;
@@ -123,7 +136,7 @@ async function measure() {
     environment:"loopback HTTP, disposable PostgreSQL, 2 synthetic tenants, 100 simultaneous requests",
     elapsed_ms:Math.round(performance.now()-began),unexpected_errors:unexpected.length,
     unexpected_statuses:unexpected.map(row=>row.status), unexpected_error_pct:unexpected.length/rows.length*100,
-    reads:{...readStats(rowsOf("reads")),catalog:readStats(rows.filter(row=>row.route==="catalog")),
+    reads:{...readStats(rowsOf("reads")),invalid_responses:invalidReads.length,catalog:readStats(rows.filter(row=>row.route==="catalog")),
       staff_queue:readStats(rows.filter(row=>row.route==="staff_queue"))},
     bookings:{count:rowsOf("bookings").length,confirmed:bookings.length,invalid_receipts:invalidReceipts.length,p50_ms:percentile(rowsOf("bookings"),.5),
       p95_ms:percentile(rowsOf("bookings"),.95),duplicate_tokens:bookings.length-count},

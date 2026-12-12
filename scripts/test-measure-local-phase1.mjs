@@ -29,9 +29,9 @@ test("counts only successful bookings with a matching confirmed receipt", () => 
 test("transport and HTTP failures stay distinct from invalid successful receipts", () => {
   const timeout = booking(null, 0);
   const rejected = booking(null, 503);
-  const read = {kind: "reads", status: 200, expected: 200};
+  const read = {kind: "reads", route: "catalog", status: 200, expected: 200, body: []};
   assert.deepEqual(classifyResults([timeout, rejected, read]), {
-    bookings: [], invalidReceipts: [], unexpected: [timeout, rejected],
+    bookings: [], invalidReceipts: [], invalidReads: [], unexpected: [timeout, rejected],
   });
 });
 
@@ -48,4 +48,20 @@ test("only a complete isolated catalog warm-up can enter timed measurement", () 
     assert.throws(() => checkCatalogWarmup({status, body: [a, b]}, tenants),
       /Catalog warm-up failed .*; timed workload not started\./);
   }
+});
+
+test("counts malformed or mismatched timed reads as unexpected despite HTTP 200", () => {
+  const catalog = body => ({kind: "reads", route: "catalog", status: 200,
+    expected: 200, tenant: "tenant-a", body});
+  const queue = body => ({...catalog(body), route: "staff_queue"});
+  const slot = {id: "slot-a", tenant_id: "tenant-a"};
+  const malformed = [catalog(null), catalog({}), catalog([null]), queue([{id: "booking"}]),
+    catalog([{...slot, tenant_id: "tenant-b"}]),
+    queue([{id: "booking", slot: {...slot, tenant_id: "tenant-b"}}])];
+  const results = classifyResults([
+    catalog([]), catalog([slot]), queue([]), queue([{id: "booking", slot}]), ...malformed,
+  ]);
+  assert.deepEqual(results.invalidReads, malformed);
+  assert.deepEqual(results.unexpected, malformed);
+  assert.deepEqual(results.invalidReceipts, []);
 });

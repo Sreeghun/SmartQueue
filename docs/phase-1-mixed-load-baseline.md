@@ -17,6 +17,11 @@ The catalog warm-up response is checked separately: the catalog
 must return a fixture slot for each of the two newly seeded businesses
 and no other rows. A failed warm-up ends the script before the timed
 workload rather than reporting it as a valid mixed-load result.
+During measurement, a successful read must also contain a list of
+slots or queued bookings scoped to the requested synthetic business.
+An empty list is valid while the slots are being booked. A malformed or
+mismatched list is reported as an unexpected result, and its latency
+remains in the attempted-request percentiles.
 
 | Local run | Unexpected errors | Read p95 | Booking p95 | Confirmed / duplicate tokens |
 |---|---:|---:|---:|---:|

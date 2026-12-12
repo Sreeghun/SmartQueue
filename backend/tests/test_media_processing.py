@@ -7,9 +7,11 @@ from contextlib import contextmanager
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+import app.media_clamd as clamd
 import app.media_processing as processing
 from app.media_processing import ProcessingError, Raster, ScanVerdict, private_preview
 from app.media_quarantine import MediaQuarantine, QuarantinedMedia, QuotaReservation
@@ -106,6 +108,82 @@ def test_sanitized_output_must_also_pass_scanning(staged: tuple[Path, MediaQuara
     assert len(scanner.inputs) == 2
 
 
+@pytest.mark.parametrize("interrupted_scan", [0, 1], ids=["source", "derivative"])
+@pytest.mark.parametrize("outage", ["connection", "timeout"])
+def test_real_scanner_adapter_outage_requires_fresh_private_scans(
+    staged: tuple[Path, MediaQuarantine, QuarantinedMedia],
+    monkeypatch: pytest.MonkeyPatch,
+    interrupted_scan: int,
+    outage: str,
+) -> None:
+    root, store, item = staged
+    original = root / item.object_id
+    previous_bytes = original.read_bytes()
+
+    class SyntheticPeer:
+        def __init__(self, failure: str | None) -> None:
+            self.failure = failure
+            self.sent: list[bytes] = []
+            self.closed = False
+
+        def __enter__(self) -> "SyntheticPeer":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            self.closed = True
+
+        def settimeout(self, delay: float) -> None:
+            assert 0 < delay <= 1
+
+        def connect(self, address: tuple[str, int]) -> None:
+            assert address == ("127.0.0.1", 3310)
+            if self.failure == "connection":
+                raise ConnectionRefusedError("private connection detail")
+
+        def sendall(self, data: bytes) -> None:
+            self.sent.append(data)
+
+        def recv(self, _limit: int) -> bytes:
+            if self.failure == "timeout":
+                raise TimeoutError("private timeout detail")
+            return b"stream: OK\x00"
+
+    sockets: list[SyntheticPeer] = []
+
+    def socket_factory(*_args: object) -> SyntheticPeer:
+        peer = SyntheticPeer(outage if len(sockets) == interrupted_scan else None)
+        sockets.append(peer)
+        return peer
+
+    # Replace this adapter's socket module only. No sockets or external scanner
+    # are opened; real adapter control flow classifies the synthetic outage.
+    monkeypatch.setattr(clamd, "socket", SimpleNamespace(AF_INET=2, SOCK_STREAM=1, socket=socket_factory))
+    scanner, decoder = clamd.ClamdScanner(timeout_seconds=1), FakeDecoder()
+    with pytest.raises(processing.ScannerUnavailable, match="did not pass") as failure:
+        private_preview(store, item, scanner=scanner, decoder=decoder)
+    assert "private" not in str(failure.value)
+    assert len(sockets) == interrupted_scan + 1
+    assert all(peer.closed for peer in sockets)
+    assert decoder.inputs == ([] if interrupted_scan == 0 else [SOURCE])
+    assert list(root.iterdir()) == [original]
+    assert original.read_bytes() == previous_bytes
+
+    # This is an explicit fresh processing attempt over untouched quarantine,
+    # not automatic re-claim of a failed database job or permission to serve.
+    prior_connections = len(sockets)
+    retry_decoder = FakeDecoder()
+    preview = private_preview(store, item, scanner=scanner, decoder=retry_decoder)
+    assert retry_decoder.inputs == [SOURCE]
+    assert len(sockets) == prior_connections + 2
+    source_peer, derivative_peer = sockets[-2:]
+    assert source_peer.sent[1][4:] == SOURCE
+    assert derivative_peer.sent[1][4:] == preview
+    assert source_peer.closed and derivative_peer.closed
+    assert preview.startswith(processing.PNG_SIGNATURE)
+    assert list(root.iterdir()) == [original]
+    assert original.read_bytes() == previous_bytes
+
+
 @pytest.mark.parametrize("raster", [
     replace(RASTER, width=0),
     replace(RASTER, width=processing.MAX_AXIS + 1),
@@ -175,7 +253,6 @@ def test_dependency_exception_does_not_leak_diagnostics(
 
 @pytest.mark.parametrize("missing", ["O_NOFOLLOW", "O_NONBLOCK"])
 def test_anchored_read_requires_both_flags(missing: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    from types import SimpleNamespace
 
     flags = {"O_RDONLY": 0, "O_NOFOLLOW": 1, "O_NONBLOCK": 2, "close": lambda fd: None}
     del flags[missing]

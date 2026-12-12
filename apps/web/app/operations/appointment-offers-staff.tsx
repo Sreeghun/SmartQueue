@@ -4,6 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, calendarDays, formatTime, localDate, request } from "../../lib/schedule-api";
 import { WaitlistOfferHistory } from "./waitlist-offer-history";
+import styles from "./appointment-offers-staff.module.css";
 import type { Session, Slot, Tenant } from "../../lib/schedule-api";
 
 type Props = {tenant: Tenant; session: Session; onExpired: () => void};
@@ -303,6 +304,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
   const [uncertain, setUncertain]=useState(false);
   const [error, setError]=useState("");
   const [refreshError, setRefreshError]=useState(false);
+  const loadSlotsButton=useRef<HTMLButtonElement>(null);
   const pending=useRef<AbortController|null>(null);
   const attempt=useRef<Attempt|null>(null);
   useEffect(()=>()=>pending.current?.abort(),[]);
@@ -474,7 +476,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
   }
 
   const currentSlot=slots?.options.find(slot=>slot.id===slotId);
-  return <section className="sq-panel" aria-labelledby={heading}>
+  return <section className={`sq-panel ${styles.panel}`} aria-labelledby={heading}>
     <h2 id={heading}>Offer an appointment from the waitlist</h2>
     <p>The next eligible customer for this service and date gets a hold for up to 15 minutes. This does not book the appointment or send a notification.</p>
     <div className="sq-form">
@@ -499,7 +501,7 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
         <input required type="date" min={today} max={lastDay} value={day} disabled={task!==null||uncertain}
           onChange={event=>updateDay(event.target.value)} />
       </label>
-      <button type="submit" className="sq-outline" disabled={!validDay||task!==null||uncertain}>
+      <button ref={loadSlotsButton} type="submit" className="sq-outline" disabled={!validDay||uncertain} aria-disabled={task!==null}>
         {task==="load"?"Loading available slots":"Load available slots"}
       </button>
     </form>
@@ -520,10 +522,15 @@ function StaffOfferPanel({tenant, session, onExpired}: Props) {
         {task==="preview"?"Checking eligibility":"Preview next eligible offer"}
       </button>}
       {preview&&<div role="status">
-        <p>{preview.status==="eligible"?"An eligible applicant is currently available.":preview.status==="empty"?"No eligible applicant remains for this slot.":"This slot is no longer available. Refresh the slots."}</p>
+        <p>{preview.status==="eligible"?"An eligible applicant is currently available.":preview.status==="empty"?"No eligible applicant remains for this slot.":"This slot is no longer available. Refresh this date to choose another time."}</p>
         <p>{preview.expired_offers} expired · {preview.other_closed_offers} other closed offers{preview.history_capped?" (latest 100 closed offers)":" for this slot"}.</p>
         <p>Preview only. Eligibility and availability are checked again when issuing; no hold or booking has been created.</p>
       </div>}
+      {preview?.status==="unavailable"&&!uncertain&&<button type="button" className="sq-outline"
+        disabled={!validDay||task!==null} onClick={()=>{
+          loadSlotsButton.current?.focus();
+          void load();
+        }}>Refresh slots for this date</button>}
       {canReoffer&&preview?.status==="eligible"&&!uncertain&&<div>
         <label className="sq-check"><input type="checkbox" checked={autoReoffer} disabled={task!==null}
           aria-describedby={heading+"-reoffer-help"} onChange={event=>setAutoReoffer(event.target.checked)} /> Allow one automatic replacement offer</label>

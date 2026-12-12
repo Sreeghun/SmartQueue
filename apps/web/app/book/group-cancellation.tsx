@@ -5,13 +5,13 @@ import {apiBase,ApiFailure,request} from "../../lib/schedule-api";
 import type {GroupBookingReceipt} from "../../lib/schedule-api";
 import {groupCancellationInput,groupCancellationPath} from "../../../../packages/schedule-client/group-cancellation";
 
-export function GroupCancellation({group,sessionRef,onCancelled,onExpired}:{
-  group:GroupBookingReceipt;sessionRef:string;onCancelled:()=>void;onExpired:()=>void;
+export function GroupCancellation({group,sessionRef,onCheckReceipt,onExpired}:{
+  group:GroupBookingReceipt;sessionRef:string;onCheckReceipt:()=>void;onExpired:()=>void;
 }){
   const [clock]=useState(Date.now);
   const [confirming,setConfirming]=useState(false);
   const [busy,setBusy]=useState(false);
-  const [done,setDone]=useState(false);
+  const [uncertain,setUncertain]=useState(false);
   const [error,setError]=useState("");
   const running=useRef<AbortController|null>(null);
   useEffect(()=>()=>running.current?.abort(),[]);
@@ -19,30 +19,36 @@ export function GroupCancellation({group,sessionRef,onCancelled,onExpired}:{
   if(!eligible)return null;
 
   async function submit(){
-    if(running.current||done)return;
+    if(running.current||uncertain)return;
     const body=groupCancellationInput(group,Date.now());
-    if(!body){setError("A booking is no longer eligible. Refresh the group before trying again.");return;}
+    if(!body){setUncertain(true);setError("A booking may no longer be eligible. Check the group receipt to see its current status.");return;}
     const controller=new AbortController();
     running.current=controller;
     setBusy(true);setError("");
     try{
       await request(apiBase,groupCancellationPath(group.id),{method:"POST",body,sessionRef,signal:controller.signal});
-      if(!controller.signal.aborted){setConfirming(false);setDone(true);onCancelled();}
+      // An HTTP response is not the saved receipt. Recheck before showing a cancellation.
+      if(!controller.signal.aborted)onCheckReceipt();
     }catch(cause){
       if(controller.signal.aborted)return;
       if(cause instanceof ApiFailure&&cause.status===401)onExpired();
-      else setError(cause instanceof Error?cause.message:"Could not confirm the cancellation. Retry or refresh.");
+      else{
+        setUncertain(true);
+        setError("We couldn’t confirm the group cancellation. Check the group receipt before trying again.");
+      }
     }finally{
       running.current=null;
       if(!controller.signal.aborted)setBusy(false);
     }
   }
   return <div className="sq-form">
-    {done?<p role="status">All appointments in this group were cancelled.</p>:confirming?<fieldset>
+    {confirming?<fieldset>
       <legend>Cancel all {group.items.length} appointments?</legend>
       <p>This releases every time in the group, not just one appointment.</p>
-      <button type="button" className="sq-outline" disabled={busy} onClick={()=>setConfirming(false)}>Keep appointments</button>
-      <button type="button" className="sq-outline" disabled={busy} onClick={()=>void submit()}>{busy?"Cancelling…":"Confirm group cancellation"}</button>
+      {!uncertain&&<button type="button" className="sq-outline" disabled={busy} onClick={()=>setConfirming(false)}>Keep appointments</button>}
+      <button type="button" className="sq-outline" aria-disabled={busy||uncertain} onClick={()=>void submit()}>{busy?"Cancelling…":"Confirm group cancellation"}</button>
+      {uncertain&&<button type="button" className="sq-outline" style={{minHeight:44}}
+        onClick={onCheckReceipt}>Check group receipt</button>}
     </fieldset>:<button type="button" className="sq-outline" onClick={()=>{setError("");setConfirming(true);}}>Cancel entire group</button>}
     {error&&<p className="sq-error" role="alert">{error}</p>}
   </div>;

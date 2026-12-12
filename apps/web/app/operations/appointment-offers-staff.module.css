@@ -1,0 +1,27 @@
+.panel,
+.panel :is(form,label,select,button) {
+  min-inline-size:0;
+  max-inline-size:100%;
+  overflow-wrap:anywhere;
+}
+
+.panel :global(.sq-form) {
+  min-inline-size:0;
+  grid-template-columns:minmax(0,1fr);
+}
+
+.panel button {
+  min-block-size:44px;
+  white-space:normal;
+}
+
+.panel button[aria-disabled=true] {
+  opacity:.65;
+  cursor:wait;
+}
+
+@media(max-width:480px) {
+  .panel:global(.sq-panel) {
+    padding-inline:clamp(12px,4vw,16px);
+  }
+}

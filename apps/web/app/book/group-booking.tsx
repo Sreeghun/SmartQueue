@@ -280,8 +280,9 @@ export function PrivateGroupReceipts({ session, recent, revision, onExpired, onC
             <p>{formatTime(item.slot.starts_at, item.slot.timezone)}{item.slot.branch_name && ` · ${item.slot.branch_name}`}</p>
             <p>{tokenLabel(item.token_number)} · {item.status.replaceAll("_", " ")}</p>
           </li>)}</ul>
+          {group.items.every(item=>item.status==="cancelled")&&<p role="status">All appointments in this group were cancelled.</p>}
           <GroupCancellation key={group.items.map(item=>item.id+":"+item.version).join("|")} group={group}
-            sessionRef={sessionRef} onExpired={onExpired} onCancelled={changed}/>
+            sessionRef={sessionRef} onExpired={onExpired} onCheckReceipt={changed}/>
           <GroupRescheduleAction key={"move:"+group.items.map(item=>item.id+":"+item.version).join("|")} group={group}
             sessionRef={sessionRef} onExpired={onExpired} onMoved={changed}/>
           <p>To change or cancel just one time, use that appointment in My bookings.</p>

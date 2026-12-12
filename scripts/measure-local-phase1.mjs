@@ -78,6 +78,21 @@ export function classifyResults(rows) {
   return {unexpected, bookings, invalidReceipts};
 }
 
+export function checkCatalogWarmup(response, tenants) {
+  if (response.status !== 200) {
+    throw new Error(`Catalog warm-up failed (HTTP status ${response.status || "unavailable"}); timed workload not started.`);
+  }
+  const expected = new Map(tenants.map(tenant => [tenant.tenant, new Set(tenant.slots.map(slot => slot.id))]));
+  if (expected.size === 2 && tenants.length === 2 && Array.isArray(response.body) && response.body.length === expected.size) {
+    for (const row of response.body) {
+      if (!expected.get(row?.tenant_id)?.has(row.id)) break;
+      expected.delete(row.tenant_id);
+    }
+    if (!expected.size) return;
+  }
+  throw new Error("Catalog warm-up did not match the disposable fixtures; timed workload not started.");
+}
+
 async function measure() {
   if (process.env.WINTERFELL_BENCH_DISPOSABLE_TEST !== "yes")
     throw new Error("Run only against the dedicated disposable WINTERFELL API launcher.");
@@ -86,7 +101,7 @@ async function measure() {
 
   const start = Date.now()+2*3600000;
   const tenants = [await tenantFixture(start, mockOtp),await tenantFixture(start, mockOtp)];
-  await request("/schedule/catalog?limit=20&one_per_business=true");
+  checkCatalogWarmup(await request("/schedule/catalog?limit=20&one_per_business=true"), tenants);
   const jobs = [];
   for (const t of tenants) {
     for (let i=0;i<30;i++) jobs.push({kind:"reads",route:"catalog",expected:200,run:()=>request("/schedule/catalog?tenant_id="+t.tenant+"&limit=20")});

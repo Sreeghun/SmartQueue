@@ -13,6 +13,10 @@ businesses: 60 catalog reads, 20 staff queue reads, 20 distinct appointment
 writes across eight customer accounts. Status or transport errors outside
 expectations count as errors. Latencies are end-to-end client elapsed time,
 including queuing and serialization. Booking tokens are checked per business.
+The catalog warm-up response is checked separately: the catalog
+must return a fixture slot for each of the two newly seeded businesses
+and no other rows. A failed warm-up ends the script before the timed
+workload rather than reporting it as a valid mixed-load result.
 
 | Local run | Unexpected errors | Read p95 | Booking p95 | Confirmed / duplicate tokens |
 |---|---:|---:|---:|---:|

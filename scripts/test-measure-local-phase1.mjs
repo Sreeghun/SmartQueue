@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {classifyResults} from "./measure-local-phase1.mjs";
+import {checkCatalogWarmup, classifyResults} from "./measure-local-phase1.mjs";
 
 function booking(body, status = 201) {
   return {kind: "bookings", status, expected: 201, tenant: "expected-tenant", slotId: "expected-slot", body, ms: 60};
@@ -33,4 +33,19 @@ test("transport and HTTP failures stay distinct from invalid successful receipts
   assert.deepEqual(classifyResults([timeout, rejected, read]), {
     bookings: [], invalidReceipts: [], unexpected: [timeout, rejected],
   });
+});
+
+test("only a complete isolated catalog warm-up can enter timed measurement", () => {
+  const a = {tenant_id: "tenant-a", id: "slot-a"};
+  const b = {tenant_id: "tenant-b", id: "slot-b"};
+  const tenants = [a, b].map(row => ({tenant: row.tenant_id, slots: [{id: row.id}]}));
+  assert.doesNotThrow(() => checkCatalogWarmup({status: 200, body: [b, a]}, tenants));
+  for (const body of [null, [a], [a, a], [a, null], [a, b, a], [a, {...b, id: "wrong-slot"}]]) {
+    assert.throws(() => checkCatalogWarmup({status: 200, body}, tenants),
+      /^Error: Catalog warm-up did not match the disposable fixtures; timed workload not started\.$/);
+  }
+  for (const status of [0, 503]) {
+    assert.throws(() => checkCatalogWarmup({status, body: [a, b]}, tenants),
+      /Catalog warm-up failed .*; timed workload not started\./);
+  }
 });

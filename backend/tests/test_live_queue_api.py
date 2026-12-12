@@ -248,3 +248,55 @@ def test_ending_walk_in_shift_preserves_checked_in_appointment_on_same_service(
     assert started.json()["token_number"] == receipt["token_number"]
     assert datetime.fromisoformat(started.json()["actual_start"]) == Clock.at
     assert c.get(queue + "/sessions", headers=owner).json() == []
+
+
+def test_paused_service_keeps_reception_intake_retry_safe_and_neighbor_open(schedule_client: TestClient) -> None:
+    from test_service_modes import _member
+
+    c = schedule_client
+    owner, resources = setup(c)
+    desk = _member(c, owner, "receptionist")
+    root = "/api/v1/queue/sessions"
+    service = c.post("/api/v1/services", headers=owner, json={
+        "name": "Second service", "duration_min": 30, "capacity": 1,
+    })
+    assert service.status_code == 201, service.text
+
+    def open_lane(service_id: str) -> dict:
+        response = c.post(root, headers=owner, json={"service_id": service_id})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    primary = open_lane(resources["service_id"])
+    neighbor = open_lane(service.json()["id"])
+    a, b = (f"{root}/{lane['id']}" for lane in (primary, neighbor))
+
+    def issue(path: str, key: str) -> dict:
+        response = c.post(f"{path}/tokens", headers=desk | {"Idempotency-Key": key})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    def waiting(path: str) -> list[str]:
+        response = c.get(f"{path}/tokens", headers=desk)
+        assert response.status_code == 200, response.text
+        assert all(row["status"] == "waiting" for row in response.json())
+        return [row["id"] for row in response.json()]
+
+    first = issue(a, uuid4().hex)
+    paused = c.patch(a, headers=owner, json={"action": "pause", "expected_version": primary["version"]})
+    assert paused.status_code == 200 and paused.json()["status"] == "paused", paused.text
+    key = uuid4().hex
+    second = issue(a, key)
+    other = issue(b, uuid4().hex)
+    assert issue(a, key) == second
+    assert first["token_number"] < second["token_number"] < other["token_number"]
+    assert waiting(a) == [first["id"], second["id"]]
+    assert waiting(b) == [other["id"]]
+
+    resumed = c.patch(a, headers=owner, json={"action": "resume", "expected_version": paused.json()["version"]})
+    assert resumed.status_code == 200 and resumed.json()["status"] == "open", resumed.text
+    assert waiting(a) == [first["id"], second["id"]]
+    assert waiting(b) == [other["id"]]
+    listed = c.get(root, headers=owner)
+    assert listed.status_code == 200, listed.text
+    assert next(lane for lane in listed.json() if lane["id"] == neighbor["id"]) == neighbor

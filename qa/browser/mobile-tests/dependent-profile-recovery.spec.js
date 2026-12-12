@@ -215,3 +215,53 @@ for(const width of [320,390]){
     expect(fixture.writes).toEqual([]);
   });
 }
+
+for(const width of [320,390])test(`Refresh profiles clears stale archive review and won't guess an empty list at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  let release;const pending=new Promise(resolve=>{release=resolve;});
+  const fixture=await setup(page,n=>n===1?{json:{items:[dependent]}}:n===2?pending:{json:{items:[]}});
+  await signIn(page);
+  await page.addStyleTag({content:"html{zoom:1.25}"});
+  const name=page.getByRole("textbox",{name:"Dependent name",exact:true});
+  const archive=page.getByRole("button",{name:"Archive "+dependent.name,exact:true});
+  const confirm=page.getByRole("button",{name:"Confirm archive",exact:true});
+  const refresh=page.getByRole("button",{name:"Refresh profiles",exact:true});
+  const empty=page.getByText("No active dependent profiles.",{exact:true});
+  const add=page.getByRole("button",{name:"Add dependent",exact:true});
+  const update=width===320?{json:{items:[]}}:{status:503,json:{}};
+  try{
+    await name.fill("Synthetic unsaved draft");
+    await archive.press("Enter");
+    await expect(confirm).toBeVisible();
+    await refresh.focus();
+    const box=await refresh.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+    expect(await refresh.evaluate(node=>{
+      const {x,y,width,height}=node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(x+width/2,y+height/2));
+    })).toBe(true);
+    await page.keyboard.press("Enter");
+    await expect(refresh).toBeFocused();
+    await expect(refresh).toHaveAttribute("aria-busy","true");
+    await expect(confirm).toHaveCount(0);
+    await expect(add).toHaveCount(0);
+    await expect(empty).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>fixture.reads.length).toBe(2);
+  }finally{release(update);}
+  if(width===390){
+    await expect(page.getByRole("alert").filter({hasText:"Dependent profiles are unavailable."})).toBeVisible();
+    await expect(empty).toHaveCount(0);
+    const retry=page.getByRole("button",{name:"Retry profiles",exact:true});
+    await expect(retry).toBeFocused();
+    await page.keyboard.press("Enter");
+  }
+  await expect(empty).toBeVisible();
+  await expect(name).toHaveValue("Synthetic unsaved draft");
+  await expect(archive).toHaveCount(0);
+  await expect(confirm).toHaveCount(0);
+  expect(fixture.reads).toHaveLength(width===320?2:3);
+  expect(fixture.writes).toEqual([]);
+});

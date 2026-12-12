@@ -1236,6 +1236,8 @@ function ProfileDependents({token}:{token:string}){
   const [message,setMessage]=useState("");
   const [busy,setBusy]=useState(false);
   const [retryFocused,setRetryFocused]=useState(false);
+  const [manualReload,setManualReload]=useState(false);
+  const loadingProfiles=!error&&!profiles;
   const write=useRef<AbortController|null>(null);
   const keepButton=useRef<View>(null);
   const archiveSubmit=useRef<View>(null);
@@ -1321,11 +1323,17 @@ function ProfileDependents({token}:{token:string}){
     </View>:<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{message}</Text>)}
     {!!error&&<Text accessibilityRole="alert" style={{color:colors.text}}>Dependent profiles are unavailable.</Text>}
     {!error&&!profiles&&<Copy muted>Loading dependent profiles.</Copy>}
-    {(!!error||retryFocused)&&<Pressable accessibilityRole="button" aria-busy={!error&&!profiles}
-      onFocus={()=>setRetryFocused(true)} onBlur={()=>setRetryFocused(false)}
-      onPress={()=>{if(!busy&&(error||profiles))void load();}}
+    {(!!error||!!profiles||retryFocused||manualReload)&&<Pressable accessibilityRole="button" aria-busy={loadingProfiles}
+      accessibilityState={{disabled:busy||loadingProfiles}}
+      onFocus={()=>setRetryFocused(!!error)} onBlur={()=>setRetryFocused(false)}
+      onPress={()=>{
+        if(!focused||busy||loadingProfiles)return;
+        setArchiving("");
+        setManualReload(true);
+        void load().finally(()=>setManualReload(false));
+      }}
       style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>
-      <Copy weight="700">Retry profiles</Copy>
+      <Copy weight="700">{error||retryFocused?"Retry profiles":"Refresh profiles"}</Copy>
     </Pressable>}
     {profiles&&<>
       {!profiles.length&&<Copy muted>No active dependent profiles.</Copy>}

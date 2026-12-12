@@ -55,9 +55,40 @@ physical-device checks below remain unverified by this export.
 | Mobile native booking → My Token | An actual synthetic confirmed visit matches selected business, service and local time; one receipt and no extra booking on returning to the app. The booking and account controls remain reachable with enlarged text. Android and iOS each require their own evidence. |
 | Native foreground/privacy | Open the synthetic check-in QR or private device sessions, background the app, and return. Private content does not return automatically; only an explicit authorized refresh can show it. On Android, repeat with the notification shade while the app stays active; a displayed or pending QR must clear, and dismissing the shade must not automatically issue or restore it. Record any prompt, clipped control, or unexpected state. |
 | Appointment QR → reception | Use the real phone camera; the customer presents a synthetic QR and staff scan it. Check that a wrong or expired QR does not change the appointment. At review, the API still reports Confirmed. Use **Check in only** in one case and **Start appointment** at an eligible time in a separate case; read the actual resulting state. A test that only sees Checked in does not establish that service started. |
-| Kiosk/walk-in → ticket status | Use synthetic kiosk authorization, issue exactly one anonymous token with a deliberate action, and scan its status QR on the physical phone. Refresh observes the matching public token and no names or reservations. Revoking/expiring the viewer grant or token reference must not show a stale state after recheck. |
+| Kiosk/walk-in → ticket status | Use the physical phone camera and signed-out mobile browser. Run the paired kiosk and phone checks below before recording `kiosk-status-qr`. |
 | Waiting room and narrow staff workspace | On actual phone width, navigation, Refresh, back/close and action buttons stay visible and separate. No sideways scroll or overlap at enlarged text, with the system gesture area and keyboard open where applicable. Waiting room only shows anonymous tokens and counters. |
 | Native gallery/deferred delivery | Run the dedicated synthetic gallery checklist for each supported device only when its local test guard is available. For notifications distinguish UI representation from native receipt, tap routing and permission denial; skip if a verified test delivery path is unavailable. |
+
+### Kiosk QR handoff: kiosk and phone are separate surfaces
+
+1. In a disposable lane for the current business date, issue a ticket
+   once. Confirm exactly one new anonymous token in the staff lane.
+   Scan the kiosk's **status QR** using the physical phone camera; do
+   not use the kiosk's open-link button as camera evidence. Open the
+   result in a signed-out mobile browser. Verify the expected local
+   site and Ticket status screen, with the same token number and
+   business date as the kiosk. It should show **Waiting**, with no
+   sign-in prompt, customer name or appointment details.
+2. Choose **Done** on the kiosk; confirm it clears the receipt and QR
+   for the next visitor. Leave the phone tab visible. Cancel the
+   synthetic ticket at reception while the lane remains open. On the
+   next successful status recheck, the same token and date show
+   **Cancelled** without rescanning or reissuing. Record what happened
+   and approximately how long the change took; the five-second polling
+   delay is not a guaranteed delivery time.
+3. Close the disposable lane once it has no outstanding tickets, then
+   recheck on the same phone.
+   Expect **This ticket link is unavailable** and no stale token
+   number, date or status. A kiosk issuance grant or waiting-room
+   display grant is separate from this attendee reference; revoking
+   one of those grants does not prove this ticket became unavailable.
+
+Record browser, phone/OS, text setting, whether the actual camera
+opened the expected screen, status before/after cancellation, and
+whether details cleared after lane closure. If the camera or local
+site cannot be reached, record **skipped** or **fail** as applicable,
+not a pass based on copying the link or using desktop automation. This
+is physical-browser evidence only, not an installed native app test.
 
 No permission or feature flag should be left enabled after the
 rehearsal if it was only needed for testing. Preserve original

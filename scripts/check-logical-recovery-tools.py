@@ -29,6 +29,7 @@ def check_tools(pg_bin: Path | None, major: int) -> tuple[dict[str, str], list[s
             result = subprocess.run(
                 [str(Path(found).absolute()), "--version"],
                 env=env,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 encoding="ascii",

@@ -1558,3 +1558,8 @@ as one message. Equivalent polls and reordering do not repeat it.
 Mobile dependent consent binds to the exact trimmed name; changing
 it, including reverting after an edit, requires fresh confirmation.
 The existing Add action and authorization checks remain explicit.
+
+The offline PostgreSQL tool preflight now leaves caller input untouched
+while checking installed client versions. Its local fixture tests do not
+open a database or run a backup or restore. The portable recovery gate
+remains open.

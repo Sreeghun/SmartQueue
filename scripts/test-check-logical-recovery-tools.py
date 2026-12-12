@@ -31,9 +31,10 @@ class RecoveryToolsTest(unittest.TestCase):
         )
         path.chmod(0o700)
 
-    def invoke(self, *, ambient_path=None):
+    def invoke(self, *, ambient_path=None, stdin=None):
         return subprocess.run(
             [sys.executable, str(SCRIPT), "--expected-major", "17", "--pg-bin", str(self.bin_dir)],
+            input=stdin,
             capture_output=True,
             text=True,
             env=dict(os.environ, PGPASSWORD="synthetic", PGHOST="fixture", PATH=ambient_path or os.defpath),
@@ -48,6 +49,15 @@ class RecoveryToolsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("pg_restore 17.12", result.stdout)
         self.assertIn("Backup and restore were not run.", result.stdout)
+
+    def test_tool_cannot_read_callers_stdin(self):
+        self.tool("pg_dump", "if IFS= read -r line; then exit 22; fi; "
+                  "echo 'pg_dump (PostgreSQL) 17.12'")
+        self.tool("pg_restore")
+        self.tool("psql")
+        result = self.invoke(stdin="synthetic caller input\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("pg_dump 17.12", result.stdout)
 
     def test_missing_executable_does_not_fall_back_to_path(self):
         self.tool("pg_dump")

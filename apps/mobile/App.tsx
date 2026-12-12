@@ -766,7 +766,14 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     <Text ref={!business?bookingNotice:undefined} onLayout={!business?revealBookingNotice:undefined} accessibilityRole="alert" {...(!business&&Platform.OS==="web"?{tabIndex:-1 as const}:{})} style={{color:colors.text}}>Booking not confirmed. Retry only the same request, or view My Token first.</Text>
     <Copy muted>{recovery.slot.service} · {recovery.slot.business} · {formatTime(recovery.slot.starts_at,recovery.slot.timezone)}</Copy>
     <Button disabled={bookingBusy} onPress={()=>void submitBooking(recovery,true)}>{bookingBusy?"Checking booking…":"Retry same booking request"}</Button>
-    {!business&&<Button secondary onPress={()=>navigation.navigate("My Token")}>View My Token</Button>}
+    {!business&&<>
+      <Copy muted>Checking My Token does not repeat the booking. If the appointment is not listed, the original request may still need checking.</Copy>
+      <Button secondary disabled={bookingBusy} onPress={()=>{
+        if(bookingWrite.current)return;
+        void a.refreshHistory();
+        navigation.navigate("My Token");
+      }}>Check My Token</Button>
+    </>}
   </Panel>;
   return <Screen scrollRef={exploreScroll} masthead={<DiscoveryMasthead reduced={a.reduced}/>} refreshExtra={()=>setRefreshSequence(n=>n+1)}>{bookingConfirmed&&<Panel>
     <Text ref={bookingNotice} onLayout={revealBookingNotice} {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})} accessibilityLiveRegion="polite" style={{color:colors.text}}>Appointment confirmed. See My Token for details.</Text>

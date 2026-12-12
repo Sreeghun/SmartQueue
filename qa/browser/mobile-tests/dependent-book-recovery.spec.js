@@ -16,6 +16,8 @@ for(const width of [320,390])test('Dependent booking rechecks attendee before an
   const keys=[];
   let reads=0,release,attendeePicker=false;
   const pending=new Promise(resolve=>{release=resolve;});
+  let historyChecks=0,checkHistory=false,settleHistory;
+  const historyPending=new Promise(resolve=>{settleHistory=resolve;});
   let releaseBooking,finishLateResponse;
   const stalledBooking=new Promise(resolve=>{releaseBooking=resolve;});
   const lateResponseFinished=new Promise(resolve=>{finishLateResponse=resolve;});
@@ -33,7 +35,11 @@ for(const width of [320,390])test('Dependent booking rechecks attendee before an
         await pending;
         return route.fulfill({json:{items:[]}});
       case '/api/v1/schedule/bookings':
-        if(req.method()==='GET')return route.fulfill({json:[]});
+        if(req.method()==='GET'){
+          if(!checkHistory)return route.fulfill({json:[]});
+          historyChecks++;
+          return route.fulfill(await historyPending);
+        }
         writes.push(req.postDataJSON());keys.push(req.headers()['idempotency-key']);
         if(writes.length===1)return route.fulfill({status:404,json:{message:'Dependent no longer available.'}});
         const receipt={id:'synthetic-booking',slot,status:'confirmed',token_number:1,version:1,source:'self',deadline:null};
@@ -96,6 +102,32 @@ for(const width of [320,390])test('Dependent booking rechecks attendee before an
   expect(writes[1].dependent_id??null).toBeNull();
   await page.getByRole('button',{name:'Close',exact:true}).click();
   await expect(follow).toBeVisible();
+  expect(writes).toHaveLength(2);
+
+  const check=page.getByRole('button',{name:'Check My Token',exact:true});
+  await expect(page.getByText(/Checking My Token does not repeat the booking/)).toBeVisible();
+  await check.focus();
+  const checkBox=await check.boundingBox();
+  expect(checkBox.height).toBeGreaterThanOrEqual(44);
+  expect(checkBox.x).toBeGreaterThanOrEqual(0);
+  expect(checkBox.x+checkBox.width).toBeLessThanOrEqual(width+1);
+  checkHistory=true;
+  try{
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('tab',{name:'My Token',exact:true})).toHaveAttribute('aria-selected','true');
+    await expect(page.getByText('Checking your appointments.',{exact:true})).toBeVisible();
+    await expect(page.getByText('No appointments booked yet.',{exact:true})).toHaveCount(0);
+    await expect.poll(()=>historyChecks).toBe(1);
+    expect(writes).toHaveLength(2);
+  }finally{
+    checkHistory=false;
+    settleHistory(width===320?{json:[]}:{status:503,json:{}});
+  }
+  if(width===320)await expect(page.getByText('No appointments booked yet.',{exact:true})).toBeVisible();
+  else await expect(page.getByRole('alert').filter({hasText:'Could not refresh appointments.'})).toBeVisible();
+  await page.getByRole('tab',{name:'Explore',exact:true}).press('Enter');
+  await expect(follow).toBeVisible();
+  await expect(booked).toHaveCount(0);
   expect(writes).toHaveLength(2);
   await follow.focus();
   await expect(follow).toBeFocused();

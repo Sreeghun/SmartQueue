@@ -122,3 +122,61 @@ def test_group_cancellation_and_individual_reschedule_cannot_partially_win(sched
         assert [item["id"] for item in current] == [moved.json()["id"], untouched["id"]]
         assert [item["status"] for item in current] == ["confirmed", "confirmed"]
         assert event_count(c, receipt) == 0
+
+
+def test_group_cancellation_releases_closed_day_slots_only_after_reopen(
+    schedule_client: TestClient,
+) -> None:
+    from test_appointment_offers import OFFERS, _issue, _join
+    from test_service_modes import _member
+
+    c = schedule_client
+    owner, ids = setup(c, timezone="UTC")
+    manager = _member(c, owner, "manager")
+    customer, waitlisted, neighboring = login(c), login(c), login(c)
+    start = (datetime.now(UTC) + timedelta(days=3)).replace(hour=9, minute=0, second=0, microsecond=0)
+    first, second, adjacent = [slot(c, owner, ids, start + timedelta(hours=i)) for i in range(3)]
+    day = start.date().isoformat()
+    initial = c.post(GROUPS, headers=key(customer), json=items(first, second))
+    assert initial.status_code == 201, initial.text
+    receipt = initial.json()
+    kept = book(c, neighboring, adjacent)
+    _join(c, waitlisted, ids, start)
+    closures = "/api/v1/schedule/appointment-closures"
+    assert c.put(closures, headers=manager, json={"day": day}).status_code == 200
+
+    group_path = f"{GROUPS}/{receipt['id']}"
+    snapshot = c.get(group_path, headers=customer)
+    assert snapshot.status_code == 200, snapshot.text
+    assert [(member["id"], member["version"], member["status"]) for member in snapshot.json()["items"]] == [
+        (member["id"], member["version"], "confirmed") for member in receipt["items"]
+    ]
+    cancelled = c.post(group_path + "/cancel", headers=customer, json=members(receipt))
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json() == {"id": receipt["id"], "items": [
+        {"id": member["id"], "version": member["version"] + 1, "status": "cancelled"}
+        for member in receipt["items"]
+    ]}
+    replay = c.post(group_path + "/cancel", headers=customer, json=members(receipt))
+    assert replay.status_code == 200 and replay.json() == cancelled.json()
+    assert event_count(c, receipt) == 2
+
+    for target in (first, second):
+        blocked = _issue(c, manager, target)
+        assert blocked.status_code == 409 and blocked.json()["code"] == "SLOT_UNAVAILABLE", blocked.text
+    assert c.get(OFFERS, headers=waitlisted).json() == {"items": []}
+    assert c.get(BOOKINGS, headers=neighboring).json() == [kept]
+    assert c.delete(f"{closures}/{day}", headers=manager).status_code == 200
+    assert c.get(BOOKINGS, headers=waitlisted).json() == []
+    pending = _issue(c, manager, first)
+    assert pending.status_code == 201, pending.text
+    offered = pending.json()
+    assert c.get(OFFERS, headers=waitlisted).json() == {"items": [offered]}
+    assert c.get(BOOKINGS, headers=waitlisted).json() == []
+    accepted = c.post(f"{OFFERS}/{offered['id']}/accept", headers=key(waitlisted),
+                      json={"expected_version": offered["version"]})
+    assert accepted.status_code == 201 and accepted.json()["slot"]["id"] == first, accepted.text
+    assert accepted.json()["token_number"] == kept["token_number"] + 1
+    assert book(c, neighboring, second)["token_number"] == kept["token_number"] + 2
+    assert next(visit for visit in c.get(BOOKINGS, headers=neighboring).json() if visit["id"] == kept["id"]) == kept
+    assert event_count(c, receipt) == 2

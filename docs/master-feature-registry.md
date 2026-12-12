@@ -1684,3 +1684,9 @@ A disposable PostgreSQL rolling-schedule regression checks a confirmed
 visit whose shared-room buffer ends at Kolkata midnight or continues
 just past it. Midnight generation respects that boundary while the
 independent room remains bookable and the existing receipt is unchanged.
+
+A disposable PostgreSQL receptionist workflow confirms that switching
+to walk-in-only preserves an existing reception booking, blocks new
+manual appointments, and permits in-order walk-in dispatch. Switching
+back to hybrid preserves both receipts and permits an explicit
+same-key manual appointment retry exactly once.

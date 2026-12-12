@@ -1542,3 +1542,23 @@ including focus, no horizontal overflow and no booking writes.
   acknowledgment of the public effect before Save is enabled.
   Editing the draft resets the acknowledgment. No save or publication
   was made during the tests.
+
+### Mobile completed-visit rating read timeout
+
+- Expo Chromium at 320/390 px, 125% zoom and reduced motion: a
+  stalled rating check times out and aborts after 10 seconds, leaves
+  keyboard focus on the read-only retry, and never displays a stale
+  reply as a saved rating. A successful explicit retry restores the
+  verified rating without saving anything. No native device test.
+
+### Verified group cancellation and unavailable staff offer recovery
+
+- Production web Chromium at 320/390 px with 175% text and reduced
+  motion: group cancellation success appears only when a fresh saved
+  receipt lists every visit as cancelled. After an uncertain response,
+  the receipt check does not reissue the cancellation. A successful
+  HTTP status with an unchanged receipt does not claim cancellation.
+- Production web Chromium at 320 px/200% and 390 px/175%: staff can
+  refresh the same date from an unavailable waitlist preview. Stale
+  time and automatic-reoffer consent clear; an available replacement
+  requires deliberate selection and review. No offer is sent.

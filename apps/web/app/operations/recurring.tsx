@@ -195,7 +195,7 @@ export function RecurringStudio({session,tenant,services,professionals,onChanged
   }
   const candidates=professionals.filter(p=>!rules.some(r=>r.professional_id===p.id));
   return <section className="sq-section" id="recurring-schedule"><div className={`sq-section-head ${styles.heading}`}><div><p className="sq-kicker">Availability / automation</p><h2>Rolling schedule</h2></div><button type="button" ref={check} className="sq-outline" aria-disabled={busy||reading} onClick={()=>void refresh(true)}>Refresh rules</button></div>
-    <div className="sq-panel"><p>Set one recurring service schedule per professional. WINTERFELL replenishes the rolling window while the backend is running. Existing slots and bookings are never changed; overlapping intervals are skipped.</p>
+    <div className={`sq-panel ${styles.studioCard}`}><p>Set one recurring service schedule per professional. WINTERFELL replenishes the rolling window while the backend is running. Existing slots and bookings are never changed; overlapping intervals are skipped.</p>
       {error&&<p role="alert" className="sq-error">{error}</p>}{notice&&<p role="status" className="sq-positive">{notice}</p>}
       {(phase==="loading"||reading)&&<p role="status">Checking authorized rules…</p>}
       {hasSnapshot&&<>

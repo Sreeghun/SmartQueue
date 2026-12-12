@@ -26,3 +26,27 @@
   max-inline-size:100%;
   white-space:normal;
 }
+
+@media (max-width:480px) {
+  .studioCard:global(.sq-panel) {
+    padding-inline:clamp(12px,4vw,16px);
+    overflow-wrap:anywhere;
+  }
+
+  .studioCard :global(.wf-rule-list),
+  .studioCard :global(.wf-rule-row),
+  .studioCard :global(.sq-form) {
+    grid-template-columns:minmax(0,1fr);
+    min-inline-size:0;
+  }
+
+  .studioCard :is(button,fieldset,select,input:not([type=checkbox]),textarea) {
+    min-inline-size:0;
+    max-inline-size:100%;
+  }
+
+  .studioCard button {
+    min-block-size:44px;
+    white-space:normal;
+  }
+}

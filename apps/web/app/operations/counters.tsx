@@ -127,7 +127,7 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
 
   async function checkCurrentRoster(){
     if(checkingRoster.current||command.current||approval||removal)return;
-    checkingRoster.current=true;setChecking(true);setNotice("");
+    checkingRoster.current=true;setChecking(true);setNotice("");setError("");
     try{
       if(await refresh())setNotice("Counters and staff refreshed. Review the current lists before making changes.");
     }finally{checkingRoster.current=false;setChecking(false);}
@@ -229,7 +229,7 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
       <button className="sq-primary" disabled={busy}>{busy?"Verifying…":"Verify and assign staff"}</button>
       <button type="button" className="sq-outline" disabled={sendingAssignment} onClick={()=>{cancelReview();}}>Cancel assignment</button>
     </form>}
-    {!loaded?<p role="status">{awaitingRoster?"The change was accepted, but the current counter list could not be loaded. Refresh counters to confirm it.":error?"Counter data unavailable.":"Loading counters."}</p>:<>
+    {!loaded?(checking?null:<p role="status">{awaitingRoster?"The change was accepted, but the current counter list could not be loaded. Refresh counters to confirm it.":error?"Counter data unavailable.":"Loading counters."}</p>):<>
       <div className="sq-panel"><form className="sq-form" onSubmit={create}>
         <h3>Create a counter</h3>
         <label>Counter name<input name="name" required maxLength={60} disabled={changesPaused}/></label>

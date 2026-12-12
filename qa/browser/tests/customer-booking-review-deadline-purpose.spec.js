@@ -29,7 +29,7 @@ for (const width of [320, 390]) {
       if (path.endsWith("/schedule/catalog")) return route.fulfill({ json: [slot] });
       if (path.endsWith("/profile")) return route.fulfill({ json: { id: slot.tenant_id, name: slot.business, timezone: slot.timezone } });
       if (path.includes("/appointment-waitlist")) return route.fulfill({ json: { items: [] } });
-      if (path.endsWith("/schedule/bookings") || path.endsWith("/dependents")) return route.fulfill({ json: [] });
+      if (path.endsWith("/schedule/bookings")) return route.fulfill({ json: [] });
       if (path.includes("/account/favorites/")) return route.fulfill({ json: { saved: false } });
       return route.fulfill({ json: { items: [] } });
     });

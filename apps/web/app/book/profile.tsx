@@ -53,14 +53,20 @@ export function BusinessFavorite({business,session}: {business:string;session:Se
   const [attempt,setAttempt]=useState(0);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
+  const [actionFocused,setActionFocused]=useState(false);
   const mutation=useRef<AbortController|null>(null);
   const sessionRef=session.session_id;
 
   useEffect(()=>{
     const controller=new AbortController();
     const {signal}=controller;
-    void request<Favorite[]>(apiBase,"/account/favorites",{sessionRef,signal})
-      .then(rows=>{if(!signal.aborted)setResult({status:"ready",saved:rows.some(row=>row.id===business)});})
+    void request<unknown>(apiBase,"/account/favorites",{sessionRef,signal})
+      .then(payload=>{
+        if(signal.aborted)return;
+        const rows=decodeSavedBusinesses(payload);
+        if(!rows)throw new Error("Unreadable saved list");
+        setResult({status:"ready",saved:rows.some(row=>row.id===business.toLowerCase())});
+      })
       .catch(()=>{if(!signal.aborted)setResult({status:"failed",message:"Could not check whether this business is saved."});});
     return()=>controller.abort();
   },[business,sessionRef,attempt]);
@@ -74,12 +80,14 @@ export function BusinessFavorite({business,session}: {business:string;session:Se
     setBusy(true);
     setNotice("");
     try {
-      const next=await request<{saved:boolean}>(apiBase,`/account/favorites/${encodeURIComponent(business)}`,{
+      const next=await request<unknown>(apiBase,`/account/favorites/${encodeURIComponent(business)}`,{
         method:"POST",sessionRef,body:{saved},signal
       });
       if(signal.aborted)return;
-      setResult({status:"ready",saved:next.saved});
-      setNotice(next.saved?"Business saved.":"Business removed from your saved list.");
+      if(!next||typeof next!=="object"||!("saved" in next)||next.saved!==saved)
+        throw new Error("Saved status was not confirmed");
+      setResult({status:"ready",saved});
+      setNotice(saved?"Business saved.":"Business removed from your saved list.");
     } catch (error) {
       if(!signal.aborted)setResult({
         status:"failed",
@@ -93,18 +101,24 @@ export function BusinessFavorite({business,session}: {business:string;session:Se
     }
   }
 
-  if(result.status==="loading")return <p role="status">Checking saved business status.</p>;
-  if(result.status==="failed")return <>
-    <p role="alert" className="sq-error">{result.message}</p>
-    <button type="button" className="sq-outline" onClick={()=>{setResult({status:"loading"});setAttempt(value=>value+1);}}>Retry saved status</button>
-  </>;
+  const loading=result.status==="loading";
   return <>
-    <button type="button" className="sq-outline" disabled={busy} onClick={()=>void update(!result.saved)}>
-      {busy?"Updating saved business…":result.saved?"Remove saved business":"Save business"}
-    </button>
-    {notice&&<p role="status">{notice}</p>}
-    {result.saved&&<Link href="/account#saved-businesses">View saved businesses</Link>}
+    {loading&&<p role="status">Checking saved business status.</p>}
+    {result.status==="failed"&&<p role="alert" className="sq-error">{result.message}</p>}
+    {(!loading||actionFocused)&&<button type="button" className="sq-outline" style={{minHeight:44}}
+      aria-disabled={busy||loading} onFocus={()=>setActionFocused(true)} onBlur={()=>setActionFocused(false)}
+      onClick={()=>{
+        if(busy||loading)return;
+        if(result.status==="failed"){setResult({status:"loading"});setAttempt(value=>value+1);}
+        else void update(!result.saved);
+      }}>
+      {busy?"Updating saved business…":loading?"Checking saved status…":result.status==="failed"
+        ?"Retry saved status":result.saved?"Remove saved business":"Save business"}
+    </button>}
+    {result.status==="ready"&&notice&&<p role="status">{notice}</p>}
+    {result.status==="ready"&&result.saved&&<Link href="/account#saved-businesses">View saved businesses</Link>}
   </>;
+
 }
 
 export function BusinessDetails({business,session}: {business:string;session:Session|null}) {

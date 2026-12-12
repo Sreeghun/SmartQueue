@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 test('public profile can recover independently from the customer saved status', async ({ page }) => {
   const session = {session_id:'profile-session',user_id:'profile-customer',
     expires_at:new Date(Date.now()+1800000).toISOString(),can_use_operations:false,can_use_queue:false};
-  const profile = {id:'profile-shop',name:'Maple Studio',category:'salon',timezone:'Asia/Kolkata',
+  const profile = {id:'31883db4-e390-4d0c-9b74-20bee9a960ff',name:'Maple Studio',category:'salon',timezone:'Asia/Kolkata',
     description:'Small studio offering appointments.',locality:'North Market',rating:4.5,rating_count:2};
   const now = new Date();
   const parts = new Intl.DateTimeFormat('en-CA',{timeZone:profile.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);

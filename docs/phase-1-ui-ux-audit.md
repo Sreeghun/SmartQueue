@@ -1624,3 +1624,10 @@ including focus, no horizontal overflow and no booking writes.
 - **Business Workspace, Rolling schedules:** When a rule changes while it is being edited, the draft stays readable. Staff can explicitly replace it with the latest verified rule for the same professional and service, without saving or publishing anything. If the rule is no longer on the list, the old draft cannot be saved or reloaded.
 - **Mobile, Home:** Verified history prioritizes a visit already in service, then a checked-in visit, then the earliest confirmed appointment. Failed and pending reads do not reveal a stale private visit. Expo Web checked the priority on narrow screens, not native runtime.
 - **Branch travel:** Disposable PostgreSQL verified that reopening an equipped destination branch does not allow a previously reviewed group move if the required directed route remains disabled. Both originals stayed intact until the route was restored and the customer explicitly retried; replay returned the same replacement receipts.
+
+### December 12: saved status, reopening review and mobile draft, extra run
+
+- **Customer web, saved businesses:** The booking details toggle requires an acknowledgment matching the save or removal. An unclear result offers a read-only status check using the verified saved list, without resending the change.
+- **Business Workspace, closures:** Selecting a date that is already closed explains why another closure is unavailable and offers an exact-date reopening review. Staff still confirm separately; cancel keeps the date and returns focus to the inline action.
+- **Mobile, dependent profiles:** Archiving an existing profile no longer discards an unrelated unsaved Add draft. Permission applies only to the same draft name and clears when the name changes. The draft itself is never submitted by archive.
+- **Shared equipment:** Disposable PostgreSQL verified that a cancellation during an equipment fault leaves the slot unavailable and the neighboring confirmed appointment unchanged. Resolving the fault restored only the original slot. An explicit booking retry produced one receipt and stable replay.

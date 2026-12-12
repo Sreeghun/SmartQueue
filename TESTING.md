@@ -70,6 +70,25 @@ Combined local check at 79cfab2: 268 PostgreSQL tests passed and 33 skipped, wit
 ### Combined Phase 1 appointment handoff
 The opt-in browser test `qa/browser/tests/actual-phase-one-journey.spec.js` uses the production web build with FastAPI and a disposable loopback PostgreSQL database. It books for a dependent with a business-local finish-by time, releases that slot by cancelling, and tests staff waitlist issuance and explicit acceptance with an exact retry. It then checks in using the appointment QR code's text, waits for the original appointment start, and starts and completes service in Queue Command. The test does not require or claim physical-camera or native-app coverage.
 
+The default PowerShell `-Scenario Shift` selects the missed-walk-in
+scenario (`actual-shift.spec.js`), not this appointment handoff. For the
+handoff, first build the web client for the exact checkout under test
+and ensure FastAPI on `127.0.0.1:8188` is ready against a fresh, migrated
+loopback `smartqueue_test` database. The API must be in test mode with
+the mock OTP configured for the browser fixture. With the existing test
+dependencies available, explicitly select the appointment spec from
+`qa/browser`:
+
+```sh
+SMARTQUEUE_ACTUAL_SHIFT=1 npm test -- actual-phase-one-journey.spec.js --workers=1
+```
+
+On PowerShell set `$env:SMARTQUEUE_ACTUAL_SHIFT='1'` before the same
+`npm.cmd test` selection. Record the named appointment handoff actually
+passing, not just the runner exit status or a discovered/skipped test.
+Do not enable the guard unless the disposable API and database have
+been verified.
+
 ### Opt-in Phase 1 verification on disposable PostgreSQL
 
 The normal suite skips checks that need dedicated local MFA storage or a real waitlist worker. Run `bash scripts/verify-phase1-opt-in-local.sh` with the backend's Python and two freshly migrated local PostgreSQL databases. Set `MFA_TEST_DATABASE_URL` to the dedicated `winterfell_privileged_mfa_test` database on 127.0.0.1:55463, and `TEST_DATABASE_URL` to `smartqueue_test` on a separate explicit loopback port. Optionally set `WINTERFELL_BACKEND_PYTHON` to the existing backend virtual environment's Python. The runner does not create schemas, change production, or use live credentials. Run with no application data in either database.

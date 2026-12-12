@@ -51,7 +51,8 @@ class SourceBundleTest(unittest.TestCase):
         options.update(override)
         argv = [sys.executable, str(SCRIPT), str(self.bundle)]
         for key, value in options.items():
-            argv.extend(["--" + key, str(value)])
+            if value is not None:
+                argv.extend(["--" + key, str(value)])
         return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=10)
 
     def test_passes_with_exact_receipt_and_prerequisite_without_import(self):
@@ -120,6 +121,28 @@ class SourceBundleTest(unittest.TestCase):
         payload = self.bundle.read_bytes()
         result = self.run_check(bytes=len(payload), sha256=hashlib.sha256(payload).hexdigest())
         self.assertEqual(result.returncode, 0, result.stderr)
+        legacy = self.run_check(bytes=len(payload), sha256=hashlib.sha256(payload).hexdigest(),
+                                prerequisite=None)
+        self.assertEqual(legacy.returncode, 0, legacy.stderr)
+
+    def test_legacy_receipt_keeps_the_same_header_limit(self):
+        subject = self.source.parent / "long-subject.txt"
+        subject.write_text("synthetic long review note " + "x" * 65536 + "\n", encoding="utf-8")
+        self.git(self.source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+                 "commit", "-q", "--no-gpg-sign", "--allow-empty", "-F", str(subject))
+        self.git(self.source, "branch", "long-subject-base")
+        self.commit(self.source)
+        self.bundle = self.bundle.with_name("source-large-header.bundle")
+        self.git(self.source, "bundle", "create", "--version=3", str(self.bundle),
+                 "main", "^long-subject-base")
+        payload = self.bundle.read_bytes()
+        self.assertGreater(payload.index(b"\n\n"), 65536)
+        result = self.run_check(bytes=len(payload), sha256=hashlib.sha256(payload).hexdigest(),
+                                tip=self.git(self.source, "rev-parse", "HEAD").strip(),
+                                prerequisite=None, **{"verification-repo": self.source})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("header is missing or exceeds 64 KiB", result.stderr)
+        self.assertEqual(result.stdout, "")
 
     def test_rejects_wrong_receipt_base_even_when_both_commits_are_available(self):
         self.commit(self.base)

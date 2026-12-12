@@ -53,10 +53,11 @@ def check(bundle, repo, size, digest, ref, tip, prerequisite=None):
             raise ValueError("Bundle byte count differs from the receipt.")
         if hashlib.file_digest(contents, "sha256").hexdigest() != digest:
             raise ValueError("Bundle SHA-256 differs from the receipt.")
-        if prerequisite is not None:
-            contents.seek(0)
-            if declared_prerequisites(contents) != [prerequisite.encode("ascii")]:
-                raise ValueError("Bundle must declare exactly the receipt's prerequisite commit.")
+        # Bound both legacy and exact-prerequisite preflights before invoking Git.
+        contents.seek(0)
+        declared = declared_prerequisites(contents)
+        if prerequisite is not None and declared != [prerequisite.encode("ascii")]:
+            raise ValueError("Bundle must declare exactly the receipt's prerequisite commit.")
 
     heads = git_bundle(repo, "list-heads", bundle)
     if heads.returncode or heads.stdout.splitlines() != [f"{tip} {ref}".encode("utf-8")]:

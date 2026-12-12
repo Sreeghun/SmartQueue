@@ -17,7 +17,9 @@ for(const width of [320,390])test('Single move rejects wrong-date responses and 
   const fresh=slot('fresh','Fresh professional',day,'10');
   const booking={id:'original-booking',slot:original,status:'confirmed',source:'self',token_number:17,version:3};
   const session={access_token:'fixture-user-token',user_id:'fixture-user',expires_at:new Date(Date.now()+3600000).toISOString()};
-  const writes=[];
+  const writes=[],keys=[];
+  const moved={...booking,id:'replacement-booking',token_number:18,version:1,slot:fresh,deadline:null};
+  let committed=false;
   let reads=0,release;
   const pending=new Promise(resolve=>{release=resolve;});
   await page.route('**/api/v1/**',async route=>{
@@ -25,7 +27,7 @@ for(const width of [320,390])test('Single move rejects wrong-date responses and 
     switch(url.pathname){
       case '/api/v1/auth/login':return route.fulfill({json:{challenge_id:'fixture-login'}});
       case '/api/v1/auth/verify-otp':return route.fulfill({json:session});
-      case '/api/v1/schedule/bookings':return route.fulfill({json:[booking]});
+      case '/api/v1/schedule/bookings':return route.fulfill({json:[committed?moved:booking]});
       case '/api/v1/schedule/catalog':
         if(!url.searchParams.has('day'))return route.fulfill({json:[]});
         expect(url.searchParams.get('day')).toBe(day);
@@ -35,7 +37,11 @@ for(const width of [320,390])test('Single move rejects wrong-date responses and 
         return route.fulfill({json:[fresh]});
       case '/api/v1/schedule/bookings/original-booking/reschedule':
         writes.push(req.postDataJSON());
-        return route.fulfill({status:409,json:{code:'SLOT_UNAVAILABLE',message:'This slot is no longer available.'}});
+        keys.push(req.headers()['idempotency-key']);
+        if(writes.length===1)return route.fulfill({status:409,json:{code:'SLOT_UNAVAILABLE',message:'This slot is no longer available.'}});
+        if(writes.length===2)return route.fulfill({status:201,json:{...moved,slot:wrong}});
+        committed=true;
+        return route.fulfill({status:201,json:moved});
       case '/api/v1/schedule/booking-groups':return route.fulfill({json:[]});
       default:return route.fulfill({json:{items:[]}});
     }
@@ -81,6 +87,26 @@ for(const width of [320,390])test('Single move rejects wrong-date responses and 
   await expect(page.getByRole('heading',{name:'Upcoming appointments (1)',exact:true})).toBeVisible();
   await begin.click();
   await expect(page.getByText(/^Current booking WF-0017:/)).toBeVisible();
-  await page.getByRole('button',{name:'Close rescheduling',exact:true}).click();
-  expect(writes).toHaveLength(1);
+  const freshButton=page.getByRole('button',{name:/Fresh professional/});
+  await freshButton.press('Enter');
+  await confirm.press('Enter');
+  await expect(page.getByRole('alert').filter({hasText:'Could not confirm the appointment change.'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Change appointment time',exact:true})).toBeVisible();
+  await expect(page.getByText(/Appointment changed. Your new reference/)).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Next date',exact:true})).toBeDisabled();
+  await expect(freshButton).toBeDisabled();
+  expect(writes).toHaveLength(2);
+  const replay=page.getByRole('button',{name:'Retry same change',exact:true});
+  await replay.focus();
+  const box=await replay.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Appointment changed. Your new reference is WF-0018.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(writes).toHaveLength(3);
+  expect(writes[2]).toEqual(writes[1]);
+  expect(keys[1]).toBeTruthy();
+  expect(keys[2]).toBe(keys[1]);
 });

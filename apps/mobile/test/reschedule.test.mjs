@@ -25,3 +25,20 @@ test('rescheduling sends the chosen instant and never derives one from the devic
   assert.deepEqual(mobileRescheduleRequest(booking,'new-slot',deadline,true).body,
     {slot_id:'new-slot',expected_version:3,deadline,accept_risk:true});
 });
+
+test('only the reviewed replacement, deadline and attendee can confirm a mobile move',async()=>{
+  const {readMobileRescheduleReceipt}=await import('../lib/reschedule.ts');
+  const deadline='2027-01-02T13:45:00Z';
+  const dependent={id:'sample-relative',name:'Sample relative'};
+  const target={id:'moved-slot',tenant_id:'sample-tenant',service_id:'sample-service',business:'Sample business',
+    professional:'Sample professional',service:'Sample service',allocation:'appointment',timezone:'UTC',starts_at:'2027-01-02T13:00:00Z'};
+  const original={...booking,id:'original-visit',token_number:15,dependent,deadline};
+  const moved={...original,id:'new-visit',token_number:16,version:1,slot:target};
+  assert.equal(readMobileRescheduleReceipt(moved,original,target,undefined),moved);
+  assert.throws(()=>readMobileRescheduleReceipt({...moved,id:original.id},original,target,undefined));
+  assert.throws(()=>readMobileRescheduleReceipt({...moved,token_number:original.token_number},original,target,undefined));
+  assert.throws(()=>readMobileRescheduleReceipt({...moved,slot:{...target,id:'wrong-slot'}},original,target,undefined));
+  assert.throws(()=>readMobileRescheduleReceipt({...moved,dependent:null},original,target,undefined));
+  assert.throws(()=>readMobileRescheduleReceipt({...moved,deadline:null},original,target,undefined));
+  assert.equal(readMobileRescheduleReceipt({...moved,deadline:null},original,target,null).deadline,null);
+});

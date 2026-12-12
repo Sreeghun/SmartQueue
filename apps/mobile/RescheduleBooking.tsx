@@ -4,7 +4,7 @@ import {Modal,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from "react-n
 import {SafeAreaView} from "react-native-safe-area-context";
 import {ApiFailure,calendarDays,catalogDayPath,formatTime,localDate,request,serviceKey,tokenLabel} from "../../packages/schedule-client/index";
 import type {Booking,Slot} from "../../packages/schedule-client/index";
-import {mobileRescheduleRequest} from "./lib/reschedule";
+import {mobileRescheduleRequest,readMobileRescheduleReceipt} from "./lib/reschedule";
 import {localDeadline} from "./lib/local-deadline";
 import {readMobileCatalog} from "./lib/availability-response";
 
@@ -28,6 +28,8 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
   const [slotId,setSlotId]=useState("");
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
+  const [unverified,setUnverified]=useState(false);
+  const editingLocked=busy||unverified;
   const [loadError,setLoadError]=useState("");
   const [retryFocused,setRetryFocused]=useState(false);
   const [error,setError]=useState("");
@@ -59,7 +61,7 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
     setDeadlineChoice(choice);setAcceptRisk(false);setError("");
   }
   function moveDate(value:string){
-    if(busy||value===day)return;
+    if(editingLocked||value===day)return;
     setDay(value);setSlots([]);setSlotId("");setLoadError("");chooseDeadline("keep");setLoading(true);
   }
   function retryAvailability(){
@@ -72,19 +74,25 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
   }
   async function confirm(){
     if(!selected||busy||pending.current||loading||keptTooEarly||(edited&&!edited.ok))return;
-    if(Date.parse(selected.starts_at)<=Date.now()){invalidateSelection();return;}
+    if(!unverified&&Date.parse(selected.starts_at)<=Date.now()){invalidateSelection();return;}
     const {path,body}=mobileRescheduleRequest(booking,selected.id,deadlineValue,hasDeadline&&acceptRisk);
     const payload=JSON.stringify(body);
     if(replay.current?.payload!==payload)replay.current={payload,key:"move-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2)};
     const ctrl=new AbortController();pending.current=ctrl;setBusy(true);setError("");
     try{
-      const next=await request<Booking>(base,path,{method:"POST",token,key:replay.current.key,body,signal:ctrl.signal});
-      if(!ctrl.signal.aborted)onChanged(next);
+      const raw=await request<unknown>(base,path,{method:"POST",token,key:replay.current.key,body,signal:ctrl.signal});
+      if(!ctrl.signal.aborted)onChanged(readMobileRescheduleReceipt(raw,booking,selected,deadlineValue));
     }catch(e){
       if(ctrl.signal.aborted)return;
       if(e instanceof ApiFailure&&e.status===401){onExpired();onClose();return;}
-      if(e instanceof ApiFailure&&e.code==="SLOT_UNAVAILABLE"){invalidateSelection();return;}
-      setError(e instanceof Error?e.message:"Could not confirm the change. You can retry with the same selection.");
+      if(e instanceof ApiFailure&&e.status>=400&&e.status<500&&![408,429].includes(e.status)){
+        setUnverified(false);
+        if(e.code==="SLOT_UNAVAILABLE"){invalidateSelection();return;}
+        setError(e.message);
+      }else{
+        setUnverified(true);
+        setError("Could not confirm the appointment change. Retry the same change, or close and refresh your appointments.");
+      }
     }finally{
       if(pending.current===ctrl)pending.current=null;
       if(!ctrl.signal.aborted)setBusy(false);
@@ -102,8 +110,8 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
         <Choice label="Close rescheduling" disabled={busy} onPress={onClose}/>
         <Text accessibilityRole="header" style={text}>New appointment date · {original.timezone}</Text>
         <View style={styles.row}>
-          <Choice label="Previous date" disabled={busy||dayIndex<=0} onPress={()=>moveDate(days[dayIndex-1])}/>
-          <Choice label="Next date" disabled={busy||dayIndex>=days.length-1} onPress={()=>moveDate(days[dayIndex+1])}/>
+          <Choice label="Previous date" disabled={editingLocked||dayIndex<=0} onPress={()=>moveDate(days[dayIndex-1])}/>
+          <Choice label="Next date" disabled={editingLocked||dayIndex>=days.length-1} onPress={()=>moveDate(days[dayIndex+1])}/>
         </View>
         <Text accessibilityLiveRegion="polite" style={text}>{day}</Text>
         {loading&&<Text accessibilityLiveRegion="polite" style={text}>Loading available times.</Text>}
@@ -114,34 +122,34 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
           <Text style={[text,{fontWeight:"600"}]}>Retry availability</Text>
         </Pressable>}
         {!loading&&!loadError&&!slots.length&&<Text style={text}>No replacement times for this date. Choose another day.</Text>}
-        {slots.map(s=><Choice key={s.id} label={formatTime(s.starts_at,s.timezone)+" · "+s.professional+(s.branch_name?" · "+s.branch_name:"")} disabled={busy} selected={slotId===s.id} onPress={()=>{if(s.id===slotId)return;setSlotId(s.id);chooseDeadline("keep");}}/>)}
+        {slots.map(s=><Choice key={s.id} label={formatTime(s.starts_at,s.timezone)+" · "+s.professional+(s.branch_name?" · "+s.branch_name:"")} disabled={editingLocked} selected={slotId===s.id} onPress={()=>{if(s.id===slotId)return;setSlotId(s.id);chooseDeadline("keep");}}/>)}
         {selected&&<>
           <Text accessibilityRole="header" style={text}>Finish-by time · {timezone.replaceAll("_"," ")}</Text>
           {deadlineChoice==="keep"&&deadline&&<Text style={text}>Keeping {deadline}.</Text>}
           {!hasDeadline&&<Text style={text}>No finish-by time for the replacement.</Text>}
           <View style={styles.row}>
-            {deadlineChoice!=="keep"&&<Choice label={deadline?"Keep original finish-by time":"Use no finish-by time"} disabled={busy} onPress={()=>chooseDeadline("keep")}/>}
-            {typeof deadlineChoice!=="object"&&<Choice label={hasDeadline?"Change finish-by time":"Set a finish-by time"} disabled={busy}
+            {deadlineChoice!=="keep"&&<Choice label={deadline?"Keep original finish-by time":"Use no finish-by time"} disabled={editingLocked} onPress={()=>chooseDeadline("keep")}/>}
+            {typeof deadlineChoice!=="object"&&<Choice label={hasDeadline?"Change finish-by time":"Set a finish-by time"} disabled={editingLocked}
               onPress={()=>chooseDeadline({date:localDate(selected.starts_at,timezone),clock:""})}/>}
-            {hasDeadline&&(!!deadline||typeof deadlineChoice!=="object")&&<Choice label="Clear finish-by time" disabled={busy} onPress={()=>chooseDeadline("clear")}/>}
+            {hasDeadline&&(!!deadline||typeof deadlineChoice!=="object")&&<Choice label="Clear finish-by time" disabled={editingLocked} onPress={()=>chooseDeadline("clear")}/>}
           </View>
           {typeof deadlineChoice==="object"&&<>
             <Text style={text}>Finish-by date (YYYY-MM-DD)</Text>
             <TextInput accessibilityLabel="New finish-by date" placeholder="YYYY-MM-DD" autoCorrect={false}
-              maxLength={10} value={deadlineChoice.date} editable={!busy} style={[styles.button,text,{borderColor:colors.border}]}
+              maxLength={10} value={deadlineChoice.date} editable={!editingLocked} style={[styles.button,text,{borderColor:colors.border}]}
               onChangeText={date=>chooseDeadline({...deadlineChoice,date})}/>
             <Text style={text}>Finish-by time (HH:MM)</Text>
             <TextInput accessibilityLabel="New finish-by time" placeholder="14:30" autoCorrect={false}
-              maxLength={5} value={deadlineChoice.clock} editable={!busy} style={[styles.button,text,{borderColor:colors.border}]}
+              maxLength={5} value={deadlineChoice.clock} editable={!editingLocked} style={[styles.button,text,{borderColor:colors.border}]}
               onChangeText={clock=>chooseDeadline({...deadlineChoice,clock})}/>
           </>}
           {keptTooEarly&&<Text accessibilityRole="alert" style={text}>The original finish-by time is before or at the new start. Change or clear it.</Text>}
           {edited&&!edited.ok&&<Text accessibilityRole="alert" style={text}>{edited.message}</Text>}
           {hasDeadline&&!keptTooEarly&&(!edited||edited.ok)&&<Choice label="Accept that the visit may finish after the deadline" selected={acceptRisk}
-            disabled={busy} onPress={()=>{setAcceptRisk(v=>!v);setError("");}}/>}
+            disabled={editingLocked} onPress={()=>{setAcceptRisk(v=>!v);setError("");}}/>}
         </>}
         {error!==""&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
-        <Choice label={busy?"Confirming...":"Confirm new time"} disabled={!selected||busy||loading||!!loadError||keptTooEarly||!!(edited&&!edited.ok)} primary onPress={()=>void confirm()}/>
+        <Choice label={busy?"Confirming...":unverified?"Retry same change":"Confirm new time"} disabled={!selected||busy||loading||!!loadError||keptTooEarly||!!(edited&&!edited.ok)} primary onPress={()=>void confirm()}/>
       </ScrollView>
     </SafeAreaView>
   </Modal>;

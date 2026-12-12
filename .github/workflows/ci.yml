@@ -20,9 +20,17 @@ jobs:
       - run: python -m pip install -r qa/requirements.lock
       - run: python docs/check_contract.py
       - run: python -m unittest discover -s qa -v
+      - name: Verify offline release-evidence and recovery guards
+        run: |
+          python scripts/test-check-physical-acceptance.py -v
+          python scripts/test-check-source-bundle.py -v
+          python scripts/test-check-logical-recovery-tools.py -v
+          python scripts/test-rehearse-portable-tenant-recovery.py -v
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
+      - name: Verify synthetic benchmark accounting
+        run: node --test scripts/test-measure-local-phase1.mjs
       - working-directory: packages/shared-types
         run: |
           npm ci

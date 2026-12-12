@@ -46,6 +46,8 @@ def run_request(gate, **overrides):
 
 @pytest.mark.parametrize(("environment", "flag", "change"), [
     ("production", "1", {}),
+    ("production", "1", {"method": "POST", "path": "/api/v1/schedule/bookings"}),
+    ("test", "0", {"method": "POST", "path": "/api/v1/schedule/bookings"}),
     ("development", "1", {}),
     ("test", "0", {}),
     ("test", "true", {}),
@@ -86,6 +88,35 @@ def test_timing_appends_headers_on_exact_loopback_request(monkeypatch, method, e
     assert first["headers"] == [
         (b"x-original", b"preserved"), (b"server-timing", b"origin;dur=1"),
         (b"server-timing", b"wf_admission;dur=2.000, wf_app;dur=3.000"),
+    ]
+    assert body["body"] == b"fixture"
+    assert gate.admitted == 0
+
+
+@pytest.mark.parametrize(("method", "endpoint", "snapshot", "expected"), [
+    ("POST", "bookings", {"wf_booking_tenant_acquire": 0.0, "wf_booking_locked_commit": 2.75},
+     b", wf_booking_tenant_acquire;dur=0.000, wf_booking_locked_commit;dur=2.750"),
+    ("POST", "bookings", {"wf_booking_locked_commit": 0.125},
+     b", wf_booking_locked_commit;dur=0.125"),
+    ("POST", "bookings", {}, b""),
+    ("POST", "bookings", {"wf_booking_tenant_acquire": float("nan"), "wf_booking_locked_commit": -1}, b""),
+    ("GET", "catalog", {"wf_booking_tenant_acquire": 1, "wf_booking_locked_commit": 2}, b""),
+    ("GET", "queue", {"wf_booking_tenant_acquire": 1, "wf_booking_locked_commit": 2}, b""),
+])
+def test_booking_breakdown_only_emits_captured_metrics_on_exact_route(monkeypatch, method, endpoint, snapshot, expected):
+    from app import phase1_db_timing
+
+    monkeypatch.setenv("SMARTQUEUE_ENV", "test")
+    monkeypatch.setenv("WINTERFELL_PHASE1_TIMINGS", "1")
+    monkeypatch.setattr(timing, "perf_counter", iter([1., 1.002, 1.005]).__next__)
+    monkeypatch.setattr(phase1_db_timing, "database_timing_metrics", lambda: {
+        "wf_sql": 1, "unlisted_phase": 9, **snapshot
+    })
+    gate = timing.DatabaseAdmission()
+    first, body = run_request(gate, method=method, path=f"/api/v1/schedule/{endpoint}")
+    assert first["headers"] == [
+        (b"x-original", b"preserved"), (b"server-timing", b"origin;dur=1"),
+        (b"server-timing", b"wf_admission;dur=2.000, wf_app;dur=3.000, wf_sql;dur=1.000" + expected),
     ]
     assert body["body"] == b"fixture"
     assert gate.admitted == 0

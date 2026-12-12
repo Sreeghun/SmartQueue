@@ -231,3 +231,77 @@ test("unknown or empty profile stops before any timed action", async () => {
     await assert.rejects(runTimedJobs([{run(){assert.fail("timed job should not start");}}],bad),/timed workload not started/);
   }
 });
+
+test("booking-only timings preserve independent coverage and meaningful zero", () => {
+  const header = "wf_admission;dur=4, wf_booking_tenant_acquire;dur=0, wf_booking_locked_commit;dur=2.5";
+  assert.deepEqual(readServerTiming(header), {wf_admission:4});
+  const rows = [
+    {server_timing:readServerTiming(header,{booking:true})},
+    {server_timing:readServerTiming("wf_booking_tenant_acquire;dur=1, wf_booking_tenant_acquire;dur=3",{booking:true})},
+    {server_timing:readServerTiming("wf_booking_locked_commit;dur=bad",{booking:true})},
+    {},
+  ];
+  const result=serverPhaseStats(rows,{booking:true});
+  assert.deepEqual(result.wf_booking_tenant_acquire,{count:1,p50_ms:0,p95_ms:0,invalid_count:1,missing_count:2});
+  assert.deepEqual(result.wf_booking_locked_commit,{count:1,p50_ms:2.5,p95_ms:2.5,invalid_count:1,missing_count:2});
+  assert.deepEqual(result.wf_admission,{count:1,p50_ms:4,p95_ms:4,invalid_count:0,missing_count:3});
+  assert.ok(!Object.hasOwn(serverPhaseStats(rows),"wf_booking_locked_commit"));
+});
+
+test("CLI with in-memory fixture responses reports new phases only under bookings", async () => {
+  const {spawnSync}=await import("node:child_process");
+  const {fileURLToPath}=await import("node:url");
+  const preload=`
+    const slots=[];
+    let tenant=0, booked=0;
+    const headers={"server-timing":"wf_admission;dur=1, wf_booking_tenant_acquire;dur=0, wf_booking_locked_commit;dur=2.5"};
+    globalThis.fetch=async (raw, options)=>{
+      const url=new URL(raw);
+      const path=url.pathname.replace("/api/v1","");
+      const respond=(body,status=200,extra=headers)=>Response.json(body,{status,headers:extra});
+      switch(path){
+        case "/auth/register": return respond({challenge_id:"fixture"},202);
+        case "/auth/verify-otp": return respond({access_token:"fixture"});
+        case "/tenants": return respond({id:"tenant-"+(++tenant)},201);
+        case "/services":
+        case "/schedule/professionals": return respond({id:"fixture"},201);
+        case "/schedule/slots": {
+          const slot={id:"slot-"+slots.length,tenant_id:options.headers["X-Tenant-ID"]};
+          slots.push(slot); return respond(slot,201);
+        }
+        case "/schedule/catalog":
+          return respond(url.searchParams.has("one_per_business")?[slots[0],slots[10]]:[]);
+        case "/schedule/queue": return respond([]);
+        case "/schedule/bookings": {
+          const slot=slots.find(row=>row.id===JSON.parse(options.body).slot_id);
+          const current=++booked;
+          const id="00000000-0000-4000-8000-"+String(current).padStart(12,"0");
+          return respond({id,slot,status:"confirmed",token_number:current},201,
+            current===1?{"server-timing":"wf_admission;dur=1, wf_booking_locked_commit;dur=oops"}:headers);
+        }
+        default: throw new Error("Unstubbed fixture route.");
+      }
+    };`;
+  const script=fileURLToPath(new URL("./measure-local-phase1.mjs",import.meta.url));
+  const execute=timing=>{
+    const child=spawnSync(process.execPath,["--import","data:text/javascript,"+encodeURIComponent(preload),script],
+      {encoding:"utf8",env:{...process.env,WINTERFELL_BENCH_PROFILE:"burst",WINTERFELL_BENCH_DISPOSABLE_TEST:"yes",
+        SMARTQUEUE_MOCK_OTP_CODE:"123456",WINTERFELL_BENCH_SERVER_TIMING:timing}});
+    assert.equal(child.status,0,child.stderr);
+    return JSON.parse(child.stdout);
+  };
+  const report=execute("yes");
+  assert.equal(report.bookings.confirmed,20);
+  assert.equal(report.unexpected_errors,0);
+  assert.equal(report.reads.catalog.server_phases.wf_admission.count,60);
+  assert.equal(report.reads.staff_queue.server_phases.wf_admission.count,20);
+  for(const phases of [report.reads.catalog.server_phases,report.reads.staff_queue.server_phases]){
+    assert.ok(!Object.hasOwn(phases,"wf_booking_tenant_acquire"));
+    assert.ok(!Object.hasOwn(phases,"wf_booking_locked_commit"));
+  }
+  assert.deepEqual(report.bookings.server_phases.wf_booking_tenant_acquire,
+    {count:19,p50_ms:0,p95_ms:0,invalid_count:0,missing_count:1});
+  assert.deepEqual(report.bookings.server_phases.wf_booking_locked_commit,
+    {count:19,p50_ms:2.5,p95_ms:2.5,invalid_count:1,missing_count:0});
+  assert.ok(!Object.hasOwn(execute("no").bookings,"server_phases"));
+});

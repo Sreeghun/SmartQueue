@@ -5,17 +5,21 @@ import assert from "node:assert/strict";
 const base = "http://127.0.0.1:8190/api/v1";
 const bookingId = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const serverTimingKeys = ["wf_admission", "wf_app", "wf_db_acquire", "wf_sql"];
+const bookingServerTimingKeys = [...serverTimingKeys, "wf_booking_tenant_acquire", "wf_booking_locked_commit"];
 const includeServerTiming = process.env.WINTERFELL_BENCH_SERVER_TIMING === "yes";
 
 // Only the disposable server's narrow, numeric interface is supported. No
 // raw header text, descriptions, or unknown metric values reach the report.
-export function readServerTiming(header) {
+const timingKeys = booking => booking ? bookingServerTimingKeys : serverTimingKeys;
+
+export function readServerTiming(header, {booking = false} = {}) {
   const timings = {};
   if (typeof header !== "string") return timings;
+  const allowed = timingKeys(booking);
   for (const raw of header.split(",")) {
     const member = raw.trim();
     const name = /^[^;\s=]+/.exec(member)?.[0];
-    if (!serverTimingKeys.includes(name)) continue;
+    if (!allowed.includes(name)) continue;
     const duration = /^;\s*dur\s*=\s*([0-9]+(?:\.[0-9]+)?)$/.exec(member.slice(name.length).trim());
     const value = duration ? Number(duration[1]) : NaN;
     timings[name] = !Object.hasOwn(timings, name) && Number.isFinite(value) ? value : null;
@@ -23,14 +27,14 @@ export function readServerTiming(header) {
   return timings;
 }
 
-export async function measureResponse(send, now = () => performance.now(), {serverTiming = false} = {}) {
+export async function measureResponse(send, now = () => performance.now(), {serverTiming = false, booking = false} = {}) {
   const started = now();
   try {
     const res = await send();
     const headersAt = now();
     const headers_ms = headersAt - started;
     const serverPhases = () => serverTiming
-      ? {server_timing: readServerTiming(res.headers?.get("server-timing"))} : {};
+      ? {server_timing: readServerTiming(res.headers?.get("server-timing"), {booking})} : {};
     try {
       const body = await res.json();
       const ended = now();
@@ -49,7 +53,7 @@ function request(path, method = "GET", headers = {}, payload) {
     method, headers: { ...headers, ...(payload === undefined ? {} : {"Content-Type": "application/json"}) },
     body: payload === undefined ? undefined : JSON.stringify(payload),
     signal: AbortSignal.timeout(15000), redirect: "error",
-  }), undefined, {serverTiming: includeServerTiming});
+  }), undefined, {serverTiming: includeServerTiming, booking: path === "/schedule/bookings" && method === "POST"});
 }
 async function fixture(path, method, headers, payload, status) {
   const got = await request(path,method,headers,payload);
@@ -102,8 +106,8 @@ function clientPhases(rows) {
 // Each metric has its own observed population. These dimensions are not
 // additive: driver SQL time includes waiting for database round trips, and
 // does not isolate database lock time or CPU time.
-export function serverPhaseStats(rows) {
-  return Object.fromEntries(serverTimingKeys.map(key => {
+export function serverPhaseStats(rows, {booking = false} = {}) {
+  return Object.fromEntries(timingKeys(booking).map(key => {
     const metric = rows.map(row => ({ms:row.server_timing?.[key]}));
     const stats = phaseStats(metric, "ms");
     const invalid_count = metric.filter(row => row.ms === null).length;
@@ -222,7 +226,7 @@ async function measure() {
   const rows=await runTimedJobs(jobs,profile);
   const {unexpected, bookings, invalidReceipts, invalidReads} = classifyResults(rows);
   const rowsOf = kind => rows.filter(row=>row.kind===kind);
-  const timedServerPhases = data => includeServerTiming ? {server_phases:serverPhaseStats(data)} : {};
+  const timedServerPhases = (data, booking = false) => includeServerTiming ? {server_phases:serverPhaseStats(data, {booking})} : {};
   const readStats = (data, route = false) => ({count:data.length,p50_ms:percentile(data,.5),
     p95_ms:percentile(data,.95),client_phases:clientPhases(data),...(route ? timedServerPhases(data) : {})});
   const integrity = bookingIntegrity(bookings);
@@ -236,7 +240,7 @@ async function measure() {
     reads:{...readStats(rowsOf("reads")),invalid_responses:invalidReads.length,catalog:readStats(rows.filter(row=>row.route==="catalog"),true),
       staff_queue:readStats(rows.filter(row=>row.route==="staff_queue"),true)},
     bookings:{count:rowsOf("bookings").length,confirmed:bookings.length,invalid_receipts:invalidReceipts.length,p50_ms:percentile(rowsOf("bookings"),.5),
-      p95_ms:percentile(rowsOf("bookings"),.95),client_phases:clientPhases(rowsOf("bookings")),...timedServerPhases(rowsOf("bookings")),...integrity},
+      p95_ms:percentile(rowsOf("bookings"),.95),client_phases:clientPhases(rowsOf("bookings")),...timedServerPhases(rowsOf("bookings"), true),...integrity},
   }));
   if (unexpected.length || integrity.duplicate_booking_ids || integrity.duplicate_tokens) process.exitCode=1;
 }

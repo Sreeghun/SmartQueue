@@ -13,10 +13,12 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .schemas import Error
 
 
+_TIMED_BOOKING = ("POST", "/api/v1/schedule/bookings")
+_BOOKING_METRICS = ("wf_booking_tenant_acquire", "wf_booking_locked_commit")
 _TIMED_REQUESTS = {
     ("GET", "/api/v1/schedule/catalog"),
     ("GET", "/api/v1/schedule/queue"),
-    ("POST", "/api/v1/schedule/bookings"),
+    _TIMED_BOOKING,
 }
 _TIMING_PORT = 8190
 
@@ -121,6 +123,8 @@ class DatabaseAdmissionMiddleware:
                                    "wf_app": (perf_counter() - permitted) * 1000}
                         database = database_timing_metrics()
                         metrics.update((name, database[name]) for name in ("wf_db_acquire", "wf_sql") if name in database)
+                        if (scope.get("method"), path) == _TIMED_BOOKING:
+                            metrics.update((name, database[name]) for name in _BOOKING_METRICS if name in database)
                         # Keep existing header entries, including earlier Server-Timing fields.
                         message = {**message, "headers": [*message.get("headers", []),
                             (b"server-timing", _timing_field(metrics))]}

@@ -31,6 +31,7 @@ from .models import (
     Professional, RecurringSchedule, RescheduleProposal, ScheduleBooking, ScheduleBookingGroup,
     ScheduleCallReceipt, ScheduleEvent, ScheduleSlot, Service, ServiceCounter, Tenant, VerifiedRating,
 )
+from .phase1_db_timing import booking_timing_checkpoint, record_committed_booking_timing
 from .recurring import NewRecurring, RecurringPolicy, RecurringView, ReviseRecurring, materialize
 from .schemas import MAX_SERVICE_PRICE_MINOR, ApiSchema, UtcTimestamp
 from .scheduling import Forecast, ForecastItem, deadline_risk, forecast, generate_intervals, overlaps
@@ -1105,8 +1106,13 @@ def install_schedule_routes(app: FastAPI) -> None:
             raise error(404, "RESOURCE_NOT_FOUND", "Resource unavailable.")
         db.expire(lookup)
         selected_business = None
+        tenant_started_ns = tenant_acquired_ns = None
         if tenant_id is None:
+            if offer_id is None and original_id is None and proposal_id is None:
+                tenant_started_ns = booking_timing_checkpoint()
             selected_business = tenant_lock(db, selected_tenant)
+            if tenant_started_ns is not None:
+                tenant_acquired_ns = booking_timing_checkpoint()
         else:
             staff(db, selected_tenant, user_id, operators)
         slot = get_slot(db, payload.slot_id, selected_tenant)
@@ -1253,6 +1259,8 @@ def install_schedule_routes(app: FastAPI) -> None:
                              else "book", version=1))
         result = booking_view(db, row, customer_id=user_id if source == "self" else None)
         db.commit()
+        if tenant_started_ns is not None and tenant_acquired_ns is not None:
+            record_committed_booking_timing(tenant_started_ns, tenant_acquired_ns)
         return result
 
     def assigned_counter(db: Session, tenant_id: UUID, user_id: UUID, counter_id: UUID,

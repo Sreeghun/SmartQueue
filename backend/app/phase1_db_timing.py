@@ -19,8 +19,16 @@ class _DatabaseTiming:
     def record(self, name: str, start_ns: int) -> None:
         elapsed_ns = perf_counter_ns() - start_ns
         with self.lock:
-            self.elapsed[name] = self.elapsed.get(name, 0) + elapsed_ns
-            self.counts[name] = self.counts.get(name, 0) + 1
+            self._record_elapsed_locked(name, elapsed_ns)
+
+    def _record_elapsed_locked(self, name: str, elapsed_ns: int) -> None:
+        self.elapsed[name] = self.elapsed.get(name, 0) + elapsed_ns
+        self.counts[name] = self.counts.get(name, 0) + 1
+
+    def record_booking(self, started_ns: int, acquired_ns: int, committed_ns: int) -> None:
+        with self.lock:
+            self._record_elapsed_locked("wf_booking_tenant_acquire", acquired_ns - started_ns)
+            self._record_elapsed_locked("wf_booking_locked_commit", committed_ns - acquired_ns)
 
 
 # AnyIO copies context into sync workers. The copied value refers to the same
@@ -56,6 +64,21 @@ def database_timing_counts() -> dict[str, int]:
         return {}
     with timing.lock:
         return dict(timing.counts)
+
+
+def booking_timing_checkpoint() -> int | None:
+    """Only an explicitly enabled test request may collect booking spans."""
+    if _current.get() is None or not database_timing_enabled(os.getenv("SMARTQUEUE_ENV", "")):
+        return None
+    return perf_counter_ns()
+
+
+def record_committed_booking_timing(started_ns: int, acquired_ns: int) -> None:
+    """Publish the pair together, only after the new booking commit succeeds."""
+    committed_ns = booking_timing_checkpoint()
+    timing = _current.get()
+    if committed_ns is not None and timing is not None:
+        timing.record_booking(started_ns, acquired_ns, committed_ns)
 
 
 class TimedQueuePool(QueuePool):

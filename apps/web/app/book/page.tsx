@@ -113,6 +113,7 @@ export default function Book(){
   const bookingSessionRef=session?.session_id;
   const historyFailure=bookingFailure?.sessionRef===bookingSessionRef?bookingFailure?.message??null:null;
   const historyRefresh=useRef<HTMLButtonElement>(null);
+  const [rescheduleStatusRead,setRescheduleStatusRead]=useState<{sessionRef:string;bookingId:string}|null>(null);
   const [cancellationCheck,setCancellationCheck]=useState<{sessionRef:string;asOf:number;message:string}|null>(null);
   const historyRead=useRef<{sessionRef:string;controller:AbortController;manual:boolean}|null>(null);
   const [manualHistoryRead,setManualHistoryRead]=useState<string|null>(null);
@@ -156,6 +157,16 @@ export default function Book(){
       }
     }
   },[bookingSessionRef,expireSession]);
+  async function checkRescheduledBooking(bookingId:string){
+    if(!bookingSessionRef)return;
+    const check={sessionRef:bookingSessionRef,bookingId};
+    setRescheduleStatusRead(check);
+    setChange(null);
+    bookingsHeading.current?.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+    bookingsHeading.current?.focus({preventScroll:true});
+    try{await refreshBookings("user");}
+    finally{setRescheduleStatusRead(previous=>previous===check?null:previous);}
+  }
   async function checkCancellationStatus(booking:Booking){
     if(!bookingSessionRef||historyRefreshing)return;
     setCancellationCheck(null);
@@ -495,7 +506,7 @@ export default function Book(){
       aria-disabled={historyRefreshing} onClick={()=>void refreshBookings("user")}>Refresh</button>}</div>{cancellationCheck&&cancellationCheck.sessionRef===bookingSessionRef&&cancellationCheck.asOf===bookingSnapshot?.asOf&&!checking&&!unavailable&&!logoutPending&&!historyFailure&&<p role="status">{cancellationCheck.message}</p>}{checking?<p role="status">Checking your secure session…</p>:unavailable?<p role="status">Session service unavailable. Use the session retry above.</p>:logoutPending?<p>Complete sign out before signing in again.</p>:!session?<div className="sq-auth"><SignIn onSession={setSession}/></div>:<BookingHistory key={session.session_id} bookings={bookings}
       asOf={bookingSnapshot?.sessionRef===session.session_id?bookingSnapshot.asOf:0}
       failure={historyFailure} refreshing={historyRefreshing}
-      renderBooking={(b,readOnly)=><BookingCard key={b.id} booking={b} readOnly={readOnly} session={session} asOf={bookingSnapshot?.asOf??0} checkingStatus={historyRefreshing} onCheckStatus={()=>void checkCancellationStatus(b)} onReschedule={()=>{if(Date.parse(b.slot.starts_at)<=Date.now()){setNotice("This appointment can no longer be changed.");void refresh();return;}setChange({booking:b,sessionRef:session.session_id});}} onCancel={(next,restoreFocus)=>{
+      renderBooking={(b,readOnly)=><BookingCard key={b.id} booking={b} readOnly={readOnly||rescheduleStatusRead?.sessionRef===session.session_id&&rescheduleStatusRead.bookingId===b.id} session={session} asOf={bookingSnapshot?.asOf??0} checkingStatus={historyRefreshing} onCheckStatus={()=>void checkCancellationStatus(b)} onReschedule={()=>{if(Date.parse(b.slot.starts_at)<=Date.now()){setNotice("This appointment can no longer be changed.");void refresh();return;}setChange({booking:b,sessionRef:session.session_id});}} onCancel={(next,restoreFocus)=>{
         if(restoreFocus)bookingsHeading.current?.focus();
         setCancellationCheck(null);
         setBookingSnapshot(old=>old?.sessionRef===session.session_id
@@ -507,7 +518,7 @@ export default function Book(){
         recent={recentGroup?.sessionRef===session.session_id?recentGroup.receipt:null}
         revision={receiptRevision} onExpired={onWaitlistSessionExpired} onChanged={()=>void refresh()}/>}
     </section>{session&&!checking&&!unavailable&&!logoutPending&&<><RescheduleProposals key={"reschedule-proposals:"+session.session_id} session={session} bookings={bookings} onExpired={onWaitlistSessionExpired} onAccepted={(next,previousId)=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==previousId&&row.id!==next.id):[])]}));void refresh();}}/><AppointmentWaitlist key={waitlistRevision} session={session} onExpired={onWaitlistSessionExpired}/></>}{notice&&<p role="status" className="sq-notice">{notice}</p>}<SingleBookingConfirmation receiptId={session&&!unavailable&&!logoutPending&&recentSingle?.sessionRef===session.session_id&&!notice?recentSingle.id:null} focusOnArrival={recentSingle?.focus??false} onView={()=>bookingsHeading.current?.focus()}/></main><footer className="sq-footer">WINTERFELL · Estimates are not guaranteed. {session?.can_use_queue&&<Link href="/queue">Staff queue</Link>}</footer>
-    {!historyFailure&&change&&session?.session_id===change.sessionRef&&<RescheduleDialog key={change.booking.id} booking={change.booking} session={session} onClose={()=>setChange(null)} onExpired={onWaitlistSessionExpired} onChanged={next=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==change.booking.id&&row.id!==next.id):[])]}));setChange(null);setNotice("Appointment changed. Your new reference is "+tokenLabel(next.token_number)+".");void refresh();}}/>}
+    {!historyFailure&&change&&session?.session_id===change.sessionRef&&<RescheduleDialog key={change.booking.id} booking={change.booking} session={session} onClose={()=>setChange(null)} onCheckBookings={()=>void checkRescheduledBooking(change.booking.id)} onExpired={onWaitlistSessionExpired} onChanged={next=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==change.booking.id&&row.id!==next.id):[])]}));setChange(null);setNotice("Appointment changed. Your new reference is "+tokenLabel(next.token_number)+".");void refresh();}}/>}
     <dialog ref={dialog} className="sq-sheet wf-booking-sheet wf-premium-sheet" aria-label="Book your visit" onCancel={e=>{if(busy)e.preventDefault();}} onClose={()=>{rejectedSlots.current.clear();setSelectionLost(false);setBookingConflict(false);setSelected(null);setBusiness(null);setFinishFilter(null);setDetailSlots([]);setAttendee(null);setGroupMode(false);if(profileScope&&detailError)setProfileNotice("The profile availability is no longer available. Explore other appointments below.");setProfileScope(null);}}><div className="wf-booking-toolbar">
       <span>Book your visit</span><button type="button" className="sq-outline" aria-label="Close booking" disabled={busy} onClick={()=>dialog.current?.close()}>Close</button>
     </div><div className="wf-booking-body">{business&&<><div className="wf-booking-cover"><BusinessArt category={businessInfo?.category??"other"}/><div><p className="sq-kicker">Your visit / availability</p><h2>{businessInfo?.business??"Select a time"}</h2><p>Choose the day, service and professional that suit you. · {businessInfo?.timezone}</p></div></div><BusinessDetails key={`${business}:${session?.session_id??"guest"}`} business={business} session={session}/><div className="wf-booking-columns"><div className="wf-booking-choices">{profileScope&&<p role="status">Profile filters are active. Choose a time yourself; this link does not reserve an appointment. To explore all businesses, close this sheet.</p>}<VisitCalendar headingRef={calendarHeading} day={browseDay} days={browseDays} disabled={busy} onChange={d=>{if(d===browseDay)return;setBrowseDay(d);setFinishFilter(null);setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}/><h3 ref={visitAvailabilityHeading} tabIndex={-1} className="wf-availability-date">Availability for {visitDateLabel(browseDay)}</h3><div className="wf-service-actions" role="group" aria-label="Availability refresh">{detailLoading?<p role="status">{loadingAvailability}</p>:detailError&&<p role="alert" className="sq-error">{detailError}</p>}

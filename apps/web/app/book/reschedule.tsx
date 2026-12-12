@@ -8,7 +8,7 @@ import styles from "./reschedule.module.css";
 
 const availabilityTimeoutMs=10_000;
 const submissionTimeoutMs=12_000;
-const uncertainMessage="The change is not confirmed. Check the same request, or close and review My bookings.";
+const uncertainMessage="The change is not confirmed. Check the same request, or close and check My bookings without sending it again.";
 
 function verifiedMove(payload:unknown,booking:Booking,replacement:Slot,deadline:string|null):Booking|null {
   const row=readBookingHistory([payload])?.[0];
@@ -29,8 +29,8 @@ function verifiedMove(payload:unknown,booking:Booking,replacement:Slot,deadline:
 type DeadlineParts={date:string;time:string};
 type DeadlineDraft={kind:"edit";parts:DeadlineParts}|{kind:"clear"};
 
-export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
-  booking:Booking;session:Session;onClose:()=>void;onChanged:(next:Booking)=>void;onExpired:()=>void;
+export function RescheduleDialog({booking,session,onClose,onCheckBookings,onChanged,onExpired}:{
+  booking:Booking;session:Session;onClose:()=>void;onCheckBookings:()=>void;onChanged:(next:Booking)=>void;onExpired:()=>void;
 }){
   const original=booking.slot;
   const today=localDate(new Date().toISOString(),original.timezone);
@@ -130,8 +130,9 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
     </div>
     <section className={styles.content}>
       <p>{original.service} at {original.business}</p>
-      <p>Current booking {tokenLabel(booking.token_number)}: {formatTime(original.starts_at,original.timezone)}{original.branch_name?" at "+original.branch_name:""}.</p>
-      <p>Your current time stays booked unless a new time is confirmed. A successful change issues a new booking reference.</p>
+      <p>{uncertain?"Last verified booking":"Current booking"} {tokenLabel(booking.token_number)}: {formatTime(original.starts_at,original.timezone)}{original.branch_name?" at "+original.branch_name:""}.</p>
+      <p>{uncertain?"Your request may already have changed this appointment. Check My bookings for the saved status."
+        :"Your current time stays booked unless a new time is confirmed. A successful change issues a new booking reference."}</p>
       <form className="sq-form" onSubmit={e=>{e.preventDefault();void submit();}}>
         <label>New appointment date<input type="date" required min={today} value={day} disabled={busy||uncertain} onChange={e=>{
           const value=e.target.value;setDay(value);setSelected("");setOptions([]);setEditedDeadline(null);setError("");setLoadError("");setLoading(!!value&&value>=today);setRisk(false);
@@ -157,6 +158,8 @@ export function RescheduleDialog({booking,session,onClose,onChanged,onExpired}:{
         </fieldset>
         {next&&hasDeadline&&!deadlineIncomplete&&<label className="sq-check"><input type="checkbox" checked={risk} disabled={busy||uncertain} onChange={e=>setRisk(e.target.checked)}/>Accept that the visit may finish after my deadline</label>}
         {error&&<p role="alert" className="sq-error">{error}</p>}
+        {uncertain&&<button type="button" className="sq-outline" style={{minHeight:44}} disabled={busy}
+          onClick={()=>{modal.current?.close();onCheckBookings();}}>Close and check My bookings</button>}
         <button type="submit" className="sq-primary" aria-disabled={busy} disabled={loading||!next||deadlineIncomplete}>{busy?"Confirming...":uncertain?"Check same change":"Confirm new time"}</button>
       </form>
     </section>

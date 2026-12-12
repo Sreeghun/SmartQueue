@@ -47,7 +47,7 @@ for (const width of [320, 390]) test('Expo web reviews two attendees and recover
     expires_at: new Date(Date.now() + 3600000).toISOString(),
   };
   const submissions = [];
-  let reviewed;
+  let reviewed,reviewReads=0;
   let releasePreview;
   const previewReady=new Promise(resolve=>{releasePreview=resolve;});
   let committed = false;
@@ -71,6 +71,7 @@ for (const width of [320, 390]) test('Expo web reviews two attendees and recover
       case '/api/v1/schedule/booking-groups/preview':
         expect(req.headers().authorization).toBe(privateHeader);
         reviewed = req.postDataJSON();
+        if(++reviewReads===1)return respond({...preview,slots:[slots[0]]});
         await previewReady;
         return respond(preview);
       case '/api/v1/schedule/booking-groups':
@@ -152,7 +153,19 @@ for (const width of [320, 390]) test('Expo web reviews two attendees and recover
   const review=page.getByRole('button', { name: 'Review group availability' });
   await review.focus();
   await page.keyboard.press('Enter');
+  const unverifiable=page.getByRole('alert').filter({hasText:'Could not verify the group availability.'});
+  await expect(unverifiable).toBeVisible();
+  await expect(page.getByText('2 of 5 appointments added',{exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Group availability review'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Confirm all appointments'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Accept estimated deadline risk'})).toHaveCount(0);
+  expect(submissions).toHaveLength(0);
+  const failedBody = reviewed;
+  await review.focus();
+  await page.keyboard.press('Enter');
   try {
+    await expect.poll(()=>reviewReads).toBe(2);
+    expect(reviewed).toEqual(failedBody);
     await expect.poll(()=>reviewed?.items?.length).toBe(2);
     await expect(page.getByRole('heading',{name:'Group availability review'})).toHaveCount(0);
     expect(submissions).toHaveLength(0);

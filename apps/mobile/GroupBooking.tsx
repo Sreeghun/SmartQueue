@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ApiFailure, bookingGroupsPath, formatTime, localDate, request, tokenLabel } from "../../packages/schedule-client/index";
 import type { Dependent, GroupBookingPreview, GroupBookingReceipt, GroupBookingRequest, Slot } from "../../packages/schedule-client/index";
-import { canAddGroupAppointment, groupBookingInput, maxGroupAppointments } from "./lib/group-booking";
+import { canAddGroupAppointment, groupBookingInput, maxGroupAppointments, readGroupBookingPreview } from "./lib/group-booking";
 import type { GroupDraftItem } from "./lib/group-booking";
 
 import { GroupCancellation } from "./GroupCancellation";
@@ -180,10 +180,13 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
     void run(async signal => {
       resetReview();
       const body = groupBookingInput(items, deadline, false);
-      const result = await request<GroupBookingPreview>(base, bookingGroupsPath + "/preview", {
-        method: "POST", body, token, signal,
+      const result=await request<unknown>(base,bookingGroupsPath+"/preview",{
+        method:"POST",body,token,signal,
       });
-      if (!signal.aborted) setPreview(result);
+      if(signal.aborted)return;
+      const checked=readGroupBookingPreview(result,items,body.deadline);
+      if(!checked)throw new Error("Could not verify the group availability. Review your draft and check again.");
+      setPreview(checked);
     });
   }
 

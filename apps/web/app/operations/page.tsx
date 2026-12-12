@@ -222,11 +222,11 @@ function OperationsWorkspace({onRecovered}:{onRecovered:(reference:string)=>void
   const receptionSlots=slots.filter(slot=>slot.available);
   const receptionSelection=receptionSlots.find(slot=>slot.id===slotId);
   const receptionSelectionGone=Boolean(slotId&&!receptionSelection&&receptionReady);
-  useEffect(()=>{
-    if(tab!=="reception"||!receptionSelectionGone)return;
+  // Discard the stale choice in this render so later refreshes cannot restore it.
+  if(tab==="reception"&&receptionSelectionGone){
     setLostReceptionScope(overviewScope);
     setSlotId("");setAcceptRisk(false);
-  },[tab,receptionSelectionGone,overviewScope]);
+  }
 
   const extraLinks=links.filter(item=>!dailyTabs.has(item.id));
   const toolsExpanded=moreTools??!dailyTabs.has(tab);
@@ -244,11 +244,12 @@ function OperationsWorkspace({onRecovered}:{onRecovered:(reference:string)=>void
     });}}).catch(e=>{if(!c.signal.aborted){setError(e instanceof Error?e.message:"Could not load businesses.");if(e instanceof ApiFailure&&e.status===401)expireSession(session.session_id);}});return()=>c.abort();},[session,expireSession]);
   const refresh=useCallback(async(signal?:AbortSignal, explicit=false)=>{
     if(!session||!tenant||!selectedDay)return;
+    const refreshScope=JSON.stringify([session.session_id,tenant,selectedDay,calendarOffset]);
     const revision=viewVersion.current;
     const sequence=++requestVersion.current;
     const opts={sessionRef:session.session_id,tenant,signal};
-    setBoardPendingScope(overviewScope);
-    if(explicit)setOverviewRead({scope:overviewScope,status:"loading"});
+    setBoardPendingScope(refreshScope);
+    if(explicit)setOverviewRead({scope:refreshScope,status:"loading"});
     try{
       const [sv,pr,sl,bk]=await Promise.all([
         request<{items:Service[]}>(apiBase,"/services",opts),
@@ -259,17 +260,17 @@ function OperationsWorkspace({onRecovered}:{onRecovered:(reference:string)=>void
       if(signal?.aborted||revision!==viewVersion.current||sequence!==requestVersion.current)return;
       setSlotsLoaded(true);setServices(sv.items);setProfessionals(pr);setSlots(sl);setBookings(bk);
       setBookingsAsOf(Date.now());setError("");
-      setOverviewRead({scope:overviewScope,status:"available"});setBoardPendingScope("");
+      setOverviewRead({scope:refreshScope,status:"available"});setBoardPendingScope("");
     }catch(e){
       if(signal?.aborted||revision!==viewVersion.current||sequence!==requestVersion.current)return;
       setSlotsLoaded(false);setError(e instanceof Error?e.message:"Could not load appointments.");
-      setOverviewRead({scope:overviewScope,status:"unavailable"});setBoardPendingScope("");
+      setOverviewRead({scope:refreshScope,status:"unavailable"});setBoardPendingScope("");
       if(e instanceof ApiFailure&&[401,403,404].includes(e.status)){
         if(e.status===401)expireSession(session.session_id);
         setBookings([]);setSlots([]);setServices([]);setProfessionals([]);setTenant("");
       }
     }
-  },[session,tenant,expireSession,selectedDay,calendarOffset,overviewScope]);
+  },[session,tenant,expireSession,selectedDay,calendarOffset]);
   useEffect(() => {
     const c = new AbortController();
     const initial = setTimeout(() => void refresh(c.signal), 0);

@@ -21,7 +21,7 @@ import { GroupCheckout, PrivateGroupReceipts } from "./group-booking";
 import { AppointmentWaitlist, appointmentWaitlistHeading } from "./appointment-waitlist";
 import { AppointmentOffers } from "./appointment-offers";
 import { BusinessArt, VisitCalendar, visitDateLabel } from "./visuals";
-import { DiscoverResults } from "./discover-results";
+import { DiscoverResultCard, DiscoverResults } from "./discover-results";
 import { BusinessDetails } from "./profile";
 import { RateVisit } from "./rate-visit";
 import type { Session } from "../../lib/schedule-api";
@@ -89,6 +89,7 @@ export default function Book(){
   const businessSearchField=useRef<HTMLInputElement>(null);
   const allCategoriesButton=useRef<HTMLButtonElement>(null);
   const discoveryResults=useRef<HTMLDivElement>(null);
+  const focusDiscoveryResults=useCallback(()=>discoveryResults.current?.focus(),[]);
   const catalogRetryRead=useRef<{path:string;controller:AbortController}|null>(null);
   const [catalogRetry,setCatalogRetry]=useState<{path:string;controller:AbortController}|null>(null);
   const [discoveryFinishClock,setDiscoveryFinishClock]=useState("");
@@ -486,7 +487,7 @@ export default function Book(){
           aria-disabled={catalogRetry?.path===catalogPath} onClick={event=>void retryDiscovery(event.currentTarget)}>Retry appointment search</button>}
       </div>}
       {!visibleCatalog&&<p role="status">Loading available appointments…</p>}
-    </div>{!visibleCatalog?null:visibleCatalog.error&&(activeFinishClock||!slots.length)?null:filtered.length===0?<div className="sq-empty" style={businessSearchMiss||categoryMiss||activeFinishClock?{paddingBlock:"clamp(1rem, 5vw, 2rem)",paddingInline:"clamp(1rem, 4vw, 2rem)"}:undefined}><CalendarDays size={32} aria-hidden="true"/>
+    {!visibleCatalog?null:visibleCatalog.error&&(activeFinishClock||!slots.length)?null:filtered.length===0?<div className="sq-empty" style={businessSearchMiss||categoryMiss||activeFinishClock?{paddingBlock:"clamp(1rem, 5vw, 2rem)",paddingInline:"clamp(1rem, 4vw, 2rem)"}:undefined}><CalendarDays size={32} aria-hidden="true"/>
       {categoryMiss?<><h3>No matching businesses in this category</h3>
         <p>Clear the category to see matches. Your search and other filters stay applied.</p>
         <button type="button" className="sq-outline" style={{minHeight:44}} onClick={()=>{
@@ -502,8 +503,8 @@ export default function Book(){
           <button type="button" className="sq-outline" style={{minHeight:44}} onClick={clearDiscoveryFinish}>Search this date without finish-by</button>
         </>:<p>{discoveryScoped?"No published times match this combination. Try changing a filter or choosing another visit date.":"Try another search or ask a business to publish available slots."}</p>}
       </>}
-    </div>:<DiscoverResults>{groups.map(group=>{const s=group[0];const price=listedPrice(displayedPrice(s));return <article className="sq-result wf-business" key={s.tenant_id}><BusinessArt category={s.category}/><div className="sq-result-body"><span className="sq-kicker">{s.category}</span><h3><span>{s.business}</span></h3><p>{serviceFilter?`Next available service: ${s.service}`:"Discover services, specialists and available dates."}</p><p>{s.service} · {price!==null?`Listed price ${price}`:"Price not listed"}</p><div className="sq-result-time"><CalendarDays size={17}/><span>{activeFinishClock?"Matching published time":"Next published time"}<br/><strong>{formatTime(s.starts_at,s.timezone)}</strong></span></div><button className="sq-primary" onClick={()=>{contextRequest.current?.abort();setProfileScope(null);setProfileNotice("");setBusiness(s.tenant_id);setBusinessInfo(s);setDetailFilter(serviceFilter);setDetailBudget(budget);const day=localDate(s.starts_at,s.timezone);setBrowseDay(day);
-      setFinishFilter(activeFinishClock&&day===visitDay?{business:s.tenant_id,day,clock:activeFinishClock}:null);setBrowseDays(calendarDays(localDate(new Date().toISOString(),s.timezone),366));setDetailSlots([]);setDetailError(loadingAvailability);choose(null);dialog.current?.showModal();}}>Explore availability <ArrowUpRight size={16}/></button><Link className="sq-outline" href={`/business/${s.tenant_id}`} aria-label={`View profile for ${s.business}`}>Business profile</Link></div></article>;})}</DiscoverResults>}</section>
+    </div>:<DiscoverResults>{groups.map(group=>{const s=group[0];const price=listedPrice(displayedPrice(s));return <DiscoverResultCard key={s.tenant_id} onFocusLost={focusDiscoveryResults}><BusinessArt category={s.category}/><div className="sq-result-body"><span className="sq-kicker">{s.category}</span><h3><span>{s.business}</span></h3><p>{serviceFilter?`Next available service: ${s.service}`:"Discover services, specialists and available dates."}</p><p>{s.service} · {price!==null?`Listed price ${price}`:"Price not listed"}</p><div className="sq-result-time"><CalendarDays size={17}/><span>{activeFinishClock?"Matching published time":"Next published time"}<br/><strong>{formatTime(s.starts_at,s.timezone)}</strong></span></div><button className="sq-primary" onClick={()=>{contextRequest.current?.abort();setProfileScope(null);setProfileNotice("");setBusiness(s.tenant_id);setBusinessInfo(s);setDetailFilter(serviceFilter);setDetailBudget(budget);const day=localDate(s.starts_at,s.timezone);setBrowseDay(day);
+      setFinishFilter(activeFinishClock&&day===visitDay?{business:s.tenant_id,day,clock:activeFinishClock}:null);setBrowseDays(calendarDays(localDate(new Date().toISOString(),s.timezone),366));setDetailSlots([]);setDetailError(loadingAvailability);choose(null);dialog.current?.showModal();}}>Explore availability <ArrowUpRight size={16}/></button><Link className="sq-outline" href={`/business/${s.tenant_id}`} aria-label={`View profile for ${s.business}`}>Business profile</Link></div></DiscoverResultCard>;})}</DiscoverResults>}</div></section>
     <section id="my-bookings" className="sq-section"><div className="sq-section-head"><div><p className="sq-kicker">Your day</p><h2 ref={bookingsHeading} tabIndex={-1}>My bookings</h2></div>{session&&<button type="button" ref={historyRefresh} className="sq-outline" style={{minHeight:44}}
       aria-disabled={historyRefreshing} onClick={()=>void refreshBookings("user")}>Refresh</button>}</div>{cancellationCheck&&cancellationCheck.sessionRef===bookingSessionRef&&cancellationCheck.asOf===bookingSnapshot?.asOf&&!checking&&!unavailable&&!logoutPending&&!historyFailure&&<p role="status">{cancellationCheck.message}</p>}{checking?<p role="status">Checking your secure session…</p>:unavailable?<p role="status">Session service unavailable. Use the session retry above.</p>:logoutPending?<p>Complete sign out before signing in again.</p>:!session?<div className="sq-auth"><SignIn onSession={setSession}/></div>:<BookingHistory key={session.session_id} bookings={bookings}
       asOf={bookingSnapshot?.sessionRef===session.session_id?bookingSnapshot.asOf:0}

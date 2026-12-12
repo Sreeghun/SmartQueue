@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useRef} from "react";
+import {useCallback,useEffect,useRef} from "react";
 import type {ReactNode} from "react";
 import styles from "./discover-results.module.css";
 
@@ -44,4 +44,15 @@ export function DiscoverResults({children}:{children:ReactNode}){
     const card=event.target.closest<HTMLElement>(".wf-business");
     if(card?.parentElement===event.currentTarget)card.dataset.discoverMotionStatic="true";
   }}>{children}</div>;
+}
+
+export function DiscoverResultCard({children,onFocusLost}:{children:ReactNode;onFocusLost:()=>void}){
+  const trackFocus=useCallback((card:HTMLElement|null)=>{
+    if(!card)return;
+    return ()=>{
+      // Do not redirect someone who has already moved to another result or filter.
+      if(card.contains(card.ownerDocument.activeElement))onFocusLost();
+    };
+  },[onFocusLost]);
+  return <article ref={trackFocus} className="sq-result wf-business">{children}</article>;
 }

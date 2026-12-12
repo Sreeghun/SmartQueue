@@ -9,6 +9,7 @@ import { DisruptionProposalStatus } from "./disruption-proposal-status";
 import { RecoveryOptionsAction } from "./recovery-options";
 import { ProposalDialog } from "./reschedule-proposal";
 import type { RecoveryProposalSelection } from "./recovery-proposal-selection";
+import { timeBand } from "./calendar-grid-model";
 import { activeLocations } from "./slot-assignment";
 import styles from "./disruption-tracker.module.css";
 
@@ -22,6 +23,11 @@ type Incident = Draft & {id:string; subject_label:string; resolved_at:string|nul
 type Page = {items:Incident[]; has_more:boolean};
 type Impact = {appointments:{booking_id:string; token_number?:number; starts_at:string; ends_at:string}[]; has_more:boolean};
 const pageSize = 20;
+function businessMoment(value:string,timezone:string){
+  if(!Number.isFinite(Date.parse(value)))return "Date and time unavailable";
+  const date=new Intl.DateTimeFormat("en-GB",{dateStyle:"long",timeZone:timezone}).format(new Date(value));
+  return `${date} · ${timeBand(value,timezone)}`;
+}
 
 export function DisruptionTracker({tenant,session,timezone,canManage,professionals,bookings,onExpired}:{
   tenant:string; session:Session; timezone:string; canManage:boolean; professionals:Professional[];
@@ -56,6 +62,13 @@ export function DisruptionTracker({tenant,session,timezone,canManage,professiona
   const [notice,setNotice] = useState("");
   const [impact,setImpact] = useState<{id:string;offset:number;result:Impact}|null>(null);
   const [resolve,setResolve] = useState("");
+  const resolutionTrigger=useRef<HTMLButtonElement|null>(null);
+  const keepOpen=useRef<HTMLButtonElement>(null);
+  function dismissResolution(){
+    setResolve("");
+    resolutionTrigger.current?.focus();
+  }
+  useEffect(()=>{if(resolve)keepOpen.current?.focus();},[resolve]);
   const action = useRef<AbortController|null>(null);
   const draft = useRef<{signature:string;id:string}|null>(null);
   const expire = useEffectEvent(()=>onExpired());
@@ -255,10 +268,19 @@ export function DisruptionTracker({tenant,session,timezone,canManage,professiona
         <button type="button" className="sq-outline" disabled={busy} onClick={()=>void showImpact(item.id)}>View affected appointments</button>
         <DisruptionProposalStatus incident={item.id} tenant={tenant} sessionRef={sessionRef} timezone={timezone} onExpired={onExpired}/>
         {canManage&&!item.resolved_at&&<button type="button" className="sq-outline" disabled={busy}
-          onClick={()=>{setResolve(item.id);setImpact(null);}}>Mark resolved</button>}
-        {resolve===item.id&&<div><p>Resolve this disruption and lift its block, if any? Existing bookings won’t change.</p>
-          <button type="button" className="sq-primary" disabled={busy} onClick={()=>void complete(item.id)}>Confirm resolution</button>
-          <button type="button" className="sq-outline" disabled={busy} onClick={()=>setResolve("")}>Keep open</button></div>}
+          onClick={event=>{resolutionTrigger.current=event.currentTarget;setResolve(item.id);setImpact(null);}}>Mark resolved</button>}
+        {resolve===item.id&&<div className={styles.resolution} role="group" aria-label="Review disruption resolution"
+          onKeyDown={event=>{if(event.key==="Escape"&&!busy){event.preventDefault();dismissResolution();}}}>
+          <p><strong>{reasons[item.cause]} · {item.subject_label}</strong></p>
+          <p>Start: {businessMoment(item.start_at,timezone)}</p>
+          <p>End: {businessMoment(item.end_at,timezone)} ({timezone})</p>
+          <p>{item.blocks_appointments
+            ?"Resolving lifts this disruption’s block on new appointments. Other availability rules still apply."
+            :"This disruption is not blocking new appointments. Resolving only closes the incident."} Existing bookings won’t change.</p>
+          <div className="sq-actions">
+            <button ref={keepOpen} type="button" className="sq-outline" disabled={busy} onClick={dismissResolution}>Keep open</button>
+            <button type="button" className="sq-primary" disabled={busy} onClick={()=>void complete(item.id)}>Confirm resolution</button>
+          </div></div>}
         {impact?.id===item.id&&<div aria-label="Affected appointments" role="region">
           <p>Current confirmed appointments overlapping this incident. Review each booking separately before proposing a change.</p>
           {!impact.result.appointments.length?<p>No confirmed appointments on this page.</p>:<ul>

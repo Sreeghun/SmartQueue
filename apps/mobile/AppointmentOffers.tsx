@@ -135,7 +135,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
       item.version === previous.version && available(item, received)) ? previous : null);
   }, [base, token,deferReads]);
 
-  const run = useCallback(async (job: (signal: AbortSignal) => Promise<void>) => {
+  const run = useCallback(async (job: (signal: AbortSignal) => Promise<void>, onTimeout?:()=>void) => {
     if (pending.current) return;
     background.current?.abort();
     const controller = new AbortController();
@@ -143,6 +143,13 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
     setBusy(true);
     setError("");
     setNote("");
+    const timer=onTimeout?setTimeout(()=>{
+      if(pending.current!==controller||controller.signal.aborted)return;
+      pending.current=null;
+      controller.abort();
+      setBusy(false);
+      onTimeout();
+    },8000):undefined;
     try {
       await job(controller.signal);
     } catch (cause) {
@@ -157,8 +164,11 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
         if(!(cause instanceof ApiFailure&&cause.status===429))setReadError(refreshFailure);
       }
     } finally {
-      if (pending.current === controller) pending.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      clearTimeout(timer);
+      if (pending.current === controller) {
+        pending.current = null;
+        if (!controller.signal.aborted) setBusy(false);
+      }
     }
   }, []);
 
@@ -295,6 +305,13 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
     if(review?.action!=="decline"||review.id!==offer.id||review.version!==offer.version||!focused||pending.current||declineNeedsCheck||!available(offer,Date.now())||uncertain)return;
     const origin=Platform.OS==="web"?document.activeElement:null;
     setDeclining(offer.id);
+    function requireFreshOfferStatus(){
+      if(Platform.OS==="web"&&origin&&document.activeElement===origin)declineFocus.current=origin;
+      setOffers(null);
+      setReview(null);
+      setDeclineNeedsCheck(true);
+      setDeclining("");
+    }
     void run(async signal => {
       try {
         const response=await request<unknown>(base, offerPath(offer.id, "decline"), {
@@ -308,14 +325,11 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
       } catch (cause) {
         if(signal.aborted)return;
         if(cause instanceof ApiFailure&&cause.status===401)throw cause;
-        if(Platform.OS==="web"&&origin&&document.activeElement===origin)declineFocus.current=origin;
-        setOffers(null);
-        setReview(null);
-        setDeclineNeedsCheck(true);
+        requireFreshOfferStatus();
       } finally {
         if(!signal.aborted)setDeclining("");
       }
-    });
+    },requireFreshOfferStatus);
   }
 
   const copy = {color: colors.text};

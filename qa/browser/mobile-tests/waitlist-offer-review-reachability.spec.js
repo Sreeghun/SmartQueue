@@ -140,13 +140,13 @@ test("definitive acceptance conflict does not redisplay stale actions if refresh
   expect(f.changes).toHaveLength(1);
 });
 
-for(const width of [320,390])test("An unverified offer decline cannot apply stale actions at "+width,async({page})=>{
+for(const width of [320,390])for(const stalled of [false,true])test(`An unverified offer decline (${stalled?"timeout":"unusable reply"}) cannot apply stale actions at ${width}`,async({page})=>{
   await page.setViewportSize({width,height:810});
   let release,rechecked=false,reads=0;
   const pending=new Promise(resolve=>{release=resolve;});
   const declines=[];
   const result={...baseOffer,version:2,status:"declined"};
-  const f=await setup(page,undefined,()=>{reads++;return {json:{items:[rechecked&&width===320?result:baseOffer]}};},false,req=>{
+  const f=await setup(page,undefined,()=>{reads++;return {json:{items:[rechecked&&width===320?result:baseOffer]}};},stalled,req=>{
     declines.push({method:req.method(),body:req.postDataJSON()});
     return pending;
   });
@@ -175,7 +175,14 @@ for(const width of [320,390])test("An unverified offer decline cannot apply stal
     await expect(confirm).toHaveAttribute("aria-busy","true");
     await page.keyboard.press("Enter");
     await expect.poll(()=>declines.length).toBe(1);
-  }finally{release(width===320?{json:{...result,id:"wrong-offer"}}:{status:503,json:{}});}
+    if(stalled){
+      await page.clock.fastForward(8_500);
+      await expect(page.getByText(/Could not confirm the decline/)).toBeVisible();
+      await expect(confirm).toHaveCount(0);
+      await expect(refresh).toBeFocused();
+      expect(reads).toBe(before);
+    }
+  }finally{release(stalled?{json:result}:width===320?{json:{...result,id:"wrong-offer"}}:{status:503,json:{}});}
   await expect(page.getByText(/Could not confirm the decline/)).toBeVisible();
   await expect(refresh).toBeFocused();
   await expect(f.review).toHaveCount(0);

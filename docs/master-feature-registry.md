@@ -1752,3 +1752,11 @@ arrival can still present its QR and begin service only after the
 authorized staff action. See the [UI audit](phase-1-ui-ux-audit.md)
 for repeated-time labels, loaded reservation filters and mobile
 group preview recovery.
+
+Disposable PostgreSQL verifies kiosk replacement with an existing
+cooldown and live ticket: the original ticket stays valid, reception
+can continue manual issuance, and the replacement follows the existing
+cooldown. The assigned counter calls in FIFO order and leaves the
+confirmed appointment untouched. The [UI audit](phase-1-ui-ux-audit.md)
+records Discover focus continuity, disruption resolution review, and
+mobile offer-decline reconciliation.

@@ -17,6 +17,19 @@ does not by itself prove the source or readiness.
 
 ## Isolated verification
 
+Use the read-only preflight for a differential bundle whose receipt
+advertises one branch. Supply the copied bundle, the disposable
+verification clone containing the prerequisite, and receipt values:
+
+```sh
+python scripts/check-source-bundle.py "$bundle" --verification-repo "$clone" \
+  --bytes "$bytes" --sha256 "$sha256" --ref "$branch_ref" --tip "$tip"
+```
+
+This checks only the local file's size, digest, advertised branch and
+tip, and Git's verification against the supplied clone. A pass does
+not import anything or verify post-import ancestry, contents, or tests.
+
 - Copy the artifact into a disposable local verification workspace.
   Compare its byte count and SHA-256 with the trusted receipt. Compare
   `git bundle list-heads <bundle>` with the expected ref and full tip.

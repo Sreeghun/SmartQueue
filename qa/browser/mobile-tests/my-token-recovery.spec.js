@@ -12,15 +12,18 @@ const second={...session,access_token:"mobile-fixture-two",user_id:"mobile-user-
 const path="/api/v1/schedule/bookings";
 const history=page=>page.getByRole("button",{name:"Refresh appointments",exact:true}).locator("..");
 
-async function setup(page,respond,mutate){
+async function setup(page,respond,mutate,logout=()=>({json:{status:"signed_out"}})){
   await page.clock.install({time:new Date("2026-12-10T10:00:00Z")});
-  const writes=[],reads=[];
+  const writes=[],reads=[],logoutCalls=[];
   let login=0,catalogReads=0;
   await page.route("**/api/v1/**",async route=>{
     const request=route.request(),url=new URL(request.url()),endpoint=url.pathname;
     if(endpoint==="/api/v1/auth/login")return route.fulfill({json:{challenge_id:"fixture-challenge"}});
     if(endpoint==="/api/v1/auth/verify-otp")return route.fulfill({json:++login===1?session:second});
-    if(endpoint==="/api/v1/auth/logout")return route.fulfill({status:204});
+    if(endpoint==="/api/v1/auth/logout"){
+      logoutCalls.push({method:request.method(),auth:request.headers().authorization});
+      return route.fulfill(await logout(logoutCalls.length));
+    }
     if(request.method()!=="GET"){
       writes.push(endpoint);
       if(mutate&&endpoint===path+"/"+booking.id)return route.fulfill(await mutate(request));
@@ -36,7 +39,7 @@ async function setup(page,respond,mutate){
     return route.fulfill({json:[]});
   });
   await page.goto("/");
-  return {writes,reads,catalogReads:()=>catalogReads};
+  return {writes,reads,logoutCalls,catalogReads:()=>catalogReads};
 }
 
 async function signIn(page){
@@ -241,3 +244,85 @@ for(const [width,moveFocus] of [[320,false],[390,false],[390,true]]){
     }
   });
 }
+
+
+for(const width of [320,390])test(`${width}px local sign-out hides private data even when the server receipt is not verified`,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  let release;
+  const first=new Promise(resolve=>{release=resolve;});
+  const f=await setup(page,(_n,auth)=>({json:auth.endsWith(session.access_token)?[booking]:[]}),undefined,
+    attempt=>attempt===1?first:width===320?{json:{status:"signed_out"}}:{status:401,json:{code:"INVALID_SESSION"}});
+  await signIn(page);
+  await expect(history(page).getByText(booking.slot.service,{exact:true})).toBeVisible();
+  const profile=page.getByRole("tab",{name:"Profile",exact:true});
+  await profile.click();
+  await page.addStyleTag({content:'[role="button"] > [dir], [aria-live] [dir]{font-size:25px!important;line-height:1.35!important}'});
+  const signOut=page.getByRole("button",{name:"Sign out",exact:true});
+  const unverified=page.getByText("Signed out locally; server session revocation could not be confirmed.",{exact:true}).filter({visible:true});
+  const box=await signOut.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  try{
+    await signOut.press("Enter");
+    await expect(page.getByRole("button",{name:"Request code",exact:true})).toBeVisible();
+    await expect.poll(()=>f.logoutCalls.length).toBe(1);
+    await page.getByRole("tab",{name:"My Token"}).click();
+    await expect(page.getByText(booking.slot.service,{exact:true})).toHaveCount(0);
+    await profile.click();
+  }finally{
+    release(width===320?{json:{status:"pending"}}:{status:401,json:{code:"UPSTREAM_UNAUTHORIZED"}});
+  }
+  await expect(unverified.first()).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  expect(f.logoutCalls).toEqual([{method:"POST",auth:"Bearer "+session.access_token}]);
+
+  await signIn(page);
+  await profile.click();
+  await expect(unverified).toHaveCount(0);
+  const response=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/v1/auth/logout");
+  await signOut.press("Enter");
+  await (await response).finished();
+  await expect(page.getByRole("button",{name:"Request code",exact:true})).toBeVisible();
+  await expect(unverified).toHaveCount(0);
+  expect(f.logoutCalls).toEqual([
+    {method:"POST",auth:"Bearer "+session.access_token},
+    {method:"POST",auth:"Bearer "+second.access_token},
+  ]);
+});
+
+for(const width of [320,390])test(`${width}px verified past-only history offers a read-only next step without losing filters`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  const past={...booking,status:"cancelled",slot:{...booking.slot,service:"Past synthetic visit"}};
+  const fixture=await setup(page,n=>n===1?{json:[past]}:{status:503,json:{}});
+  await signIn(page);
+  await expect(page.getByText("No active or upcoming appointments.",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Show past appointments (1)",exact:true}).press("Enter");
+  const field=page.getByRole("textbox",{name:"Past appointment reference",exact:true});
+  const filter=page.getByRole("button",{name:"Cancelled filter",exact:true});
+  await field.fill("WF-0001");
+  await filter.press("Enter");
+  const pastHeading=page.getByRole("heading",{name:"Past synthetic visit",exact:true});
+  await expect(pastHeading).toBeVisible();
+  const browse=page.getByRole("button",{name:"Find an appointment",exact:true});
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  await expect(browse).toBeVisible();
+  await expect(browse.getByText("Find an appointment",{exact:true})).toHaveCSS("font-size","26px");
+  expect((await browse.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  const before=fixture.reads.length;
+  await browse.press("Enter");
+  await expect(page.getByRole("tab",{name:"Explore",exact:true})).toHaveAttribute("aria-selected","true");
+  await expect(page.getByRole("button",{name:"Explore availability",exact:true})).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("tab",{name:"My Token",exact:true}).press("Enter");
+  await expect(field).toHaveValue("WF-0001");
+  await expect(filter).toHaveAttribute("aria-pressed","true");
+  await expect(pastHeading).toBeVisible();
+  expect(fixture.reads).toHaveLength(before);
+  await page.getByRole("button",{name:"Refresh appointments",exact:true}).press("Enter");
+  await expect(page.getByRole("alert").filter({hasText:"Could not refresh appointments."})).toBeVisible();
+  await expect(browse).toHaveCount(0);
+  await expect(pastHeading).toBeVisible();
+  expect(fixture.writes).toEqual([]);
+});

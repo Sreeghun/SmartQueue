@@ -20,7 +20,9 @@ for(const width of [320,390]){
       const req=route.request(),path=new URL(req.url()).pathname.replace("/api/v1","");
       if(req.method()!=="GET"){writes.push(path);return route.fulfill({status:500,json:{message:"Unexpected write."}});}
       if(path==="/schedule/catalog"){
-        if(++reads===2)await pendingCheck;
+        const n=++reads;
+        if(n===2)await pendingCheck;
+        if(n===3)return route.fulfill({status:503,json:{message:"Availability temporarily unavailable."}});
         return route.fulfill({json:[next]});
       }
       if(path==="/schedule/slots")slotsReads++;
@@ -74,8 +76,21 @@ for(const width of [320,390]){
       await expect(calendar.getByRole("heading",{name:"Appointment calendar"})).toBeFocused();
       await expect(replacement).toBeVisible();
       await replacement.press("Enter");
-      await expect(dialog.getByRole("button",{name:"Review selection"})).toBeVisible();
-      await expect(dialog.locator("button[type=submit]")).toBeDisabled();
+      const bookingContext=dialog.getByText(/WF-0094 · Consultation · 7 Jan 2030, 10:00 am/);
+      await expect(bookingContext).toBeVisible();
+      const retry=dialog.getByRole("button",{name:"Retry availability"});
+      await expect(retry).toBeVisible();
+      await expect(send).toBeDisabled();
+      expect(reads).toBe(3);
+      await retry.press("Enter");
+      const review=dialog.getByRole("button",{name:"Review selection"});
+      await expect(review).toBeVisible();
+      await expect(dialog.getByRole("heading",{name:"Propose a new time"})).toBeFocused();
+      await expect(bookingContext).toBeVisible();
+      await expect(send).toBeDisabled();
+      expect(reads).toBe(4);
+      await review.press("Enter");
+      await expect(send).toBeEnabled();
       expect(writes).toEqual([]);
     }finally{releaseCheck();}
   });

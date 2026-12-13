@@ -26,7 +26,7 @@ type Scope={base:string;token:string};
 type ProposalState=Scope&({phase:"ready";expiry:number|null}|{phase:"checking"|"failed"|"limited"|"signed-out"});
 
 export function ProposalUpdate({base,token,children,onReviewSignIn}:{
-  base:string;token:string;children:(expiresAt:number)=>ReactNode;onReviewSignIn:()=>void;
+  base:string;token:string;children:(expiresAt:number)=>ReactNode;onReviewSignIn:(focusSignIn:boolean)=>void;
 }){
   const focused=useIsFocused();
   const {colors}=useTheme();
@@ -35,6 +35,7 @@ export function ProposalUpdate({base,token,children,onReviewSignIn}:{
   const retry=useRef<(()=>void)|null>(null);
   const action=useRef<View>(null);
   const retryButton=useRef<View>(null);
+  const profileButton=useRef<View>(null);
   const status=useRef<Text>(null);
   const returnFocus=useRef(false);
   const throttle=useRef<(Scope&{until:number})|null>(null);
@@ -125,13 +126,24 @@ export function ProposalUpdate({base,token,children,onReviewSignIn}:{
         if(current===controller){current=undefined;notBefore=Date.now()+delay;schedule();}
       }
     }
-    function clearInteractiveState(){
-      setState(old=>old?.base===base&&old.token===token&&old.phase==="limited"&&Date.now()<throttleUntil?old:null);
+    function clearInteractiveState(preserveSignIn=false){
+      setState(old=>old?.base===base&&old.token===token&&(
+        (old.phase==="limited"&&Date.now()<throttleUntil)||
+        (preserveSignIn&&old.phase==="signed-out")
+      )?old:null);
     }
     function onVisibility(){
-      if(visible()){schedule();return;}
+      if(visible()){
+        // This foreground view has deliberately discarded its old snapshot.
+        // Read it now unless the server explicitly asked us to wait.
+        notBefore=Math.max(Date.now(),throttleUntil);
+        schedule();
+        return;
+      }
       clearTimeout(pollTimer);clearTimeout(expiryTimer);
-      current?.abort();current=undefined;clearInteractiveState();
+      // An auth failure has already stopped this poller. Its sign-in prompt
+      // has no private details and must not be replaced by endless "checking".
+      current?.abort();current=undefined;clearInteractiveState(true);
     }
     retry.current=()=>void poll(true);
     if(web)document.addEventListener("visibilitychange",onVisibility);
@@ -163,7 +175,12 @@ export function ProposalUpdate({base,token,children,onReviewSignIn}:{
         style={{color:colors.text}}>{message}</Text>}
       {snapshot?.phase==="signed-out"&&<>
         <Text style={{color:colors.text}}>Use Profile to sign out and sign back in. Opening Profile won’t change your appointments.</Text>
-        <Pressable accessibilityRole="button" onPress={onReviewSignIn}
+        <Pressable ref={profileButton} accessibilityRole="button" onPress={()=>{
+          const origin=profileButton.current as unknown as HTMLElement|null;
+          const ownsFocus=Platform.OS==="web"&&!!origin&&document.activeElement===origin;
+          if(ownsFocus)origin.blur();
+          onReviewSignIn(ownsFocus);
+        }}
           style={[styles.retry,{borderColor:colors.border,backgroundColor:colors.card}]}>
           <Text style={{color:colors.text,fontWeight:"600"}}>Open Profile</Text>
         </Pressable>

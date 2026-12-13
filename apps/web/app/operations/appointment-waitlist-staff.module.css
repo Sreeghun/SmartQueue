@@ -1,0 +1,21 @@
+.panel,
+.panel :is(form,label,select,input,button) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.panel :is(form,label) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.panel button {
+  min-block-size: 44px;
+  white-space: normal;
+}
+
+@media (max-width: 480px) {
+  .panel:global(.sq-panel) {
+    padding-inline: clamp(12px, 4vw, 16px);
+  }
+}

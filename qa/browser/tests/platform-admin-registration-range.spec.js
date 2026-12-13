@@ -146,3 +146,39 @@ for(const width of [320,390,1280])test(`one verified period is shown without gue
   expect(reads).toBe(2);
   expect(methods.every(method=>method==='GET')).toBe(true);
 });
+
+test('complete 30-day registration windows cross the year without counting the latest partial day',async({page})=>{
+  await page.setViewportSize({width:390,height:900});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const days=Array.from({length:61},(_,i)=>({
+    day:new Date(Date.UTC(2029,11,1+i)).toISOString().slice(0,10),
+    count:i===60?999:i>=30?3:1,
+  }));
+  const reads=[],writes=[];
+  await page.route('**/api/v1/**',route=>{
+    const request=route.request(),path=new URL(request.url()).pathname;
+    if(request.method()!=='GET')writes.push(path);
+    if(path==='/api/v1/auth/web/session')return route.fulfill({json:session});
+    if(path==='/api/v1/platform/admin/overview'){
+      reads.push(path);
+      return route.fulfill({json:{...overview,registrationTrend:days}});
+    }
+    return route.fulfill({status:404,json:{}});
+  });
+  await page.goto('/platform-admin');
+  await page.addStyleTag({content:'html{font-size:150% !important;}'});
+  const chart=page.getByRole('region',{name:'Registration trend'});
+  const month=chart.getByRole('button',{name:'Last 30 days',exact:true});
+  await month.press('Enter');
+  await expect(month).toBeFocused();
+  await expect(month).toHaveAttribute('aria-pressed','true');
+  await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.documentElement).fontSize)).toBe('24px');
+  const comparison=chart.locator('[aria-atomic=true]');
+  await expect(comparison.locator('dd')).toHaveText(['90','30']);
+  await expect(comparison.getByText('31 December 2029 to 29 January 2030',{exact:true})).toBeVisible();
+  await expect(comparison.getByText('1 Dec to 30 December 2029',{exact:true})).toBeVisible();
+  await expect(comparison.getByText('60 more registrations than the previous period.')).toBeVisible();
+  expect(reads).toHaveLength(1);
+  expect(writes).toEqual([]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

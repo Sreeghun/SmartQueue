@@ -22,7 +22,7 @@ for(const [width,text] of [[320,200],[390,175],[1280,125]]) {
       if(path==='/schedule/reception-bookings'){
         const token=url.searchParams.get('token_number');
         reads.push(token);
-        return route.fulfill({json:token==='16'?[older]:rows});
+        return route.fulfill({json:token==='16'?[older]:token==='21'?[rows[0]]:rows});
       }
       return route.fulfill({json:[]});
     });
@@ -62,5 +62,26 @@ for(const [width,text] of [[320,200],[390,175],[1280,125]]) {
     expect(writes).toEqual([]);
     expect(await panel.evaluate(node=>node.scrollWidth<=node.clientWidth+1
       &&document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+
+    await search.fill('WF-0021');
+    await search.press('Enter');
+    const heading=panel.getByRole('heading',{name:'Booking result'});
+    await expect(heading).toBeFocused();
+    await expect(item(21)).toContainText('· confirmed');
+    await expect(item(16)).toHaveCount(0);
+    await page.setViewportSize({width:width===320?1280:320,height:850});
+    await expect(heading).toBeFocused();
+    await expect(search).toHaveValue('WF-0021');
+    await expect(item(21)).toContainText('· confirmed');
+    await expect(filter).toHaveCount(0);
+    expect(reads).toEqual([null,'16','21']);
+    expect(writes).toEqual([]);
+    expect(await panel.evaluate(node=>node.scrollWidth<=node.clientWidth+1
+      &&document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await panel.getByRole('button',{name:'Clear lookup'}).press('Enter');
+    await expect(filter).toHaveValue('completed');
+    await expect(panel.getByText('No loaded reservations match this status.')).toBeVisible();
+    expect(reads).toEqual([null,'16','21']);
+    expect(writes).toEqual([]);
   });
 }

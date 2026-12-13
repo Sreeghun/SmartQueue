@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test';
 
-for(const [width,text] of [[320,200],[390,150],[1280,100]]){
+for(const [width,text] of [[320,200],[390,175],[1280,125]]){
   test('reservation reference lookup times out and retries without stale actions at '+width,async({page},info)=>{
     await page.setViewportSize({width,height:850});
     await page.emulateMedia({reducedMotion:'reduce'});
@@ -14,7 +14,7 @@ for(const [width,text] of [[320,200],[390,150],[1280,100]]){
     const old=row('sample-old',12,'Original board fixture'),late=row('sample-late',73,'Late answer fixture');
     const current=row('sample-current',73,'Current answer fixture');
     const reads=[],writes=[];
-    let release;
+    let release,lateFinished=false;
     const deferred=new Promise(resolve=>{release=resolve;});
     await page.route('**/api/v1/**',async route=>{
       const req=route.request(),url=new URL(req.url()),path=url.pathname.replace('/api/v1','');
@@ -28,7 +28,14 @@ for(const [width,text] of [[320,200],[390,150],[1280,100]]){
         expect(req.headers()['x-winterfell-session']).toBe(session.session_id);
         expect(url.search).toBe('?token_number=73');
         reads.push(req.method());
-        if(reads.length===1){await deferred;return route.fulfill({json:[late]}).catch(()=>{});}
+        if(reads.length===1){
+          await deferred;
+          try { return await route.fulfill({json:[late]}); }
+          catch(error) {
+            if(!/Target page, context or browser has been closed|Invalid InterceptionId/.test(String(error)))throw error;
+          } finally { lateFinished=true; }
+          return;
+        }
         return route.fulfill({json:[current]});
       }
       return route.fulfill({json:[]});
@@ -68,8 +75,14 @@ for(const [width,text] of [[320,200],[390,150],[1280,100]]){
     })).toEqual({withinPage:true,withinPanel:true,outside:[],controls:true,noOverlap:true});
     await input.press('Enter');
     await expect(panel.getByText(/Current answer fixture/)).toBeVisible();
-    await expect(panel.getByRole('heading',{name:'Booking result'})).toBeFocused();
+    const result=panel.getByRole('heading',{name:'Booking result'});
+    await expect(result).toBeFocused();
+    await expect(result).toBeInViewport();
     release();
+    await expect.poll(()=>lateFinished).toBe(true);
+    await expect(result).toBeFocused();
+    await expect(result).toBeInViewport();
+    await expect(panel.getByText(/Current answer fixture/)).toBeVisible();
     await expect(panel.getByText(/Late answer fixture/)).toHaveCount(0);
     await expect(alert).toHaveCount(0);
     expect(reads).toEqual(['GET','GET']);

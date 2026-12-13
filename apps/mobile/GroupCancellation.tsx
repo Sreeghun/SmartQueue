@@ -7,6 +7,9 @@ import type {GroupCancellationPhase} from "./lib/group-cancellation-lock";
 import {matchesGroupCancellationReceipt} from "./lib/group-cancellation-receipt";
 import {groupCancellationInput,groupCancellationPath} from "../../packages/schedule-client/group-cancellation";
 
+const cancellationDeadlineMs=12_000;
+const unconfirmedCancellation="We couldn’t verify that every appointment was cancelled. Retry the same cancellation or close this review and check your receipt.";
+
 export function GroupCancellation({group,base,token,onCancelled,onExpired,visible,phase,onPhase}:{
   group:GroupBookingReceipt;base:string;token:string;onCancelled:()=>void;onExpired:()=>void;
   visible:boolean;phase:GroupCancellationPhase|undefined;onPhase:(phase:GroupCancellationPhase|undefined)=>void;
@@ -23,9 +26,16 @@ export function GroupCancellation({group,base,token,onCancelled,onExpired,visibl
   const nextFocus=useRef<{target:"keep"|"cancel";from:Element}|null>(null);
   const onPhaseRef=useRef(onPhase);
   useEffect(()=>{onPhaseRef.current=onPhase;},[onPhase]);
+  useEffect(()=>{
+    if(visible)return;
+    // Closing the receipt drops this local review, not a cancellation already sent.
+    nextFocus.current=null;
+    setConfirming(false);
+  },[visible]);
   useEffect(()=>()=>{
     if(!running.current)return;
     running.current.abort();
+    running.current=null;
     onPhaseRef.current("uncertain");
   },[]);
   function moveReview(open:boolean){
@@ -50,6 +60,14 @@ export function GroupCancellation({group,base,token,onCancelled,onExpired,visibl
     const controller=new AbortController();
     running.current=controller;
     setRetrying(uncertain);onPhase("pending");setBusy(true);setError("");
+    const timer=setTimeout(()=>{
+      if(running.current!==controller)return;
+      running.current=null;
+      controller.abort();
+      setBusy(false);
+      onPhaseRef.current("uncertain");
+      setError(unconfirmedCancellation);
+    },cancellationDeadlineMs);
     try{
       const receipt=await request<unknown>(base,groupCancellationPath(group.id),{method:"POST",body,token,signal:controller.signal});
       if(controller.signal.aborted)return;
@@ -63,11 +81,14 @@ export function GroupCancellation({group,base,token,onCancelled,onExpired,visibl
         setError(cause.message);
       }else{
         onPhase("uncertain");
-        setError("We couldn’t verify that every appointment was cancelled. Retry the same cancellation or close this review and check your receipt.");
+        setError(unconfirmedCancellation);
       }
     }finally{
-      running.current=null;
-      if(!controller.signal.aborted)setBusy(false);
+      clearTimeout(timer);
+      if(running.current===controller){
+        running.current=null;
+        if(!controller.signal.aborted)setBusy(false);
+      }
     }
   }
 
@@ -84,7 +105,6 @@ export function GroupCancellation({group,base,token,onCancelled,onExpired,visibl
         {button(uncertain?"Close cancellation review":"Keep appointments",()=>moveReview(false),"keep")}
         {button(busy?"Cancelling…":uncertain?"Retry same cancellation":"Confirm group cancellation",()=>void submit())}
       </>:button(uncertain?"Review unconfirmed cancellation":"Cancel entire group",()=>moveReview(true),"cancel")}
-    {(error!==""||uncertain)&&<Text accessibilityRole="alert" style={ink}>{error||
-      "We couldn’t verify that every appointment was cancelled. Retry the same cancellation or close this review and check your receipt."}</Text>}
+    {(error!==""||uncertain)&&<Text accessibilityRole="alert" style={ink}>{error||unconfirmedCancellation}</Text>}
   </View>;
 }

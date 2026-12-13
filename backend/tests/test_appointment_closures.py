@@ -229,3 +229,115 @@ def test_same_day_appointment_closure_leaves_walk_in_dispatch_open(schedule_clie
     assert reopened.status_code == 200 and reopened.json()["closed"] is False, reopened.text
     assert waiting() == [second]
     assert create(PATH + "/bookings", {"slot_id": spare}, customer)["status"] == "confirmed"
+
+
+def test_closure_preserves_other_days_waitlist_acceptance_and_original_confirmed_visit(
+    schedule_client: TestClient,
+) -> None:
+    from test_appointment_offers import OFFERS, _issue, _join, _slot
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    original_customer, closed_day_customer, next_day_customer = (login(c) for _ in range(3))
+    day = datetime.now(UTC).date() + timedelta(days=2)
+    start = datetime.combine(day, time(10), UTC)
+    next_start = start + timedelta(days=1)
+    original_slot = _slot(c, owner, fields, start)
+    closed_slot = _slot(c, owner, fields, start + timedelta(hours=1))
+    next_slot = _slot(c, owner, fields, next_start)
+    bookings = PATH + "/bookings"
+    original = c.post(bookings, headers=key(original_customer), json={"slot_id": original_slot})
+    assert original.status_code == 201, original.text
+    _join(c, closed_day_customer, fields, start)
+    _join(c, next_day_customer, fields, next_start)
+    issued = _issue(c, owner, closed_slot)
+    assert issued.status_code == 201, issued.text
+    closed_offer = issued.json()
+
+    assert c.put(CLOSURES, headers=owner, json={"day": day.isoformat()}).status_code == 200
+    accept_closed = f"{OFFERS}/{closed_offer['id']}/accept"
+    closed_key = key(closed_day_customer)
+    closed_body = {"expected_version": closed_offer["version"]}
+    denied = c.post(accept_closed, headers=closed_key, json=closed_body)
+    assert (denied.status_code, denied.json()["code"]) == (409, "SLOT_UNAVAILABLE"), denied.text
+    assert c.get(bookings, headers=closed_day_customer).json() == []
+
+    still_open = _issue(c, owner, next_slot)
+    assert still_open.status_code == 201, still_open.text
+    next_offer = still_open.json()
+    accepted_next = c.post(f"{OFFERS}/{next_offer['id']}/accept", headers=key(next_day_customer),
+                           json={"expected_version": next_offer["version"]})
+    assert accepted_next.status_code == 201 and accepted_next.json()["slot"]["id"] == next_slot, accepted_next.text
+    assert c.get(bookings, headers=original_customer).json() == [original.json()]
+
+    assert c.delete(f"{CLOSURES}/{day}", headers=owner).status_code == 200
+    assert c.get(bookings, headers=closed_day_customer).json() == []
+    accepted_closed = c.post(accept_closed, headers=closed_key, json=closed_body)
+    assert accepted_closed.status_code == 201, accepted_closed.text
+    assert accepted_closed.json()["slot"]["id"] == closed_slot
+    assert len({original.json()["token_number"], accepted_next.json()["token_number"],
+                accepted_closed.json()["token_number"]}) == 3
+    for customer, receipt in ((original_customer, original), (next_day_customer, accepted_next),
+                              (closed_day_customer, accepted_closed)):
+        assert c.get(bookings, headers=customer).json() == [receipt.json()]
+
+
+def test_reopening_business_day_keeps_independently_closed_branch_unavailable(schedule_client: TestClient) -> None:
+    from test_appointment_offers import _slot
+    from test_locations import _branch
+    from test_service_modes import _member
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    desk = _member(c, owner, "receptionist")
+    customer = login(c)
+    day = datetime.now(UTC).date() + timedelta(days=2)
+    start = datetime.combine(day, time(9), UTC)
+    closed_branch = _branch(c, owner, "Closed treatment site")
+    other_branch = _branch(c, owner, "Available treatment site")
+    first = fields | {"branch_id": closed_branch["id"]}
+    second = fields | {"branch_id": other_branch["id"]}
+    reserved = _slot(c, owner, first, start)
+    withheld = _slot(c, owner, first, start + timedelta(hours=1))
+    relief = _slot(c, owner, second, start + timedelta(hours=3))
+    bookings = PATH + "/bookings"
+    original = c.post(bookings, headers=key(customer), json={"slot_id": reserved})
+    assert original.status_code == 201, original.text
+
+    incident = f"{PATH}/disruptions/{uuid4()}"
+    disruption = c.put(incident, headers=owner, json={
+        "cause": "branch_closure", "branch_id": closed_branch["id"], "blocks_appointments": True,
+        "start_at": start.isoformat(), "end_at": (start + timedelta(hours=4)).isoformat(),
+    })
+    assert disruption.status_code == 200, disruption.text
+    assert c.put(CLOSURES, headers=owner, json={"day": day.isoformat()}).status_code == 200
+
+    def catalog() -> set[str]:
+        result = c.get(PATH + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": day.isoformat()})
+        assert result.status_code == 200, result.text
+        return {row["id"] for row in result.json()}
+
+    reception = PATH + "/reception-bookings"
+    desk_retry = key(desk)
+    assert catalog() == set()
+    assert c.delete(f"{CLOSURES}/{day}", headers=owner).status_code == 200
+    assert catalog() == {relief}
+    refused = c.post(reception, headers=desk_retry, json={"slot_id": withheld})
+    assert (refused.status_code, refused.json()["code"]) == (409, "SLOT_UNAVAILABLE"), refused.text
+    at_relief = c.post(reception, headers=key(desk), json={"slot_id": relief})
+    assert at_relief.status_code == 201, at_relief.text
+    assert c.get(bookings, headers=customer).json() == [original.json()]
+
+    assert c.put(incident + "/resolve", headers=owner).status_code == 200
+    assert catalog() == {withheld}
+    accepted = c.post(reception, headers=desk_retry, json={"slot_id": withheld})
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["slot"]["id"] == withheld
+    replay = c.post(reception, headers=desk_retry, json={"slot_id": withheld})
+    assert replay.status_code == 201 and replay.json() == accepted.json(), replay.text
+    assert c.get(bookings, headers=customer).json() == [original.json()]
+    listed = c.get(reception, headers=desk)
+    assert listed.status_code == 200, listed.text
+    assert {row["id"] for row in listed.json()} == {
+        original.json()["id"], at_relief.json()["id"], accepted.json()["id"],
+    }

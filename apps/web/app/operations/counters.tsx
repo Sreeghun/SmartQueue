@@ -268,7 +268,7 @@ function CounterStudioScope({session,tenant,services,onExpired}:Props){
           disabled={changesPaused||!activeServices.length}>Create counter</button>
       </form></div>
       {!counters.length&&<p>No service counters have been created.</p>}
-      <div className="sq-list">{counters.map(counter=>{
+      <div className={`sq-list ${styles.roster}`}>{counters.map(counter=>{
         const candidates=staff.filter(member=>!counter.assigned_user_ids.includes(member.user_id));
         const noCandidateId=guidanceId+"-staff-"+counter.id;
         const counterService=services.find(service=>service.id===counter.service_id);

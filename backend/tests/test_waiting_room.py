@@ -320,8 +320,9 @@ def test_paused_lane_preserves_held_call_until_explicit_transfer_after_resume(
     projection(target, public_counter="Counter 2", state="Called", version=4)
 
 
+@pytest.mark.parametrize("rejoin_after_transfer", [False, True], ids=["transfer", "transfer-then-rejoin"])
 def test_held_walk_in_waits_for_destination_to_clear_before_transfer(
-    schedule_client: TestClient,
+    schedule_client: TestClient, rejoin_after_transfer: bool,
 ) -> None:
     c = schedule_client
     now = datetime.now(UTC)
@@ -391,7 +392,37 @@ def test_held_walk_in_waits_for_destination_to_clear_before_transfer(
     assert c.get(lane + "/tokens", headers=owner).json() == [tokens[2]]
     resumed = patch(first_path, "resume_call", transfer.json()["version"])
     assert resumed.status_code == 200, resumed.text
-    third = call(2, source)
-    assert third["token_number"] == tokens[2]["token_number"]
+    if rejoin_after_transfer:
+        skipped = patch(first_path, "skip", resumed.json()["version"], skip_reason="not_present")
+        assert skipped.status_code == 200 and skipped.json()["status"] == "skipped", skipped.text
+        assert board() == {}
+        missed = c.get(lane + "/skipped-tokens", headers=owner)
+        assert missed.status_code == 200, missed.text
+        [entry] = missed.json()
+        assert entry["id"] == tokens[0]["id"] and entry["rejoin_block"] is None
+        returned = c.patch(f"{lane}/tokens/{entry['id']}/rejoin", headers=owner,
+                           json={"expected_version": entry["version"]})
+        assert returned.status_code == 200, returned.text
+        joined = returned.json()
+        assert (joined["id"], joined["token_number"]) == (tokens[0]["id"], first["token_number"])
+        assert [row["id"] for row in c.get(lane + "/tokens", headers=owner).json()] == [tokens[2]["id"], joined["id"]]
+        assert board() == {}
+        wrong = c.post(lane + "/call-next", headers=owner | {"Idempotency-Key": uuid4().hex}, json={
+            "counter_id": destination, "slot_id": visits[0],
+            "expected_token_id": joined["id"], "expected_version": joined["version"],
+        })
+        assert (wrong.status_code, wrong.json()["code"]) == (409, "QUEUE_CHANGED"), wrong.text
+        third = call(2, source)
+        assert third["token_number"] == tokens[2]["token_number"]
+        assert board() == {third["token_number"]: ("Counter 1", "Called")}
+        recalled = create(lane + "/call-next", {
+            "counter_id": destination, "slot_id": visits[0],
+            "expected_token_id": joined["id"], "expected_version": joined["version"],
+        })
+        assert (recalled["id"], recalled["token_number"]) == (first["id"], first["token_number"])
+        assert c.get(lane + "/tokens", headers=owner).json() == []
+    else:
+        third = call(2, source)
+        assert third["token_number"] == tokens[2]["token_number"]
     assert board() == {first["token_number"]: ("Counter 2", "Called"), third["token_number"]: ("Counter 1", "Called")}
     assert c.get(schedule + "/bookings", headers=customer).json() == [preserved]

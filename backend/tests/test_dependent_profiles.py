@@ -75,3 +75,54 @@ def test_book_repeat_archive_and_reschedule_keep_private_link(schedule_client: T
     history = c.get(endpoint, headers=customer).json()
     assert sorted(b["status"] for b in history) == ["cancelled", "cancelled", "confirmed"]
     assert all(b["dependent"] == profile for b in history)
+
+
+def test_parallel_dependent_appointments_conflict_only_for_the_same_attendee(schedule_client: TestClient) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    second_business, second_fields = setup(c, timezone="UTC")
+    customer = login(c)
+    dependents = []
+    for name in ("Synthetic first attendee", "Synthetic second attendee"):
+        profile = c.post(PROFILES, headers=customer, json={"name": name, "confirm_authority": True})
+        assert profile.status_code == 201, profile.text
+        dependents.append(profile.json())
+
+    same_time = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    provider = fields | professional(c, owner, "Parallel provider")
+    targets = [slot(c, owner, scope, same_time) for scope in (fields, provider)]
+    bookings = SCHEDULE + "/bookings"
+    bodies = [{"slot_id": target, "dependent_id": dependent["id"]}
+              for target, dependent in zip(targets, dependents, strict=True)]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = [pool.submit(c.post, bookings, headers=key(customer), json=body) for body in bodies]
+        results = [request.result(timeout=20) for request in pending]
+    assert [result.status_code for result in results] == [201, 201], [r.text for r in results]
+    first, kept = [result.json() for result in results]
+    assert [first["dependent"], kept["dependent"]] == dependents
+    assert {first["token_number"], kept["token_number"]} == {1, 2}
+
+    competing = slot(c, second_business, second_fields, same_time + timedelta(minutes=10))
+    body = {"slot_id": competing, "dependent_id": dependents[0]["id"]}
+    request = key(customer)
+    blocked = c.post(bookings, headers=request, json=body)
+    assert (blocked.status_code, blocked.json()["code"]) == (409, "CUSTOMER_OVERLAP"), blocked.text
+    assert {row["id"]: row for row in c.get(bookings, headers=customer).json()} == {
+        first["id"]: first, kept["id"]: kept,
+    }
+
+    released = c.patch(f"{bookings}/{first['id']}", headers=customer,
+                       json={"action": "cancel", "expected_version": first["version"]})
+    assert released.status_code == 200 and released.json()["status"] == "cancelled", released.text
+    retried = c.post(bookings, headers=request, json=body)
+    assert retried.status_code == 201 and retried.json()["dependent"] == dependents[0], retried.text
+    assert retried.json()["slot"]["id"] == competing and retried.json()["token_number"] == 1
+    assert c.post(bookings, headers=request, json=body).json() == retried.json()
+    history = {row["id"]: row for row in c.get(bookings, headers=customer).json()}
+    assert set(history) == {first["id"], kept["id"], retried.json()["id"]}
+    assert history[first["id"]]["status"] == "cancelled"
+    assert history[kept["id"]] == kept and history[retried.json()["id"]] == retried.json()

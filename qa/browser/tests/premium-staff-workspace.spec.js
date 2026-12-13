@@ -21,8 +21,12 @@ test('operations and queue use the editorial system without hiding staff actions
   await expect(overview).toHaveCSS('font-family','Georgia, "Times New Roman", serif');
   const active=page.getByRole('navigation',{name:'Operations sections'}).getByRole('link',{name:'Overview',exact:true});
   await expect(active).toHaveAttribute('aria-current','page');
-  await page.getByRole('button',{name:'Toggle theme'}).click();
+  await page.getByLabel('Workspace account').press('Enter');
+  const theme=page.getByRole('button',{name:'Light theme',exact:true});
+  await expect(theme).toBeVisible();
+  await theme.press('Enter');
   await expect(page.locator('.wf-editorial-workspace')).toHaveAttribute('data-theme','light');
+  await expect(page.getByRole('button',{name:'Dark theme',exact:true})).toBeVisible();
   await expect(page.getByRole('combobox',{name:'Active business'})).toHaveValue(tenant.id);
   await page.screenshot({path:info.outputPath('winterfell-operations-phone.png'),animations:'disabled'});
 

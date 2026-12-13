@@ -205,7 +205,7 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
       {source&&<button type="button" className="sq-outline" onClick={()=>{setSource(null);setNotice("");}}>Clear move selection</button>}
     </section>}
     {notice&&<p ref={result} role="status" tabIndex={-1}>{notice}</p>}
-    {!loaded ? <div className={styles.loadState}>
+    {!loaded ? <div key="loading" className={styles.loadState}>
       {loadStatus==="unavailable"?<p role="alert">Couldn’t load this date’s intervals.</p>:
         <p role="status">Loading intervals for the selected date.</p>}
       {(loadStatus==="unavailable"||retrying)&&<button type="button" ref={retryButton} className="sq-outline"
@@ -214,7 +214,7 @@ export function OperationsCalendar({ slots, selectedDate, timezone, busy, loaded
           setRetrying(true);onRetry();
         }}>Retry selected date</button>}
     </div> : !daySlots.length
-      ? <div className={styles.empty}>
+      ? <div key="empty" className={styles.empty}>
         <p role="status">{emptyMessage}</p>
         {loadedDaySlots.length>0?(!hiddenByCapacity&&<button type="button" className="sq-outline" onClick={()=>{
           setCapacity("all");

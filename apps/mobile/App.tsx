@@ -1,3 +1,4 @@
+import { ActionButton } from "./ActionButton";
 import "./global.css";
 
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
@@ -6,10 +7,10 @@ import { DarkTheme, DefaultTheme, NavigationContainer, useIsFocused, useTheme } 
 import { dark, light } from "@smartqueue/design-tokens";
 import { StatusBar } from "expo-status-bar";
 import { DiscoveryMasthead } from "./DiscoveryMasthead";
-import { PremiumHeading, useEditorialPalette } from "./PremiumHeading";
+import { PremiumHeading } from "./PremiumHeading";
 import { sessionVault } from "./lib/native-session";
 import { nativeSessionStorage } from "./lib/native-session-storage";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AccessibilityInfo, AppState, findNodeHandle, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -57,16 +58,17 @@ import { categoryScene, initials } from "../../packages/premium-ui/index";
 const categoryArt={care:require("./assets/wf-care-illustration.jpg"),salon:require("./assets/wf-salon-illustration.jpg"),spa:require("./assets/wf-spa-illustration.jpg"),lab:require("./assets/wf-lab-illustration.jpg"),general:require("./assets/wf-general-illustration.jpg")};
 function CategoryArtwork({category}:{category:string}){return <View style={styles.art}><Image source={categoryArt[categoryScene(category)]} style={[StyleSheet.absoluteFill,{width:"100%",height:"100%"}]} resizeMode="cover" accessible={false}/><View style={styles.artLabel}><Text style={{color:"#fff",fontSize:11,fontWeight:"600"}}>Illustration · {category}</Text></View></View>;}
 
-type AppTabs = { Home:undefined; Explore:{businessQuery?:string; discoveryRequest?:number; openOffers?:boolean}|undefined; "My Token":{activeBookingTarget?:string}|undefined; Notifications:undefined; Profile:undefined };
+type AppTabs = { Home:undefined; Explore:{businessQuery?:string; discoveryRequest?:number; openOffers?:boolean; focusBusinessSearch?:boolean}|undefined; "My Token":{activeBookingTarget?:string;proposalHandoff?:boolean}|undefined; Notifications:undefined; Profile:{focusSignIn?:boolean}|undefined };
 const Tab=createBottomTabNavigator<AppTabs>();
 const base=process.env.EXPO_PUBLIC_SMARTQUEUE_API_URL ?? (Platform.OS==="web" ? "http://127.0.0.1:8000" : "");
+const availabilityNotConnected="Appointment availability is not connected on this device.";
 const nativeVault=sessionVault(nativeSessionStorage,base);
 const paletteDark=dark; const paletteLight=light;
 const availabilityLoading="Loading availability…";
 const discoveryFailure=(e:unknown)=>e instanceof InvalidBudgetAvailability?e.message:unreadableAvailability(e)?"Appointments could not be read. Retry to load current availability.":errorText(e);
 const errorText=(e:unknown)=>e instanceof Error?e.message:"Service is unavailable.";
 const uniqueKey=()=>`${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
-type State={session:Session|null;setSession:(s:Session)=>void;signOut:()=>void;restoreState:"checking"|"retry"|"idle";restoreSession:()=>void;sessionNotice:string;slots:Slot[];catalogReady:boolean;catalogFailure:string;bookings:Booking[];historyReady:boolean;historyFailed:boolean;historyRefreshing:boolean;refreshHistory:()=>Promise<void>;refresh:()=>Promise<void>;loading:boolean;error:string;setError:(s:string)=>void;reduced:boolean;book:(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId: string|undefined, expectedToken:string)=>Promise<Booking>;cancel:(b:Booking,token:string,signal:AbortSignal)=>Promise<void>;moved:(id:string,next:Booking,token:string)=>void;expire:(token:string)=>void};
+type State={session:Session|null;setSession:(s:Session)=>void;signOut:()=>void;restoreState:"checking"|"retry"|"idle";restoreSession:()=>void;sessionNotice:string;slots:Slot[];catalogReady:boolean;catalogFailure:string;bookings:Booking[];historyReady:boolean;historyFailed:boolean;historyRefreshing:boolean;refreshHistory:()=>Promise<void>;refresh:(mode?:"catalog-only")=>Promise<void>;loading:boolean;error:string;setError:(s:string)=>void;reduced:boolean;book:(slot:Slot,deadline:string,acceptRisk:boolean,key:string,dependentId: string|undefined, expectedToken:string)=>Promise<Booking>;cancel:(b:Booking,token:string,signal:AbortSignal)=>Promise<void>;moved:(id:string,next:Booking,token:string)=>void;expire:(token:string)=>void};
 const Context=createContext<State|null>(null);
 function useApp(){const v=useContext(Context);if(!v)throw new Error("Missing app state");return v;}
 function Store({children}:{children:ReactNode}){
@@ -126,8 +128,11 @@ function Store({children}:{children:ReactNode}){
     setSessionNotice("");
     const ctrl=new AbortController();
     const timer=setTimeout(()=>ctrl.abort(),10000);
-    const revoke=request(base,"/auth/logout",{method:"POST",token,signal:ctrl.signal})
-      .then(()=>true,e=>e instanceof ApiFailure&&e.status===401).finally(()=>clearTimeout(timer));
+    const revoke=request<unknown>(base,"/auth/logout",{method:"POST",token,signal:ctrl.signal})
+      .then(receipt=>!ctrl.signal.aborted&&!!receipt&&typeof receipt==="object"&&
+        "status" in receipt&&receipt.status==="signed_out",
+      e=>!ctrl.signal.aborted&&e instanceof ApiFailure&&e.status===401&&e.code==="INVALID_SESSION")
+      .finally(()=>clearTimeout(timer));
     void Promise.all([nativeVault.forget(),revoke]).then(([cleared,revoked])=>{
       if(revision!==sessionRevision.current)return;
       if(!cleared&&!revoked)setSessionNotice("Signed out on this screen, but secure storage and server revocation could not be confirmed. Reconnect and revoke this session from your account.");
@@ -209,8 +214,8 @@ function Store({children}:{children:ReactNode}){
     }
   },[expire]);
   const refreshHistory=useCallback(()=>loadHistory("user"),[loadHistory]);
-  const refresh=useCallback(async(mode:"poll"|"reconcile"="poll")=>{
-    if(!base){const message="Set EXPO_PUBLIC_SMARTQUEUE_API_URL to your approved API endpoint for native testing.";setError(message);setCatalogFailure(message);return;}
+  const refresh=useCallback(async(mode:"poll"|"reconcile"|"catalog-only"="poll")=>{
+    if(!base){setError(availabilityNotConnected);setCatalogFailure(availabilityNotConnected);return;}
     refreshRequest.current?.abort();
     const revision=++refreshSequence.current;
     const active=current.current;
@@ -232,7 +237,7 @@ function Store({children}:{children:ReactNode}){
           if(fresh()){setSlots([]);setCatalogReady(false);setCatalogFailure(message);}
           return message;
         });
-      void loadHistory(mode);
+      if(mode!=="catalog-only")void loadHistory(mode);
       const catalogError=await catalog;
       if(fresh())setError(catalogError);
     }finally{
@@ -287,22 +292,54 @@ function Store({children}:{children:ReactNode}){
   return <Context.Provider value={{session,setSession,signOut,restoreState,restoreSession,sessionNotice,slots,catalogReady,catalogFailure,bookings,historyReady:!!history&&history.session===session&&history.ready,historyFailed:!!history&&history.session===session&&history.failed,historyRefreshing:!!session&&manualHistory===session,refreshHistory,refresh,loading,error,setError,reduced,book,cancel,moved,expire}}>{children}</Context.Provider>;
 }
 function Copy({children,muted=false,size=15,weight="400"}:{children:ReactNode;muted?:boolean;size?:number;weight?:"400"|"600"|"700"}){const {colors}=useTheme();return <Text style={{color:muted?colors.border===paletteDark.border?paletteDark.muted:paletteLight.muted:colors.text,fontSize:size,fontWeight:weight,lineHeight:size*1.38}}>{children}</Text>}
-function Button({children,onPress,disabled=false,secondary=false,busy=false,buttonRef,expanded}:{children:ReactNode;onPress:()=>void;disabled?:boolean;secondary?:boolean;busy?:boolean;buttonRef?:React.Ref<View>;expanded?:boolean}){const {colors}=useTheme();const {reduced}=useApp();const tone=useEditorialPalette();return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityState={{disabled:disabled||busy,expanded}} aria-expanded={expanded} aria-busy={busy||undefined} disabled={disabled} onPress={()=>{if(!busy)onPress();}} style={({pressed})=>[styles.button,{backgroundColor:secondary?(pressed?tone.tint:colors.card):(pressed?"#503293":"#5E3BAB"),borderColor:secondary?tone.edge:(pressed?"#503293":"#5E3BAB"),opacity:disabled||busy?.45:1,transform:[{scale:pressed && !reduced ? .98 : 1}]}]}><Text style={{color:secondary?colors.text:"white",fontWeight:"600",textAlign:"center"}}>{children}</Text></Pressable>}
+const Button = ActionButton;
 function Field({label,value,onChange,placeholder,keyboardType="default",maxLength,onSubmit,inputRef}:{label:string;value:string;onChange:(s:string)=>void;placeholder?:string;keyboardType?:"default"|"email-address"|"number-pad"|"decimal-pad";maxLength?:number;onSubmit?:()=>void;inputRef?:React.Ref<TextInput>}){const {colors}=useTheme();return <View style={styles.stack}><Copy muted size={13}>{label}</Copy><TextInput ref={inputRef} accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} keyboardType={keyboardType} maxLength={maxLength} onSubmitEditing={onSubmit} returnKeyType={onSubmit?"search":undefined} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor="#88839a" style={[styles.input,{color:colors.text,backgroundColor:colors.background,borderColor:colors.border}]}/></View>}
 function Panel({children}:{children:ReactNode}){const {colors}=useTheme();return <View style={[styles.panel,{backgroundColor:colors.card,borderColor:colors.border}]}>{children}</View>}
-function Screen({heading,kicker,detail,children,refreshExtra,masthead,scrollRef,privateHistory=false}:{scrollRef?:React.Ref<ScrollView>;privateHistory?:boolean;heading?:string;kicker?:string;detail?:string;children:ReactNode;refreshExtra?:()=>void;masthead?:ReactNode}){const {colors}=useTheme();const a=useApp();return <SafeAreaView edges={["top"]} style={{flex:1,backgroundColor:colors.background}}><ScrollView ref={scrollRef} refreshControl={<RefreshControl refreshing={privateHistory?a.historyRefreshing:a.loading} onRefresh={()=>{if(privateHistory)void a.refreshHistory();else void a.refresh();refreshExtra?.();}}/>} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.screen}>{masthead??(heading&&kicker?<PremiumHeading eyebrow={kicker} title={heading} detail={detail}/>:null)}{!privateHistory&&a.error!==""&&<Copy muted>Connection: {a.error}. Last fetched data may be stale.</Copy>}{children}</ScrollView></SafeAreaView>}
+function Screen({heading,kicker,detail,children,refreshExtra,masthead,scrollRef,privateHistory=false,showConnectionNotice=true}:{scrollRef?:React.Ref<ScrollView>;privateHistory?:boolean;heading?:string;kicker?:string;detail?:string;children:ReactNode;refreshExtra?:()=>void;masthead?:ReactNode;showConnectionNotice?:boolean}){const {colors}=useTheme();const a=useApp();return <SafeAreaView edges={["top"]} style={{flex:1,backgroundColor:colors.background}}><ScrollView ref={scrollRef} refreshControl={<RefreshControl refreshing={privateHistory?a.historyRefreshing:a.loading} onRefresh={()=>{if(privateHistory)void a.refreshHistory();else void a.refresh();refreshExtra?.();}}/>} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.screen}>{masthead??(heading&&kicker?<PremiumHeading eyebrow={kicker} title={heading} detail={detail}/>:null)}{showConnectionNotice&&!privateHistory&&a.error!==""&&<Copy muted>{base?"Could not refresh appointment availability. Try again when connected.":availabilityNotConnected}</Copy>}{children}</ScrollView></SafeAreaView>}
 function Home({navigation}:BottomTabScreenProps<AppTabs,"Home">){
   const a=useApp();const {colors}=useTheme();
   const token=a.session?.access_token;
   const [retryFocus,setRetryFocus]=useState<string|null>(null);
+  const [emptyFocus,setEmptyFocus]=useState<string|null>(null);
+  const focused=useIsFocused();
+  const emptyStatus=useRef<Text>(null);
+  const bookingFocus=useRef<string|null>(null);
+  const previewHeading=useRef<Text>(null);
+  const previewRetry=useRef<View>(null);
+  const [previewRetryFocused,setPreviewRetryFocused]=useState(false);
+  const retryButton=useRef<View>(null);
   const checked=!!token&&a.historyReady&&!a.historyFailed&&!a.historyRefreshing;
   const active=checked?homeAppointment(a.bookings):undefined;
   const homeChecking=!!token&&(a.historyRefreshing||!a.historyReady&&!a.historyFailed);
   const homeFailed=!!token&&a.historyFailed&&!homeChecking;
   const retryHeld=!!token&&retryFocus===token;
+  const verifiedEmpty=checked&&!active;
+  const recoverEmptyFocus=Platform.OS==="web"&&focused&&verifiedEmpty&&!!token&&bookingFocus.current===token;
+  const emptyHeld=focused&&verifiedEmpty&&!!token&&emptyFocus===token;
+  useEffect(()=>{if(!focused)setEmptyFocus(null);},[focused]);
+  useEffect(()=>{
+    if((!homeFailed&&!verifiedEmpty)||!token||bookingFocus.current!==token)return;
+    bookingFocus.current=null;
+    if(Platform.OS==="web"&&focused&&document.activeElement===document.body){
+      if(homeFailed)retryButton.current?.focus();
+      else emptyStatus.current?.focus();
+    }
+  },[homeFailed,verifiedEmpty,focused,token]);
   const groups=groupBusinesses(a.slots.filter(s=>s.available)).slice(0,6);
-  return <Screen masthead={<DiscoveryMasthead reduced={a.reduced} onExplore={()=>navigation.navigate("Explore",{businessQuery:"",discoveryRequest:Date.now()})}/>}>
-    {token&&(active||homeChecking||homeFailed||retryHeld)&&<Panel>
+  const previewRecovered=a.catalogReady&&!a.catalogFailure&&!a.loading;
+  useEffect(()=>{
+    if(!focused){setPreviewRetryFocused(false);return;}
+    if(!previewRecovered||!previewRetryFocused||Platform.OS!=="web")return;
+    const retry=previewRetry.current as unknown as HTMLElement|null;
+    if(retry&&document.activeElement===retry){
+      const heading=previewHeading.current as unknown as HTMLElement|null;
+      heading?.focus({preventScroll:true});
+      heading?.scrollIntoView({block:"nearest",behavior:"instant"});
+    }
+    setPreviewRetryFocused(false);
+  },[focused,previewRecovered,previewRetryFocused]);
+  return <Screen showConnectionNotice={false} masthead={<DiscoveryMasthead reduced={a.reduced} onExplore={()=>navigation.navigate("Explore",{businessQuery:"",discoveryRequest:Date.now()})}/>}>
+    {token&&(active||homeChecking||homeFailed||retryHeld||recoverEmptyFocus||emptyHeld)&&<Panel>
       <View style={styles.tokenHeader}>
         <Text accessibilityRole="header" style={{color:colors.text,fontSize:16,fontWeight:"700"}}>Active appointment</Text>
         {active&&<View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(active.token_number)}</Text></View>}
@@ -318,9 +355,14 @@ function Home({navigation}:BottomTabScreenProps<AppTabs,"Home">){
           {active.slot.branch_name&&<Copy>{active.slot.branch_name}</Copy>}
           <Copy>Scheduled time: {safeAppointmentTime(active.slot.starts_at,active.slot.timezone)??"Time unavailable"}</Copy>
           <Copy muted>{finishLabel(active)}</Copy>
-          <Button secondary onPress={()=>navigation.navigate("My Token",{activeBookingTarget:active.id})}>View booking</Button>
-        </>:<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>No active appointment right now.</Text>}
-      {(a.historyFailed||retryHeld)&&<Pressable accessibilityRole="button" accessibilityState={{busy:homeChecking,disabled:homeChecking}}
+          <Button secondary onFocus={()=>{bookingFocus.current=token??null;}} onBlur={()=>{bookingFocus.current=null;}}
+            onPress={()=>navigation.navigate("My Token",{activeBookingTarget:active.id})}>View booking</Button>
+        </>:<Text ref={emptyStatus} accessibilityLiveRegion="polite"
+          {...(Platform.OS==="web"?{
+            tabIndex:-1 as const,onFocus:()=>setEmptyFocus(token??null),onBlur:()=>setEmptyFocus(null),
+          }:{})}
+          style={{color:colors.text}}>No active appointment right now.</Text>}
+      {(a.historyFailed||retryHeld)&&<Pressable ref={retryButton} accessibilityRole="button" accessibilityState={{busy:homeChecking,disabled:homeChecking}}
         aria-busy={homeChecking} aria-disabled={homeChecking}
         onFocus={()=>setRetryFocus(token)} onBlur={()=>setRetryFocus(null)}
         onPress={()=>{if(!homeChecking)void a.refreshHistory();}}
@@ -328,20 +370,41 @@ function Home({navigation}:BottomTabScreenProps<AppTabs,"Home">){
         <Text style={{color:colors.text,fontWeight:"600",textAlign:"center"}}>Check active appointment</Text>
       </Pressable>}
     </Panel>}
-    {groups.length>0&&<View style={{gap:12}}>
-      <Text accessibilityRole="header" style={{color:colors.text,fontSize:22,fontWeight:"700"}}>Discover your next visit</Text>
-      <View style={{flexDirection:"row",flexWrap:"wrap",gap:12}}>
+    <View style={{gap:12}}>
+      <Text ref={previewHeading} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
+        style={{color:colors.text,fontSize:22,fontWeight:"700"}}>Discover your next visit</Text>
+      {groups.length===0&&(a.loading||!a.catalogReady&&!a.catalogFailure
+        ?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking appointment availability.</Text>
+        :a.catalogFailure?<Text accessibilityRole="alert" style={{color:colors.text}}>{base?"Could not check appointment availability.":availabilityNotConnected}</Text>
+        :<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>No appointments to preview right now.</Text>)}
+      {base&&(a.catalogFailure||previewRetryFocused)&&<Pressable ref={previewRetry}
+        accessibilityRole="button" accessibilityState={{busy:a.loading,disabled:a.loading}}
+        aria-busy={a.loading} aria-disabled={a.loading}
+        onFocus={()=>{if(Platform.OS==="web")setPreviewRetryFocused(true);}}
+        onBlur={()=>setPreviewRetryFocused(false)}
+        onPress={()=>{if(!a.loading&&!previewRecovered)void a.refresh("catalog-only");}}
+        style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>
+        <Text style={{color:colors.text,fontWeight:"600",textAlign:"center"}}>Check appointment availability</Text>
+      </Pressable>}
+      {groups.length>0&&<View style={{flexDirection:"row",flexWrap:"wrap",gap:12}}>
         {groups.map(g=>{const s=g[0];return <Pressable key={s.tenant_id} accessibilityRole="button"
           accessibilityLabel={`Explore appointments for ${s.business}`}
-          onPress={()=>navigation.navigate("Explore",{businessQuery:s.business,discoveryRequest:Date.now()})}
+          onPress={event=>{
+            const origin=event.currentTarget as unknown as HTMLElement|null;
+            const focusBusinessSearch=Platform.OS==="web"&&!!origin&&document.activeElement===origin;
+            if(focusBusinessSearch)origin.blur();
+            navigation.navigate("Explore",{businessQuery:s.business,discoveryRequest:Date.now(),focusBusinessSearch});
+          }}
           style={({pressed})=>[styles.discoverCard,{backgroundColor:colors.card,borderColor:colors.border,opacity:pressed?.82:1}]}>
           <CategoryArtwork category={s.category}/><Copy weight="700" size={17}>{s.business}</Copy>
           <Copy muted size={12}>Next {formatTime(s.starts_at,s.timezone)}</Copy>
         </Pressable>;})}
-      </View>
-    </View>}<Copy muted>Appointments are updated from the scheduling API. Estimated times are not guarantees.</Copy></Screen>;
+      </View>}
+    </View></Screen>;
 }
-function SignIn(){
+function SignIn({focusEmailAfterExpiry=false,focusEmailOnEntry=false,onEmailEntryHandled,focusVerifiedSignIn=false}:{
+  focusEmailAfterExpiry?:boolean;focusEmailOnEntry?:boolean;onEmailEntryHandled?:()=>void;focusVerifiedSignIn?:boolean;
+}){
   const a=useApp();
   const {colors}=useTheme();
   const focused=useIsFocused();
@@ -355,11 +418,28 @@ function SignIn(){
   const emailField=useRef<TextInput>(null);
   const codeField=useRef<TextInput>(null);
   const submitButton=useRef<View>(null);
+  const signedInStatus=useRef<Text>(null);
+  const verifyFocus=useRef<Element|null>(null);
   const focusNextField=useRef(false);
+  useEffect(()=>{
+    if(!focused||a.restoreState==="checking")return;
+    if(Platform.OS==="web"&&document.activeElement===document.body){
+      if(a.session&&focusEmailOnEntry){
+        // Proposal recovery can need a fresh sign-in while Profile still holds the old session.
+        const status=signedInStatus.current as unknown as HTMLElement|null;
+        status?.focus({preventScroll:true});
+        status?.scrollIntoView({block:"nearest",behavior:"instant"});
+      }else if(!a.session&&(focusEmailAfterExpiry||focusEmailOnEntry)){
+        emailField.current?.focus();
+      }
+    }
+    if(focusEmailOnEntry)onEmailEntryHandled?.();
+  },[a.restoreState,a.session,focusEmailAfterExpiry,focusEmailOnEntry,focused,onEmailEntryHandled]);
   useEffect(()=>{
     if(!focused){
       operation.current?.abort();operation.current=null;
       focusNextField.current=false;
+      verifyFocus.current=null;
       setBusy(false);setCode("");setChallenge("");setMessage("");
     }
     return ()=>{operation.current?.abort();operation.current=null;};
@@ -369,8 +449,23 @@ function SignIn(){
     focusNextField.current=false;
     (challenge?codeField:emailField).current?.focus();
   },[challenge,focused,a.session]);
+  useEffect(()=>{
+    const from=verifyFocus.current;
+    if(!a.session||!from||!focused||Platform.OS!=="web")return;
+    verifyFocus.current=null;
+    if(document.activeElement===from||(!from.isConnected&&document.activeElement===document.body)){
+      const status=signedInStatus.current as unknown as HTMLElement|null;
+      status?.focus({preventScroll:true});
+      status?.scrollIntoView({block:"nearest",behavior:"instant"});
+    }
+  },[a.session,focused]);
   if(a.restoreState==="checking")return <Panel><Copy>Checking your saved session…</Copy></Panel>;
-  if(a.session)return <Panel><Copy weight="700">Signed in</Copy><Button secondary onPress={a.signOut}>Sign out</Button>{a.sessionNotice&&<Copy muted>{a.sessionNotice}</Copy>}</Panel>;
+  if(a.session)return <Panel>
+    {focusVerifiedSignIn?<Text ref={signedInStatus} accessibilityRole="header"
+      {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
+      style={{color:colors.text,fontSize:15,lineHeight:20.7,fontWeight:"700"}}>Signed in</Text>:<Copy weight="700">Signed in</Copy>}
+    <Button secondary onPress={a.signOut}>Sign out</Button>{a.sessionNotice&&<Copy muted>{a.sessionNotice}</Copy>}
+  </Panel>;
 
   async function submit(){
     if(!focused||operation.current||(!challenge?!email.trim():code.length!==6))return;
@@ -389,6 +484,10 @@ function SignIn(){
           typeof session.expires_at!=="string"||!(Date.parse(session.expires_at)>Date.now())){
           throw new Error("Unverified session response.");
         }
+        if(focusVerifiedSignIn&&Platform.OS==="web"&&(
+          document.activeElement===(submitButton.current as unknown as Element|null)||
+          document.activeElement===(codeField.current as unknown as Element|null)
+        ))verifyFocus.current=document.activeElement;
         a.setSession(session);setChallenge("");setCode("");
       }else{
         const result=await request<{challenge_id:string}>(base,`/auth/${register?"register":"login"}`,{method:"POST",body:{channel:"email",identifier:email.trim()},signal});
@@ -482,8 +581,10 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const [detailQuery,setDetailQuery]=useState("");
   const [refreshSequence,setRefreshSequence]=useState(0);
   const [searchResult,setSearchResult]=useState<{query:string;sequence:number;rows:Slot[];error:string}|null>(null);
+  const timedOutSearch=useRef<{query:string;sequence:number}|null>(null);
   useEffect(()=>{
-    if(!filtered||!base)return;
+    if(!exploreFocused||!filtered||!base||
+      timedOutSearch.current?.query===searchPath&&timedOutSearch.current.sequence===refreshSequence)return;
     let active:AbortController|undefined;
     let timeout:ReturnType<typeof setTimeout>|undefined;
     let pausedAfterTimeout=false;
@@ -495,6 +596,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       timeout=setTimeout(()=>{
         if(active!==controller||controller.signal.aborted)return;
         pausedAfterTimeout=true;
+        timedOutSearch.current={query:searchPath,sequence:refreshSequence};
         controller.abort();
         setSearchResult({query:searchPath,sequence:refreshSequence,rows:[],error:"Search took too long. Retry with the same filters."});
       },12000);
@@ -505,9 +607,10 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
         if(!controller.signal.aborted)setSearchResult({query:searchPath,sequence:refreshSequence,rows:[],error:e instanceof ApiFailure&&e.code==="CATALOG_FINISH_LIMIT"?"Too many appointments to estimate safely. Try a more specific area or service.":discoveryFailure(e)});
       }).finally(()=>{if(active===controller)clearTimeout(timeout);});
     };
+    setSearchResult(null);
     update();const timer=setInterval(update,visitFinish?60000:20000);
     return()=>{active?.abort();clearTimeout(timeout);clearInterval(timer);};
-  },[budget,filtered,refreshSequence,searchPath,visitDay,visitFinish]);
+  },[budget,exploreFocused,filtered,refreshSequence,searchPath,visitDay,visitFinish]);
   const applyService=()=>{setServiceQuery(serviceFilterText(serviceDraft));setRefreshSequence(n=>n+1);};
   const applyLocality=()=>{setLocalityQuery(localityFilterText(localityDraft));setRefreshSequence(n=>n+1);};
   const clearBudget=()=>{setBudgetDraft("");setBudget(null);setBudgetError("");setRefreshSequence(n=>n+1);budgetField.current?.focus();};
@@ -517,6 +620,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     setBudgetError("");setBudget(parsed);setRefreshSequence(n=>n+1);
   };
   const [query,setQuery]=useState(route.params?.businessQuery??"");const [category,setCategory]=useState("All");
+  const allCategories=useRef<View>(null);
   const clearFilters=useCallback(()=>{
     setServiceDraft("");setServiceQuery("");setLocalityDraft("");setLocalityQuery("");
     setBudgetDraft("");setBudget(null);setBudgetError("");setMinimumRating(0);
@@ -524,8 +628,34 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   },[clearVisitFinish]);
   const incomingQuery=route.params?.businessQuery;const incomingRequest=route.params?.discoveryRequest;
   useEffect(()=>{if(incomingQuery===undefined)return;const timer=setTimeout(()=>{setQuery(incomingQuery);setCategory("All");clearFilters();},0);return()=>clearTimeout(timer);},[incomingQuery,incomingRequest,clearFilters]);
+  const focusBusinessSearch=route.params?.focusBusinessSearch;
+  useEffect(()=>{
+    if(!focusBusinessSearch||!exploreFocused)return;
+    if(Platform.OS==="web"&&document.activeElement===document.body){
+      const target=searchField.current as unknown as HTMLElement|null;
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:"nearest",behavior:"instant"});
+    }
+    navigation.setParams({focusBusinessSearch:undefined});
+  },[exploreFocused,focusBusinessSearch,navigation]);
   const sheetScroll=useRef<ScrollView>(null);
   const exploreScroll=useRef<ScrollView>(null);
+  const businessResultsHeading=useRef<Text>(null);
+  function showBusinessResults(){
+    const heading=businessResultsHeading.current;
+    if(!heading||!exploreFocused)return;
+    if(Platform.OS==="web"){
+      const node=heading as unknown as HTMLElement;
+      node.focus({preventScroll:true});
+      node.scrollIntoView({block:"start",behavior:"instant"});
+    }else{
+      const scroll=exploreScroll.current;
+      const content=scroll?.getInnerViewNode();
+      if(content)heading.measureLayout(content,(_x,y)=>scroll?.scrollTo({y:Math.max(0,y-12),animated:!a.reduced}));
+      const handle=findNodeHandle(heading);
+      if(handle!=null)AccessibilityInfo.setAccessibilityFocus(handle);
+    }
+  }
   useEffect(()=>{
     if(!waitlistFocus||!waitlistOpen||!exploreFocused)return;
     const target=(waitlistFocus==="offers"?offersHeading:waitlistHeading).current;
@@ -558,6 +688,8 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     }
   };
   const timesHeading=useRef<Text>(null);
+  const selectedTimeButton=useRef<View>(null);
+  const withdrawalFocus=useRef<HTMLElement|null>(null);
   const timesOffset=useRef<number|null>(null);
   const showAvailableTimes=()=>{
     const heading=timesHeading.current;
@@ -575,6 +707,18 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const [business,setBusiness]=useState<string|null>(null);const [businessInfo,setBusinessInfo]=useState<DiscoveryBusiness|null>(null);const [browseDay,setBrowseDay]=useState("");const [browseDays,setBrowseDays]=useState<string[]>([]);const [detail,setDetail]=useState<Slot[]>([]);const [detailError,setDetailError]=useState("");
   const [service,setService]=useState("");const [professional,setProfessional]=useState("");const [location,setLocation]=useState("");
   const [selectedId,setSelectedId]=useState<string|null>(null);const [timeWithdrawn,setTimeWithdrawn]=useState(false);const [deadlineChoice,setDeadlineChoice]=useState<DeadlineChoice>(null);const [acceptedReview,setAcceptedReview]=useState<string|null>(null);const bookingWrite=useRef(false);const [bookingBusy,setBusy]=useState(false);const [message,setMessage]=useState("");
+  const customDeadlineButton=useRef<View>(null);
+  const customDeadlineField=useRef<TextInput>(null);
+  const focusCustomDeadline=useRef<Element|null>(null);
+  useEffect(()=>{
+    const from=focusCustomDeadline.current;
+    if(!from||Platform.OS!=="web")return;
+    focusCustomDeadline.current=null;
+    if(!exploreFocused||deadlineChoice?.kind!=="custom"||document.activeElement!==from)return;
+    const field=customDeadlineField.current as unknown as HTMLElement|null;
+    field?.focus({preventScroll:true});
+    field?.scrollIntoView({block:"nearest",behavior:"instant"});
+  },[deadlineChoice?.kind,exploreFocused]);
   type Attempt={token:string;slot:Slot;deadline:string;riskAccepted:boolean;key:string;dependentId?:string};
   const [unverified,setUnverified]=useState<Attempt|null>(null);
   const [confirmed,setConfirmed]=useState<{token:string}|null>(null);
@@ -586,20 +730,69 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const [groupOwner,setGroupOwner]=useState<string|null>(null);
   const [groupWorking,setGroupWorking]=useState<string|null>(null);
   const groupOpen=!!business&&!!token&&groupOwner===token;
+  const startGroupButton=useRef<View>(null);
+  const groupEntryHeading=useRef<Text>(null);
+  const startGroupOrigin=useRef<Element|null>(null);
+  useEffect(()=>{
+    const origin=startGroupOrigin.current;
+    if(!groupOpen||!origin||Platform.OS!=="web")return;
+    startGroupOrigin.current=null;
+    if(exploreFocused&&!origin.isConnected&&document.activeElement===document.body){
+      const heading=groupEntryHeading.current as unknown as HTMLElement|null;
+      heading?.focus({preventScroll:true});
+      heading?.scrollIntoView({block:"nearest",behavior:"instant"});
+    }
+  },[exploreFocused,groupOpen]);
   const busy=bookingBusy||(groupOpen&&groupWorking===token);
   const dependents=useDependents(base,business?token:undefined);
   const [attendee,setAttendee]=useState<{token:string;id:string}|null>(null);
+  const attendeeRadioNodes=useRef(new Map<string,View>());
   const [attendeeRetryFocused,setAttendeeRetryFocused]=useState<string|null>(null);
   const attendeeRetryScope=JSON.stringify([token,business,selectedId]);
   const attendeeLoading=!dependents.profiles&&!dependents.error;
   const dependentId=token&&attendee?.token===token?attendee.id:undefined;
   const dependentValid=!dependentId||!!dependents.profiles?.some(profile=>profile.id===dependentId);
+  const attendeeOptions=[{id:"",name:"Myself"},...(dependents.profiles??[])];
+  const attendeeTabStop=dependentValid?dependentId??"":"";
+  function moveAttendee(event:{key:string;altKey?:boolean;ctrlKey?:boolean;metaKey?:boolean;
+    preventDefault:()=>void},index:number){
+    if(!token||busy||event.altKey||event.ctrlKey||event.metaKey)return;
+    const direction=event.key==="ArrowRight"||event.key==="ArrowDown"?1:
+      event.key==="ArrowLeft"||event.key==="ArrowUp"?-1:0;
+    if(!direction)return;
+    event.preventDefault();
+    const next=attendeeOptions[(index+direction+attendeeOptions.length)%attendeeOptions.length];
+    setAttendee({token,id:next.id});
+    attendeeRadioNodes.current.get(next.id)?.focus();
+  }
   const account=a.session?JSON.stringify([a.session.user_id,a.session.expires_at]):undefined;
   const saved=useSavedBusinesses(base,account,a.session?.access_token);
+  const savedHeading=useRef<Text>(null);
+  const savedRemoveButtons=useRef(new Map<string,View>());
+  const savedRemoveOrigin=useRef<{scope:string;node:HTMLElement}|null>(null);
+  useEffect(()=>{
+    const origin=savedRemoveOrigin.current;
+    if(!origin)return;
+    if(!exploreFocused||origin.scope!==account){savedRemoveOrigin.current=null;return;}
+    if(saved.rows!==null)return;
+    savedRemoveOrigin.current=null;
+    if(!origin.node.isConnected&&document.activeElement===document.body){
+      const heading=savedHeading.current as unknown as HTMLElement|null;
+      heading?.focus({preventScroll:true});
+      heading?.scrollIntoView({block:"nearest",behavior:"instant"});
+    }
+  },[account,exploreFocused,saved.rows]);
   const [savedRetryFocused,setSavedRetryFocused]=useState<string|undefined>();
   const [openingSaved,setOpeningSaved]=useState<string|null>(null);const [savedError,setSavedError]=useState<{account:string|undefined;id:string;timedOut:boolean}|null>(null);
   const savedLookup=useRef<{id:string;controller:AbortController}|null>(null);
-  useEffect(()=>()=>{savedLookup.current?.controller.abort();},[account]);
+  useEffect(()=>{
+    setOpeningSaved(null);setSavedError(null);
+    return ()=>{
+      const pending=savedLookup.current;
+      savedLookup.current=null;
+      pending?.controller.abort();
+    };
+  },[account,exploreFocused]);
   const matchingSearch=currentDiscoverySearch(searchResult,searchPath,refreshSequence);
   const visibleCatalog=filtered?(matchingSearch?.rows??[]):a.slots;
   // A narrower catalog can reveal new categories or hide the selected one.
@@ -607,15 +800,21 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   const categories=Array.from(new Set(["All",...a.slots.map(s=>s.category),
     ...visibleCatalog.map(s=>s.category),category]));
   const categoryCatalog=visibleCatalog.filter(s=>s.available&&(category==="All"||s.category===category));
-  const groups=orderDiscovery(groupBusinesses(categoryCatalog.filter(s=>
-    `${s.business} ${s.category}`.toLowerCase().includes(query.toLowerCase()))),discoveryOrder);
+  const searchQuery=query.toLowerCase();
+  const matchesBusiness=(s:Slot)=>`${s.business} ${s.category}`.toLowerCase().includes(searchQuery);
+  const groups=orderDiscovery(groupBusinesses(categoryCatalog.filter(matchesBusiness)),discoveryOrder);
   const searchLoading=filtered?Boolean(base&&!matchingSearch):a.loading&&!a.catalogReady;
   const searchFailure=filtered?matchingSearch?.error:a.catalogFailure;
   const noMatch=Boolean((filtered?matchingSearch:a.catalogReady)&&!searchFailure&&!groups.length);
   const rechecking=filtered?searchLoading:a.loading;
   const hiddenByBusinessSearch=noMatch&&!rechecking&&query!==""&&categoryCatalog.length>0;
+  const hiddenByCategory=noMatch&&!rechecking&&category!=="All"&&
+    visibleCatalog.some(slot=>slot.available&&slot.category!==category&&matchesBusiness(slot));
   const showSearchStatus=(filtered&&!base)||searchLoading||Boolean(searchFailure)||(!filtered&&!a.catalogReady)||noMatch||retryFocused;
   const retryName=filtered?"Retry search":"Retry appointments";
+  function clearDiscoveryFinish(){
+    clearVisitFinish();setRefreshSequence(n=>n+1);finishField.current?.focus();
+  }
   function retryCatalog(){
     if(rechecking)return;
     if(filtered)setRefreshSequence(n=>n+1);
@@ -637,6 +836,9 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       request<unknown>(base,detailPath,{signal:c.signal}).then(payload=>{
         const rows=readMobileCatalog(payload,{business,day:browseDay,budget:detailBudget});
         if(active===c&&!c.signal.aborted){
+          const selectedButton=selectedTimeButton.current as unknown as HTMLElement|null;
+          withdrawalFocus.current=Platform.OS==="web"&&selectedButton&&selectedButton===document.activeElement
+            ?selectedButton:null;
           setDetail(rows);setDetailError("");
           setDetailFreshness({path:detailPath,rows,receivedAt:Date.now()});
         }
@@ -680,9 +882,16 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
   if(acceptedReview!==null&&!riskAccepted)setAcceptedReview(null);
   useEffect(()=>{
     if(!availabilityReady||!selectedId||selected)return;
+    const origin=withdrawalFocus.current;
+    withdrawalFocus.current=null;
+    if(Platform.OS==="web"&&exploreFocused&&origin&&!origin.isConnected&&document.activeElement===document.body){
+      const heading=timesHeading.current as unknown as HTMLElement|null;
+      heading?.focus({preventScroll:true});
+      heading?.scrollIntoView({block:"nearest",behavior:"instant"});
+    }
     setSelectedId(null);setAttendee(null);setAttendeeRetryFocused(null);
     setDeadlineChoice(null);setAcceptedReview(null);setTimeWithdrawn(true);
-  },[availabilityReady,selectedId,selected]);
+  },[availabilityReady,exploreFocused,selectedId,selected]);
   const clearChoice=()=>{setTimeWithdrawn(false);setAttendee(null);setAttendeeRetryFocused(null);setSelectedId(null);setDeadlineChoice(null);setAcceptedReview(null);};
   const chooseDeadline=(value:DeadlineChoice)=>{setDeadlineChoice(value);setAcceptedReview(null);};
   const resetSlotForWiderFilter=()=>{
@@ -709,7 +918,7 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     setGroupOwner(null);setGroupWorking(null);
   }
   async function openSaved(favorite:Favorite){
-    if(!base||savedLookup.current||!saved.rows?.some(row=>row.id===favorite.id&&row.category!=="unavailable"))return;
+    if(!exploreFocused||!base||savedLookup.current||!saved.rows?.some(row=>row.id===favorite.id&&row.category!=="unavailable"))return;
     const controller=new AbortController();const lookup={id:favorite.id,controller};savedLookup.current=lookup;setOpeningSaved(favorite.id);setSavedError(null);
     let timedOut=false;
     const timer=setTimeout(()=>{timedOut=true;controller.abort();},12000);
@@ -735,14 +944,18 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     }
   }
   function removeSaved(favorite:Favorite){
+    if(Platform.OS==="web"&&account){
+      const origin=savedRemoveButtons.current.get(favorite.id) as unknown as HTMLElement|null;
+      if(origin&&document.activeElement===origin)savedRemoveOrigin.current={scope:account,node:origin};
+    }
     if(savedLookup.current?.id===favorite.id){
       savedLookup.current.controller.abort();savedLookup.current=null;setOpeningSaved(null);
     }
     setSavedError(prior=>prior?.id===favorite.id?null:prior);
     void saved.toggle(favorite);
   }
-  const pill=(label:string,active:boolean,onPress:()=>void,id:string,visitChoice=false,categoryChoice=false)=>
-    <Pressable key={id} disabled={busy} accessibilityRole="button" accessibilityState={{selected:active,disabled:busy}}
+  const pill=(label:string,active:boolean,onPress:()=>void,id:string,visitChoice=false,categoryChoice=false,buttonRef?:React.Ref<View>)=>
+    <Pressable key={id} ref={buttonRef} disabled={busy} accessibilityRole="button" accessibilityState={{selected:active,disabled:busy}}
       aria-pressed={visitChoice||categoryChoice?active:undefined} onPress={onPress}
       style={[styles.pill,(visitChoice||categoryChoice)&&styles.visitChoice,{backgroundColor:active?"#6846c4":colors.card,borderColor:active?"#a78bfa":colors.border}]}>
       <Text style={{color:active?"white":colors.text,...((visitChoice||categoryChoice)&&Platform.OS==="web"?{overflowWrap:"anywhere" as const}:{})}}>{label}</Text>
@@ -886,18 +1099,27 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       <Button secondary onPress={applyVisitFinish}>Apply discovery finish-by filter</Button>
       {visitFinish&&<>
         <Copy muted>Looking for appointments estimated to finish by {visitFinish}.</Copy>
-        <Button secondary onPress={()=>{clearVisitFinish();setRefreshSequence(n=>n+1);finishField.current?.focus();}}>Clear discovery finish-by filter</Button>
+        <Button secondary onPress={clearDiscoveryFinish}>Clear discovery finish-by filter</Button>
       </>}
       {visitFinishError&&<Text accessibilityRole="alert" style={{color:colors.text}}>{visitFinishError}</Text>}
     </>}
-    </Panel><View accessibilityLabel="Business categories" style={styles.visitChoices}>{categories.map(c=>pill(c,category===c,()=>setCategory(c),c,false,true))}</View>{message&&!business&&<Copy muted>{message}</Copy>}{a.session&&<Panel key={account}><Copy size={20} weight="700">Saved businesses</Copy>{!!saved.error&&<Text accessibilityRole="alert" style={{color:colors.text}}>{saved.error}</Text>}{(!!saved.error||savedRetryFocused===token)&&<Pressable accessibilityRole="button" aria-busy={saved.busy}
+    </Panel><View accessibilityLabel="Business categories" style={styles.visitChoices}>{categories.map(c=>pill(c,category===c,()=>setCategory(c),c,false,true,c==="All"?allCategories:undefined))}</View>{message&&!business&&<Copy muted>{message}</Copy>}{a.session&&<Panel key={account}><Text ref={savedHeading} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
+      style={{color:colors.text,fontSize:20,lineHeight:27.6,fontWeight:"700"}}>Saved businesses</Text>{!!saved.error&&<Text accessibilityRole="alert" style={{color:colors.text}}>{saved.error}</Text>}{(!!saved.error||saved.rows?.some(item=>item.category==="unavailable")||savedRetryFocused===token)&&<Pressable accessibilityRole="button" aria-busy={saved.busy}
       onFocus={()=>setSavedRetryFocused(token)} onBlur={()=>setSavedRetryFocused(undefined)} onPress={()=>{if(!saved.busy)void saved.load();}}
       style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>
       <Copy weight="700">Reload saved businesses</Copy>
-    </Pressable>}{saved.rows===null&&!saved.error&&<Copy muted>Loading saved businesses.</Copy>}{saved.rows?.length===0&&<Copy muted>Save a business from its availability screen.</Copy>}{saved.rows?.map(item=><View key={item.id} style={styles.stack}><Copy weight="600">{item.name}</Copy>{item.category!=="unavailable"&&<Button secondary busy={openingSaved===item.id} disabled={openingSaved!==null&&openingSaved!==item.id||saved.busy} onPress={()=>void openSaved(item)}>View availability for {item.name}</Button>}<Button secondary disabled={saved.busy} onPress={()=>removeSaved(item)}>Remove {item.name} from saved</Button>{openingSaved===item.id&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking available appointments.</Text>}{savedError?.account===account&&savedError?.id===item.id&&!saved.error&&<Text accessibilityRole="alert" style={{color:colors.text}}>{savedError.timedOut
+    </Pressable>}{saved.rows===null&&!saved.error&&<Copy muted>Loading saved businesses.</Copy>}{saved.rows?.length===0&&<><Copy muted>Save a business from its availability screen.</Copy>
+      {groups.length>0&&<Button secondary onPress={showBusinessResults}>Browse business results</Button>}</>}{saved.rows?.map(item=><View key={item.id} style={styles.stack}><Text style={{color:colors.text,fontWeight:"600",...(Platform.OS==="web"?{overflowWrap:"anywhere" as const}:{})}}>{item.name}</Text>{item.category==="unavailable"?<Copy muted>Availability is not listed for this saved business.</Copy>:
+      <Button secondary wrapLabel busy={openingSaved===item.id} disabled={openingSaved!==null&&openingSaved!==item.id||saved.busy} onPress={()=>void openSaved(item)}>View availability for {item.name}</Button>}<Button secondary wrapLabel disabled={saved.busy} buttonRef={node=>{
+        if(node)savedRemoveButtons.current.set(item.id,node);else savedRemoveButtons.current.delete(item.id);
+      }} onPress={()=>removeSaved(item)}>Remove {item.name} from saved</Button>{openingSaved===item.id&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking available appointments.</Text>}{savedError?.account===account&&savedError?.id===item.id&&!saved.error&&<Text accessibilityRole="alert" style={{color:colors.text}}>{savedError.timedOut
       ?"Availability check timed out. Use View availability to try again."
-      :"Could not open this business. Try again."}</Text>}</View>)}</Panel>}{showSearchStatus&&<Panel>
-      {filtered&&!base?<Copy muted>Set an approved API endpoint to search appointments.</Copy>
+      :"Could not open this business. Try again."}</Text>}</View>)}</Panel>}
+    {groups.length>0&&<Text ref={businessResultsHeading} accessibilityRole="header"
+      {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
+      style={{color:colors.text,fontSize:22,lineHeight:30.36,fontWeight:"700"}}>Business results</Text>}
+    {showSearchStatus&&<Panel>
+      {filtered&&!base?<Copy muted>{availabilityNotConnected}</Copy>
         :rechecking?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{filtered?"Finding matching appointments.":"Loading appointments."}</Text>
         :searchFailure?<Text accessibilityRole="alert" style={{color:colors.text}}>{searchFailure}</Text>
         :noMatch?<><Copy>No available appointments found.</Copy><Copy muted>{hiddenByBusinessSearch
@@ -911,17 +1133,21 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       {hiddenByBusinessSearch&&<Button secondary onPress={()=>{
         setQuery("");searchField.current?.focus();
       }}>Clear business search</Button>}
+      {hiddenByCategory&&<Button secondary onPress={()=>{setCategory("All");allCategories.current?.focus();}}>Show all categories</Button>}
+      {noMatch&&visitFinish&&matchingSearch?.rows.length===0&&<Button secondary onPress={clearDiscoveryFinish}>Clear only finish-by filter</Button>}
       {noMatch&&filtered&&<Button secondary onPress={()=>{clearFilters();serviceField.current?.focus();}}>Clear advanced filters</Button>}
     </Panel>}{groups.map(group=>{const s=group[0];const price=s.price_currency==="INR"?listedPrice(s.price_minor):null;return <Panel key={s.tenant_id}><CategoryArtwork category={s.category}/><Copy size={22} weight="700">{s.business}</Copy><Copy muted>{serviceQuery?"Next available service: "+s.service:"Explore services, specialists and dates"}</Copy><Copy>{s.service} · {price?"Listed price "+price:"Price not listed"}</Copy><Copy>{visitFinish?"Matching start: ":"Next: "}{formatTime(s.starts_at,s.timezone)}</Copy>{visitFinish&&<Copy muted>With buffer: {formatTime(s.upper_finish,s.timezone)}</Copy>}<Button disabled={openingSaved!==null} onPress={()=>openBusiness({id:s.tenant_id,name:s.business,category:s.category,timezone:s.timezone},s,serviceQuery,budget,visitFinish)}>Explore availability</Button></Panel>;})}
-  <Modal visible={business!==null} transparent animationType={a.reduced?"none":"slide"} onRequestClose={()=>{if(!busy)closeBusiness();}}><View style={styles.backdrop}><SafeAreaView edges={["bottom"]} style={[styles.sheet,{backgroundColor:colors.card}]}><ScrollView ref={sheetScroll} contentContainerStyle={{gap:14,padding:20}} keyboardShouldPersistTaps="handled"><View style={styles.handle}/><Button secondary disabled={busy} onPress={closeBusiness}>Close</Button><PremiumHeading compact eyebrow="Your visit / availability" title={businessInfo?.name??"Choose a time"}/>{businessInfo&&<CategoryArtwork category={businessInfo.category}/>}{business&&<TestBusinessGallery key={business} base={base} businessId={business}/>}{business&&<BusinessOpeningHours key={business} base={base} businessId={business}/>}
+  <Modal visible={business!==null} transparent
+    {...(Platform.OS==="web"?{"aria-label":businessInfo?.name?"Appointment availability for "+businessInfo.name:"Appointment availability"}:{})}
+    animationType={a.reduced?"none":"slide"} onRequestClose={()=>{if(!busy)closeBusiness();}}><View style={styles.backdrop}><SafeAreaView edges={["bottom"]} style={[styles.sheet,{backgroundColor:colors.card}]}><ScrollView ref={sheetScroll} contentContainerStyle={{gap:14,padding:20}} keyboardShouldPersistTaps="handled"><View style={styles.handle}/><Button secondary disabled={busy} onPress={closeBusiness}>Close</Button><PremiumHeading compact eyebrow="Your visit / availability" title={businessInfo?.name??"Choose a time"}/>{businessInfo&&<CategoryArtwork category={businessInfo.category}/>}{business&&<TestBusinessGallery key={business} base={base} businessId={business}/>}{business&&<BusinessOpeningHours key={business} base={base} businessId={business}/>}
   {a.session&&businessInfo&&<>{saved.rows&&<Button secondary disabled={busy} onPress={()=>void saved.toggle(businessInfo)}>{saved.rows.some(row=>row.id===businessInfo.id)?"Remove from saved businesses":"Save business"}</Button>}{saved.error&&<Copy muted>{saved.error} Close this view to reload from Explore.</Copy>}</>}<Copy muted>Up to 100 intervals per selected date · {businessInfo?.timezone??"Business timezone"}</Copy>{detailQuery!==""&&<><Copy muted>Showing services matching {detailQuery}</Copy><Button secondary disabled={busy} onPress={()=>{setDetailQuery("");resetSlotForWiderFilter();}}>Show all services here</Button></>}{detailBudget!==null&&<><Copy muted>Maximum listed price: {listedPrice(detailBudget)}</Copy>
     <Button secondary disabled={busy} onPress={()=>{setDetailBudget(null);resetSlotForWiderFilter();}}>Clear budget here</Button>
   </>}<View style={{gap:4}} onLayout={event=>{dateChoicesOffset.current=event.nativeEvent.layout.y;}}>
     <Text ref={dateChoicesHeading} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
       style={{color:colors.text,fontSize:15,fontWeight:"700"}}>Select your visit date</Text>
-    <Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{browseDay}</Text></View><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}><Button secondary disabled={busy||browseDays.indexOf(browseDay)<=0} onPress={()=>selectBrowseDay(browseDays[browseDays.indexOf(browseDay)-1])}>Previous</Button><Button secondary disabled={busy||browseDays.indexOf(browseDay)>=browseDays.length-1} onPress={()=>selectBrowseDay(browseDays[browseDays.indexOf(browseDay)+1])}>Next</Button></View><ScrollView horizontal contentContainerStyle={{gap:8}}>{browseDays.slice(Math.max(0,browseDays.indexOf(browseDay)-2),Math.max(0,browseDays.indexOf(browseDay)-2)+14).map(d=>pill(new Date(d+"T12:00:00Z").toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}),browseDay===d,()=>selectBrowseDay(d),`date-${d}`))}</ScrollView>{detailError===availabilityLoading?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{detailError}</Text>:
+    <Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{browseDay}</Text></View><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}><Button secondary disabled={busy||browseDays.indexOf(browseDay)<=0} onPress={()=>selectBrowseDay(browseDays[browseDays.indexOf(browseDay)-1])}>Previous</Button><Button secondary disabled={busy||browseDays.indexOf(browseDay)>=browseDays.length-1} onPress={()=>selectBrowseDay(browseDays[browseDays.indexOf(browseDay)+1])}>Next</Button></View><ScrollView horizontal contentContainerStyle={{gap:8}}>{browseDays.slice(Math.max(0,browseDays.indexOf(browseDay)-2),Math.max(0,browseDays.indexOf(browseDay)-2)+14).map(d=>pill(new Date(d+"T12:00:00Z").toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}),browseDay===d,()=>selectBrowseDay(d),`date-${d}`,true))}</ScrollView>{detailError===availabilityLoading?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{detailError}</Text>:
     detailError?<Text accessibilityRole="alert" style={{color:colors.text}}>{detailError}</Text>:null}
-  <Button secondary disabled={busy||detailError===availabilityLoading} onPress={()=>{
+  <Button secondary disabled={busy} busy={detailError===availabilityLoading} onPress={()=>{
     setDetail([]);setDetailFreshness(null);setSelectedId(null);setDeadlineChoice(null);setAcceptedReview(null);
     setDetailError(availabilityLoading);setDetailAttempt(value=>value+1);
   }}>Check this date again</Button>
@@ -961,25 +1187,36 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       if(busy||detailError||!detailFreshness||detailFreshness.rows!==detail||detailFreshness.path!==detailPath||
         !publicProfessionalSummaries(professionalSlots,
           business,browseDay,businessInfo.timezone,detailFreshness.receivedAt,Date.now()).some(item=>item.id===id))return false;
-      setProfessional(id);clearChoice();return true;
+      setProfessional(id);clearChoice();showAvailableTimes();return true;
     }}/>}
   <Copy weight="700">02 / Choose a professional</Copy>
   {!serviceUnavailable&&professionalUnavailable&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Your selected professional has no matching times. Choose Any available or another professional to see other times.</Text>}
   <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{pill("Any available",!professional,()=>{setProfessional("");clearChoice();},"any")}{professionals.map(([id,s])=><Pressable key={id} disabled={busy} accessibilityRole="button" accessibilityState={{selected:professional===id,disabled:busy}} aria-pressed={professional===id} onPress={()=>{setProfessional(id);clearChoice();}} style={[styles.professional,{borderColor:professional===id?colors.primary:colors.border,backgroundColor:colors.card}]}><View style={styles.avatar}><Text style={{color:"#fff",fontWeight:"700"}}>{initials(s.professional)}</Text></View><Copy weight="600">{s.professional}</Copy><Copy muted size={12}>{s.specialty}</Copy></Pressable>)}</View>
   <Text ref={timesHeading} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
     onLayout={event=>{timesOffset.current=event.nativeEvent.layout.y;}}
-    style={{color:colors.text,fontSize:15,fontWeight:"700",lineHeight:21}}>03 / Choose your time</Text><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{visible.map(s=>pill(`${new Date(s.starts_at).toLocaleTimeString("en-IN",{timeZone:s.timezone,hour:"numeric",minute:"2-digit"})} · ${s.professional} · ${s.service}${s.branch_name ? " · " + s.branch_name : ""}${finishClock ? " · Estimated finish by " + formatTime(s.upper_finish,s.timezone) : ""}`,selectedId===s.id,()=>{clearChoice();setSelectedId(s.id);},s.id,true))}</View>{emptyDate?<Panel>
+    style={{color:colors.text,fontSize:15,fontWeight:"700",lineHeight:21}}>03 / Choose your time</Text><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{visible.map(s=>pill(`${new Date(s.starts_at).toLocaleTimeString("en-IN",{timeZone:s.timezone,hour:"numeric",minute:"2-digit"})} · ${s.professional} · ${s.service}${s.branch_name ? " · " + s.branch_name : ""}${finishClock ? " · Estimated finish by " + formatTime(s.upper_finish,s.timezone) : ""}`,selectedId===s.id,()=>{clearChoice();setSelectedId(s.id);},s.id,true,false,selectedId===s.id?selectedTimeButton:undefined))}</View>{emptyDate?<Panel>
     <Text accessibilityLiveRegion="polite" style={{color:colors.text}}>No available times for this date with the current search.</Text>
     <Button secondary disabled={busy} onPress={showDateChoices}>Back to visit dates</Button>
   </Panel>:availabilityReady&&!visible.length&&!locationUnavailable&&!professionalUnavailable&&!serviceUnavailable&&<Copy muted>No matching available time. Try another selection.</Copy>}
   {availabilityReady&&timeWithdrawn&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Your selected time is no longer available. Select a new time to continue.</Text>}
-  {base&&token&&!groupOpen&&!recovery&&<Button secondary disabled={busy} onPress={()=>setGroupOwner(token)}>Start group booking</Button>}
+  {base&&token&&!groupOpen&&!recovery&&<Button secondary disabled={busy} buttonRef={startGroupButton} onPress={()=>{
+    startGroupOrigin.current=Platform.OS==="web"&&document.activeElement===(startGroupButton.current as unknown as Element)
+      ?document.activeElement:null;
+    setGroupOwner(token);
+  }}>Start group booking</Button>}
   {!recovery&&selected&&<Panel><Copy weight="700" size={21}>{groupOpen?"Selected appointment":"Your reservation"}</Copy><Copy>{selected.service} · {selected.professional}</Copy>{selected.branch_name&&<Copy>{selected.branch_name}</Copy>}<Copy>Start {formatTime(selected.starts_at,selected.timezone)}</Copy><Copy>Estimated finish {formatTime(selected.estimated_finish,selected.timezone)}</Copy>{token&&<View style={styles.stack}><Copy weight="700">Who is this appointment for?</Copy>
   <View accessibilityRole="radiogroup" accessibilityLabel="Appointment attendee" style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
-  {[{id:"",name:"Myself"},...(dependents.profiles??[])].map(profile=><Pressable key={profile.id} accessibilityRole="radio"
-    accessibilityLabel={profile.name} accessibilityState={{checked:(dependentId??"")===profile.id,disabled:busy}} disabled={busy}
-    onPress={()=>setAttendee({token,id:profile.id})} style={[styles.button,{borderColor:(dependentId??"")===profile.id?colors.primary:colors.border}]}>
-    <Copy>{(dependentId??"")===profile.id?"✓ ":""}{profile.name}</Copy>
+  {attendeeOptions.map((profile,index)=><Pressable key={profile.id} accessibilityRole="radio"
+    {...(Platform.OS==="web"?{
+      ref:(node:View|null)=>{if(node)attendeeRadioNodes.current.set(profile.id,node);else attendeeRadioNodes.current.delete(profile.id);},
+      tabIndex:!busy&&profile.id===attendeeTabStop?0:-1,
+      onKeyDown:(event:Parameters<typeof moveAttendee>[0])=>moveAttendee(event,index),
+    }:{})}
+    accessibilityLabel={profile.name} aria-checked={(dependentId??"")===profile.id} accessibilityState={{checked:(dependentId??"")===profile.id,disabled:busy}} disabled={busy}
+    onPress={()=>setAttendee({token,id:profile.id})}
+    style={[styles.button,{maxWidth:"100%",flexShrink:1,borderColor:(dependentId??"")===profile.id?colors.primary:colors.border}]}>
+    <Text style={{color:colors.text,fontSize:15,lineHeight:20.7,maxWidth:"100%",
+      ...(Platform.OS==="web"?{overflowWrap:"anywhere" as const}:{})}}>{(dependentId??"")===profile.id?"✓ ":""}{profile.name}</Text>
   </Pressable>)}</View>
   {!!dependents.error&&<Text accessibilityRole="alert" style={{color:colors.text}}>{dependents.error}</Text>}
   {attendeeLoading&&<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking attendee profiles.</Text>}
@@ -990,7 +1227,15 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
     style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>
     <Copy weight="700">Retry profiles</Copy>
   </Pressable>}
-  {dependents.profiles&&!dependentValid&&<Text accessibilityRole="alert" style={{color:colors.text}}>That profile is unavailable. Choose yourself or an active profile.</Text>}
+  {dependents.profiles&&!dependentValid&&<>
+    <Text accessibilityRole="alert" style={{color:colors.text}}>That profile is unavailable. Choose yourself or an active profile.</Text>
+    {Platform.OS==="web"&&<Button secondary disabled={busy} onPress={()=>{
+      // Return to the radio group without changing the attendee or booking.
+      const first=attendeeRadioNodes.current.get("") as unknown as HTMLElement|null;
+      first?.focus({preventScroll:true});
+      first?.scrollIntoView({block:"nearest",behavior:"instant"});
+    }}>Choose another attendee</Button>}
+  </>}
   {dependents.profiles?.length===0&&<Copy muted>Add a dependent in Profile if you want to book for someone else.</Copy>}
   </View>}{!groupOpen&&<><Copy weight="700">Need to finish by a certain time?</Copy>
     <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
@@ -998,8 +1243,11 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
       {([30,60,120] as const).map(minutes=>pill(`+${minutes} min`,deadlineChoice?.kind==="relative"&&deadlineChoice.minutes===minutes,
         ()=>chooseDeadline({kind:"relative",minutes}),`deadline-${minutes}`))}
       {pill("Set a finish-by time",deadlineChoice?.kind==="custom",()=>{
-        if(deadlineChoice?.kind!=="custom")chooseDeadline({kind:"custom",clock:"",nextDay:false});
-      },"deadline-custom")}
+        if(deadlineChoice?.kind==="custom")return;
+        if(Platform.OS==="web"&&document.activeElement===(customDeadlineButton.current as unknown as Element|null))
+          focusCustomDeadline.current=document.activeElement;
+        chooseDeadline({kind:"custom",clock:"",nextDay:false});
+      },"deadline-custom",false,false,customDeadlineButton)}
     </View>
     {deadlineChoice?.kind==="custom"&&<>
       <Copy muted>Use the business’s local time ({selected.timezone}).</Copy>
@@ -1007,13 +1255,14 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
         {pill("Appointment day",!deadlineChoice.nextDay,()=>chooseDeadline({...deadlineChoice,nextDay:false}),"deadline-same-day")}
         {pill("Next day",deadlineChoice.nextDay,()=>chooseDeadline({...deadlineChoice,nextDay:true}),"deadline-next-day")}
       </View>
-      <Field label="Finish-by time (HH:MM)" value={deadlineChoice.clock} maxLength={5} placeholder="14:30"
+      <Field inputRef={customDeadlineField} label="Finish-by time (HH:MM)" value={deadlineChoice.clock} maxLength={5} placeholder="14:30"
         onChange={clock=>chooseDeadline({...deadlineChoice,clock})}/>
     </>}
-    {deadlineResult&&!deadlineResult.ok&&<Text accessibilityRole="alert" style={{color:colors.text}}>{deadlineResult.message}</Text>}
+    {deadlineResult&&!deadlineResult.ok&&(deadlineChoice?.kind!=="custom"||deadlineChoice.clock.trim()!=="")&&
+      <Text accessibilityRole="alert" style={{color:colors.text}}>{deadlineResult.message}</Text>}
     {deadline&&<Copy muted>Finish-by preference: {formatTime(deadline,selected.timezone)}. Estimates aren’t guarantees.</Copy>}
     {selectedRisk!=="none"&&<Copy muted>Deadline {selectedRisk.replaceAll("_"," ")} · estimate only</Copy>}{["at_risk","tight"].includes(selectedRisk)&&<Button secondary disabled={busy} onPress={()=>setAcceptedReview(value=>value===riskReview?null:riskReview)}>{riskAccepted?"Risk accepted — undo":"Accept estimated deadline risk"}</Button>}{!a.session?<SignIn/>:<Button disabled={busy||!valid||!dependentValid||!!detailError||(needsRiskReview&&!riskAccepted)} onPress={()=>void confirm()}>{busy?"Confirming…":"Confirm appointment"}</Button>}</>}</Panel>}
-  {groupOpen&&token&&<GroupBooking key={token+":"+business} base={base} token={token} dependents={dependents.profiles}
+  {groupOpen&&token&&<GroupBooking key={token+":"+business} base={base} token={token} dependents={dependents.profiles} entryHeadingRef={groupEntryHeading}
     candidate={selected&&dependentValid&&!detailError?{slot:selected,dependentId}:undefined}
     onWorking={working=>setGroupWorking(working?token:null)} onExpired={()=>a.expire(token)}
     onBooked={()=>{setRefreshSequence(value=>value+1);void a.refresh();}} onDone={closeBusiness}/>}
@@ -1022,15 +1271,20 @@ function Explore({route,navigation}:BottomTabScreenProps<AppTabs,"Explore">){
 function MyToken({navigation,route}:BottomTabScreenProps<AppTabs,"My Token">){
   const {session}=useApp();
   const clearActiveBookingTarget=useCallback(()=>navigation.setParams({activeBookingTarget:undefined}),[navigation]);
+  const clearProposalHandoff=useCallback(()=>navigation.setParams({proposalHandoff:undefined}),[navigation]);
   return <MyTokenContent key={session?.access_token??"signed-out"} activeBookingTarget={route.params?.activeBookingTarget}
+    proposalHandoff={route.params?.proposalHandoff} onProposalOpened={clearProposalHandoff}
     onActiveBookingOpened={clearActiveBookingTarget}
     onBrowse={()=>navigation.navigate("Explore",{businessQuery:"",discoveryRequest:Date.now(),openOffers:false})}/>;
 }
-function MyTokenContent({onBrowse,activeBookingTarget,onActiveBookingOpened}:{
+function MyTokenContent({onBrowse,activeBookingTarget,onActiveBookingOpened,proposalHandoff,onProposalOpened}:{
   onBrowse:()=>void;activeBookingTarget?:string;onActiveBookingOpened:()=>void;
+  proposalHandoff?:boolean;onProposalOpened:()=>void;
 }){
   const a=useApp();const {colors:appointmentColors}=useTheme();const focused=useIsFocused();const token=a.session?.access_token;
   const [confirm,setConfirm]=useState<{id:string;version:number}|null>(null);
+  const referencePrefix=useId();
+  const referencePositions=new Map(a.bookings.map((booking,index)=>[booking.id,index]));
   const appointmentScroll=useRef<ScrollView>(null);
   const activeBookingHeading=useRef<Text>(null);
   const handoffMessage=useRef<Text>(null);
@@ -1040,6 +1294,8 @@ function MyTokenContent({onBrowse,activeBookingTarget,onActiveBookingOpened}:{
   const cancelRequest=useRef<AbortController|null>(null);
   const appointmentRefresh=useRef<View>(null);
   const confirmButton=useRef<View>(null);
+  const focusedCancelReview=useRef<{id:string;node:Element}|null>(null);
+  const serviceStartedStatus=useRef<Text>(null);
   const cancellationResult=useRef<Text>(null);
   const resultFocus=useRef<Element|null>(null);
   const cancelFocus=useRef<{id:string;target:"keep"|"cancel";from:Element}|null>(null);
@@ -1092,7 +1348,38 @@ function MyTokenContent({onBrowse,activeBookingTarget,onActiveBookingOpened}:{
   const cancelReady=actionsReady&&(!cancelIssue||cancelIssue.at!==a.bookings);
   const activeCancel=focused&&actionsReady&&confirm&&!lockedMembers.has(confirm.id)&&a.bookings.some(row=>row.id===confirm.id
     &&row.version===confirm.version&&["confirmed","checked_in"].includes(row.status))?confirm:null;
-  useEffect(()=>{if(confirm&&!activeCancel)setConfirm(null);},[confirm,activeCancel]);
+  useEffect(()=>{
+    if(!confirm||activeCancel)return;
+    const origin=focusedCancelReview.current;
+    if(Platform.OS==="web"&&focused&&token&&actionsReady&&!cancelling&&origin?.id===confirm.id&&
+      !origin.node.isConnected&&document.activeElement===document.body){
+      if(serviceStartedStatus.current)serviceStartedStatus.current.focus();
+      else{
+        const cancelled=a.bookings.find(row=>row.id===confirm.id&&row.status==="cancelled"&&row.version>confirm.version);
+        if(cancelled){
+          resultFocus.current=origin.node;
+          setNotice({token,text:`Appointment ${tokenLabel(cancelled.token_number)} is now cancelled. Find it in past appointments.`});
+        }
+      }
+    }
+    focusedCancelReview.current=null;
+    setConfirm(null);
+  },[a.bookings,actionsReady,activeCancel,cancelling,confirm,focused,token]);
+  useEffect(()=>{
+    if(Platform.OS!=="web"||!activeCancel)return;
+    const relinquish=(event:Event)=>{
+      if((event.type==="pointerdown"||event.target!==document.body)&&
+        focusedCancelReview.current?.node&&!focusedCancelReview.current.node.contains(event.target as Node|null)){
+        focusedCancelReview.current=null;
+      }
+    };
+    document.addEventListener("focusin",relinquish);
+    document.addEventListener("pointerdown",relinquish);
+    return ()=>{
+      document.removeEventListener("focusin",relinquish);
+      document.removeEventListener("pointerdown",relinquish);
+    };
+  },[activeCancel]);
   function moveCancelReview(booking:Booking,open:boolean){
     if(cancelling||!cancelReady||lockedMembers.has(booking.id))return;
     const from=Platform.OS==="web"?document.activeElement:null;
@@ -1105,7 +1392,12 @@ function MyTokenContent({onBrowse,activeBookingTarget,onActiveBookingOpened}:{
     const next=cancelFocus.current;
     if(Platform.OS!=="web"||!node||next?.id!==id||next.target!==target)return;
     cancelFocus.current=null;
-    if(document.activeElement===document.body||document.activeElement===next.from)node.focus();
+    if(document.activeElement===document.body||document.activeElement===next.from){
+      node.focus();
+      if(target==="keep"&&document.activeElement===(node as unknown as HTMLElement)){
+        focusedCancelReview.current={id,node:document.activeElement};
+      }
+    }
   }
   useEffect(()=>{
     const from=refreshFocus.current;
@@ -1168,21 +1460,27 @@ function MyTokenContent({onBrowse,activeBookingTarget,onActiveBookingOpened}:{
     {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})} style={{color:appointmentColors.text}}>{notice.text}</Text>}
   {base&&token&&<GroupReceipts key={"group-receipts:"+token} base={base} token={token} focused={focused}
     revision={groupRevision} cancelLocks={cancelLocks} onCancelPhase={onCancelPhase} onReceipts={onReceipts} onExpired={expireGroupSession} onChanged={()=>void a.refresh()}/>}
-  {base&&a.session&&<RescheduleProposals key={"reschedule-proposals:"+a.session.access_token} base={base} token={a.session.access_token} bookings={a.bookings} blockedBookings={lockedMembers} onExpired={()=>a.expire(a.session?.access_token??"")} onChanged={(id,next)=>a.moved(id,next,a.session?.access_token??"")}/>}
+  {base&&a.session&&<RescheduleProposals key={"reschedule-proposals:"+a.session.access_token} base={base} token={a.session.access_token}
+    handoff={proposalHandoff} onHandoffOpened={onProposalOpened} bookings={a.bookings} blockedBookings={lockedMembers} onExpired={()=>a.expire(a.session?.access_token??"")} onChanged={(id,next)=>a.moved(id,next,a.session?.access_token??"")}/>}
   {activeChange&&<RescheduleBooking key={activeChange.booking.id} booking={activeChange.booking} base={base}
     token={activeChange.token} reduced={a.reduced} onClose={()=>setChange(null)} onExpired={()=>a.expire(activeChange.token)}
-    onChanged={next=>{a.moved(activeChange.booking.id,next,activeChange.token);setNotice({token:activeChange.token,text:"Appointment changed. Your new reference is "+tokenLabel(next.token_number)+"."});setChange(null);}}/>}{!a.session?<SignIn/>:<>{cancelIssue&&<Panel><Text accessibilityRole="alert"><Copy>{cancelIssue.text}</Copy></Text></Panel>}<AppointmentHistory bookings={a.bookings} now={asOf} ready={a.historyReady} failed={a.historyFailed} loading={a.historyRefreshing} refreshRef={appointmentRefresh} emptyAction={<Button onPress={onBrowse}>Find an appointment</Button>} onRefresh={()=>void a.refreshHistory()} renderBooking={b=>{const qrMode=appointmentQrMode(b,asOf);const unlocked=!lockedMembers.has(b.id);return <Panel key={b.id}><View style={styles.tokenHeader}><Copy muted size={12}>{appointmentStatus(b.status).toUpperCase()}</Copy><View style={styles.tokenBadge}><Text style={styles.tokenBadgeText}>{tokenLabel(b.token_number)}</Text></View></View><Text ref={activeBookingTarget===b.id&&["confirmed","checked_in","serving"].includes(b.status)?activeBookingHeading:undefined}
+    onChanged={next=>{a.moved(activeChange.booking.id,next,activeChange.token);setNotice({token:activeChange.token,text:"Appointment changed. Your new reference is "+tokenLabel(next.token_number)+"."});setChange(null);}}/>}{!a.session?<SignIn/>:<>{cancelIssue&&<Panel><Text accessibilityRole="alert"><Copy>{cancelIssue.text}</Copy></Text></Panel>}<AppointmentHistory bookings={a.bookings} now={asOf} ready={a.historyReady} failed={a.historyFailed} loading={a.historyRefreshing} refreshRef={appointmentRefresh} browseAction={<Button onPress={onBrowse}>Find an appointment</Button>} onRefresh={()=>void a.refreshHistory()} renderBooking={b=>{const qrMode=appointmentQrMode(b,asOf);const unlocked=!lockedMembers.has(b.id);
+    const referenceLabelId=Platform.OS==="web"?referencePrefix+"-booking-reference-"+referencePositions.get(b.id):undefined;
+    return <Panel key={b.id}><View style={styles.tokenHeader}><Copy muted size={12}>{appointmentStatus(b.status).toUpperCase()}</Copy><View style={styles.tokenBadge}><Text nativeID={referenceLabelId} style={styles.tokenBadgeText}>{tokenLabel(b.token_number)}</Text></View></View><Text ref={activeBookingTarget===b.id&&["confirmed","checked_in","serving"].includes(b.status)?activeBookingHeading:undefined}
     accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
     style={{fontSize:23,lineHeight:31,fontWeight:"700",color:appointmentColors.text}}>{b.slot.service}</Text>{b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}<Copy>{b.slot.business} · {b.slot.professional}</Copy>
-  {actionsReady&&focused&&unlocked&&b.status==="confirmed"&&(!base||!qrMode)&&<Copy weight="600">
-    No check-in QR is available here for this appointment. Show your appointment reference to reception for help.
-  </Copy>}
-  {actionsReady&&focused&&(b.status==="checked_in"||b.status==="serving")&&<Text accessibilityLiveRegion="polite">
+  {actionsReady&&focused&&unlocked&&b.status==="confirmed"&&(!base||!qrMode)&&
+    <Text style={{color:appointmentColors.text,fontSize:15,lineHeight:20.7,fontWeight:"600",userSelect:"text"}}>
+      No check-in QR is available here for this appointment. Show reference {tokenLabel(b.token_number)} to reception for help.
+    </Text>}
+  {actionsReady&&focused&&(b.status==="checked_in"||b.status==="serving")&&<Text accessibilityLiveRegion="polite"
+    ref={b.status==="serving"&&confirm?.id===b.id?serviceStartedStatus:undefined}
+    {...(Platform.OS==="web"&&b.status==="serving"?{tabIndex:-1 as const}:{})}>
     <Copy weight="600">{b.status==="checked_in"
       ?"Reception has checked you in. Wait for staff to call you."
       :"Staff have started your appointment."}</Copy>
   </Text>}
-  {b.slot.branch_name&&<Copy>{b.slot.branch_name}</Copy>}<Copy>Original appointment {safeAppointmentTime(b.slot.starts_at,b.slot.timezone)??"Time unavailable"} · {b.slot.timezone}</Copy>{b.ahead!=null&&<Copy weight="600">{b.ahead} earlier active reservations</Copy>}{finishLabel(b)!==""&&<Copy>{finishLabel(b)}</Copy>}{deadlineLabel(b)&&<Copy muted>Finish by {safeAppointmentTime(b.deadline,b.slot.timezone)??"Time unavailable"} · {deadlineLabel(b)}</Copy>}{base&&focused&&token&&actionsReady&&unlocked&&qrMode&&<AppointmentCheckIn key={token+":"+b.id+":"+b.version+":"+qrMode} bookingId={b.id} token={token} base={base} mode={qrMode} startsAt={b.slot.starts_at} timezone={b.slot.timezone} onExpired={()=>a.expire(token)} onRefreshStatus={()=>{
+  {b.slot.branch_name&&<Copy>{b.slot.branch_name}</Copy>}<Copy>Original appointment {safeAppointmentTime(b.slot.starts_at,b.slot.timezone)??"Time unavailable"} · {b.slot.timezone}</Copy>{b.ahead!=null&&<Copy weight="600">{b.ahead} earlier active reservations</Copy>}{finishLabel(b)!==""&&<Copy>{finishLabel(b)}</Copy>}{deadlineLabel(b)&&<Copy muted>Finish by {safeAppointmentTime(b.deadline,b.slot.timezone)??"Time unavailable"} · {deadlineLabel(b)}</Copy>}{base&&focused&&token&&actionsReady&&unlocked&&qrMode&&<AppointmentCheckIn key={token+":"+b.id+":"+b.version+":"+qrMode} bookingId={b.id} token={token} base={base} mode={qrMode} referenceLabelId={referenceLabelId} startsAt={b.slot.starts_at} timezone={b.slot.timezone} onExpired={()=>a.expire(token)} onRefreshStatus={()=>{
     if(Platform.OS==="web")appointmentRefresh.current?.focus();
     void a.refreshHistory();
   }}/>}{base&&a.session&&actionsReady&&unlocked&&canReschedule(b,asOf)&&<Button secondary onPress={()=>{const token=a.session?.access_token;if(token&&canReschedule(b,Date.now()))setChange({booking:b,token});}}>Change appointment time</Button>}
@@ -1194,28 +1492,55 @@ function MyTokenContent({onBrowse,activeBookingTarget,onActiveBookingOpened}:{
       <Copy muted>{safeAppointmentTime(b.slot.starts_at,b.slot.timezone)??"Time unavailable"} · {b.slot.timezone}</Copy>
       {b.dependent&&<Copy>Booked for {b.dependent.name}</Copy>}
       <Copy muted>This only cancels this appointment. Other appointments in a group are unchanged.</Copy>
-      <Button secondary disabled={cancelling} buttonRef={node=>followCancelFocus(b.id,"keep",node)} onPress={()=>moveCancelReview(b,false)}>Keep appointment</Button>
-      <Button secondary busy={cancelling} disabled={!cancelReady} buttonRef={confirmButton} onPress={()=>void confirmCancel(b)}>{cancelling?"Cancelling…":"Confirm cancellation"}</Button>
+      <Button secondary disabled={cancelling} buttonRef={node=>followCancelFocus(b.id,"keep",node)}
+        onFocus={()=>{if(Platform.OS==="web"&&document.activeElement)focusedCancelReview.current={id:b.id,node:document.activeElement};}} onPress={()=>moveCancelReview(b,false)}>Keep appointment</Button>
+      <Button secondary busy={cancelling} disabled={!cancelReady} buttonRef={confirmButton}
+        onFocus={()=>{if(Platform.OS==="web"&&document.activeElement)focusedCancelReview.current={id:b.id,node:document.activeElement};}} onPress={()=>void confirmCancel(b)}>{cancelling?"Cancelling…":"Confirm cancellation"}</Button>
     </Panel>
     :<Button secondary disabled={cancelling||!cancelReady} buttonRef={node=>followCancelFocus(b.id,"cancel",node)} onPress={()=>moveCancelReview(b,true)}>Cancel booking</Button>)}</Panel>;}}/></>}</Screen>}
 function NotificationDeadlineWarnings({openBooking}:{openBooking:(bookingId:string)=>void}){
   const a=useApp();
   const {colors}=useTheme();
+  const focused=useIsFocused();
+  const warningOrigin=useRef<Element|null>(null);
+  const noWarnings=useRef<Text>(null);
   const risky=a.session&&a.historyReady&&!a.historyFailed&&!a.historyRefreshing
     ?a.bookings.filter(b=>["confirmed","checked_in","serving"].includes(b.status)&&["tight","at_risk"].includes(b.risk))
     :[];
   const state=!a.session?"signed-out":a.historyRefreshing?"checking":a.historyFailed?"failed":!a.historyReady?"checking":"ready";
+  const verifiedEmpty=state==="ready"&&risky.length===0;
+  useEffect(()=>{
+    const origin=warningOrigin.current;
+    if(!focused||state!=="ready"){warningOrigin.current=null;return;}
+    if(Platform.OS==="web"&&origin&&!origin.isConnected){
+      warningOrigin.current=null;
+      if(verifiedEmpty&&document.activeElement===document.body){
+        const status=noWarnings.current as unknown as HTMLElement|null;
+        status?.focus({preventScroll:true});
+        status?.scrollIntoView({block:"nearest",behavior:"instant"});
+      }
+    }
+  },[a.bookings,focused,state,verifiedEmpty]);
   return <Panel>
     <Text accessibilityRole="header" style={{color:colors.text,fontSize:20,fontWeight:"700"}}>Deadline warnings</Text>
     {state==="signed-out"?<Copy>Sign in to check deadline warnings.</Copy>
       :state==="failed"?<Text accessibilityRole="alert" style={{color:colors.text}}>Could not check deadline warnings.</Text>
       :state==="checking"?<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>Checking deadline warnings.</Text>
-      :!risky.length?<Copy>No active deadline warnings.</Copy>:risky.map(b=><View key={b.id} style={{gap:6}}>
-        <Copy weight="700">Deadline may be at risk</Copy>
-        <Copy>{b.slot.service} · {b.slot.business}</Copy>
-        <Copy muted>{finishLabel(b)}</Copy>
-        <Button secondary onPress={()=>openBooking(b.id)}>View appointment {tokenLabel(b.token_number)}</Button>
-      </View>)}
+      :verifiedEmpty?<Text ref={noWarnings} accessibilityLiveRegion="polite"
+        {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
+        style={{color:colors.text}}>No active deadline warnings.</Text>:risky.map(b=>{
+        const finishBy=safeAppointmentTime(b.deadline,b.slot.timezone);
+        return <View key={b.id} style={{gap:6}}>
+          <Copy weight="700">{b.risk==="tight"?"Deadline is tight":"Deadline may be at risk"}</Copy>
+          <Copy>{b.slot.service} · {b.slot.business}</Copy>
+          <Copy>{finishBy?"Finish-by preference: "+finishBy+" · "+b.slot.timezone:"Finish-by preference unavailable"}</Copy>
+          <Copy muted>{finishLabel(b)}</Copy>
+          <Button secondary
+            onFocus={()=>{if(Platform.OS==="web")warningOrigin.current=document.activeElement;}}
+            onBlur={()=>{if(warningOrigin.current?.isConnected)warningOrigin.current=null;}}
+            onPress={()=>openBooking(b.id)}>View appointment {tokenLabel(b.token_number)}</Button>
+        </View>;
+      })}
     {a.session&&<Pressable accessibilityRole="button" accessibilityLabel="Check deadline warnings"
       accessibilityState={{busy:a.historyRefreshing,disabled:a.historyRefreshing}}
       aria-busy={a.historyRefreshing} aria-disabled={a.historyRefreshing}
@@ -1230,6 +1555,14 @@ function Notifications({navigation}:BottomTabScreenProps<AppTabs,"Notifications"
   const a=useApp();
   const {colors}=useTheme();
   const token=a.session?.access_token;
+  const signInButton=useRef<View>(null);
+  const proposalButton=useRef<View>(null);
+  const openSignIn=()=>{
+    const origin=signInButton.current as unknown as HTMLElement|null;
+    const focusSignIn=Platform.OS==="web"&&!!origin&&document.activeElement===origin;
+    if(focusSignIn)origin?.blur();
+    navigation.navigate("Profile",{focusSignIn});
+  };
   return <Screen heading="Updates" kicker="Appointment monitoring" detail="Find time changes, waitlist offers, and alerts about upcoming visits.">
     {!token?<Panel>
       <Text accessibilityRole="header" style={{color:colors.text,fontSize:20,fontWeight:"700"}}>Your private updates</Text>
@@ -1240,17 +1573,22 @@ function Notifications({navigation}:BottomTabScreenProps<AppTabs,"Notifications"
         </>:<>
           <Copy>Sign in to check deadline warnings.</Copy>
           <Copy muted>Time changes and waitlist offers are also available after you sign in.</Copy>
-          <Button onPress={()=>navigation.navigate("Profile")}>Go to sign in</Button>
+          <Button buttonRef={signInButton} onPress={openSignIn}>Go to sign in</Button>
         </>}
     </Panel>:<>
       {base&&<AppointmentOffers key={token} base={base} token={token}
         expanded={false} onOpen={()=>navigation.navigate("Explore",{openOffers:true})}/>}
       {base&&<ProposalUpdate key={"proposal-update:"+token} base={base} token={token}
-        onReviewSignIn={()=>navigation.navigate("Profile")}>{expiresAt=>
+        onReviewSignIn={focusSignIn=>navigation.navigate("Profile",{focusSignIn})}>{expiresAt=>
         <Panel><Copy weight="700">A business proposed a new time</Copy>
           <Copy>Your current appointment is still booked. Review the proposed time in My Token.</Copy>
           <Copy size={14}>Latest proposal expiry: {new Intl.DateTimeFormat("en-IN",{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"shortOffset"}).format(expiresAt)}. Other proposals may expire sooner.</Copy>
-          <Button onPress={()=>{if(Date.now()<expiresAt)navigation.navigate("My Token");}}>Review appointment change</Button>
+          <Button buttonRef={proposalButton} onPress={()=>{
+            if(Date.now()>=expiresAt)return;
+            const origin=proposalButton.current as unknown as HTMLElement|null;
+            if(Platform.OS==="web"&&document.activeElement===origin)origin?.blur();
+            navigation.navigate("My Token",{proposalHandoff:true});
+          }}>Review appointment change</Button>
         </Panel>}</ProposalUpdate>}
       <NotificationDeadlineWarnings openBooking={activeBookingTarget=>navigation.navigate("My Token",{activeBookingTarget})}/>
       {base&&<PushPreference key={"mobile-push:"+token} base={base} token={token}/>}
@@ -1277,6 +1615,9 @@ function ProfileDependents({token}:{token:string}){
   const keepButton=useRef<View>(null);
   const archiveSubmit=useRef<View>(null);
   const archiveResult=useRef<Text>(null);
+  const addSubmit=useRef<View>(null);
+  const addResult=useRef<Text>(null);
+  const addOrigin=useRef<Element|null>(null);
   const archiveOrigin=useRef<Element|null>(null);
   const [archiveOutcome,setArchiveOutcome]=useState<"confirmed"|"unverified"|null>(null);
   const archiveButtons=useRef(new Map<string,View>());
@@ -1285,6 +1626,7 @@ function ProfileDependents({token}:{token:string}){
     if(!focused){
       returnFocus.current="";
       archiveOrigin.current=null;
+      addOrigin.current=null;
       setArchiving("");
       return;
     }
@@ -1302,6 +1644,16 @@ function ProfileDependents({token}:{token:string}){
     if(from&&(document.activeElement===from||document.activeElement===document.body))
       archiveResult.current?.focus();
   },[archiveOutcome,message,focused]);
+  useEffect(()=>{
+    const from=addOrigin.current;
+    if(!message||!focused||!from||Platform.OS!=="web")return;
+    addOrigin.current=null;
+    if(document.activeElement===from||(!from.isConnected&&document.activeElement===document.body)){
+      const status=addResult.current as unknown as HTMLElement|null;
+      status?.focus({preventScroll:true});
+      status?.scrollIntoView({block:"nearest",behavior:"instant"});
+    }
+  },[message,focused]);
   const changeName=(value:string)=>{
     if(busy)return;
     if(value.trim()!==cleanName)setAuthorizedName(null);
@@ -1319,6 +1671,14 @@ function ProfileDependents({token}:{token:string}){
     },
   }:{};
   useEffect(()=>()=>write.current?.abort(),[]);
+  function rememberAddFocus(){
+    if(Platform.OS==="web"&&document.activeElement===(addSubmit.current as unknown as Element|null))
+      addOrigin.current=document.activeElement;
+  }
+  function clearSubmittedAdd(){
+    rememberAddFocus();
+    setName("");setAuthorizedName(null);
+  }
   async function update(id?:string){
     if(!focused||write.current||!profiles||(id?(archiving!==id||!profiles.some(profile=>profile.id===id)):!authority||!name.trim()))return;
     const controller=new AbortController();
@@ -1335,7 +1695,7 @@ function ProfileDependents({token}:{token:string}){
         }
       }
       if(controller.signal.aborted)return;
-      if(!id){setName("");setAuthorizedName(null);}
+      if(!id)clearSubmittedAdd();
       setArchiving("");
       setMessage(id?"Profile archived. Existing appointments stay booked.":"Dependent profile added.");
       if(id)setArchiveOutcome("confirmed");
@@ -1345,26 +1705,49 @@ function ProfileDependents({token}:{token:string}){
       if(e instanceof ApiFailure&&e.status===401){a.expire(token);return;}
       if(!(e instanceof ApiFailure)||e.status>=500||e.status===408){
         setArchiving("");
-        if(!id){setName("");setAuthorizedName(null);}
+        if(!id)clearSubmittedAdd();
         setMessage("The change was not confirmed. Check the profile list before making it again.");
         if(id)setArchiveOutcome("unverified");
         await load();
-      }else setMessage(errorText(e));
+      }else{
+        // A definite rejection leaves the draft intact. Bring its explanation
+        // into view only if the user is still on the Add control.
+        if(!id)rememberAddFocus();
+        setMessage(errorText(e));
+      }
     }finally{
       if(write.current===controller)write.current=null;
       if(!controller.signal.aborted)setBusy(false);
     }
   }
+  const keepProfile=()=>{
+    if(!focused||!archiving||busy||write.current)return;
+    returnFocus.current=archiving;
+    setArchiving("");
+  };
+  const archiveReviewKey=(event:{key:string;preventDefault:()=>void;stopPropagation:()=>void})=>{
+    if(event.key!=="Escape"||!focused||!archiving||busy||write.current)return;
+    event.preventDefault();event.stopPropagation();keepProfile();
+  };
+  const nameWrap=Platform.OS==="web"?{overflowWrap:"anywhere" as const}:{};
   return <Panel>
-    <Copy size={22} weight="700">Dependent profiles</Copy>
+    <Text accessibilityRole="header" style={{color:colors.text,fontSize:22,lineHeight:30.36,fontWeight:"700"}}>
+      Dependent profiles
+    </Text>
     <Copy muted>Add someone you have permission to book for. Use a name only, without contact or medical information.</Copy>
     {!!message&&(archiveOutcome?<View style={[styles.stack,{borderWidth:1,borderColor:colors.border,borderRadius:14,padding:12}]}>
       <Text ref={archiveResult} accessibilityRole="header" accessibilityLiveRegion="polite" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
         style={{color:colors.text,fontSize:16,fontWeight:"700"}}>{archiveOutcome==="confirmed"?"Archive confirmed":"Archive not confirmed"}</Text>
       <Copy>{message}</Copy>
-    </View>:<Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{message}</Text>)}
-    {!!error&&<Text accessibilityRole="alert" style={{color:colors.text}}>Dependent profiles are unavailable.</Text>}
-    {!error&&!profiles&&<Copy muted>Loading dependent profiles.</Copy>}
+    </View>:<Text ref={addResult} accessibilityLiveRegion="polite"
+      {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})} style={{color:colors.text}}>{message}</Text>)}
+    <View>
+      <Text accessibilityLiveRegion="polite" style={{color:colors.text,fontSize:15,lineHeight:20.7}}>
+        {error?"":!profiles?"Loading dependent profiles.":profiles.length===0?"No active dependent profiles.":
+          profiles.length===1?"1 active dependent profile.":profiles.length+" active dependent profiles."}
+      </Text>
+      {!!error&&<Text accessibilityRole="alert" style={{color:colors.text}}>Dependent profiles are unavailable.</Text>}
+    </View>
     {(!!error||!!profiles||retryFocused||manualReload)&&<Pressable accessibilityRole="button" aria-busy={loadingProfiles}
       accessibilityState={{disabled:busy||loadingProfiles}}
       onFocus={()=>setRetryFocused(!!error)} onBlur={()=>setRetryFocused(false)}
@@ -1378,13 +1761,13 @@ function ProfileDependents({token}:{token:string}){
       <Copy weight="700">{error||retryFocused?"Retry profiles":"Refresh profiles"}</Copy>
     </Pressable>}
     {profiles&&<>
-      {!profiles.length&&<Copy muted>No active dependent profiles.</Copy>}
-      {profiles.map(profile=><View key={profile.id} style={styles.stack}>
-        <Copy weight="700">{profile.name}</Copy>
-        {focused&&archiving===profile.id?<><Copy>Archive {profile.name}? Existing appointments stay booked.</Copy>
-          <Button buttonRef={keepButton} secondary disabled={busy} onPress={()=>{returnFocus.current=profile.id;setArchiving("");}}>Keep profile</Button>
+      {profiles.map(profile=><View key={profile.id} style={styles.stack}
+        {...(Platform.OS==="web"&&focused&&archiving===profile.id?{onKeyDown:archiveReviewKey}:{})}>
+        <Text style={{color:colors.text,fontSize:15,lineHeight:20.7,fontWeight:"700",...nameWrap}}>{profile.name}</Text>
+        {focused&&archiving===profile.id?<><Text style={{color:colors.text,fontSize:15,lineHeight:20.7,...nameWrap}}>Archive {profile.name}? Existing appointments stay booked.</Text>
+          <Button buttonRef={keepButton} secondary disabled={busy} onPress={keepProfile}>Keep profile</Button>
           <Button buttonRef={archiveSubmit} busy={busy} onPress={()=>void update(profile.id)}>{busy?"Archiving profile…":"Confirm archive"}</Button></>:
-          <Button buttonRef={element=>{if(element)archiveButtons.current.set(profile.id,element);else archiveButtons.current.delete(profile.id);}} secondary disabled={busy} onPress={()=>setArchiving(profile.id)}>Archive {profile.name}</Button>}
+          <Button buttonRef={element=>{if(element)archiveButtons.current.set(profile.id,element);else archiveButtons.current.delete(profile.id);}} secondary wrapLabel disabled={busy} onPress={()=>setArchiving(profile.id)}>Archive {profile.name}</Button>}
       </View>)}
       <Field label="Dependent name" value={name} onChange={changeName} maxLength={80}/>
       <Copy muted>Confirm permission for the name above. Changing the name clears this confirmation.</Copy>
@@ -1392,11 +1775,28 @@ function ProfileDependents({token}:{token:string}){
         onPress={toggleAuthority} style={[styles.button,{borderColor:authority?colors.primary:colors.border}]}>
         <Copy>{authority?"✓ ":""}I confirm I have permission to book appointments for this person.</Copy>
       </Pressable>
-      <Button disabled={busy||!authority||!name.trim()} onPress={()=>void update()}>Add dependent</Button>
+      <Button buttonRef={addSubmit} busy={busy&&!archiving} disabled={(busy&&!!archiving)||!authority||!name.trim()} onPress={()=>void update()}>Add dependent</Button>
     </>}
   </Panel>;
 }
-function Profile(){const a=useApp();const focused=useIsFocused();const token=a.session?.access_token;return <Screen heading="Your account" kicker="Profile" detail="Manage your sign-in, devices, and people you book for."><SignIn/>{base&&token&&<AccountSessions key={"account-sessions:"+token} base={base} token={token} focused={focused} onExpired={()=>a.expire(token)}/>}{base&&token&&<ProfileDependents key={token} token={token}/>}<Copy muted>{Platform.OS==="web"?"Browser sessions are held in memory.":nativeVault.enabled?"Native devices use secure storage when available.":"This sign-in is held in memory. An approved HTTPS API is required for secure persistence."}</Copy></Screen>}
+function Profile({navigation,route}:BottomTabScreenProps<AppTabs,"Profile">){
+  const a=useApp();const focused=useIsFocused();const token=a.session?.access_token;
+  const consumeSignInFocus=useCallback(()=>navigation.setParams({focusSignIn:undefined}),[navigation]);
+  const {colors}=useTheme();
+  const [sessionRecovery,setSessionRecovery]=useState<{restoreFocus:boolean}|null>(null);
+  useEffect(()=>{if(token)setSessionRecovery(null);},[token]);
+  return <Screen heading="Your account" kicker="Profile" detail="Manage your sign-in, devices, and people you book for.">
+    {!token&&sessionRecovery&&<Text accessibilityRole="alert" style={{color:colors.text}}>
+      Your sign-in ended. Sign in again to review active sessions.
+    </Text>}
+    <SignIn focusVerifiedSignIn focusEmailAfterExpiry={!token&&!!sessionRecovery?.restoreFocus}
+      focusEmailOnEntry={!!route.params?.focusSignIn} onEmailEntryHandled={consumeSignInFocus}/>
+    {base&&token&&<AccountSessions key={"account-sessions:"+token} base={base} token={token} focused={focused}
+      onExpired={restoreFocus=>{setSessionRecovery({restoreFocus});a.expire(token);}}/>}
+    {base&&token&&<ProfileDependents key={token} token={token}/>}
+    <Copy muted>{Platform.OS==="web"?"Browser sessions are held in memory.":nativeVault.enabled?"Native devices use secure storage when available.":"This sign-in is held in memory. An approved HTTPS API is required for secure persistence."}</Copy>
+  </Screen>;
+}
 function NavIcon({name,color}:{name:keyof AppTabs;color:string}){const circle={width:16,height:16,borderColor:color,borderWidth:2,borderRadius:8};if(name==="Explore")return <View style={{width:25,height:24,alignItems:"center",justifyContent:"center"}}><View style={circle}/><View style={{position:"absolute",bottom:1,right:2,width:8,height:2,backgroundColor:color,transform:[{rotate:"45deg"}]}}/></View>;if(name==="Home")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center"}}><View style={{width:14,height:14,borderLeftWidth:2,borderTopWidth:2,borderColor:color,transform:[{rotate:"45deg"}],position:"absolute",top:3}}/><View style={{width:16,height:11,borderWidth:2,borderTopWidth:0,borderColor:color,position:"absolute",bottom:2}}/></View>;if(name==="Profile")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center",gap:2}}><View style={{...circle,width:9,height:9}}/><View style={{width:17,height:9,borderWidth:2,borderColor:color,borderTopLeftRadius:10,borderTopRightRadius:10}}/></View>;if(name==="Notifications")return <View style={{width:24,height:24,alignItems:"center",justifyContent:"center",gap:2}}><View style={{width:15,height:14,borderWidth:2,borderColor:color,borderTopLeftRadius:9,borderTopRightRadius:9}}/><View style={{width:5,height:3,borderRadius:2,backgroundColor:color}}/></View>;return <View style={{width:20,height:14,borderWidth:2,borderColor:color,borderRadius:3,justifyContent:"center",alignItems:"center"}}><View style={{width:2,height:8,backgroundColor:color}}/></View>}
 function AppNavigator({isDark}:{isDark:boolean}){
   const {bottom}=useSafeAreaInsets();

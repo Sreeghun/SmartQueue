@@ -206,3 +206,179 @@ def test_automatic_reserve_respects_booked_equipment_boundary(
         assert policy["remaining"] == 0 and live == waiting[1:]
     for actor, receipt in zip(clients, receipts, strict=True):
         assert c.get(bookings, headers=actor).json() == [receipt]
+
+
+def test_stopping_automatic_capacity_leaves_active_visit_and_requires_fresh_dispatch(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import live_queue_api, schedule_api
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    patient = login(c)
+    queue = "/api/v1/queue"
+    start = (datetime.now(UTC) + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+
+    class Clock(datetime):
+        stamp = start
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    monkeypatch.setattr(live_queue_api, "datetime", Clock)
+
+    def create(path: str, body: dict, actor: dict = owner) -> dict:
+        response = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=body)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    counter = create(queue + "/counters", {"name": "Auto intake desk", "service_id": fields["service_id"]})
+    staff = c.get(queue + "/counter-staff", headers=owner)
+    assert staff.status_code == 200, staff.text
+    owner_id = next(row["user_id"] for row in staff.json() if row["role"] == "owner")
+    assigned = c.put(f"{queue}/counters/{counter['id']}/assignments/{owner_id}", headers=owner, json={"assigned": True})
+    assert assigned.status_code == 200, assigned.text
+    lane = create(queue + "/sessions", {"service_id": fields["service_id"]})
+    path = f"{queue}/sessions/{lane['id']}"
+    waiting = [create(path + "/tokens", {}) for _ in range(2)]
+    slot = create(SCHEDULE + "/slots", fields | {
+        "starts_at": (start + timedelta(hours=2)).isoformat(), "published": True, "buffer_min": 0,
+    })
+    bookings = SCHEDULE + "/bookings"
+    appointment = create(bookings, {"slot_id": slot["id"]}, patient)
+    policy = path + "/auto-walk-in"
+    approval = {
+        "professional_id": fields["professional_id"], "budget": 2, "buffer_min": 0, "expected_version": 0,
+        "window_start": start.isoformat(), "window_end": (start + timedelta(hours=2)).isoformat(),
+    }
+    approved = c.put(policy, headers=owner, json=approval)
+    assert approved.status_code == 200, approved.text
+
+    def command(ticket: dict, version: int) -> dict:
+        return {"counter_id": counter["id"], "expected_token_id": ticket["id"], "expected_version": ticket["version"],
+                "auto_reserve_version": version}
+
+    first = create(path + "/call-next", command(waiting[0], approved.json()["version"]))
+    assert c.get(policy, headers=owner).json()["remaining"] == 1
+    reception = f"{SCHEDULE}/reception-bookings/{first['id']}"
+    Clock.stamp = datetime.fromisoformat(first["slot"]["starts_at"])
+    serving = c.patch(reception, headers=owner, json={"action": "start", "expected_version": first["version"]})
+    assert serving.status_code == 200 and serving.json()["status"] == "serving", serving.text
+    stopped = c.patch(policy + "/stop", headers=owner, json={"expected_version": approved.json()["version"]})
+    assert stopped.status_code == 200 and not stopped.json()["enabled"], stopped.text
+    assert stopped.json()["remaining"] == 1
+    assert c.get(queue + "/my-counters", headers=owner).json()[0]["active"]["id"] == first["id"]
+    [pending] = c.get(path + "/tokens", headers=owner).json()
+    assert {field: pending[field] for field in waiting[1]} == waiting[1]
+
+    Clock.stamp += timedelta(minutes=30)
+    completed = c.patch(reception, headers=owner, json={"action": "complete", "expected_version": serving.json()["version"]})
+    assert completed.status_code == 200 and completed.json()["status"] == "completed", completed.text
+    stale = owner | {"Idempotency-Key": uuid4().hex}
+    request = command(waiting[1], approved.json()["version"])
+    blocked = c.post(path + "/call-next", headers=stale, json=request)
+    assert (blocked.status_code, blocked.json()["code"]) == (409, "AUTO_WALK_IN_UNAVAILABLE"), blocked.text
+    [pending] = c.get(path + "/tokens", headers=owner).json()
+    assert {field: pending[field] for field in waiting[1]} == waiting[1]
+
+    renewed = c.put(policy, headers=owner, json=approval | {"budget": 1, "expected_version": stopped.json()["version"]})
+    assert renewed.status_code == 200 and renewed.json()["remaining"] == 1, renewed.text
+    assert c.get(queue + "/my-counters", headers=owner).json()[0]["active"] is None
+    [pending] = c.get(path + "/tokens", headers=owner).json()
+    assert {field: pending[field] for field in waiting[1]} == waiting[1]
+    assert c.post(path + "/call-next", headers=stale, json=request).json()["code"] == "AUTO_WALK_IN_UNAVAILABLE"
+    next_visit = create(path + "/call-next", command(waiting[1], renewed.json()["version"]))
+    assert next_visit["token_number"] == waiting[1]["token_number"] and next_visit["id"] != first["id"]
+    assert c.get(path + "/tokens", headers=owner).json() == []
+    assert c.get(bookings, headers=patient).json() == [appointment]
+
+
+def test_two_services_share_one_safe_equipment_gap_without_spending_loser_budget(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from threading import Barrier
+
+    from app import live_queue_api, schedule_api
+    from test_locations import _branch, _resource
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    customer = login(c)
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    queue = "/api/v1/queue"
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return start.astimezone(tz)
+
+    for module in (live_queue_api, schedule_api):
+        monkeypatch.setattr(module, "datetime", Clock)
+
+    def create(path: str, body: dict, actor: dict = owner) -> dict:
+        response = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=body)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    branch = _branch(c, owner, "Synthetic shared-equipment clinic")
+    machine = _resource(c, owner, branch["id"], "One shared imaging machine")
+    assigned = {"branch_id": branch["id"], "resource_id": machine["id"]}
+    service = create("/api/v1/services", {"name": "Second synthetic service", "duration_min": 30, "capacity": 1})
+    provider = create(SCHEDULE + "/professionals", {"name": "Second synthetic clinician", "specialty": "Care"})
+    alternate = {"service_id": service["id"], "professional_id": provider["id"]}
+    protected = create(SCHEDULE + "/slots", fields | assigned | {
+        "starts_at": (start + timedelta(minutes=36)).isoformat(), "published": True, "buffer_min": 0,
+    })
+    bookings = SCHEDULE + "/bookings"
+    confirmed = create(bookings, {"slot_id": protected["id"]}, customer)
+    roster = c.get(queue + "/counter-staff", headers=owner)
+    assert roster.status_code == 200, roster.text
+    owner_id = next(row["user_id"] for row in roster.json() if row["role"] == "owner")
+
+    cases = []
+    for scope in (fields, alternate):
+        offering = {"service_id": scope["service_id"]}
+        counter = create(queue + "/counters", offering | {"name": "Synthetic " + scope["service_id"][:8]})
+        assigned_owner = c.put(f"{queue}/counters/{counter['id']}/assignments/{owner_id}",
+                               headers=owner, json={"assigned": True})
+        assert assigned_owner.status_code == 200, assigned_owner.text
+        lane = create(queue + "/sessions", offering)
+        path = f"{queue}/sessions/{lane['id']}"
+        head = create(path + "/tokens", {})
+        approval = c.put(path + "/auto-walk-in", headers=owner, json=assigned | {
+            "professional_id": scope["professional_id"], "budget": 1, "expected_version": 0, "buffer_min": 5,
+            "window_start": start.isoformat(), "window_end": (start + timedelta(minutes=36)).isoformat(),
+        })
+        assert approval.status_code == 200, approval.text
+        cases.append((path, head, owner | {"Idempotency-Key": uuid4().hex}, {
+            "counter_id": counter["id"], "expected_token_id": head["id"], "expected_version": head["version"],
+            "auto_reserve_version": approval.json()["version"],
+        }))
+
+    gate = Barrier(2, timeout=8)
+
+    def dispatch(case):
+        path, _, headers, request = case
+        gate.wait()
+        return c.post(path + "/call-next", headers=headers, json=request)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(dispatch, cases))
+    assert sorted(result.status_code for result in results) == [201, 409], [r.text for r in results]
+    for (path, head, headers, request), result in zip(cases, results, strict=True):
+        policy = c.get(path + "/auto-walk-in", headers=owner).json()
+        waiting = c.get(path + "/tokens", headers=owner).json()
+        if result.status_code == 409:
+            assert result.json()["code"] == "NO_SAFE_WALK_IN_GAP", result.text
+            assert policy["remaining"] == 1 and [row["id"] for row in waiting] == [head["id"]]
+        else:
+            receipt = result.json()
+            assert policy["remaining"] == 0 and waiting == []
+            assert receipt["token_number"] == head["token_number"]
+            assert datetime.fromisoformat(receipt["slot"]["ends_at"]) == start + timedelta(minutes=36)
+            assert not receipt["slot"]["published"] and receipt["slot"]["allocation"] == "walk_in"
+            replay = c.post(path + "/call-next", headers=headers, json=request)
+            assert replay.status_code == 201 and replay.json() == receipt, replay.text
+    assert c.get(bookings, headers=customer).json() == [confirmed]

@@ -108,16 +108,31 @@ for(const width of [320,390])test(`expired business booking context returns keyb
   expect(writes).toEqual([]);
 });
 
-test("expiry of a professional profile keeps focus in the profile rather than the document body",async({page})=>{
-  const {writes}=await setup(page,{appointments:[[time]]});
+for(const [width,zoom] of [[320,200],[390,175]])test(`expiry keeps focus in the professional profile at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  const {reads,writes}=await setup(page,{appointments:[[time],[time]]});
   await page.goto(`/business/${id}/professionals/${professional}`);
   const link=page.getByRole("link",{name:"Go to appointment booking"});
   await expect(link).toHaveAttribute("href",/\/book\?business=/);
+  await page.addStyleTag({content:`html{font-size:${zoom}% !important}`});
+  await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.documentElement).fontSize)).toBe(16*zoom/100+"px");
   await link.focus();
+  await expect(link).toBeFocused();
   await page.clock.fastForward(61_000);
-  await expect(page.getByRole("main")).toBeFocused();
+  const preview=page.getByRole("region",{name:"Professional profile",exact:true});
+  await expect(preview).toBeFocused();
   await expect(link).toHaveCount(0);
-  await expect(page.getByRole("button",{name:"Refresh availability"})).toBeVisible();
+  const refresh=preview.getByRole("button",{name:"Refresh availability"});
+  await expect(refresh).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(refresh).toBeFocused();
+  expect(reads.appointments).toBe(1);
+  await page.keyboard.press("Enter");
+  await expect(link).toHaveAttribute("href",/\/book\?business=/);
+  await expect(preview).toHaveCount(0);
+  await expect(page.getByRole("region",{name:"Upcoming published times",exact:true})).toBeFocused();
+  expect(reads.appointments).toBe(2);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect(writes).toEqual([]);
 });
 

@@ -179,3 +179,52 @@ def test_opt_out_discards_queued_hint_without_closing_appointment_or_proposal(sc
     assert len(sends) == 1 and sends[0][1]["to"] == new_address
     assert c.get("/api/v1/schedule/bookings", headers=customer).json() == [original]
     assert c.delete(PATH, headers=customer).status_code == 200
+
+
+def test_accepted_waitlist_offer_is_not_notified_and_other_offer_still_gets_one_hint(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from uuid import UUID
+
+    from test_appointment_offers import OFFERS
+    from test_customer_reschedule import key
+
+    c = schedule_client
+    sends = enable(monkeypatch)
+    owner, fields = setup(c, timezone="UTC")
+    accepted_customer, waiting_customer = login(c), login(c)
+    accepted_address, waiting_address = enroll(c, accepted_customer), enroll(c, waiting_customer)
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    targets = [_slot(c, owner, fields, start + timedelta(hours=i)) for i in range(2)]
+    for customer in (accepted_customer, waiting_customer):
+        _join(c, customer, fields, start)
+    replies = [_issue(c, owner, target) for target in targets]
+    assert [reply.status_code for reply in replies] == [201, 201], [reply.text for reply in replies]
+    accepted_offer, waiting_offer = [reply.json() for reply in replies]
+    source_ids = {UUID(offer["id"]) for offer in (accepted_offer, waiting_offer)}
+    with Session(app.state.engine) as db:
+        assert set(db.scalars(select(MobilePushAlert.source_id).where(
+            MobilePushAlert.kind == "waitlist", MobilePushAlert.source_id.in_(source_ids),
+        ))) == source_ids
+    path = f"{OFFERS}/{accepted_offer['id']}/accept"
+    headers = key(accepted_customer)
+    body = {"expected_version": accepted_offer["version"]}
+    receipt = c.post(path, headers=headers, json=body)
+    assert receipt.status_code == 201 and receipt.json()["slot"]["id"] == targets[0], receipt.text
+
+    for _ in range(2):
+        mobile_push_worker.dispatch_push(app.state.engine, app.state.secret)
+    assert len(sends) == 1
+    assert sends[0][1]["to"] == waiting_address and accepted_address not in str(sends[0][1])
+    assert sends[0][1]["body"] == "You have a new update. Open WINTERFELL to view it."
+    bookings = "/api/v1/schedule/bookings"
+    assert c.post(path, headers=headers, json=body).json() == receipt.json()
+    assert c.get(bookings, headers=accepted_customer).json() == [receipt.json()]
+    assert c.get(OFFERS, headers=waiting_customer).json() == {"items": [waiting_offer]}
+    assert c.get(bookings, headers=waiting_customer).json() == []
+    result = c.post(f"{OFFERS}/{waiting_offer['id']}/accept", headers=key(waiting_customer),
+                    json={"expected_version": waiting_offer["version"]})
+    assert result.status_code == 201 and result.json()["slot"]["id"] == targets[1], result.text
+    assert result.json()["token_number"] == receipt.json()["token_number"] + 1
+    mobile_push_worker.dispatch_push(app.state.engine, app.state.secret)
+    assert len(sends) == 1

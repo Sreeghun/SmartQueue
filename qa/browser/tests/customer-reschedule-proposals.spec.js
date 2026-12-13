@@ -286,3 +286,76 @@ for (const [width,zoom,moveFocus] of [[320,200,false],[390,175,true]]) {
     expect(keys).toEqual([expect.any(String),keys[0]]);
   });
 }
+
+for (const [width,zoom,focusTarget] of [[320,200,'consent'],[390,175,'accept']]) {
+  test(`failed background proposal refresh preserves read-only details and recovers ${focusTarget} focus at ${width}px`,async({page})=>{
+    await page.setViewportSize({width,height:844});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.clock.install({time:new Date('2030-01-07T10:00:00Z')});
+    const day='2030-01-08',session={session_id:'proposal-refresh',user_id:'fixture-user',
+      expires_at:'2030-01-09T00:00:00Z',can_use_operations:false,can_use_queue:false};
+    const {booking,proposal}=fixture('Extended appointment and follow-up consultation',42,day,session);
+    booking.deadline=day+'T11:15:00Z';
+    proposal.replacement.branch_name='Central Business Park and East Consultation Centre';
+    const writes=[],reads=[];
+    let release;
+    const held=new Promise(resolve=>{release=resolve;});
+    await page.route('**/api/v1/**',async route=>{
+      const req=route.request(),path=new URL(req.url()).pathname.replace('/api/v1','');
+      if(req.method()!=='GET'){
+        writes.push(path);
+        return route.fulfill({status:405,json:{}});
+      }
+      if(path==='/auth/web/session')return route.fulfill({json:session});
+      if(path==='/schedule/bookings')return route.fulfill({json:[booking]});
+      if(path===endpoint){
+        reads.push(req.headers()['x-winterfell-session']);
+        if(reads.length===2){
+          await held;
+          return route.fulfill({status:503,json:{message:'Temporary fixture outage'}});
+        }
+        return route.fulfill({json:[proposal]});
+      }
+      if(path.startsWith('/appointment-waitlist'))return route.fulfill({json:{items:[]}});
+      return route.fulfill({json:[]});
+    });
+    try{
+      await page.goto('/book');
+      await page.evaluate(zoom=>document.documentElement.style.setProperty('font-size',zoom+'%','important'),zoom);
+      const region=page.getByRole('region',{name:'Proposed appointment changes'});
+      const review=region.getByRole('button',{name:'Review proposed time',exact:true});
+      const refresh=region.getByRole('button',{name:'Refresh proposed changes',exact:true});
+      const accept=region.getByRole('button',{name:'Accept new time',exact:true});
+      const decline=region.getByRole('button',{name:'Decline and keep current appointment',exact:true});
+      const risk=region.getByRole('checkbox',{name:/may finish after my deadline/});
+      await review.press('Enter');
+      await risk.press('Space');
+      await expect(accept).toBeEnabled();
+      if(focusTarget==='accept'){await page.keyboard.press('Tab');await page.keyboard.press('Tab');}
+      const focused=focusTarget==='accept'?accept:risk;
+      await expect(focused).toBeFocused();
+      await page.clock.fastForward(20_000);
+      await expect.poll(()=>reads.length).toBe(2);
+      await expect(focused).toBeFocused();
+      release();
+      await expect(region.getByRole('alert')).toContainText('Refresh proposed changes to review current options.');
+      await expect(refresh).toBeFocused();
+      await expect(region.getByText(/^Current:/)).toBeVisible();
+      await expect(region.getByText(/^Proposed:/)).toBeVisible();
+      await expect(review).toBeDisabled();
+      await expect(decline).toBeDisabled();
+      await expect(accept).toHaveCount(0);
+      await expect(risk).toHaveCount(0);
+      await expect(page.locator('#my-bookings').getByText('WF-0042',{exact:true})).toBeVisible();
+      await page.keyboard.press('Enter');
+      await expect(review).toBeEnabled();
+      await expect(refresh).toBeFocused();
+      await review.press('Enter');
+      await expect(risk).not.toBeChecked();
+      await expect(accept).toBeDisabled();
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      expect(reads).toEqual(Array(3).fill(session.session_id));
+      expect(writes).toEqual([]);
+    }finally{release();}
+  });
+}

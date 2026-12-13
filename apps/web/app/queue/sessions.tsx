@@ -7,6 +7,7 @@ import type { Service, Session, Tenant } from "../../lib/schedule-api";
 import { WaitingTokens } from "./waiting-tokens";
 import { WaitingRoomControls } from "./waiting-room-controls";
 import { KioskControls } from "./kiosk-controls";
+import styles from "./sessions.module.css";
 
 type Lane = { id:string; service_id:string; business_date:string; status:"open"|"paused"|"closed"; version:number };
 type Action = "pause"|"resume"|"close";
@@ -105,7 +106,7 @@ export function LiveQueueSessions({session,tenant,onExpired,onDispatched}:{
   const locked=busy||checking||Boolean(recovery);
   const eligible=services.filter(service=>service.active&&service.mode!=="appointment_only"&&
     !lanes?.some(lane=>lane.service_id===service.id));
-  return <details className="sq-panel" onToggle={event=>setOpen(event.currentTarget.open)}>
+  return <details className={`sq-panel ${styles.panel}`} onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>Service queue sessions</summary>
     <div className="sq-form">
       <p>Manage the waiting line and call the next token using a protected walk-in reserve.</p>

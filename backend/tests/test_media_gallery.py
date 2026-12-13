@@ -356,3 +356,53 @@ def test_suspended_business_hides_gallery_without_disturbing_neighbor(
     assert c.get(_OWNER, headers=neighbor).json() == neighbor_snapshot
     set_status("active")
     assert c.get(_OWNER, headers=owner).json() == owner_snapshot
+
+
+def test_revocation_during_derivative_outage_survives_storage_recovery(
+    schedule_client: TestClient, gallery_stores: tuple[Path, Path],
+) -> None:
+    c = schedule_client
+    owner, _ = setup(c)
+    target, retained = (_upload(c, owner) for _ in range(2))
+    assert _worker(c, owner, gallery_stores).drain(max_jobs=2) == {"ready": 2}
+    _approved(c, owner, target)
+    retained_png = _approved(c, owner, retained)
+    assert c.put(_OWNER, headers=owner, json=_payload(target, retained)).status_code == 200
+    aliases = (_gallery(c, owner), f"/api/v1/businesses/{owner['X-Tenant-ID']}/test-gallery")
+    preview = f"{_path(target)}/preview"
+    review = f"{_path(target)}/review"
+    shown = c.get(preview, headers=owner)
+    assert shown.status_code == 200 and shown.content.startswith(PNG_SIGNATURE)
+    for alias in aliases:
+        assert c.get(f"{alias}/{target}").content == shown.content
+        assert c.get(f"{alias}/{retained}").content == retained_png
+
+    output = gallery_stores[1]
+    disconnected = output.with_name(output.name + "-offline")
+    output.rename(disconnected)
+    try:
+        unavailable = c.get(preview, headers=owner)
+        assert unavailable.status_code == 503
+        assert "x-media-preview-token" not in unavailable.headers
+        for alias in aliases:
+            unavailable = c.get(f"{alias}/{target}")
+            assert unavailable.status_code == 404 and PNG_SIGNATURE not in unavailable.content
+        revoked = c.post(review, headers=owner, json={"decision": "revoke", "expected_revision": 1})
+        assert revoked.status_code == 200, revoked.text
+        assert (revoked.json()["review"], revoked.json()["revision"]) == ("revoked", 2)
+    finally:
+        disconnected.rename(output)
+
+    # The first bytes were never deleted, but reconnecting storage cannot revive approval.
+    assert len(list(output.iterdir())) == 2
+    assert c.get(review, headers=owner).json()["review"] == "revoked"
+    denied_preview = c.get(preview, headers=owner)
+    assert denied_preview.status_code == 404 and "x-media-preview-token" not in denied_preview.headers
+    assert c.put(_OWNER, headers=owner, json=_payload(target, retained, version=1)).status_code == 409
+    for alias in aliases:
+        assert c.get(alias).json() == [{"media_id": str(retained)}]
+        removed = c.get(f"{alias}/{target}")
+        assert removed.status_code == 404 and PNG_SIGNATURE not in removed.content
+        sibling = c.get(f"{alias}/{retained}")
+        assert sibling.status_code == 200 and sibling.content == retained_png
+        assert sibling.headers["cache-control"] == "no-store"

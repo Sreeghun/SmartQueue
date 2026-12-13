@@ -18,7 +18,7 @@ async function signIn(page){
   await page.getByRole("tab",{name:"Explore"}).click();
 }
 
-async function setup(page,respond,advancing=false){
+async function setup(page,respond,advancing=false,writeReply=()=>({json:{saved:true}})){
   const time=new Date("2026-12-10T10:00:00Z");
   if(advancing)await page.clock.install({time});else await page.clock.setFixedTime(time);
   const writes=[],reads=[];let login=0,catalog=0;
@@ -33,7 +33,7 @@ async function setup(page,respond,advancing=false){
     }
     if(path.startsWith(endpoint+"/")){
       writes.push({path,method:req.method(),body:req.postDataJSON(),token:req.headers().authorization});
-      return route.fulfill({json:{saved:true}}); // deliberately contradicts the explicit Remove
+      return route.fulfill(await writeReply()); // defaults to contradicting the explicit Remove
     }
     if(path.endsWith("/schedule/catalog")){catalog++;return route.fulfill({json:[slot]});}
     if(path.includes("/schedule/"))return route.fulfill({json:[]});
@@ -209,4 +209,161 @@ for(const width of [320,390])test(`Saved availability ends incomplete reads befo
     releaseProfile({json:{...item,timezone:"UTC"}});
     await page.unrouteAll({behavior:"wait"});
   }
+});
+
+for(const width of [320,390])test(`${width}px leaving Explore retires a saved lookup before a late result can open a sheet`,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  const long={...item,name:"SyntheticSavedBusinessWithALongUnbrokenNameForNarrowViewport"};
+  const f=await setup(page,()=>({json:[long]}),true);
+  const counts={catalog:0,profile:0},aborted=[];
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  function part(url){
+    if(url.pathname.endsWith(`/businesses/${long.id}/profile`))return "profile";
+    if(url.pathname.endsWith("/schedule/catalog")&&url.searchParams.get("tenant_id")===long.id&&!url.searchParams.has("day"))return "catalog";
+    return null;
+  }
+  page.on("requestfailed",req=>{
+    const name=part(new URL(req.url()));
+    if(name)aborted.push(name);
+  });
+  await page.route("**/api/v1/**",async route=>{
+    const kind=part(new URL(route.request().url()));
+    if(!kind)return route.fallback();
+    if(++counts[kind]===1)await held;
+    await route.fulfill({json:kind==="profile"?{...long,timezone:"UTC"}:[]}).catch(()=>undefined);
+  });
+  try{
+    await signIn(page);
+    await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+    const open=page.getByRole("button",{name:"View availability for "+long.name,exact:true});
+    const remove=page.getByRole("button",{name:"Remove "+long.name+" from saved",exact:true});
+    await open.scrollIntoViewIfNeeded();
+    const boxes=await Promise.all([open.boundingBox(),remove.boundingBox()]);
+    expect(boxes[0].y+boxes[0].height).toBeLessThanOrEqual(boxes[1].y);
+    for(const control of [open,remove])expect(await control.evaluate(node=>{
+      const r=node.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(node);
+      return [...range.getClientRects()].every(x=>x.left>=r.left-1&&x.right<=r.right+1);
+    })).toBe(true);
+    await open.press("Enter");
+    await expect.poll(()=>({...counts})).toEqual({catalog:1,profile:1});
+    await page.getByRole("tab",{name:"Home",exact:true}).press("Enter");
+    await expect.poll(()=>aborted.slice().sort()).toEqual(["catalog","profile"]);
+    release();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByRole("tab",{name:"Explore",exact:true}).press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(open).toBeEnabled();
+    expect(counts).toEqual({catalog:1,profile:1});
+    await open.press("Enter");
+    await expect(page.getByRole("dialog").getByRole("heading",{name:long.name,exact:true})).toBeVisible();
+    expect(counts).toEqual({catalog:2,profile:2});
+    expect(f.writes).toEqual([]);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }finally{
+    release();
+    await page.unrouteAll({behavior:"wait"});
+  }
+});
+
+for(const width of [320,390])test(`${width}px an unavailable saved business can be checked again without opening or changing it`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const hiddenName="Nonpublic synthetic studio name";
+  const fixture=await setup(page,n=>n===1?{json:[{...item,name:hiddenName,category:"unavailable"}]}:pending);
+  await signIn(page);
+  await expect(page.getByText("Unavailable business",{exact:true})).toBeVisible();
+  await expect(page.getByText(hiddenName,{exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:/View availability for/})).toHaveCount(0);
+  const status=page.getByText("Availability is not listed for this saved business.",{exact:true});
+  const refresh=page.getByRole("button",{name:"Reload saved businesses",exact:true});
+  const available=page.getByRole("button",{name:"View availability for "+item.name,exact:true});
+  const catalogBefore=fixture.catalog();
+  try{
+    await expect(status).toBeVisible();
+    await page.addStyleTag({content:'[dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+    await expect(status).toHaveCSS("font-size","26px");
+    await expect(refresh).toBeVisible();
+    expect((await refresh.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await refresh.press("Enter");
+    await expect(refresh).toBeFocused();
+    await expect(refresh).toHaveAttribute("aria-busy","true");
+    await expect(status).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>fixture.reads.length).toBe(2);
+  }finally{release({json:[item]});}
+  await expect(available).toBeVisible();
+  await expect(refresh).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(fixture.catalog()).toBe(catalogBefore);
+  expect(fixture.reads).toEqual(["Bearer mock-first","Bearer mock-first"]);
+  expect(fixture.writes).toEqual([]);
+});
+
+for(const width of [320,390])test(`${width}px verified empty Saved businesses offers a keyboard path to existing results`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  const fixture=await setup(page,()=>({json:[]}));
+  await signIn(page);
+  const query=page.getByRole("textbox",{name:"Search",exact:true});
+  await query.fill("Independent");
+  await expect(page.getByText("Save a business from its availability screen.",{exact:true})).toBeVisible();
+  const browse=page.getByRole("button",{name:"Browse business results",exact:true});
+  await page.addStyleTag({content:'[dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+  await expect(browse).toBeVisible();
+  await expect(browse.getByText("Browse business results",{exact:true})).toHaveCSS("font-size","26px");
+  expect((await browse.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  const reads=fixture.catalog();
+  await browse.press("Enter");
+  const results=page.getByRole("heading",{name:"Business results",exact:true});
+  await expect(results).toBeFocused();
+  await expect(results).toBeInViewport();
+  await page.keyboard.press("Tab");
+  const availability=page.getByRole("button",{name:"Explore availability",exact:true});
+  await expect(availability).toBeFocused();
+  await expect(availability.locator("..").getByText(slot.business,{exact:true})).toBeVisible();
+  await expect(query).toHaveValue("Independent");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(fixture.catalog()).toBe(reads);
+  expect(fixture.reads).toEqual(["Bearer mock-first"]);
+  expect(fixture.writes).toEqual([]);
+});
+
+for(const width of [320,390])test(`${width}px removing a saved business keeps keyboard context while its list is rechecked`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  let finishWrite,finishRead;
+  const write=new Promise(resolve=>{finishWrite=resolve;});
+  const read=new Promise(resolve=>{finishRead=resolve;});
+  const long={...item,name:"Synthetic saved studio with a deliberately long business name"};
+  const f=await setup(page,n=>n===1?{json:[long]}:read,false,()=>write);
+  await signIn(page);
+  await page.addStyleTag({content:'[dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+  const remove=page.getByRole("button",{name:"Remove "+long.name+" from saved",exact:true});
+  const heading=page.getByRole("heading",{name:"Saved businesses",exact:true});
+  try{
+    await remove.press("Enter");
+    await expect.poll(()=>f.writes.length).toBe(1);
+    await expect(remove).toHaveCount(0);
+    await expect(heading).toBeFocused({timeout:2500});
+    await expect(heading).toBeInViewport();
+    await page.keyboard.press("Enter");
+    expect(f.writes).toHaveLength(1);
+    expect(f.reads).toHaveLength(1);
+    finishWrite({json:{saved:false}});
+    await expect.poll(()=>f.reads.length).toBe(2);
+    await expect(heading).toBeFocused();
+  }finally{
+    finishWrite({json:{saved:false}});
+    finishRead({json:[]});
+  }
+  await expect(page.getByText("Save a business from its availability screen.",{exact:true})).toBeVisible();
+  await expect(heading).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button",{name:"Browse business results",exact:true})).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(f.writes).toEqual([{path:endpoint+"/"+long.id,method:"POST",body:{saved:false},token:"Bearer mock-first"}]);
+  expect(f.reads).toHaveLength(2);
 });

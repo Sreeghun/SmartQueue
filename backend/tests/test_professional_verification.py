@@ -446,3 +446,66 @@ def test_accepting_staff_invitation_removes_one_professional_from_review_queue(
     assert c.get(
         f"/api/v1/professionals/{neighboring_prof}/test-verification-result", headers=neighbor,
     ).json() is None
+
+
+def test_pending_review_survives_reviewer_handoff_and_decides_once(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, ids = setup(c)
+    original, replacement = login(c), login(c)
+    tenant = owner["X-Tenant-ID"]
+    professional = ids["professional_id"]
+    queue = "/api/v1/platform/professional-verification/test-pending"
+    owner_path = f"/api/v1/professionals/{professional}/test-verification-"
+    decision_path = f"/api/v1/platform/professional-verification/{tenant}/{professional}/test-decision"
+    evidence = {"registry_reference": "TEST-DEMO0101"}
+    decision = evidence | {"decision": "approved", "reason": "details_confirmed"}
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_TEST_PROFESSIONAL_VERIFICATION", "true")
+
+    def principal_id(headers):
+        with Session(c.app.state.engine) as db:
+            principal = access_session(db, c.app.state.secret, headers["Authorization"].removeprefix("Bearer "))
+            assert principal is not None
+            return principal.user_id
+
+    original_id, replacement_id = principal_id(original), principal_id(replacement)
+    with Session(c.app.state.engine) as db, db.begin():
+        db.execute(insert(verification_reviewers).values(user_id=original_id))
+    assert c.post(owner_path + "request", headers=owner, json={"attested": True}).status_code == 200
+    assert c.post(owner_path + "evidence", headers=owner, json=evidence).status_code == 200
+    first_queue = c.get(queue, headers=original)
+    assert first_queue.status_code == 200
+    saved_row = next(row for row in first_queue.json() if row["professional_id"] == professional)
+    assert saved_row["registry_reference"] == evidence["registry_reference"]
+
+    # The disposable platform fixture hands independent reviewer authority
+    # over. Normal account sessions and verified owner evidence remain intact.
+    with Session(c.app.state.engine) as db, db.begin():
+        db.execute(delete(verification_reviewers).where(verification_reviewers.c.user_id == original_id))
+        db.execute(insert(verification_reviewers).values(user_id=replacement_id))
+    assert c.get("/api/v1/auth/sessions", headers=original).status_code == 200
+    assert c.get(queue, headers=original).status_code == 403
+    denied = c.post(decision_path, headers=original, json=decision)
+    assert denied.status_code == 403
+    assert evidence["registry_reference"] not in denied.text
+    state = c.get(owner_path + "result", headers=owner)
+    assert state.status_code == 200 and state.json() is None
+
+    fresh_queue = c.get(queue, headers=replacement)
+    assert fresh_queue.status_code == 200
+    assert saved_row in fresh_queue.json()
+    final = c.post(decision_path, headers=replacement, json=decision)
+    assert final.status_code == 200 and final.json()["decision"] == "approved"
+    assert c.get(owner_path + "result", headers=owner).json() == final.json()
+    assert c.get(queue, headers=replacement).json() == [
+        row for row in fresh_queue.json() if row["professional_id"] != professional
+    ]
+    with Session(c.app.state.engine) as db:
+        persisted = db.get(ProfessionalVerificationDecision, (UUID(tenant), UUID(professional)))
+        assert persisted is not None and persisted.reviewed_by == replacement_id
+        audit = db.scalars(select(WorkspaceAudit).where(
+            WorkspaceAudit.subject_id == UUID(professional),
+            WorkspaceAudit.action == "test_professional_verification_decided",
+        )).all()
+        assert len(audit) == 1 and audit[0].actor_id == replacement_id

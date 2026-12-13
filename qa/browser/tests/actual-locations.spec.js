@@ -7,7 +7,7 @@ const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 test('real owner publishes branch hours and archives resources before the branch',async({page,playwright,browser},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   const demo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
-  test.setTimeout(demo?120000:60000);
+  test.setTimeout(demo?120000:90000);
   const api=await playwright.request.newContext();
   async function call(path,method='GET',headers={},data,expected=200){
     const response=await api.fetch(backend+'/api/v1'+path,{method,headers,
@@ -67,14 +67,35 @@ test('real owner publishes branch hours and archives resources before the branch
     const branches=()=>call('/branches','GET',scope);
     const branch=(await branches()).items.find(item=>item.name==='East branch');
     expect(branch).toMatchObject({name:'East branch',timezone:'Asia/Kolkata',active:true,version:1});
+    await branchForm.getByLabel('Branch name').fill('West branch');
+    await branchForm.getByLabel('Timezone (IANA)',{exact:true}).fill('Asia/Kolkata');
+    await branchForm.getByRole('button',{name:'Create branch',exact:true}).click();
+    await expect(panel.getByRole('heading',{name:'West branch',exact:true})).toBeVisible();
+    const west=(await branches()).items.find(item=>item.name==='West branch');
+    const westHours=[{weekday:1,opens_at:'14:00',closes_at:'17:00'}];
+    await call('/branches/'+west.id,'PATCH',scope,{expected_version:west.version,opening_hours:westHours});
+    const westBefore=(await branches()).items.find(item=>item.id===west.id);
+    const east=panel.getByRole('article').filter({has:page.getByRole('heading',{name:'East branch',exact:true})});
+
 
     const create=(path,data)=>call(path,'POST',{...scope,'Idempotency-Key':randomUUID()},data,201);
     const service=await create('/services',{name:'Inventory QA service',duration_min:30,capacity:1});
     const professional=await create('/schedule/professionals',{name:'Inventory QA staff',specialty:'Consultation'});
     const future=new Date(Date.now()+2*86400000).toISOString().slice(0,10)+'T06:00:00Z';
-    await create('/schedule/slots',{branch_id:branch.id,service_id:service.id,professional_id:professional.id,
+    const eastSlot=await create('/schedule/slots',{branch_id:branch.id,service_id:service.id,professional_id:professional.id,
       starts_at:future,allocation:'appointment',published:true});
-    await panel.getByText('Branch opening hours',{exact:true}).click();
+    const westSlot=await create('/schedule/slots',{branch_id:west.id,service_id:service.id,professional_id:professional.id,
+      starts_at:new Date(Date.parse(future)+60*60000).toISOString(),allocation:'appointment',published:true});
+    const ids=[eastSlot.id,westSlot.id].sort();
+    const availabilitySnapshot=async()=>{
+      const rows=await call('/schedule/catalog?'+new URLSearchParams({tenant_id:tenant.id,day:future.slice(0,10)}));
+      return rows.filter(row=>ids.includes(row.id)).map(({id,branch_name,starts_at,available})=>
+        ({id,branch_name,starts_at,available})).sort((a,b)=>a.id.localeCompare(b.id));
+    };
+    const availableBefore=await availabilitySnapshot();
+    expect(availableBefore.map(row=>row.id)).toEqual(ids);
+    expect(availableBefore.every(row=>row.available)).toBe(true);
+    await east.getByText('Branch opening hours',{exact:true}).click();
     const hourForm=panel.getByRole('form',{name:'Opening hours for East branch'});
     await hourForm.getByRole('checkbox',{name:'List Tuesday hours'}).check();
     await hourForm.getByLabel('Tuesday opens').fill('10:15');
@@ -90,7 +111,9 @@ test('real owner publishes branch hours and archives resources before the branch
     await expect(hourForm.getByText('Closes the next day at 02:00.')).toBeVisible();
     await hourForm.getByRole('button',{name:'Save branch opening hours'}).click();
     await expect(panel.getByText('Branch opening hours saved.',{exact:true})).toBeVisible();
-    await panel.getByText('Public branch address (not listed)',{exact:true}).click();
+    expect((await branches()).items.find(item=>item.id===west.id)).toEqual(westBefore);
+    expect(await availabilitySnapshot()).toEqual(availableBefore);
+    await east.getByText('Public branch address (not listed)',{exact:true}).click();
     const addressForm=panel.getByRole('form',{name:'Public branch address for East branch'});
     const publicAddress='Suite 2, Demo Plaza, Hanamkonda';
     await addressForm.getByLabel('Public branch address',{exact:true}).fill(publicAddress);
@@ -140,7 +163,11 @@ test('real owner publishes branch hours and archives resources before the branch
       expect(maps.origin+maps.pathname).toBe('https://www.google.com/maps/search/');
       expect([...maps.searchParams]).toEqual([['api','1'],['query',publicAddress]]);
 
-      await panel.getByText('Public branch address (listed)',{exact:true}).click();
+      const westUrl=new URL(page.url()).origin+'/business/'+tenant.id+'/branches/'+Buffer.from(west.name).toString('hex');
+      await guest.goto(westUrl);
+      await expect(hours.getByText('14:00–17:00',{exact:true})).toBeVisible();
+      await expect(hours.getByText(/next day/)).toHaveCount(0);
+      await east.getByText('Public branch address (listed)',{exact:true}).click();
       await addressForm.getByRole('button',{name:'Remove public address',exact:true}).click();
       await expect(panel.getByText('Public branch address removed.',{exact:true})).toBeVisible();
       await guest.goto(profileUrl);
@@ -182,5 +209,5 @@ test('real owner publishes branch hours and archives resources before the branch
     expect((await resources()).items.find(item=>item.id===resource.id)).toMatchObject({active:false,version:2});
     expect(await call('/schedule/reception-bookings','GET',scope)).toEqual(appointments);
     if(demo)await new Promise(resolve=>setTimeout(resolve,8500));
-  }finally{await api.dispose();}
+  }finally{await page.unrouteAll({behavior:'wait'}).catch(()=>{});await api.dispose();}
 });

@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -93,3 +93,29 @@ def test_authorized_queue_adds_one_reserve_and_keeps_confirmed_appointment(
     assert c.post(RESERVE, headers=owner, json=payload).json()["code"] == "QUEUE_RESERVE_NOT_NEEDED"
     audit = c.get("/api/v1/staff/audit", headers=owner).json()
     assert sum(event["action"] == "walk_in_gap_reserved" for event in audit) == 1
+
+    # Approving a new private gap didn't call anyone. The same operator
+    # must still explicitly dispatch the original head, leaving later intake.
+    [station] = c.get("/api/v1/queue/my-counters", headers=owner).json()
+    assert station["active"] is None
+    second = c.post(lane + "/tokens", headers=owner | {"Idempotency-Key": "second-gap-token"})
+    assert second.status_code == 201, second.text
+    head = issued.json()
+    call = lane + "/call-next"
+    body = {"counter_id": counter_id, "slot_id": added["id"],
+            "expected_token_id": head["id"], "expected_version": head["version"]}
+    wrong = c.post(call, headers=owner | {"Idempotency-Key": uuid4().hex}, json=body | {
+        "expected_token_id": second.json()["id"], "expected_version": second.json()["version"],
+    })
+    assert (wrong.status_code, wrong.json()["code"]) == (409, "QUEUE_CHANGED"), wrong.text
+    headers = owner | {"Idempotency-Key": uuid4().hex}
+    called = c.post(call, headers=headers, json=body)
+    assert called.status_code == 201, called.text
+    receipt = called.json()
+    assert (receipt["slot"]["id"], receipt["token_number"]) == (added["id"], head["token_number"])
+    assert receipt["slot"]["allocation"] == "walk_in" and not receipt["slot"]["published"]
+    assert c.post(call, headers=headers, json=body).json() == receipt
+    assert [row["id"] for row in c.get(lane + "/tokens", headers=owner).json()] == [second.json()["id"]]
+    [station] = c.get("/api/v1/queue/my-counters", headers=owner).json()
+    assert station["active"]["id"] == receipt["id"]
+    assert c.get("/api/v1/schedule/bookings", headers=customer).json() == [original_booking.json()]

@@ -309,3 +309,105 @@ def test_equipment_fault_during_turnaround_keeps_exact_end_available(schedule_cl
     assert str(blocked) in catalog()
     assert c.get(bookings, headers=affected_customer).json() == before_affected
     assert c.get(bookings, headers=neighbor_customer).json() == before_neighbor
+
+
+def test_restored_equipment_allows_original_check_in_without_reserving_backup(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    desk = _member(c, owner, "receptionist")
+    customer, other = login(c), login(c)
+    branch = _branch(c, owner, "Synthetic imaging clinic")
+    original_machine = _resource(c, owner, branch["id"], "Primary scanner")
+    backup_machine = _resource(c, owner, branch["id"], "Backup scanner")
+    scope = fields | {"branch_id": branch["id"]}
+    schedule = "/api/v1/schedule"
+    start = (datetime.now(UTC) + timedelta(days=1)).replace(hour=15, minute=0, second=0, microsecond=0)
+    original = _slot(c, owner, scope | {"resource_id": original_machine["id"]}, start)
+    backup = _slot(c, owner, scope | {"resource_id": backup_machine["id"]}, start + timedelta(hours=1))
+    reservation = _booking(c, customer, original)
+    bookings = schedule + "/bookings"
+    [baseline] = c.get(bookings, headers=customer).json()
+
+    incident_id = str(uuid4())
+    incident = f"{PATH}/{incident_id}"
+    reported = c.put(incident, headers=owner, json=window(start, start + timedelta(hours=2)) | {
+        "cause": "equipment_failure", "branch_id": branch["id"],
+        "resource_id": original_machine["id"], "blocks_appointments": True,
+    })
+    assert reported.status_code == 200, reported.text
+    reception = f"{schedule}/reception-bookings/{reservation}"
+    reviewed = c.get(reception + "/recovery-options", headers=desk,
+                     params={"cause": "equipment_failure", "incident_id": incident_id})
+    assert reviewed.status_code == 200, reviewed.text
+    assert [option["slot_id"] for option in reviewed.json()["options"]] == [str(backup)]
+    proposed = c.post(reception + "/proposals", headers=desk,
+                      json={"expected_version": baseline["version"], "slot_id": str(backup), "incident_id": incident_id})
+    assert proposed.status_code == 201, proposed.text
+    proposal = proposed.json()
+    assert c.put(incident + "/resolve", headers=owner).status_code == 200
+    assert c.get(bookings, headers=customer).json() == [baseline]
+
+    listed = c.get(schedule + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": start.date()})
+    assert listed.status_code == 200, listed.text
+    assert [entry["id"] for entry in listed.json()] == [str(backup)]
+    checked = c.patch(reception, headers=desk, json={"action": "check_in", "expected_version": baseline["version"]})
+    assert checked.status_code == 200 and checked.json()["status"] == "checked_in", checked.text
+    old_choice = c.post(f"{schedule}/reschedule-proposals/{proposal['id']}/accept",
+                        headers=customer | {"Idempotency-Key": uuid4().hex}, json={})
+    assert old_choice.status_code == 409, old_choice.text
+    neighboring = _booking(c, other, backup)
+    [retained] = c.get(bookings, headers=customer).json()
+    assert (retained["id"], retained["slot"]["id"], retained["status"], retained["token_number"]) == (
+        str(reservation), str(original), "checked_in", baseline["token_number"],
+    )
+    [other_visit] = c.get(bookings, headers=other).json()
+    assert (other_visit["id"], other_visit["slot"]["id"], other_visit["status"], other_visit["token_number"]) == (
+        str(neighboring), str(backup), "confirmed", baseline["token_number"] + 1,
+    )
+
+
+def test_midnight_branch_closure_respects_both_edges_of_equipped_slots(schedule_client: TestClient) -> None:
+    from zoneinfo import ZoneInfo
+
+    c = schedule_client
+    zone = ZoneInfo("Asia/Kolkata")
+    owner, fields = setup(c, timezone=zone.key)
+    branch = _branch(c, owner, "Overnight treatment branch")
+    equipment = _resource(c, owner, branch["id"], "Overnight treatment room")
+    patient, next_customer = login(c), login(c)
+    day = datetime.now(zone).date() + timedelta(days=2)
+    midnight = datetime.combine(day, datetime.min.time(), zone)
+    assigned = fields | {"branch_id": branch["id"], "resource_id": equipment["id"]}
+    prior = _slot(c, owner, assigned, midnight - timedelta(minutes=40), buffer=10)
+    blocked = _slot(c, owner, assigned, midnight)
+    first_open = _slot(c, owner, assigned, midnight + timedelta(minutes=30))
+    booked = _booking(c, patient, prior)
+    bookings = "/api/v1/schedule/bookings"
+    [receipt] = c.get(bookings, headers=patient).json()
+    assert datetime.fromisoformat(receipt["slot"]["ends_at"]) == midnight
+    assert midnight.astimezone(UTC).date() == day - timedelta(days=1)
+
+    incident = f"{PATH}/{uuid4()}"
+    closed_until = midnight + timedelta(minutes=30)
+    created = c.put(incident, headers=owner, json=window(midnight, closed_until) | {
+        "cause": "branch_closure", "branch_id": branch["id"], "blocks_appointments": True,
+    })
+    assert created.status_code == 200, created.text
+    impact = c.get(incident + "/impact", headers=owner)
+    assert impact.status_code == 200 and impact.json()["appointments"] == [], impact.text
+    assert c.get(bookings, headers=patient).json() == [receipt]
+
+    def catalog() -> list[str]:
+        response = c.get("/api/v1/schedule/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": day})
+        assert response.status_code == 200, response.text
+        return [row["id"] for row in response.json()]
+
+    assert catalog() == [str(first_open)]
+    _booking(c, next_customer, first_open)
+    [kept] = c.get(bookings, headers=next_customer).json()
+    assert datetime.fromisoformat(kept["slot"]["starts_at"]) == closed_until
+    assert c.put(incident + "/resolve", headers=owner).status_code == 200
+    assert catalog() == [str(blocked)]
+    assert c.get(bookings, headers=next_customer).json() == [kept]
+    assert c.get(bookings, headers=patient).json() == [receipt]
+    assert receipt["id"] == str(booked)

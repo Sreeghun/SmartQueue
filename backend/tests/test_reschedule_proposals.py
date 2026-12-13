@@ -316,3 +316,215 @@ def test_confirming_proposal_rechecks_deadline_after_alternate_staff_overrun(
     replay = c.post(accept, headers=consent, json={})
     assert replay.status_code == 201 and replay.json() == receipt
     assert c.get(bookings, headers=earlier_customer).json()[0]["id"] == earlier["id"]
+
+
+def test_staff_return_keeps_independent_cover_decisions_for_two_confirmed_visits(schedule_client: TestClient) -> None:
+    from uuid import uuid4
+
+    from test_service_modes import _member
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    owner, primary = setup(c, timezone="UTC")
+    desk = _member(c, owner, "receptionist")
+    first, second, neighbor = (login(c) for _ in range(3))
+    relief = primary | professional(c, owner, "Synthetic relief provider")
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    original_slots = [slot(c, owner, primary, start + timedelta(hours=i)) for i in range(2)]
+    backup_slots = [slot(c, owner, relief, start + timedelta(hours=i)) for i in range(2)]
+    originals = [book(c, actor, target) for actor, target in zip((first, second), original_slots, strict=True)]
+    kept = book(c, neighbor, slot(c, owner, relief, start + timedelta(hours=2)))
+    bookings = SCHEDULE + "/bookings"
+    incident_id = str(uuid4())
+    incident = f"{SCHEDULE}/disruptions/{incident_id}"
+    absent = c.put(incident, headers=owner, json={
+        "cause": "staff_absence", "professional_id": primary["professional_id"], "blocks_appointments": True,
+        "start_at": start.isoformat(), "end_at": (start + timedelta(hours=2)).isoformat(),
+    })
+    assert absent.status_code == 200, absent.text
+    impact = c.get(incident + "/impact", headers=desk)
+    assert impact.status_code == 200, impact.text
+    assert [row["booking_id"] for row in impact.json()["appointments"]] == [row["id"] for row in originals]
+
+    proposals = []
+    for original, target in zip(originals, backup_slots, strict=True):
+        reception = f"{SCHEDULE}/reception-bookings/{original['id']}"
+        options = c.get(reception + "/recovery-options", headers=desk, params={
+            "cause": "staff_absence", "incident_id": incident_id,
+        })
+        assert options.status_code == 200, options.text
+        assert target in {row["slot_id"] for row in options.json()["options"]}
+        issued = c.post(reception + "/proposals", headers=desk, json={
+            "expected_version": original["version"], "slot_id": target, "incident_id": incident_id,
+        })
+        assert issued.status_code == 201, issued.text
+        proposals.append(issued.json())
+
+    assert c.put(incident + "/resolve", headers=owner).status_code == 200
+    for actor, original, proposed in zip((first, second), originals, proposals, strict=True):
+        assert c.get(bookings, headers=actor).json() == [original]
+        assert c.get(PROPOSALS, headers=actor).json() == [proposed]
+    declined = c.post(f"{PROPOSALS}/{proposals[0]['id']}/decline", headers=first, json={})
+    assert declined.status_code == 200 and declined.json()["status"] == "declined", declined.text
+    assert c.get(PROPOSALS, headers=second).json() == [proposals[1]]
+
+    accept = f"{PROPOSALS}/{proposals[1]['id']}/accept"
+    headers = key(second)
+    moved = c.post(accept, headers=headers, json={})
+    assert moved.status_code == 201 and moved.json()["slot"]["id"] == backup_slots[1], moved.text
+    assert moved.json()["token_number"] == kept["token_number"] + 1
+    assert c.post(accept, headers=headers, json={}).json() == moved.json()
+    assert c.get(bookings, headers=first).json() == [originals[0]]
+    assert c.get(bookings, headers=neighbor).json() == [kept]
+    listed = c.get(SCHEDULE + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": start.date()})
+    assert listed.status_code == 200, listed.text
+    assert {row["id"] for row in listed.json()} == {backup_slots[0], original_slots[1]}
+
+
+def test_staff_return_releases_original_slot_without_reversing_accepted_cover(schedule_client: TestClient) -> None:
+    from uuid import uuid4
+    from test_service_modes import _member
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    desk = _member(c, owner, "receptionist")
+    patient, neighbor, new_customer = (login(c) for _ in range(3))
+    backup = fields | professional(c, owner, "Synthetic backup clinician")
+    at = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    original_slot = slot(c, owner, fields, at)
+    backup_slot = slot(c, owner, backup, at)
+    neighbor_slot = slot(c, owner, backup, at + timedelta(hours=1))
+    initial = book(c, patient, original_slot)
+    untouched = book(c, neighbor, neighbor_slot)
+    incident_id = str(uuid4())
+    incident = f"{SCHEDULE}/disruptions/{incident_id}"
+    absent = c.put(incident, headers=owner, json={
+        "cause": "staff_absence", "professional_id": fields["professional_id"], "blocks_appointments": True,
+        "start_at": at.isoformat(), "end_at": (at + timedelta(hours=1)).isoformat(),
+    })
+    assert absent.status_code == 200, absent.text
+    response = c.post(f"{SCHEDULE}/reception-bookings/{initial['id']}/proposals", headers=desk, json={
+        "expected_version": initial["version"], "slot_id": backup_slot, "incident_id": incident_id,
+    })
+    assert response.status_code == 201, response.text
+    bookings = SCHEDULE + "/bookings"
+    assert c.get(bookings, headers=patient).json() == [initial]
+    path = f"{PROPOSALS}/{response.json()['id']}/accept"
+    headers = key(patient)
+    accepted = c.post(path, headers=headers, json={})
+    assert accepted.status_code == 201 and accepted.json()["slot"]["id"] == backup_slot, accepted.text
+
+    def visible() -> list[str]:
+        result = c.get(SCHEDULE + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": at.date()})
+        assert result.status_code == 200, result.text
+        return [row["id"] for row in result.json()]
+
+    assert visible() == []
+    assert c.put(incident + "/resolve", headers=owner).status_code == 200
+    assert visible() == [original_slot]
+    assert c.post(path, headers=headers, json={}).json() == accepted.json()
+    new = book(c, new_customer, original_slot)
+    assert new["token_number"] == accepted.json()["token_number"] + 1
+    history = {row["id"]: row for row in c.get(bookings, headers=patient).json()}
+    assert set(history) == {initial["id"], accepted.json()["id"]}
+    assert history[initial["id"]]["status"] == "cancelled"
+    assert history[accepted.json()["id"]] == accepted.json()
+    assert c.get(bookings, headers=neighbor).json() == [untouched]
+
+
+def test_declining_replacement_keeps_original_visit_serviceable_and_backup_public(schedule_client: TestClient, monkeypatch) -> None:
+    from app import schedule_api
+    from test_service_modes import _member
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    desk = _member(c, owner, "receptionist")
+    customer, next_customer, neighbor = (login(c) for _ in range(3))
+    alternative = fields | professional(c, owner, "Synthetic alternate clinician")
+    at = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    original_slot = slot(c, owner, fields, at)
+    backup_slot = slot(c, owner, alternative, at)
+    neighboring_slot = slot(c, owner, alternative, at + timedelta(hours=1))
+    initial, kept = book(c, customer, original_slot), book(c, neighbor, neighboring_slot)
+    proposed = offer(c, desk, initial, backup_slot)
+    assert proposed.status_code == 201, proposed.text
+    path = f"{PROPOSALS}/{proposed.json()['id']}"
+    declined = c.post(path + "/decline", headers=customer, json={})
+    assert declined.status_code == 200 and declined.json()["status"] == "declined", declined.text
+    assert c.post(path + "/decline", headers=customer, json={}).json() == declined.json()
+    bookings = SCHEDULE + "/bookings"
+    assert c.get(bookings, headers=customer).json() == [initial]
+    backup = book(c, next_customer, backup_slot)
+    assert backup["token_number"] == kept["token_number"] + 1
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz)
+
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    reception = f"{SCHEDULE}/reception-bookings/{initial['id']}"
+    checked = c.patch(reception, headers=desk, json={"action": "check_in", "expected_version": initial["version"]})
+    assert checked.status_code == 200, checked.text
+    served = c.patch(reception, headers=desk, json={"action": "start", "expected_version": checked.json()["version"]})
+    assert served.status_code == 200 and served.json()["status"] == "serving", served.text
+    [result] = c.get(bookings, headers=customer).json()
+    assert (result["id"], result["slot"]["id"], result["token_number"], result["status"]) == (
+        initial["id"], original_slot, initial["token_number"], "serving",
+    )
+    assert c.get(bookings, headers=next_customer).json() == [backup]
+    assert c.get(bookings, headers=neighbor).json() == [kept]
+
+
+def test_branch_archive_keeps_staff_proposal_pending_until_customer_explicitly_accepts(
+    schedule_client: TestClient,
+) -> None:
+    from test_appointment_offers import OFFERS, _issue, _join
+    from test_locations import _branch
+    from test_service_modes import _member
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    desk = _member(c, owner, "receptionist")
+    customer, waiting, neighbor = (login(c) for _ in range(3))
+    east, west = [_branch(c, owner, name) for name in ("Synthetic origin", "Synthetic replacement")]
+    first = fields | {"branch_id": east["id"]}
+    relief = fields | professional(c, owner, "Independent clinician") | {"branch_id": west["id"]}
+    at = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    original = book(c, customer, slot(c, owner, first, at))
+    held_slot = slot(c, owner, first, at + timedelta(hours=1))
+    kept = book(c, neighbor, slot(c, owner, first, at + timedelta(hours=2)))
+    target = slot(c, owner, relief, at + timedelta(hours=1))
+    _join(c, waiting, fields, at)
+    issued = _issue(c, desk, held_slot)
+    assert issued.status_code == 201, issued.text
+    hold = issued.json()
+    proposed = offer(c, desk, original, target)
+    assert proposed.status_code == 201, proposed.text
+    proposal = proposed.json()
+
+    inventory = f"/api/v1/branches/{west['id']}"
+    archive = c.patch(inventory, headers=owner, json={"active": False, "expected_version": 1})
+    assert archive.status_code == 200, archive.text
+    path = f"{PROPOSALS}/{proposal['id']}/accept"
+    headers = key(customer)
+    denied = c.post(path, headers=headers, json={})
+    assert (denied.status_code, denied.json()["code"]) == (409, "SLOT_UNAVAILABLE"), denied.text
+    bookings = SCHEDULE + "/bookings"
+    assert c.get(bookings, headers=customer).json() == [original]
+    [pending] = c.get(PROPOSALS, headers=customer).json()
+    assert pending["id"] == proposal["id"] and pending["status"] == "pending"
+
+    restored = c.patch(inventory, headers=owner, json={"active": True, "expected_version": archive.json()["version"]})
+    assert restored.status_code == 200, restored.text
+    assert c.get(bookings, headers=customer).json() == [original]
+    move = c.post(path, headers=headers, json={})
+    assert move.status_code == 201 and move.json()["slot"]["id"] == target, move.text
+    assert move.json()["token_number"] == kept["token_number"] + 1
+    assert c.post(path, headers=headers, json={}).json() == move.json()
+    assert c.get(bookings, headers=neighbor).json() == [kept]
+    assert c.get(OFFERS, headers=waiting).json() == {"items": [hold]}
+    assert c.get(bookings, headers=waiting).json() == []

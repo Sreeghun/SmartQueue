@@ -6,31 +6,46 @@ import type {Booking} from "../../packages/schedule-client/index";
 import {deadlineRisk,formatProposalTime,proposalDecision,proposalPath,proposalPending,proposalReviewKey,readCustomerProposals,readProposalAcceptanceReceipt,sameProposalIdentity} from "./lib/reschedule-proposals";
 import type {Proposal,ProposalSlot} from "./lib/reschedule-proposals";
 
-type Props={base:string;token:string;bookings:Booking[];blockedBookings:ReadonlySet<string>;onExpired:()=>void;onChanged:(id:string,booking:Booking)=>void};
+type Props={base:string;token:string;bookings:Booking[];blockedBookings:ReadonlySet<string>;handoff?:boolean;onHandoffOpened?:()=>void;onExpired:()=>void;onChanged:(id:string,booking:Booking)=>void};
 type Attempt={proposal:Proposal;key:string;risk:boolean};
 const proposalReadDeadline=10000;
 const labels={pending:"Awaiting your decision",accepted:"Accepted",declined:"Declined",expired:"Expired",superseded:"Booking changed"};
 const slotTime=(slot:ProposalSlot)=>formatProposalTime(slot.starts_at,slot.timezone)+" · "+slot.professional+(slot.branch_name?" · "+slot.branch_name:"");
 
-function Action({label,onPress,disabled,primary=false,checked,buttonRef}:{label:string;onPress:()=>void;disabled:boolean;primary?:boolean;checked?:boolean;buttonRef?:(node:View|null)=>void}){
+function Action({label,onPress,disabled,primary=false,checked,buttonRef,busy=false}:{label:string;onPress:()=>void;disabled:boolean;primary?:boolean;checked?:boolean;buttonRef?:(node:View|null)=>void;busy?:boolean}){
   const {colors}=useTheme();
   // React Native Web does not activate a Pressable with role=checkbox from the keyboard.
   const webKeys=Platform.OS==="web"&&checked!==undefined?{
     onKeyDown:(event:{key:string;repeat?:boolean;preventDefault:()=>void})=>{
       if(event.key!==" ")return;
       event.preventDefault();
-      if(!disabled&&!event.repeat)onPress();
+      if(!disabled&&!busy&&!event.repeat)onPress();
     },
   }:{};
-  return <Pressable ref={buttonRef} {...webKeys} aria-checked={checked} accessibilityLabel={label} accessibilityRole={checked===undefined?"button":"checkbox"} accessibilityState={{disabled,checked}} disabled={disabled} onPress={onPress}
+  return <Pressable ref={buttonRef} {...webKeys} aria-checked={checked} accessibilityLabel={label} accessibilityRole={checked===undefined?"button":"checkbox"} accessibilityState={{disabled:disabled||busy,checked,busy}} aria-busy={busy||undefined} disabled={disabled}
+    onPress={()=>{if(!busy)onPress();}}
     style={[styles.button,{borderColor:checked?colors.primary:colors.border,backgroundColor:primary?"#6846c4":colors.card,opacity:disabled?.48:1}]}>
     <Text style={{color:primary?"#fff":colors.text,fontWeight:"600"}}>{checked===undefined?"":checked?"✓ ":"○ "}{label}</Text>
   </Pressable>;
 }
 
-export function RescheduleProposals({base,token,bookings,blockedBookings,onExpired,onChanged}:Props){
+export function RescheduleProposals({base,token,bookings,blockedBookings,handoff,onHandoffOpened,onExpired,onChanged}:Props){
   const {colors}=useTheme();
   const focused=useIsFocused();
+  const [arrivedFromUpdates,setArrivedFromUpdates]=useState(false);
+  const [manualRefresh,setManualRefresh]=useState(false);
+  const heading=useRef<Text>(null);
+  useEffect(()=>{
+    if(!focused){setArrivedFromUpdates(false);setManualRefresh(false);return;}
+    if(!handoff)return;
+    setArrivedFromUpdates(true);
+    if(Platform.OS==="web"&&document.activeElement===document.body){
+      const element=heading.current as unknown as HTMLElement|null;
+      element?.focus({preventScroll:true});
+      element?.scrollIntoView({block:"nearest",behavior:"instant"});
+    }
+    onHandoffOpened?.();
+  },[focused,handoff,onHandoffOpened]);
   const [items,setItems]=useState<Proposal[]>([]);
   const [review,setReview]=useState("");
   const [risk,setRisk]=useState(false);
@@ -193,14 +208,18 @@ export function RescheduleProposals({base,token,bookings,blockedBookings,onExpir
     }
   }
 
-  if(!items.length&&!loadError&&!notice&&!error&&!uncertain&&!uncertainDecline)return null;
+  if(!handoff&&!arrivedFromUpdates&&!manualRefresh&&!items.length&&!loadError&&!notice&&!error&&!uncertain&&!uncertainDecline)return null;
   const decisionsBlocked=busy||checking||!!loadError||Boolean(uncertain||uncertainDecline);
   const text={color:colors.text};
   return <View style={styles.list}>
-    <Text accessibilityRole="header" style={[text,styles.heading]}>Proposed appointment changes</Text>
+    <Text ref={heading} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
+      style={[text,styles.heading]}>Proposed appointment changes</Text>
     <Text style={text}>Your current appointment stays booked unless you accept a new time.</Text>
-    <Action label="Refresh proposed changes" disabled={busy} onPress={()=>{setChecking(true);setReload(n=>n+1);}}/>
+    <Action label="Refresh proposed changes" disabled={busy} busy={checking}
+      onPress={()=>{setManualRefresh(true);setChecking(true);setReload(n=>n+1);}}/>
     {checking&&<Text accessibilityLiveRegion="polite" style={text}>Checking proposed changes.</Text>}
+    {(arrivedFromUpdates||manualRefresh)&&!checking&&!loadError&&!error&&!uncertain&&!uncertainDecline&&items.length===0&&
+      <Text accessibilityLiveRegion="polite" style={text}>No proposed appointment changes to review.</Text>}
     {loadError!==""&&<Text accessibilityRole="alert" style={text}>{loadError}</Text>}
     {error!==""&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
     {notice!==""&&<Text accessibilityLiveRegion="polite" style={text}>{notice}</Text>}

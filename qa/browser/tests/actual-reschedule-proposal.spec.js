@@ -147,6 +147,10 @@ test(entry==='self'?'real customer reschedule recovers availability before movin
       expect(proposals.find(x=>x.id===decline.id)?.status).toBe('declined');
       expect((await customerBookings()).filter(x=>x.status==='confirmed').map(x=>x.id)).toEqual([retained.id]);
     }
-  }finally{await Promise.all(apis.map(api=>api.dispose()));}
+  }finally{
+    // A post-change refresh can still be using the intercepted client's API.
+    try{await page.unrouteAll({behavior:"wait"});}
+    finally{await Promise.all(apis.map(api=>api.dispose()));}
+  }
 });
 }

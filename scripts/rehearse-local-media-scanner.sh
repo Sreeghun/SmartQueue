@@ -5,15 +5,25 @@ shopt -s inherit_errexit
 umask 077
 
 usage() {
-    printf '%s\n' 'Usage: rehearse-local-media-scanner.sh --preflight-only|--run-disposable /absolute/trusted-clamd /absolute/python [/absolute/trusted-lib-dir]' >&2
+    printf '%s\n' 'Usage: rehearse-local-media-scanner.sh --preflight-only|--run-disposable /absolute/trusted-clamd /absolute/python [/absolute/trusted-lib-dir] [--expected-version 1.MINOR.PATCH]' >&2
     exit 2
 }
 
-[[ $# -eq 3 || $# -eq 4 ]] || usage
+[[ $# -ge 3 && $# -le 6 ]] || usage
 mode=$1
 clamd=$2
 python=$3
-library_dir=${4-}
+shift 3
+library_dir=''
+if [[ "${1-}" == /* ]]; then
+    library_dir=$1
+    shift
+fi
+expected_version=''
+if (( $# != 0 )); then
+    [[ $# -eq 2 && "$1" == --expected-version && "$2" =~ ^1\.[0-9]+\.[0-9]+$ ]] || usage
+    expected_version=$2
+fi
 [[ "$mode" == --preflight-only || "$mode" == --run-disposable ]] || usage
 [[ "$clamd" = /* && -f "$clamd" && -x "$clamd" && "$python" = /* && -f "$python" && -x "$python" ]] || usage
 [[ -z "$library_dir" || ( "$library_dir" = /* && -d "$library_dir" ) ]] || usage
@@ -36,6 +46,10 @@ version_pattern='^ClamAV (1\.[0-9]+\.[0-9]+)(/[^[:cntrl:]]+)?$'
 [[ "$actual" =~ $version_pattern ]] ||
     { printf '%s\n' 'Unrecognized ClamAV 1.x version; no scanner started.' >&2; exit 1; }
 version="${BASH_REMATCH[1]}"
+if [[ -n "$expected_version" && "$version" != "$expected_version" ]]; then
+    printf 'Expected ClamAV %s, got %s; no scanner started.\n' "$expected_version" "$version" >&2
+    exit 1
+fi
 if [[ "$mode" == --preflight-only ]]; then
     printf 'ClamAV %s preflight passed. No scanner started.\n' "$version"
     exit 0

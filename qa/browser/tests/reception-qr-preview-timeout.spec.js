@@ -1,11 +1,11 @@
 import {expect,test} from '@playwright/test';
-const code='Appointment '+'x'.repeat(43);
-for(const width of [320,390]) test(`reception retains a stalled QR preview for deliberate retry at ${width}px`,async({page},info)=>{
+const code='Appointment '+'x'.repeat(43),other='Appointment '+'y'.repeat(43);
+for(const [width,zoom,replace] of [[320,200,false],[390,175,false],[320,200,true],[390,175,true]]) test(`reception ${replace?'replaces':'retains'} a timed-out QR code for deliberate preview at ${width}px`,async({page},info)=>{
   await page.setViewportSize({width,height:860});
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.clock.install();
   let previews=0,writes=0;
-  let release;
+  let release,firstFinished=false;
   const pending=new Promise(resolve=>{release=resolve;});
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(),path=new URL(req.url()).pathname.replace('/api/v1','');
@@ -13,17 +13,24 @@ for(const width of [320,390]) test(`reception retains a stalled QR preview for d
     if(path==='/tenants')return route.fulfill({json:{items:[{id:'synthetic-studio',name:'Synthetic studio',role:'receptionist',timezone:'Asia/Kolkata',status:'active'}]}});
     if(path==='/services')return route.fulfill({json:{items:[]}});
     if(path==='/schedule/appointment-check-in/preview'){
-      expect(req.postDataJSON()).toEqual({code});
-      previews++;
-      const first=previews===1;
+      const first=++previews===1;
+      expect(req.postDataJSON()).toEqual({code:!first&&replace?other:code});
+      expect(req.headers()['x-tenant-id']).toBe('synthetic-studio');
+      expect(req.headers()['x-winterfell-session']).toBe('synthetic-session');
       if(first)await pending;
-      return route.fulfill({json:{token_number:first?99:12,service:first?'Late obsolete result':'Synthetic consultation',starts_at:'2099-12-31T08:00:00Z',timezone:'Asia/Kolkata'}}).catch(()=>{});
+      try {
+        return await route.fulfill({json:{token_number:first?99:12,service:first?'Late obsolete result':'Synthetic consultation',starts_at:'2099-12-31T08:00:00Z',timezone:'Asia/Kolkata'}});
+      } catch(error) {
+        if(!first||!/Target page, context or browser has been closed|Invalid InterceptionId/.test(String(error)))throw error;
+      } finally {
+        if(first)firstFinished=true;
+      }
     }
     if(req.method()!=='GET')writes++;
     return route.fulfill({json:[]});
   });
   await page.goto('/operations?tab=reception');
-  await page.addStyleTag({content:'html{font-size:175%!important}'});
+  await page.addStyleTag({content:`html{font-size:${zoom}%!important}`});
   const panel=page.getByRole('region',{name:'Appointment QR at reception'});
   const field=panel.getByRole('textbox',{name:'Scan or paste the appointment code'});
   await field.fill(code);
@@ -37,12 +44,28 @@ for(const width of [320,390]) test(`reception retains a stalled QR preview for d
   await expect(field).toBeFocused();
   await expect(panel.getByRole('button',{name:'Start appointment'})).toHaveCount(0);
   expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
-  if(width===390)await panel.getByRole('alert').screenshot({path:info.outputPath('reception-preview-recovery.png'),animations:'disabled'});
-  expect(previews).toBe(1);
-  await field.press('Enter');
-  await expect(panel.getByRole('heading',{name:'Synthetic consultation'})).toBeFocused();
-  release();
-  await expect(panel.getByText('Late obsolete result')).toHaveCount(0);
-  expect(previews).toBe(2);
-  expect(writes).toBe(0);
+  if(width===390&&!replace)await panel.getByRole('alert').screenshot({path:info.outputPath('reception-preview-recovery.png'),animations:'disabled'});
+  try {
+    if(replace){
+      await field.fill(other);
+      await expect(field).toBeFocused();
+      await expect(field).toBeInViewport();
+      await expect(panel.getByRole('heading',{name:'Synthetic consultation'})).toHaveCount(0);
+    }
+    expect(previews).toBe(1);
+    await field.press('Enter');
+    const current=panel.getByRole('heading',{name:'Synthetic consultation'});
+    await expect(current).toBeFocused();
+    await expect(current).toBeInViewport();
+    release();
+    await expect.poll(()=>firstFinished).toBe(true);
+    await expect(current).toBeFocused();
+    await expect(current).toBeInViewport();
+    await expect(panel.getByText('Late obsolete result')).toHaveCount(0);
+    expect(previews).toBe(2);
+    expect(writes).toBe(0);
+  } finally {
+    release();
+    await page.unrouteAll({behavior:'wait'});
+  }
 });

@@ -63,6 +63,8 @@ export default function Book(){
   const bookingsHeading=useRef<HTMLHeadingElement>(null);
   const discoverHeading=useRef<HTMLHeadingElement>(null);
   const retryDetail=useRef<(() => void)|null>(null);
+  const detailRequest=useRef<AbortController|null>(null);
+  const [opening,setOpening]=useState(0);
   const rejectedSlots=useRef(new Set<string>());
   const [bookingConflict,setBookingConflict]=useState(false);
   const [selectionLost,setSelectionLost]=useState(false);
@@ -99,6 +101,10 @@ export default function Book(){
     visitDayParam(visitDay)+(activeFinishClock?"&finish_by="+encodeURIComponent(activeFinishClock):"");
   const [profileScope,setProfileScope]=useState<(ProfileBookingContext&{receivedAt:number;firstStart:number})|null>(null);
   const [profileNotice,setProfileNotice]=useState("");
+  const [profileLinkDeferred,setProfileLinkDeferred]=useState(false);
+  const [profileLinkChecking,setProfileLinkChecking]=useState(false);
+  const profileReopen=useRef<((button:HTMLButtonElement)=>void)|null>(null);
+  const profileSearchEdited=useRef(false);
   const contextRequest=useRef<AbortController|null>(null);
   const [attendee,setAttendee]=useState<{sessionRef:string;id:string;name:string}|null>(null);
   const [groupMode,setGroupMode]=useState(false);
@@ -137,6 +143,10 @@ export default function Book(){
       if(historyRead.current!==active||controller.signal.aborted)return;
       const rows=readBookingHistory(payload);
       if(!rows)throw new UnreadableBookingSnapshot("Appointment history could not be read.");
+      const focusedReview=document.activeElement?.closest<HTMLElement>("[data-cancellation-booking]");
+      if(focusedReview&&!rows.some(row=>row.id===focusedReview.dataset.cancellationBooking&&
+        String(row.version)===focusedReview.dataset.cancellationVersion&&["confirmed","checked_in"].includes(row.status)))
+        historyRefresh.current?.focus();
       const asOf=Date.now();
       setBookingSnapshot({sessionRef:bookingSessionRef,asOf,rows});
       setBookingFailure(null);
@@ -260,32 +270,58 @@ export default function Book(){
       if(controller.signal.aborted)return;
       const parsed=parseProfileBookingContext(window.location.search);
       if(parsed.kind==="none")return;
-      const fallback=()=>setProfileNotice("The profile availability link is invalid, expired or no longer available. Explore other appointments below.");
+      const fallback=()=>{
+        setProfileLinkDeferred(false);
+        setProfileNotice("The profile availability link is invalid, expired or no longer available. Explore other appointments below.");
+      };
       if(parsed.kind==="invalid"){fallback();return;}
       const context=parsed.context;
-      setProfileNotice("Checking fresh profile availability…");
-      deadlineTimer=setTimeout(()=>{if(!controller.signal.aborted){fallback();controller.abort();}},12_000);
-      void request<unknown>(apiBase,catalogDayPath(context.business,context.day),{signal:controller.signal}).then(payload=>{
-        if(controller.signal.aborted)return;
-        const receivedAt=Date.now();
-        const matching=contextualAppointments(catalogResponse(payload,{...context,contextual:true}),context,receivedAt);
-        if(!matching.length||document.querySelector("dialog[open]")){fallback();return;}
-        const first=matching[0];
-        setProfileScope({...context,receivedAt,firstStart:Math.min(...matching.map(row=>Date.parse(row.starts_at)))});
-        setBusiness(first.tenant_id);setBusinessInfo(first);
-        setBrowseDay(context.day);setBrowseDays(calendarDays(localDate(new Date().toISOString(),first.timezone),366));
-        setDetailFilter("");setDetailBudget(null);setDetailSlots(matching);setDetailError("");setSelected(null);
-        setDeadline("");setAcceptedRiskReview(null);key.current=null;
-        setProfileNotice("");
-        // A profile deep link has no on-page opener. Give the native dialog
-        // a meaningful return target without replacing an existing focus.
-        const active=document.activeElement;
-        if(!active||active===document.body||active===document.documentElement)
-          discoverHeading.current?.focus({preventScroll:true});
-        dialog.current?.showModal();
-      }).catch(()=>{if(!controller.signal.aborted)fallback();}).finally(()=>clearTimeout(deadlineTimer));
+      let checking=false;
+      const load=(trigger?:HTMLButtonElement)=>{
+        if(checking||controller.signal.aborted||document.querySelector("dialog[open]"))return;
+        checking=true;
+        const startingFocus=document.activeElement;
+        setProfileLinkChecking(true);
+        setProfileNotice("Checking fresh profile availability…");
+        deadlineTimer=setTimeout(()=>{
+          if(!controller.signal.aborted){fallback();setProfileLinkChecking(false);controller.abort();}
+        },12_000);
+        void request<unknown>(apiBase,catalogDayPath(context.business,context.day),{signal:controller.signal}).then(payload=>{
+          if(controller.signal.aborted)return;
+          const receivedAt=Date.now();
+          const matching=contextualAppointments(catalogResponse(payload,{...context,contextual:true}),context,receivedAt);
+          if(!matching.length||document.querySelector("dialog[open]")){fallback();return;}
+          const active=document.activeElement;
+          const focusedOnDiscoveryControl=active instanceof HTMLElement&&active.matches(
+            "#discover input, #discover select, #discover textarea, #discover button, #discover a",
+          );
+          if(trigger?active!==trigger&&active!==startingFocus:profileSearchEdited.current||focusedOnDiscoveryControl){
+            setProfileLinkDeferred(true);
+            setProfileNotice("Linked availability is ready. Open it when you’re ready to view the times.");
+            return;
+          }
+          const first=matching[0];
+          setProfileScope({...context,receivedAt,firstStart:Math.min(...matching.map(row=>Date.parse(row.starts_at)))});
+          setBusiness(first.tenant_id);setBusinessInfo(first);
+          setBrowseDay(context.day);setBrowseDays(calendarDays(localDate(new Date().toISOString(),first.timezone),366));
+          setDetailFilter("");setDetailBudget(null);setDetailSlots(matching);setDetailError("");setSelected(null);
+          setDeadline("");setAcceptedRiskReview(null);key.current=null;
+          setProfileNotice("");
+          // A deliberate deferred open returns to its own button. An untouched
+          // deep link has no opener, so retain the Discover heading fallback.
+          if(!active||active===document.body||active===document.documentElement)
+            discoverHeading.current?.focus({preventScroll:true});
+          setOpening(value=>value+1);
+          dialog.current?.showModal();
+        }).catch(()=>{if(!controller.signal.aborted)fallback();}).finally(()=>{
+          clearTimeout(deadlineTimer);
+          if(!controller.signal.aborted){checking=false;setProfileLinkChecking(false);}
+        });
+      };
+      profileReopen.current=load;
+      load();
     },0);
-    return()=>{clearTimeout(timer);clearTimeout(deadlineTimer);controller.abort();};
+    return()=>{clearTimeout(timer);clearTimeout(deadlineTimer);profileReopen.current=null;controller.abort();};
   },[]);
 
   function confirmGroup(receipt:GroupBookingReceipt) {
@@ -300,7 +336,7 @@ export default function Book(){
       )]};
     });
     setNotice("Group booking confirmed. Open Group bookings under My bookings to view your receipt.");
-    dialog.current?.close();
+    closeBookingDialog();
     void refresh();
   }
   const visibleCatalog=catalog?.filter===catalogPath?catalog:null;
@@ -319,6 +355,7 @@ export default function Book(){
   useEffect(()=>{
     if(!business||!browseDay)return;
     const c=new AbortController();
+    detailRequest.current=c;
     let sequence=0;
     let expiry:ReturnType<typeof setTimeout>|undefined;
     const scope=profileScope?{...profileScope,day:browseDay}:null;
@@ -361,8 +398,11 @@ export default function Book(){
       load();
     };
     load();const timer=setInterval(load,15000);
-    return()=>{retryDetail.current=null;clearInterval(timer);clearTimeout(expiry);c.abort();};
-  },[business,browseDay,detailFilter,detailBudget,profileScope]);
+    return()=>{
+      if(detailRequest.current===c)detailRequest.current=null;
+      retryDetail.current=null;clearInterval(timer);clearTimeout(expiry);c.abort();
+    };
+  },[business,browseDay,detailFilter,detailBudget,profileScope,opening]);
   const groups=orderDiscovery(groupBusinesses(filtered),discoveryOrder);
   const discoveryScoped=Boolean(query.trim()||category!=="All"||serviceFilter||localityFilter||budget!==null||minimumRating||visitDay||activeFinishClock);
   const [finishFilter,setFinishFilter]=useState<{business:string;day:string;clock:string}|null>(null);
@@ -387,6 +427,31 @@ export default function Book(){
   const acceptRisk=riskReview!==null&&acceptedRiskReview===riskReview;
   if(acceptedRiskReview!==null&&!acceptRisk)setAcceptedRiskReview(null);
   const choose=(s:Slot|null)=>{setSelectionLost(false);setBookingConflict(false);if(profileScope&&s&&Date.parse(s.starts_at)<=Date.now()){const expiredId=s.id;setDetailSlots(old=>old.filter(row=>row.id!==expiredId));setDetailError("This time is no longer available. Refresh or choose another date.");s=null;}setSelected(s);setDeadline("");setAcceptedRiskReview(null);setNotice("");key.current=null;};
+  function closeBookingDialog(){
+    if(!dialog.current?.open)return;
+    // The browser queues its close event after restoring focus. Finish the
+    // outgoing sheet before unlocking that opener rather than clearing a
+    // different sheet if the customer opens it before the event arrives.
+    detailRequest.current?.abort();
+    rejectedSlots.current.clear();
+    setSelectionLost(false);setBookingConflict(false);setSelected(null);
+    setDeadline("");setAcceptedRiskReview(null);key.current=null;
+    setBusiness(null);setFinishFilter(null);setDetailSlots([]);
+    setAttendee(null);setGroupMode(false);
+    if(profileScope&&detailError)
+      setProfileNotice("The profile availability is no longer available. Explore other appointments below.");
+    setProfileScope(null);
+    dialog.current.close();
+    if(profileScope)requestAnimationFrame(()=>{
+      const heading=discoverHeading.current;
+      // The dialog restores focus, not scroll. Measure after it closes and
+      // do not override focus if another sheet or control has taken it.
+      if(!heading||dialog.current?.open||document.activeElement!==heading)return;
+      const {top,bottom}=heading.getBoundingClientRect();
+      if(top<0||bottom>window.innerHeight)
+        heading.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+    });
+  }
   async function book(){
     if(!current||!session||busy||!valid||detailError||!current.available||(needsConsent&&!acceptRisk))return;
     setBusy(true);setRecentSingle(null);setNotice("");setBookingConflict(false);
@@ -401,7 +466,7 @@ export default function Book(){
         old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==booking.id):[]
       )]}));
       setRecentSingle({sessionRef:session.session_id,id:booking.id,focus:!!dialog.current?.open&&document.visibilityState==="visible"&&document.hasFocus()});
-      dialog.current?.close();setSelected(null);setBusiness(null);
+      closeBookingDialog();
       await refresh();
     }catch(cause){
       if(cause instanceof ApiFailure&&cause.status===409&&cause.code==="SLOT_UNAVAILABLE"){
@@ -419,7 +484,10 @@ export default function Book(){
   return <div className="sq-shell wf-customer wf-editorial-booking" data-theme={theme}><a className="sq-skip" href="#discover">Skip to appointments</a><header className="sq-nav"><Link className="sq-brand" href="/book"><span><svg aria-hidden="true" width="22" height="22" viewBox="0 0 120 110"><path fill="currentColor" d="M6 22 L32 89 L60 46 L88 89 L114 22 L91 22 L81 55 L60 15 L39 55 L29 22 Z"/></svg></span>WINTERFELL<span className="sq-ai">BOOKING</span></Link><nav aria-label="Primary"><a href="#discover">Explore</a><a href="#my-bookings">My bookings</a><Link href="/account">Account</Link><Link href="/business">For businesses</Link>{session?.can_use_operations&&<Link href="/operations">Business workspace</Link>}</nav><button className="sq-icon" aria-label={theme==="dark"?"Use light mode":"Use dark mode"} onClick={()=>setTheme(theme==="dark"?"light":"dark")}>{theme==="dark"?<Sun size={19}/>:<Moon size={19}/>}</button>{session&&<button className="sq-outline" onClick={()=>{signOut(session.session_id);setBookingSnapshot(null);}}>Sign out</button>}</header>
     <main id="wf-main" tabIndex={-1} className="sq-main"><BookingEditorial/>
     {session&&!checking&&!unavailable&&!logoutPending&&<AppointmentOffers session={session} onExpired={onWaitlistSessionExpired} onAccepted={()=>{setWaitlistRevision(revision=>revision+1);void refresh();}}/>}
-    <BookingPromise/><section id="discover" className="sq-section"><div className="sq-section-head"><div><p className="sq-kicker">Discover</p><h2 ref={discoverHeading} tabIndex={-1}>Find your next appointment</h2></div><button className="sq-outline" onClick={()=>void refresh()}><RefreshCw size={16}/> Refresh</button></div>{profileNotice&&<p role="status">{profileNotice}</p>}<div className="wf-editorial-search-panel" role="region" aria-label="Appointment search">
+    <BookingPromise/><section id="discover" className="sq-section" onInputCapture={()=>{profileSearchEdited.current=true;}}><div className="sq-section-head"><div><p className="sq-kicker">Discover</p><h2 ref={discoverHeading} tabIndex={-1}>Find your next appointment</h2></div><button className="sq-outline" onClick={()=>void refresh()}><RefreshCw size={16}/> Refresh</button></div>{profileNotice&&<p role="status">{profileNotice}</p>}{profileLinkDeferred&&<button type="button" className="sq-outline"
+      style={{minHeight:44}} aria-disabled={profileLinkChecking} onClick={event=>{
+        if(!profileLinkChecking)profileReopen.current?.(event.currentTarget);
+      }}>Open linked availability</button>}<div className="wf-editorial-search-panel" role="region" aria-label="Appointment search">
     <p className="wf-editorial-search-label">Search appointments</p>
     <div className="sq-search"><Search size={21}/><input ref={businessSearchField} aria-label="Search businesses and categories" placeholder="Search businesses or categories" value={query} onChange={e=>setQuery(e.target.value)}/></div><div className="wf-editorial-search-grid">
     <form className="wf-service-filter" onSubmit={e=>{e.preventDefault();setServiceFilter(serviceDraft.trim());}}><div className="sq-search"><Search size={21} aria-hidden="true"/><input ref={serviceField} aria-label="Search by service" placeholder="Search by service, e.g. haircut" maxLength={80} value={serviceDraft} onChange={e=>setServiceDraft(e.target.value)}/></div><div className="wf-service-actions"><button className="sq-outline" type="submit">Find service</button>{serviceFilter&&<button className="sq-outline" type="button" onClick={()=>{serviceField.current?.focus();setServiceDraft("");setServiceFilter("");}}>Clear service</button>}</div></form>
@@ -508,8 +576,8 @@ export default function Book(){
           <button type="button" className="sq-outline" style={{minHeight:44}} onClick={clearDiscoveryFinish}>Search this date without finish-by</button>
         </>:<p>{discoveryScoped?"No published times match this combination. Try changing a filter or choosing another visit date.":"Try another search or ask a business to publish available slots."}</p>}
       </>}
-    </div>:<DiscoverResults>{groups.map(group=>{const s=group[0];const price=listedPrice(displayedPrice(s));return <DiscoverResultCard key={s.tenant_id} onFocusLost={focusDiscoveryResults}><BusinessArt category={s.category}/><div className="sq-result-body"><span className="sq-kicker">{s.category}</span><h3><span>{s.business}</span></h3><p>{serviceFilter?`Next available service: ${s.service}`:"Discover services, specialists and available dates."}</p><p>{s.service} · {price!==null?`Listed price ${price}`:"Price not listed"}</p><div className="sq-result-time"><CalendarDays size={17}/><span>{activeFinishClock?"Matching published time":"Next published time"}<br/><strong>{formatTime(s.starts_at,s.timezone)}</strong></span></div><button className="sq-primary" onClick={()=>{contextRequest.current?.abort();setProfileScope(null);setProfileNotice("");setBusiness(s.tenant_id);setBusinessInfo(s);setDetailFilter(serviceFilter);setDetailBudget(budget);const day=localDate(s.starts_at,s.timezone);setBrowseDay(day);
-      setFinishFilter(activeFinishClock&&day===visitDay?{business:s.tenant_id,day,clock:activeFinishClock}:null);setBrowseDays(calendarDays(localDate(new Date().toISOString(),s.timezone),366));setDetailSlots([]);setDetailError(loadingAvailability);choose(null);dialog.current?.showModal();}}>Explore availability <ArrowUpRight size={16}/></button><Link className="sq-outline" href={`/business/${s.tenant_id}`} aria-label={`View profile for ${s.business}`}>Business profile</Link></div></DiscoverResultCard>;})}</DiscoverResults>}</div></section>
+    </div>:<DiscoverResults>{groups.map(group=>{const s=group[0];const price=listedPrice(displayedPrice(s));return <DiscoverResultCard key={s.tenant_id} onFocusLost={focusDiscoveryResults}><BusinessArt category={s.category}/><div className="sq-result-body"><span className="sq-kicker">{s.category}</span><h3><span>{s.business}</span></h3><p>{serviceFilter?`Next available service: ${s.service}`:"Discover services, specialists and available dates."}</p><p>{s.service} · {price!==null?`Listed price ${price}`:"Price not listed"}</p><div className="sq-result-time"><CalendarDays size={17}/><span>{activeFinishClock?"Matching published time":"Next published time"}<br/><strong>{formatTime(s.starts_at,s.timezone)}</strong></span></div><button className="sq-primary" onClick={()=>{contextRequest.current?.abort();setProfileScope(null);setProfileNotice("");setProfileLinkDeferred(false);setProfileLinkChecking(false);setBusiness(s.tenant_id);setBusinessInfo(s);setDetailFilter(serviceFilter);setDetailBudget(budget);const day=localDate(s.starts_at,s.timezone);setBrowseDay(day);
+      setFinishFilter(activeFinishClock&&day===visitDay?{business:s.tenant_id,day,clock:activeFinishClock}:null);setBrowseDays(calendarDays(localDate(new Date().toISOString(),s.timezone),366));setDetailSlots([]);setDetailError(loadingAvailability);choose(null);setOpening(value=>value+1);dialog.current?.showModal();}}>Explore availability <ArrowUpRight size={16}/></button><Link className="sq-outline" href={`/business/${s.tenant_id}`} aria-label={`View profile for ${s.business}`}>Business profile</Link></div></DiscoverResultCard>;})}</DiscoverResults>}</div></section>
     <section id="my-bookings" className="sq-section"><div className="sq-section-head"><div><p className="sq-kicker">Your day</p><h2 ref={bookingsHeading} tabIndex={-1}>My bookings</h2></div>{session&&<button type="button" ref={historyRefresh} className="sq-outline" style={{minHeight:44}}
       aria-disabled={historyRefreshing} onClick={()=>void refreshBookings("user")}>Refresh</button>}</div>{cancellationCheck&&cancellationCheck.sessionRef===bookingSessionRef&&cancellationCheck.asOf===bookingSnapshot?.asOf&&!checking&&!unavailable&&!logoutPending&&!historyFailure&&<p role="status">{cancellationCheck.message}</p>}{checking?<p role="status">Checking your secure session…</p>:unavailable?<p role="status">Session service unavailable. Use the session retry above.</p>:logoutPending?<p>Complete sign out before signing in again.</p>:!session?<div className="sq-auth"><SignIn onSession={setSession}/></div>:<BookingHistory key={session.session_id} bookings={bookings}
       asOf={bookingSnapshot?.sessionRef===session.session_id?bookingSnapshot.asOf:0}
@@ -530,8 +598,11 @@ export default function Book(){
         revision={receiptRevision} onExpired={onWaitlistSessionExpired} onChanged={()=>void refresh()}/>}
     </section>{session&&!checking&&!unavailable&&!logoutPending&&<><RescheduleProposals key={"reschedule-proposals:"+session.session_id} session={session} bookings={bookings} onExpired={onWaitlistSessionExpired} onAccepted={(next,previousId)=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==previousId&&row.id!==next.id):[])]}));void refresh();}}/><AppointmentWaitlist key={waitlistRevision} session={session} onExpired={onWaitlistSessionExpired}/></>}{notice&&<p role="status" className="sq-notice">{notice}</p>}<SingleBookingConfirmation receiptId={session&&!unavailable&&!logoutPending&&recentSingle?.sessionRef===session.session_id&&!notice?recentSingle.id:null} focusOnArrival={recentSingle?.focus??false} onView={()=>bookingsHeading.current?.focus()}/></main><footer className="sq-footer">WINTERFELL · Estimates are not guaranteed. {session?.can_use_queue&&<Link href="/queue">Staff queue</Link>}</footer>
     {!historyFailure&&change&&session?.session_id===change.sessionRef&&<RescheduleDialog key={change.booking.id} booking={change.booking} session={session} onClose={()=>setChange(null)} onCheckBookings={()=>void checkRescheduledBooking(change.booking.id)} onExpired={onWaitlistSessionExpired} onChanged={next=>{setBookingSnapshot(old=>({sessionRef:session.session_id,asOf:Date.now(),rows:[next,...(old?.sessionRef===session.session_id?old.rows.filter(row=>row.id!==change.booking.id&&row.id!==next.id):[])]}));setChange(null);setNotice("Appointment changed. Your new reference is "+tokenLabel(next.token_number)+".");void refresh();}}/>}
-    <dialog ref={dialog} className="sq-sheet wf-booking-sheet wf-premium-sheet" aria-label="Book your visit" onCancel={e=>{if(busy)e.preventDefault();}} onClose={()=>{rejectedSlots.current.clear();setSelectionLost(false);setBookingConflict(false);setSelected(null);setBusiness(null);setFinishFilter(null);setDetailSlots([]);setAttendee(null);setGroupMode(false);if(profileScope&&detailError)setProfileNotice("The profile availability is no longer available. Explore other appointments below.");setProfileScope(null);}}><div className="wf-booking-toolbar">
-      <span>Book your visit</span><button type="button" className="sq-outline" aria-label="Close booking" disabled={busy} onClick={()=>dialog.current?.close()}>Close</button>
+    <dialog ref={dialog} className="sq-sheet wf-booking-sheet wf-premium-sheet" aria-label="Book your visit" onCancel={event=>{
+      event.preventDefault();
+      if(!busy)closeBookingDialog();
+    }}><div className="wf-booking-toolbar">
+      <span>Book your visit</span><button type="button" className="sq-outline" aria-label="Close booking" disabled={busy} onClick={closeBookingDialog}>Close</button>
     </div><div className="wf-booking-body">{business&&<><div className="wf-booking-cover"><BusinessArt category={businessInfo?.category??"other"}/><div><p className="sq-kicker">Your visit / availability</p><h2>{businessInfo?.business??"Select a time"}</h2><p>Choose the day, service and professional that suit you. · {businessInfo?.timezone}</p></div></div><BusinessDetails key={`${business}:${session?.session_id??"guest"}`} business={business} session={session}/><div className="wf-booking-columns"><div className="wf-booking-choices">{profileScope&&<p role="status">Profile filters are active. Choose a time yourself; this link does not reserve an appointment. To explore all businesses, close this sheet.</p>}<VisitCalendar headingRef={calendarHeading} day={browseDay} days={browseDays} disabled={busy} onChange={d=>{if(d===browseDay)return;setBrowseDay(d);setFinishFilter(null);setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}/><h3 ref={visitAvailabilityHeading} tabIndex={-1} className="wf-availability-date">Availability for {visitDateLabel(browseDay)}</h3><div className="wf-service-actions" role="group" aria-label="Availability refresh">{detailLoading?<p role="status">{loadingAvailability}</p>:detailError&&<p role="alert" className="sq-error">{detailError}</p>}
       <button ref={refreshDate} type="button" className="sq-outline" style={{minHeight:44}} aria-disabled={busy||detailLoading}
         onClick={()=>{if(!busy&&!detailLoading)retryDetail.current?.();}}>Check this date again</button></div>{detailFilter&&<div className="wf-service-actions"><p>Showing services matching &quot;{detailFilter}&quot;</p><button type="button" className="sq-outline" disabled={busy} onClick={()=>{visitAvailabilityHeading.current?.focus();setDetailFilter("");setDetailSlots([]);setDetailError(loadingAvailability);choose(null);}}>Show all services here</button></div>}{detailBudget!==null&&<div className="wf-service-actions">
@@ -556,7 +627,7 @@ export default function Book(){
         <button type="button" className="sq-outline" disabled={busy} onClick={()=>{
           const target=document.getElementById(appointmentWaitlistHeading);
           if(!target)return;
-          dialog.current?.close();
+          closeBookingDialog();
           target.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
           target.focus({preventScroll:true});
         }}>See appointment waitlist</button>}

@@ -37,7 +37,7 @@ import { ProfessionalVerificationPanel } from "./professional-verification";
 import { PrivateBusinessMedia } from "./private-business-media";
 import { PrivilegedMfaPanel } from "./privileged-mfa";
 import "./workspace-editorial.css";
-import { ReservationLookup, reservationReferenceInputId } from "./reservation-lookup";
+import { ReservationLookup, type ReservationLookupHandle, reservationReferenceInputId } from "./reservation-lookup";
 import reservationLookupStyles from "./reservation-lookup.module.css";
 import { AppointmentQueuePolicy } from "./appointment-queue-policy";
 import { WalkInRejoinPolicy } from "./walk-in-rejoin-policy";
@@ -50,9 +50,9 @@ type ReservationReview={scope:string;booking:Booking;action:FinalReservationActi
 const reservationActions=(status:Booking["status"])=>status==="confirmed"?["check_in","no_show","cancel"]:
   status==="checked_in"?["start","cancel"]:status==="serving"?["extend","complete"]:[];
 
-function ReservationStatusReview({review,available,pending,current,onRetry,onClose,onConfirm}:{
+function ReservationStatusReview({review,available,pending,current,onRetry,onClose,onConfirm,onReveal}:{
   review:ReservationReview;available:boolean;pending:boolean;current:boolean;
-  onRetry:()=>void;onClose:()=>void;onConfirm:()=>void;
+  onRetry:()=>void;onClose:()=>void;onConfirm:()=>void;onReveal?:()=>void;
 }){
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{
@@ -68,12 +68,14 @@ function ReservationStatusReview({review,available,pending,current,onRetry,onClo
       <p>{tokenLabel(review.booking.token_number)} · {review.booking.slot.service} · {formatTime(review.booking.slot.starts_at,review.booking.slot.timezone)}</p>
       <p>{cancellation?"This cancels only the selected reservation.":"This marks only the selected reservation as a no-show."}</p>
       {!available&&<p role="status">{pending?"Refreshing reservations. Confirmation is paused.":"Reservations are unavailable. Refresh before confirming."}</p>}
-      {available&&!current&&<p role="alert">This reservation changed. Keep the reservation and review its latest status before trying again.</p>}
+      {available&&!current&&<p role="alert">This reservation changed. Review its latest status before taking another action.</p>}
       <div className="sq-actions">
         <button type="button" className="sq-outline" autoFocus onClick={onClose}>Keep reservation</button>
         <button type="button" className="sq-outline" aria-disabled={pending} onClick={()=>{if(!pending)onRetry();}}>
           Refresh reservation board
         </button>
+        {available&&!current&&onReveal&&<button type="button" className="sq-outline" style={{minHeight:44}}
+          onClick={onReveal}>See updated reservation</button>}
         <button type="button" className={"sq-primary "+styles.reviewConfirm} aria-disabled={!available||!current}
           onClick={()=>{if(available&&current)onConfirm();}}>
           {cancellation?"Confirm cancellation":"Confirm no-show"}
@@ -198,6 +200,7 @@ function OperationsWorkspace({onRecovered}:{onRecovered:(reference:string)=>void
   const [boardPendingScope,setBoardPendingScope]=useState("");
   const [reservationReview,setReservationReview]=useState<ReservationReview|null>(null);
   const reservationsHeading=useRef<HTMLHeadingElement>(null);
+  const reservationLookup=useRef<ReservationLookupHandle>(null);
   const [arrivalReference,setArrivalReference]=useState<{tenant:string;session:string;number:number}|null>(null);
   const [overviewRead,setOverviewRead]=useState<{scope:string;status:"loading"|"available"|"unavailable"}|null>(null);
   const [slotsLoaded,setSlotsLoaded]=useState(false);const viewVersion=useRef(0);const requestVersion=useRef(0);
@@ -226,6 +229,8 @@ function OperationsWorkspace({onRecovered}:{onRecovered:(reference:string)=>void
   },[tab,arrivalReference]);
   const [lostReceptionScope,setLostReceptionScope]=useState<string|null>(null);
   const receptionReady=slotsLoaded&&boardAvailable;
+  // Preserve focus during a refresh of loaded intervals without enabling stale selections.
+  const receptionChecking=slotsLoaded&&overviewStatus==="available"&&boardPending&&!busy;
   const receptionSlots=slots.filter(slot=>slot.available);
   const receptionSelection=receptionSlots.find(slot=>slot.id===slotId);
   const receptionDate=receptionSelection?new Intl.DateTimeFormat("en-GB",{dateStyle:"long",timeZone:receptionSelection.timezone}).format(new Date(receptionSelection.starts_at)):null;
@@ -320,6 +325,9 @@ function OperationsWorkspace({onRecovered}:{onRecovered:(reference:string)=>void
     writeReservation(b,a,remaining);
   }
   const review=tab==="reservations"&&reservationReview?.scope===overviewScope?reservationReview:null;
+  const updatedReviewRow=review&&boardAvailable&&!busy?bookings.find(row=>
+    row.id===review.booking.id&&row.token_number===review.booking.token_number&&
+    row.slot.tenant_id===tenant&&row.version>review.booking.version):undefined;
   const upcoming=bookings.filter(b=>["confirmed","checked_in","serving"].includes(b.status));
   return <div className={`sq-shell wf-operations wf-editorial-workspace${sidebarCompact?" wf-sidebar-compact "+styles.sidebarCompact:""}`} data-theme={theme}><aside className="wf-ops-sidebar"><div className="wf-ops-logo"><Link className="wf-command-brand" href="/book"><svg aria-hidden="true" width="30" height="28" viewBox="0 0 120 110"><path fill="currentColor" d="M6 22 L32 89 L60 46 L88 89 L114 22 L91 22 L81 55 L60 15 L39 55 L29 22 Z"/></svg><span>WINTERFELL<small>BUSINESS WORKSPACE</small></span></Link><button type="button" className={"sq-icon wf-collapse "+styles.collapseToggle} aria-controls="operations-navigation" aria-label={sidebarCompact?"Expand sidebar":"Collapse sidebar"} aria-expanded={!sidebarCompact} onClick={()=>setSidebarCompact(v=>!v)}>{sidebarCompact?<PanelLeftOpen size={17}/>:<PanelLeftClose size={17}/>}</button><details className={styles.mobileAccount}><summary aria-label="Workspace account"><UserRoundCog size={19} aria-hidden="true"/></summary><div className={styles.mobileAccountMenu}><Link href="/book">Customer view</Link><button type="button" onClick={()=>setTheme(t=>t==="dark"?"light":"dark")}>{theme==="dark"?"Light theme":"Dark theme"}</button>{session&&<button type="button" disabled={busy} onClick={()=>signOut(session.session_id)}>Sign out</button>}</div></details></div><nav id="operations-navigation" aria-label="Operations sections" className={styles.navigation}>
     <div className={styles.dailyLinks}>
@@ -365,8 +373,11 @@ function OperationsWorkspace({onRecovered}:{onRecovered:(reference:string)=>void
     if(await mutate("/schedule/reception-bookings",body,"POST",retry.current.key)){
       setSlotId("");setDeadline("");setAcceptRisk(false);retry.current=null;
     }
-  }}><label>Reserved interval<select aria-describedby={receptionReady&&receptionSelection?"reception-selected-interval":undefined} value={receptionSelection?.id??""} disabled={!receptionReady||busy}
-    onChange={e=>{setSlotId(e.target.value);setAcceptRisk(false);setLostReceptionScope(null);}} required>
+  }}><label>Reserved interval<select aria-describedby={receptionReady&&receptionSelection?"reception-selected-interval":undefined} value={receptionSelection?.id??""}
+    disabled={(!receptionReady&&!receptionChecking)||busy} aria-disabled={receptionChecking}
+    onPointerDown={e=>{if(receptionChecking)e.preventDefault();}}
+    onKeyDown={e=>{if(receptionChecking&&e.key!=="Tab"&&e.key!=="Escape")e.preventDefault();}}
+    onChange={e=>{if(!receptionReady||busy)return;setSlotId(e.target.value);setAcceptRisk(false);setLostReceptionScope(null);}} required>
     <option value="">Select an available slot</option>{receptionSlots.map(s=><option key={s.id} value={s.id}>
       {s.service} · {s.professional} · {timeBand(s.starts_at,s.timezone)} · {s.allocation}{s.branch_name&&` · ${s.branch_name}`}
     </option>)}</select></label>
@@ -391,11 +402,17 @@ function OperationsWorkspace({onRecovered}:{onRecovered:(reference:string)=>void
       "Reservations are unavailable. You can look up a reference, but service actions are paused until you refresh."}</p>}
     {review&&<ReservationStatusReview review={review} available={boardAvailable&&!busy} pending={boardPending||busy}
       current={currentReservation(review.booking,review.action)} onClose={closeReservationReview}
+      onReveal={updatedReviewRow?()=>{
+        const lookup=reservationLookup.current;
+        if(!lookup)return;
+        setReservationReview(null);
+        lookup.revealVerifiedRow(updatedReviewRow);
+      }:undefined}
       onRetry={()=>void refresh(undefined,true)} onConfirm={()=>{
         if(!boardAvailable||busy||!currentReservation(review.booking,review.action))return;
         closeReservationReview();writeReservation(review.booking,review.action);
       }}/>}
-    {session&&activeTenant&&<DisruptionTracker key={"disruptions:"+session.session_id+":"+activeTenant.id} tenant={activeTenant.id} session={session} timezone={activeTenant.timezone} canManage={manager} professionals={professionals} bookings={bookings} onExpired={onCounterSessionExpired}/>}<ReservationLookup key={session?.session_id+":"+tenant} sessionRef={session?.session_id} tenant={tenant} bookings={bookings} boardAvailable={boardAvailable}
+    {session&&activeTenant&&<DisruptionTracker key={"disruptions:"+session.session_id+":"+activeTenant.id} tenant={activeTenant.id} session={session} timezone={activeTenant.timezone} canManage={manager} professionals={professionals} bookings={bookings} onExpired={onCounterSessionExpired}/>}<ReservationLookup ref={reservationLookup} key={session?.session_id+":"+tenant} sessionRef={session?.session_id} tenant={tenant} bookings={bookings} boardAvailable={boardAvailable}
       initialReference={arrivalReference?.tenant===tenant&&arrivalReference.session===session?.session_id?arrivalReference.number:undefined} renderBooking={(b,readOnly)=><article key={b.id} id={"reservation-"+b.id}><div><strong>{tokenLabel(b.token_number)} · {b.slot.professional}</strong><p>{b.slot.service} · {b.source} · {b.status.replaceAll("_"," ")}</p><p>Booked {formatTime(b.slot.starts_at,b.slot.timezone)}</p><p>Estimated finish {formatTime(b.slot.estimated_finish,b.slot.timezone)}</p>{["confirmed","checked_in","serving"].includes(b.status)&&b.deadline&&<p className={b.risk==="at_risk"||b.risk==="tight"?"sq-error":"sq-positive"}>Deadline: {formatTime(b.deadline,b.slot.timezone)} · {b.risk.replaceAll("_"," ")}</p>}</div>{!readOnly&&<div className="sq-actions">{reservationActions(b.status).map(a=><button className="sq-outline" disabled={busy||!boardAvailable} key={a} onClick={event=>action(b,a,event.currentTarget)}>{a.replaceAll("_"," ")}</button>)}{session?.can_use_operations&&activeTenant&&roles.has(activeTenant.role)&&activeTenant.status==="active"&&b.slot.tenant_id===tenant&&b.status==="confirmed"&&b.source==="self"&&b.slot.allocation==="appointment"&&Date.parse(b.slot.starts_at)>bookingsAsOf&&<><BookingProposalActions key={session.session_id+":"+tenant+":"+b.id+":"+b.version} booking={b} bookings={bookings} asOf={bookingsAsOf} tenant={activeTenant} session={session} disabled={busy||!boardAvailable||Boolean(error)} onExpired={onCounterSessionExpired}/></>}</div>}</article>}/></section>}{tab==="configuration"&&<><section className="sq-section" id="ops-configuration"><div className="sq-section-head"><div><p className="sq-kicker">Availability</p><h2>Configure the schedule</h2></div><span className="sq-kicker">{activeTenant?.timezone}</span></div><div className="sq-ops-grid">{manager&&session&&activeTenant&&<WalkInRejoinPolicy tenant={tenant} sessionRef={session.session_id} onExpired={onCounterSessionExpired}/>}{manager&&session&&activeTenant&&<AppointmentQueuePolicy key={"policy:"+activeTenant.id+":"+session.session_id} tenant={tenant} sessionRef={session.session_id} onExpired={onCounterSessionExpired}/>}{manager&&session&&activeTenant&&<AppointmentClosures key={activeTenant.id+":"+session.session_id} tenant={tenant} session={session} onChanged={()=>void refresh()} onExpired={onCounterSessionExpired}/>}{manager&&<><details className="sq-panel wf-config-card"><summary>New service</summary><form className="sq-form" onSubmit={event=>void submitForm(event,d=>mutate("/services",{name:d.get("name"),duration_min:Number(d.get("duration")),capacity:1}))}><label>Service name<input name="name" required maxLength={160}/></label><label>Duration (minutes)<input type="number" name="duration" min={1} max={1440} defaultValue={30} required/></label><button className="sq-primary" disabled={busy}>Add service</button></form></details><details className="sq-panel wf-config-card"><summary>New professional</summary><form className="sq-form" onSubmit={event=>void submitForm(event,d=>mutate("/schedule/professionals",{name:d.get("name"),specialty:d.get("specialty")}))}><label>Display name<input name="name" required maxLength={120}/></label><label>Specialty<input name="specialty" required maxLength={120}/></label><button className="sq-primary" disabled={busy}>Add professional</button></form></details></>}<details key={tenant+":"+(setupServiceId??"general")} className="sq-panel wf-config-card" open={setupServiceId?true:undefined}><summary id="manual-reserve-heading">Reserve a time interval</summary>{setupService&&<p>Walk-in reserve for <strong>{activeTenant?.name} / {setupService.name}</strong>. Choose a free time and professional. No appointment will be moved.</p>}<form className="sq-form" onSubmit={event=>void submitForm(event,d=>{const allocation=setupService?"walk_in":String(d.get("allocation"));return mutate("/schedule/slots",{...slotAssignment(d),professional_id:d.get("professional"),service_id:setupService?.id??d.get("service"),starts_at:new Date(String(d.get("start"))).toISOString(),buffer_min:Number(d.get("buffer")),allocation,published:allocation==="appointment"&&d.get("published")==="on"});})}><label>Professional<select name="professional" required><option value="">Select professional</option>{professionals.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label>{!setupService&&<label>Service<select name="service" required><option value="">Select service</option>{services.filter(s=>s.active).map(s=><option value={s.id} key={s.id}>{s.name} · {s.duration_min} min</option>)}</select></label>}{manager&&<SlotAssignmentFields key={session.session_id+":"+tenant} sessionRef={session.session_id} tenant={tenant}/>}<label>Start (device local time)<input type="datetime-local" name="start" required/></label><label>Buffer minutes<input type="number" name="buffer" min={0} max={120} defaultValue={10} required/></label>{setupService&&activeTenant&&<WalkInGapPreview service={setupService.id} tenant={tenant} sessionRef={session.session_id} timezone={activeTenant.timezone} disabled={busy} canReserve={manager} onExpired={onCounterSessionExpired} onReserved={()=>void refresh()}/>}{!setupService&&<><label>Capacity allocation<select name="allocation"><option value="appointment">Appointment</option><option value="walk_in">Walk-in reserve</option><option value="recovery">Recovery reserve</option></select></label><label className="sq-check"><input type="checkbox" name="published"/> Publish appointment to customer discovery</label></>}<button className="sq-primary" disabled={busy||!services.length||!professionals.length}>{setupService?"Create walk-in reserve":"Create slot"}</button></form></details></div></section>{manager&&<section className="sq-section" id="publish-schedule"><div className="sq-section-head"><div><p className="sq-kicker">Schedule studio</p><h2>Publish working hours</h2></div><span className="sq-kicker">{activeTenant?.timezone}</span></div><div className="sq-panel wf-schedule-studio"><form className="sq-form" onSubmit={event=>void submitForm(event,async d=>{if(!session||busy)return false;const revision=viewVersion.current;setBusy(true);setError("");setMessage("");try{const result=await request<{created:number;existing:number;skipped_past:number}>(apiBase,"/schedule/slots/generate",{method:"POST",sessionRef:session.session_id,tenant,body:{...slotAssignment(d),professional_id:d.get("professional"),service_id:d.get("service"),first_date:d.get("first"),last_date:d.get("last"),opens:d.get("opens"),closes:d.get("closes"),weekdays:d.getAll("weekday").map(Number),break_start:d.get("break_start")||null,break_end:d.get("break_end")||null,buffer_min:Number(d.get("buffer")),walk_in_every:Number(d.get("walk_in"))}});if(revision===viewVersion.current){setMessage(`Published ${result.created} intervals · ${result.existing} already existed · ${result.skipped_past} past intervals skipped.`);await refresh();}return true;}catch(e){setError(e instanceof Error?e.message:"Schedule could not be published.");return false;}finally{setBusy(false);}})}><p>Generate up to 31 days for one professional and service. Existing reservations are protected; conflicting intervals reject the entire request.</p><div className="wf-form-grid"><label>Professional<select name="professional" required><option value="">Choose</option>{professionals.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Service<select name="service" required><option value="">Choose</option>{services.filter(s=>s.active).map(s=><option key={s.id} value={s.id}>{s.name} · {s.duration_min} min</option>)}</select></label><SlotAssignmentFields key={session.session_id+":"+tenant} sessionRef={session.session_id} tenant={tenant}/><label>First date<input type="date" name="first" required/></label><label>Last date<input type="date" name="last" required/></label><label>Opens<input type="time" name="opens" defaultValue="09:00" required/></label><label>Closes<input type="time" name="closes" defaultValue="17:00" required/></label><label>Break starts (optional)<input type="time" name="break_start" defaultValue="13:00"/></label><label>Break ends (optional)<input type="time" name="break_end" defaultValue="14:00"/></label><label>Buffer minutes<input type="number" min={0} max={120} name="buffer" defaultValue={10} required/></label><label>Reserve every Nth interval for walk-ins (0 = none)<input type="number" name="walk_in" min={0} max={30} defaultValue={4} required/></label></div><fieldset><legend>Working days</legend><div className="wf-weekdays">{["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((d,i)=><label key={d} className="sq-check"><input type="checkbox" name="weekday" value={i} defaultChecked={i<5}/>{d}</label>)}</div></fieldset><button className="sq-primary" disabled={busy||!services.length||!professionals.length}>Generate and publish availability</button></form></div></section>}{manager&&activeTenant&&session&&<ServicePrices key={"prices:"+session.session_id+":"+activeTenant.id}
       session={session} tenant={activeTenant.id} services={services} onChanged={()=>void refresh()} onExpired={onCounterSessionExpired}/>}{activeTenant?.role==="owner"&&session&&<ServiceModeControls key={session.session_id+":"+activeTenant.id}
       session={session} tenant={activeTenant} services={services} onChanged={()=>void refresh()}/>}</>}

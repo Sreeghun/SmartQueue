@@ -107,3 +107,82 @@ for(const width of [320,390]){
     expect(fixture.writes).toEqual(Array(2).fill({method:"POST",bearer:"Bearer "+session.access_token,query:"?appointment_day=true"}));
   });
 }
+
+for(const width of [320,390])test(`${width}px leaving My Token retires a pending QR, then deliberate reveal brings the image into view`,async({page})=>{
+  const f=await setup(page,width);
+  await page.setViewportSize({width,height:350});
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.4!important}'});
+  const request=page.getByRole("button",{name:"Get QR for appointment day",exact:true});
+  const home=page.getByRole("tab",{name:"Home",exact:true});
+  const myToken=page.getByRole("tab",{name:"My Token",exact:true});
+  const code=page.getByLabel("Appointment check-in QR code",{exact:true});
+  const hide=page.getByRole("button",{name:"Hide check-in QR",exact:true});
+  await request.press("Enter");
+  await expect.poll(()=>f.writes.length).toBe(1);
+  try{
+    await home.press("Enter");
+    await expect(request).toHaveCount(0);
+    await expect(code).toHaveCount(0);
+  }finally{f.release();}
+  await f.late;
+  await myToken.press("Enter");
+  await expect(request).toBeVisible();
+  await expect(myToken).toBeFocused();
+  await expect(code).toHaveCount(0);
+  expect(f.writes).toHaveLength(1);
+
+  await reachable(request,width);
+  await request.evaluate(node=>node.scrollIntoView({block:"start",behavior:"instant"}));
+  await request.press("Enter");
+  await expect(code).toBeVisible();
+  await expect(hide).toBeFocused();
+  const [box,tabs]=await Promise.all([code.boundingBox(),page.getByRole("tablist").boundingBox()]);
+  expect(box.y).toBeGreaterThanOrEqual(-1);
+  expect(box.y+box.height).toBeLessThanOrEqual(tabs.y+1);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  expect(f.writes).toHaveLength(2);
+  await page.keyboard.press("Enter");
+  await expect(code).toHaveCount(0);
+  await expect(request).toBeFocused();
+  await home.press("Enter");
+  await expect(code).toHaveCount(0);
+  expect(f.writes).toHaveLength(2);
+});
+
+for(const width of [320,390])test(`${width}px browser tab visibility clears an appointment QR and requires deliberate reveal after return`,async({page})=>{
+  const fixture=await setup(page,width);
+  const show=page.getByRole("button",{name:"Get QR for appointment day",exact:true});
+  const code=page.getByLabel("Appointment check-in QR code",{exact:true});
+  const hide=page.getByRole("button",{name:"Hide check-in QR",exact:true});
+  const setVisibility=visible=>page.evaluate(shown=>{
+    Object.defineProperty(document,"visibilityState",{configurable:true,get:()=>shown?"visible":"hidden"});
+    Object.defineProperty(document,"hidden",{configurable:true,get:()=>!shown});
+    document.dispatchEvent(new Event("visibilitychange"));
+  },visible);
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.4!important}'});
+  try{
+    await show.press("Enter");
+    await expect.poll(()=>fixture.writes.length).toBe(1);
+    await setVisibility(false);
+    await expect(show).toBeFocused();
+    await page.keyboard.press("Enter");
+    await setVisibility(true);
+  }finally{fixture.release();}
+  await fixture.late;
+  await expect(code).toHaveCount(0);
+  expect(fixture.writes).toHaveLength(1);
+  await show.press("Enter");
+  await expect(code).toBeVisible();
+  await expect(hide).toBeFocused();
+  await reachable(hide,width);
+  await setVisibility(false);
+  await expect(code).toHaveCount(0);
+  await setVisibility(true);
+  await expect(show).toBeFocused();
+  await expect(code).toHaveCount(0);
+  expect(fixture.writes).toHaveLength(2);
+  await show.press("Enter");
+  await expect(code).toBeVisible();
+  expect(fixture.writes).toHaveLength(3);
+});

@@ -18,9 +18,17 @@ export function RescheduleProposalAction({booking,tenant,session,disabled,onExpi
 }){
   const [open,setOpen]=useState(false);
   const [sent,setSent]=useState("");
-  const close=()=>{setOpen(false);onRecoveryClose?.();};
+  const opener=useRef<HTMLButtonElement>(null);
+  const close=()=>{
+    const returnToOpener=open&&!recovery;
+    setOpen(false);
+    onRecoveryClose?.();
+    if(returnToOpener)requestAnimationFrame(()=>{
+      if(document.activeElement===document.body)opener.current?.focus();
+    });
+  };
   return <>
-    <button type="button" className="sq-outline" disabled={disabled||Boolean(recovery)} onClick={()=>{setSent("");setOpen(true);}}>
+    <button ref={opener} type="button" className="sq-outline" disabled={disabled||Boolean(recovery)} onClick={()=>{setSent("");setOpen(true);}}>
       Propose a new time
     </button>
     {sent&&<p role="status" className="sq-positive">{sent}</p>}

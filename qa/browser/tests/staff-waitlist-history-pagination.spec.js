@@ -61,8 +61,6 @@ for (const [width, stalls] of [[320, false], [390, false], [320, true], [390, tr
       await page.clock.fastForward(10_100);
       await expect(panel.getByRole("alert")).toBeVisible();
       expect(reads).toEqual([0, 20]);
-      releaseSlow();
-      await expect.poll(() => slowFinished).toBe(true);
     }
     await expect(panel.getByRole("alert")).toBeVisible();
     await expect(panel.getByText("Synthetic consultation · Declined")).toHaveCount(0);
@@ -73,6 +71,16 @@ for (const [width, stalls] of [[320, false], [390, false], [320, true], [390, tr
     await page.keyboard.press("Enter");
     await expect(panel.getByText("Synthetic consultation · Expired")).toBeVisible();
     await expect(refresh).toBeFocused();
+    if (stalls) {
+      // The abandoned reply must not displace the successfully rechecked page.
+      releaseSlow();
+      await expect.poll(() => slowFinished).toBe(true);
+      await expect(panel.getByRole("heading", { name: "Offer history · page 2" })).toBeVisible();
+      await expect(panel.getByText("Synthetic consultation · Expired")).toBeVisible();
+      await expect(panel.getByText("Synthetic consultation · Declined")).toHaveCount(0);
+      await expect(refresh).toBeFocused();
+      expect(reads).toEqual([0, 20, 20]);
+    }
     if (width === 390) await panel.screenshot({ path: info.outputPath("offer-history-page-two.png") });
     await panel.getByRole("button", { name: "Previous offers" }).press("Enter");
     await expect(panel.getByRole("heading", { name: "Offer history · page 1" })).toBeFocused();

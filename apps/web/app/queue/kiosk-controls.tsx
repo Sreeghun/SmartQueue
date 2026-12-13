@@ -32,6 +32,7 @@ function KioskGrantControls({session,tenant,laneId,disabled}:Props){
   const [error, setError] = useState("");
   const acting=useRef<AbortController|null>(null);
   const check=useRef<HTMLButtonElement>(null);
+  const stop=useRef<HTMLButtonElement>(null);
   const focusCheck=useRef(false);
   const openLink=useRef<HTMLAnchorElement>(null);
   useEffect(()=>()=>acting.current?.abort(),[]);
@@ -40,7 +41,7 @@ function KioskGrantControls({session,tenant,laneId,disabled}:Props){
     if(!expires)return;
     function expire(){
       if(!expires||Date.parse(expires)>Date.now())return;
-      if(document.activeElement===openLink.current)focusCheck.current=true;
+      if(document.activeElement===openLink.current||document.activeElement===stop.current)focusCheck.current=true;
       setGrant(null);setLink("");setMessage("The kiosk link expired. Check kiosk status to continue.");
     }
     const timer=window.setTimeout(expire,Math.max(1,Date.parse(expires)-Date.now()));
@@ -70,6 +71,7 @@ function KioskGrantControls({session,tenant,laneId,disabled}:Props){
       });
       if(controller.signal.aborted)return;
       const result=receipt(data,method);
+      if(!result.grant.enabled&&document.activeElement===stop.current)focusCheck.current=true;
       setGrant(result.grant);
       if(result.key){
         setLink(window.location.origin+"/kiosk#"+result.key);
@@ -101,8 +103,8 @@ function KioskGrantControls({session,tenant,laneId,disabled}:Props){
         <button type="button" className="sq-primary" onClick={() => void update("POST")} disabled={disabled || busy || !grant}>
           {grant?.enabled ? "Replace kiosk link" : "Enable kiosk"}
         </button>
-        {grant?.enabled && <button type="button" className="sq-outline" onClick={() => void update("DELETE")}
-          disabled={disabled || busy}>Stop kiosk</button>}
+        {grant?.enabled && <button ref={stop} type="button" className="sq-outline" onClick={() => void update("DELETE")}
+          disabled={disabled} aria-disabled={disabled || busy}>Stop kiosk</button>}
         {link && <a ref={openLink} className="sq-outline" href={link} target="_blank" rel="noopener noreferrer"
           onClick={event=>{if(!expires||Date.parse(expires)<=Date.now())event.preventDefault();}}>Open kiosk</a>}
       </div>

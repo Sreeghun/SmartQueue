@@ -50,7 +50,7 @@ export function AppointmentCheckIn({tenant,sessionRef,onExpired,onCheckedIn,onOp
   const actionErrorTrigger=useRef<HTMLButtonElement|null>(null);
   const focusReceipt=useRef(false);
   const field=useRef<HTMLInputElement>(null),review=useRef<HTMLHeadingElement>(null),success=useRef<HTMLParagraphElement>(null);
-  useEffect(()=>{if(preview)review.current?.focus();},[preview]);
+  useEffect(()=>{if(preview&&document.activeElement===document.body)review.current?.focus();},[preview]);
   useEffect(()=>{
     if(!focusReceipt.current||(!result&&unconfirmed===null))return;
     focusReceipt.current=false;

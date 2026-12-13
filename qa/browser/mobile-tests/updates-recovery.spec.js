@@ -200,6 +200,19 @@ for(const [width,moveFocus] of [[320,false],[390,false],[390,true]]){
       await expect(retry).toHaveCount(0);
       await expect(page.getByRole("button",{name:"Review appointment change",exact:true})).toHaveCount(0);
       await expect(page.getByText("No pending appointment changes.",{exact:true})).toHaveCount(0);
+      const visibility=shown=>page.evaluate(visible=>{
+        Object.defineProperty(document,"hidden",{configurable:true,get:()=>!visible});
+        Object.defineProperty(document,"visibilityState",{configurable:true,get:()=>visible?"visible":"hidden"});
+        document.dispatchEvent(new Event("visibilitychange"));
+      },shown);
+      await visibility(false);
+      await page.clock.fastForward(1000);
+      expect(reads).toHaveLength(2);
+      await visibility(true);
+      await expect(status).toBeVisible();
+      await expect(page.getByText("Checking appointment changes.",{exact:true})).toHaveCount(0);
+      await expect(page.getByRole("button",{name:"Review appointment change",exact:true})).toHaveCount(0);
+      await expect(moveFocus?warnings:status).toBeFocused();
       await page.clock.fastForward(65_000);
       expect(reads).toHaveLength(2);
       expect(writes).toEqual([]);
@@ -219,7 +232,15 @@ for(const [width,moveFocus] of [[320,false],[390,false],[390,true]]){
       })).toBe(true);
       await page.keyboard.press("Enter");
       await expect(page.getByRole("tab",{name:"Profile",exact:true})).toHaveAttribute("aria-selected","true");
-      await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+      const signedIn=page.getByRole("heading",{name:"Signed in",exact:true});
+      const signOut=page.getByRole("button",{name:"Sign out",exact:true});
+      await expect(signedIn).toBeFocused({timeout:2500});
+      await expect(signedIn).toBeInViewport();
+      await page.keyboard.press("Tab");
+      await expect(signOut).toBeFocused();
+      await page.getByRole("tab",{name:"Home",exact:true}).press("Enter");
+      await page.getByRole("tab",{name:"Profile",exact:true}).press("Enter");
+      await expect(signedIn).not.toBeFocused();
       expect(writes).toEqual([]);
     }finally{
       settle({status:401,json:{}});

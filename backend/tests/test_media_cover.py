@@ -1,6 +1,7 @@
 """PostgreSQL acceptance tests for the local-only public sanitized cover."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from uuid import UUID
 
 import pytest
@@ -234,3 +235,63 @@ def test_withdrawn_photos_are_not_claimed_and_inflight_work_cannot_write(
     with Session(c.app.state.engine) as db:
         receipt = db.get(BusinessMediaProcessing, active_id)
         assert receipt is not None and receipt.state == "failed" and receipt.charged_bytes == 0
+
+
+def test_replacement_cover_withdrawal_wins_over_visibility_and_leaves_neighbor_intact(
+    schedule_client: TestClient, cover_stores: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    monkeypatch.setenv("SMARTQUEUE_ENABLE_TEST_MEDIA_WITHDRAWAL", "true")
+    owner, _ = setup(c)
+    neighbor, _ = setup(c)
+    original, replacement = (received(c, owner) for _ in range(2))
+    other = received(c, neighbor)
+    assert _worker(c, owner, cover_stores).drain(max_jobs=2) == {"ready": 2}
+    assert _worker(c, neighbor, cover_stores).drain() == {"ready": 1}
+    original_png = _approved(c, owner, original)
+    _approved(c, owner, replacement)
+    neighbor_png = _approved(c, neighbor, other)
+    assert c.post(_OWNER, headers=owner, json=_payload(original)).status_code == 200
+    assert c.post(_OWNER, headers=neighbor, json=_payload(other)).status_code == 200
+    owner_public, neighbor_public = _public_path(c, owner), _public_path(c, neighbor)
+    neighbor_receipt = c.get(_OWNER, headers=neighbor).json()
+    assert c.get(owner_public).content == original_png
+    assert c.get(neighbor_public).content == neighbor_png
+
+    ready = Barrier(2)
+
+    def publish() -> int:
+        ready.wait(timeout=5)
+        return c.post(_OWNER, headers=owner, json=_payload(replacement, 1)).status_code
+
+    def withdraw() -> int:
+        ready.wait(timeout=5)
+        return c.post(_path(replacement) + "/withdraw", headers=owner, json={"confirmed": True}).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        replacing, withdrawing = pool.submit(publish), pool.submit(withdraw)
+        assert withdrawing.result(timeout=10) == 200
+        result = replacing.result(timeout=10)
+    assert result in {200, 409}
+    state = c.get(_OWNER, headers=owner).json()
+    shown = c.get(owner_public)
+    if result == 200:
+        # The replacement committed first, then withdrawal hid it. Never
+        # silently fall back to a formerly selected cover.
+        assert state["media_id"] == str(replacement) and state["version"] == 2
+        assert state["approval_current"] is False
+        assert shown.status_code == 404 and PNG_SIGNATURE not in shown.content
+    else:
+        # Withdrawal committed first; failed publication left the old cover.
+        assert state["media_id"] == str(original) and state["version"] == 1
+        assert state["approval_current"] is True
+        assert shown.status_code == 200 and shown.content == original_png
+
+    assert c.post(_OWNER, headers=owner, json=_payload(replacement, state["version"])).status_code == 409
+    assert c.get(_OWNER, headers=owner).json() == state
+    assert c.get(_path(replacement), headers=owner).json()["status"] == "withdrawn"
+    assert c.get(_path(replacement) + "/preview", headers=owner).status_code == 404
+    assert c.get(_OWNER, headers=neighbor).json() == neighbor_receipt
+    visible_neighbor = c.get(neighbor_public)
+    assert visible_neighbor.status_code == 200 and visible_neighbor.content == neighbor_png
+    assert visible_neighbor.headers["cache-control"] == "no-store"

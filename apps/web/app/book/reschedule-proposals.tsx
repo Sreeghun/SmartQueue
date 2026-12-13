@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useEffectEvent,useRef,useState} from "react";
+import {useEffect,useEffectEvent,useLayoutEffect,useRef,useState} from "react";
 import {apiBase,ApiFailure,formatTime,request,tokenLabel} from "../../lib/schedule-api";
 import type {Booking,Session,Slot} from "../../lib/schedule-api";
 import {readSingleBookingReceipt} from "./single-booking-confirmation";
@@ -25,6 +25,7 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
   const [items,setItems]=useState<Proposal[]|null>(null);
   const [busy,setBusy]=useState(false);
   const [review,setReview]=useState("");
+  const [emptyAfterReview,setEmptyAfterReview]=useState(false);
   const [risk,setRisk]=useState(false);
   const [needsRisk,setNeedsRisk]=useState("");
   const [notice,setNotice]=useState("");
@@ -35,11 +36,26 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
   const [uncertain,setUncertain]=useState<Attempt|null>(null);
   const [uncertainDecline,setUncertainDecline]=useState<Proposal|null>(null);
   const feedback=useRef<HTMLDivElement>(null);
+  const refreshButton=useRef<HTMLButtonElement>(null);
+  const riskControl=useRef<HTMLInputElement>(null);
+  const acceptControl=useRef<HTMLButtonElement>(null);
+  const backControl=useRef<HTMLButtonElement>(null);
+  const declineControl=useRef<HTMLButtonElement>(null);
+  const restoreRefreshFocus=useRef(false);
   const needsFocus=useRef<HTMLElement|null>(null);
   const operation=useRef<AbortController|null>(null);
   const read=useRef<AbortController|null>(null);
   const retry=useRef<Attempt|null>(null);
   const expireRead=useEffectEvent(()=>onExpired());
+  const reconcileOpenReview=useEffectEvent((next:Proposal[],now:number)=>{
+    if(next.length)setEmptyAfterReview(false);
+    if(!review||next.some(item=>item.id===review&&item.status==="pending"&&Date.parse(item.expires_at)>now))return;
+    const focused=document.activeElement;
+    restoreRefreshFocus.current=focused!==null&&(focused===riskControl.current||focused===acceptControl.current||
+      focused===backControl.current||focused===declineControl.current);
+    if(!next.length)setEmptyAfterReview(true);
+    setReview("");setRisk(false);setNeedsRisk("");
+  });
   const sessionRef=session.session_id;
 
   useEffect(()=>()=>operation.current?.abort(),[]);
@@ -50,17 +66,31 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
     async function load(){
       try{
         const next=await request<Proposal[]>(apiBase,endpoint,{sessionRef,signal:controller.signal});
-        if(!controller.signal.aborted){setItems(next);setClock(Date.now());setLoadError("");}
+        if(!controller.signal.aborted){
+          const now=Date.now();
+          reconcileOpenReview(next,now);
+          setItems(next);setClock(now);setLoadError("");
+        }
       }catch(cause){
         if(controller.signal.aborted)return;
         if(cause instanceof ApiFailure&&cause.status===401){expireRead();return;}
+        const focused=document.activeElement;
+        restoreRefreshFocus.current=focused!==null&&(focused===riskControl.current||focused===acceptControl.current);
         setLoadError(cause instanceof Error?cause.message:"Could not load proposed changes.");
+        setReview("");setRisk(false);
       }
     }
     void load();
     const timer=setInterval(()=>void load(),20000);
     return()=>{clearInterval(timer);controller.abort();};
   },[busy,reload,sessionRef,uncertainDecline]);
+
+  useLayoutEffect(()=>{
+    if(!restoreRefreshFocus.current)return;
+    restoreRefreshFocus.current=false;
+    // Only replace focus lost when a refresh removes the open review.
+    if(document.activeElement===document.body)refreshButton.current?.focus();
+  },[loadError,review]);
 
   useEffect(()=>{
     if(!busy&&needsFocus.current){
@@ -110,7 +140,7 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
   };
 
   function decide(proposal:Proposal,accept:boolean,replay=false){
-    if(operation.current||uncertainDecline)return;
+    if(operation.current||uncertainDecline||(!replay&&loadError))return;
     const previous=retry.current;
     if(replay){if(!accept||previous?.proposal.id!==proposal.id)return;}
     else if(previous||proposal.status!=="pending"||Date.parse(proposal.expires_at)<=Date.now()
@@ -174,12 +204,13 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
     })();
   }
 
-  if(!items?.length&&!loadError&&!notice&&!uncertain&&!uncertainDecline)return null;
+  if(!items?.length&&!emptyAfterReview&&!loadError&&!notice&&!uncertain&&!uncertainDecline)return null;
   return <section className="sq-section" aria-labelledby="proposed-appointment-heading">
     <div className={"sq-section-head "+styles.heading}><h2 id="proposed-appointment-heading">Proposed appointment changes</h2>
-      <button type="button" className="sq-outline" disabled={busy||!!uncertainDecline} onClick={()=>setReload(n=>n+1)}>Refresh proposed changes</button></div>
+      <button ref={refreshButton} type="button" className="sq-outline" disabled={busy||!!uncertainDecline} onClick={()=>setReload(n=>n+1)}>Refresh proposed changes</button></div>
     <p>Your current appointment stays booked unless you accept a new time.</p>
-    {loadError&&<p role="alert" className="sq-error">{loadError}</p>}
+    {loadError&&<p role="alert" className="sq-error">{loadError} Refresh proposed changes to review current options.</p>}
+    {emptyAfterReview&&!loadError&&<p role="status">The proposed change is no longer available.</p>}
     {(error||notice||uncertain||uncertainDecline)&&<div ref={feedback} className={styles.feedback} tabIndex={-1} role="group"
       aria-label="Proposal decision result" aria-describedby={error||notice?"proposal-decision-message":undefined}>
       {error&&<p id="proposal-decision-message" role="alert" className="sq-error">{error}</p>}
@@ -198,13 +229,13 @@ export function RescheduleProposals({session,bookings,onExpired,onAccepted}:{
         {status==="pending"&&<p>Respond by {formatTime(proposal.expires_at,proposal.replacement.timezone)}. The new time is not held.</p>}
         {reviewing&&status==="pending"&&<div>
           <p>Accepting replaces your current time only if the new appointment can be confirmed.</p>
-          {deadlineRisk(proposal)&&<label className="sq-check"><input type="checkbox" checked={risk} disabled={busy} onChange={e=>setRisk(e.target.checked)}/> I accept that this appointment may finish after my deadline.</label>}
+          {deadlineRisk(proposal)&&<label className="sq-check"><input ref={riskControl} type="checkbox" checked={risk} disabled={busy} onChange={e=>setRisk(e.target.checked)}/> I accept that this appointment may finish after my deadline.</label>}
         </div>}
       </div>{status==="pending"&&<div className={"sq-actions "+styles.actions}>
-        <button type="button" className="sq-outline" aria-expanded={reviewing} disabled={busy||!!uncertain||!!uncertainDecline}
+        <button ref={reviewing?backControl:undefined} type="button" className="sq-outline" aria-expanded={reviewing} disabled={busy||!!uncertain||!!uncertainDecline||!!loadError}
           onClick={()=>{setReview(reviewing?"":proposal.id);setRisk(false);}}>{reviewing?"Back without deciding":"Review proposed time"}</button>
-        {reviewing&&<button type="button" className="sq-primary" disabled={busy||!!uncertain||!!uncertainDecline||(deadlineRisk(proposal)&&!risk)} onClick={()=>decide(proposal,true)}>Accept new time</button>}
-        <button type="button" className="sq-outline" disabled={busy||!!uncertain||!!uncertainDecline} onClick={()=>decide(proposal,false)}>Decline and keep current appointment</button>
+        {reviewing&&<button ref={acceptControl} type="button" className="sq-primary" disabled={busy||!!uncertain||!!uncertainDecline||!!loadError||(deadlineRisk(proposal)&&!risk)} onClick={()=>decide(proposal,true)}>Accept new time</button>}
+        <button ref={reviewing?declineControl:undefined} type="button" className="sq-outline" disabled={busy||!!uncertain||!!uncertainDecline||!!loadError} onClick={()=>decide(proposal,false)}>Decline and keep current appointment</button>
       </div>}</article>;
     })}</div>
   </section>;

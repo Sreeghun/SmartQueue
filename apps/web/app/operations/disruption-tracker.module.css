@@ -53,3 +53,17 @@
   max-inline-size: 100%;
   white-space: normal;
 }
+
+.trackedList {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.trackedList > li {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.trackedList button {
+  max-inline-size: 100%;
+  white-space: normal;
+}

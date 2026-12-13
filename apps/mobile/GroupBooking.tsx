@@ -1,8 +1,9 @@
+import { ActionButton } from "./ActionButton";
 import {appointmentStatus} from "../../packages/schedule-client/appointment-history";
 import {isGroupReceiptList} from "../../packages/schedule-client/group-receipt-list";
 import { useTheme } from "@react-navigation/native";
 import { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, StyleSheet, Text, TextInput, View } from "react-native";
 import { ApiFailure, bookingGroupsPath, formatTime, localDate, request, tokenLabel } from "../../packages/schedule-client/index";
 import type { Dependent, GroupBookingPreview, GroupBookingReceipt, GroupBookingRequest, Slot } from "../../packages/schedule-client/index";
 import { canAddGroupAppointment, groupBookingInput, maxGroupAppointments, readGroupBookingPreview } from "./lib/group-booking";
@@ -37,24 +38,18 @@ function isConfirmedCheckout(value: unknown, attempt: CheckoutAttempt): value is
   return requested.size === 0;
 }
 
-function GroupButton({ label, onPress, disabled = false, primary = false, selected, expanded, buttonRef }: {
+function GroupButton({ label, onPress, disabled = false, busy = false, primary = false, selected, expanded, buttonRef, wrapLabel }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  busy?: boolean;
   primary?: boolean;
   selected?: boolean;
   expanded?: boolean;
   buttonRef?: React.Ref<View>;
+  wrapLabel?: boolean;
 }) {
-  const { colors } = useTheme();
-  return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityState={{ disabled, selected, expanded }} aria-expanded={expanded} disabled={disabled}
-    onPress={onPress} style={({ pressed }) => [styles.button, {
-      borderColor: selected || expanded ? colors.primary : colors.border,
-      backgroundColor: primary ? "#6846c4" : colors.background,
-      opacity: disabled ? 0.48 : pressed ? 0.75 : 1,
-    }]}>
-    <Text style={{ color: primary ? "white" : colors.text, fontWeight: "600" }}>{label}</Text>
-  </Pressable>;
+  return <ActionButton secondary={!primary} onPress={onPress} disabled={disabled} busy={busy} selected={selected} expanded={expanded} buttonRef={buttonRef} wrapLabel={wrapLabel}>{label}</ActionButton>;
 }
 
 function AppointmentDetails({ slot, attendee }: { slot: Slot; attendee: string }) {
@@ -93,7 +88,7 @@ export function GroupReceiptDetails({ receipt }: { receipt: GroupBookingReceipt 
   </>;
 }
 
-export function GroupBooking({ base, token, candidate, dependents, onWorking, onBooked, onDone, onExpired }: {
+export function GroupBooking({ base, token, candidate, dependents, onWorking, onBooked, onDone, onExpired, entryHeadingRef }: {
   base: string;
   token: string;
   candidate?: GroupDraftItem;
@@ -102,6 +97,7 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
   onBooked: () => void;
   onDone: () => void;
   onExpired: () => void;
+  entryHeadingRef?: React.Ref<Text>;
 }) {
   const { colors } = useTheme();
   const [items, setItems] = useState<GroupDraftItem[]>([]);
@@ -238,7 +234,8 @@ export function GroupBooking({ base, token, candidate, dependents, onWorking, on
 
   const text = { color: colors.text };
   return <View style={[styles.panel, { borderColor: colors.border }]}>
-    <Text accessibilityRole="header" style={[styles.heading, text]}>{receipt ? "Group booking confirmed" : "Group booking"}</Text>
+    <Text ref={entryHeadingRef} accessibilityRole="header" {...(Platform.OS==="web"?{tabIndex:-1 as const}:{})}
+      style={[styles.heading, text]}>{receipt ? "Group booking confirmed" : "Group booking"}</Text>
     {receipt ? <>
       <GroupReceiptDetails receipt={receipt}/>
       <GroupButton label="Done" onPress={onDone}/>
@@ -337,9 +334,48 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const [checking,setChecking]=useState(false);
+  const [manualCheck,setManualCheck]=useState(false);
+  const pendingRead=useRef(false);
+  const receiptToggles=useRef(new Map<string,View>());
+  const bottomClose=useRef<View>(null);
+  const restoreReceipt=useRef<{id:string;origin:Element}|null>(null);
+  useEffect(()=>{
+    const target=restoreReceipt.current;
+    if(!target||open!==null||Platform.OS!=="web")return;
+    restoreReceipt.current=null;
+    if(focused&&(document.activeElement===target.origin||
+      (!target.origin.isConnected&&document.activeElement===document.body))){
+      const toggle=receiptToggles.current.get(target.id) as unknown as HTMLElement|undefined;
+      toggle?.focus({preventScroll:true});
+      toggle?.scrollIntoView({block:"nearest",behavior:"instant"});
+    }
+  },[focused,open]);
+  function closeReceipt(id:string){
+    if(Platform.OS==="web"&&document.activeElement&&
+      document.activeElement===(bottomClose.current as unknown as Element|null)){
+      restoreReceipt.current={id,origin:document.activeElement};
+    }
+    setOpen(null);
+  }
+  useEffect(() => {
+    if (focused) return;
+    // Re-entry needs a fresh receipt before exposing any group actions.
+    setGroups(null);setOpen(null);setMove(null);setNotice("");setError("");setChecking(false);setManualCheck(false);
+  }, [focused]);
   useEffect(() => {
     if (!focused) return;
     const controller = new AbortController();
+    pendingRead.current=true;
+    setChecking(true);
+    const clearReceipt=()=>{setGroups(null);setOpen(null);setMove(null);};
+    const timeout=setTimeout(()=>{
+      controller.abort();
+      pendingRead.current=false;
+      setChecking(false);
+      clearReceipt();
+      setError("Could not refresh private group receipts.");
+    },12000);
     void request<unknown>(base, bookingGroupsPath, { token, signal: controller.signal })
       .then(rows => {
         if (controller.signal.aborted) return;
@@ -349,24 +385,35 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
       })
       .catch(cause => {
         if (controller.signal.aborted) return;
-        setGroups(null);
-        setOpen(null);
-        setMove(null);
+        clearReceipt();
         if (cause instanceof ApiFailure && cause.status === 401) onExpired();
         else setError("Could not refresh private group receipts.");
+      }).finally(()=>{
+        clearTimeout(timeout);
+        if(!controller.signal.aborted){
+          pendingRead.current=false;
+          setChecking(false);
+        }
       });
-    return () => controller.abort();
+    return () => {clearTimeout(timeout);controller.abort();pendingRead.current=false;};
   }, [base, focused, onExpired, onReceipts, reload, revision, token]);
 
-  if (groups?.length === 0 && !error) return null;
+  if (!focused || (groups?.length === 0 && !error&&!manualCheck&&!checking)) return null;
   const text = { color: colors.text };
   return <View style={[styles.panel, { borderColor: colors.border, backgroundColor: colors.card }]}>
     <Text accessibilityRole="header" style={[styles.heading, text]}>Group receipts</Text>
     {notice!==""&&<Text accessibilityLiveRegion="polite" style={text}>{notice}</Text>}
-    {error ? <>
-      <Text accessibilityRole="alert" style={text}>{error}</Text>
-      <GroupButton label="Retry group receipts" onPress={() => setReload(value => value + 1)}/>
-    </> : groups === null && <Text accessibilityLiveRegion="polite" style={text}>Loading private group receipts…</Text>}
+    {checking||(!error&&groups===null)
+      ?<Text accessibilityLiveRegion="polite" style={text}>Loading private group receipts…</Text>
+      :error?<Text accessibilityRole="alert" style={text}>{error}</Text>
+      :manualCheck&&groups?.length===0?<Text accessibilityLiveRegion="polite" style={text}>No group receipts to show.</Text>:null}
+    {(error||manualCheck)&&<GroupButton label={error?"Retry group receipts":"Refresh group receipts"}
+      busy={checking} onPress={()=>{
+        if(pendingRead.current)return;
+        pendingRead.current=true;
+        setManualCheck(true);setChecking(true);setGroups(null);setOpen(null);setMove(null);setNotice("");
+        setReload(value=>value+1);
+      }}/>}
     {groups?.map(receipt => {
       const first = receipt.items[0];
       const expanded = open === receipt.id;
@@ -380,7 +427,8 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
       const statusSummary = Array.from(statusCounts, ([label, count]) => `${count} ${label}`).join(" · ");
       const summary = first ? first.slot.business + " · " + tokenLabel(first.token_number) : "Group booking";
       return <View key={receipt.id} style={[styles.item, { borderColor: colors.border }]}>
-        <GroupButton label={`${expanded ? "Hide" : "View"} receipt for ${summary}`} expanded={expanded}
+        <GroupButton label={`${expanded ? "Hide" : "View"} receipt for ${summary}`} expanded={expanded} wrapLabel
+          buttonRef={node=>{if(node)receiptToggles.current.set(receipt.id,node);else receiptToggles.current.delete(receipt.id);}}
           onPress={() => setOpen(expanded ? null : receipt.id)}/>
         <Text style={text}>{receipt.items.length} appointments in this receipt</Text>
         <Text style={[styles.receiptStatus, { color: colors.text }]}>{statusSummary}</Text>
@@ -402,6 +450,7 @@ export function GroupReceipts({ base, token, focused, revision, onExpired, onCha
               setNotice("All appointments in the group were rescheduled. Your receipt has the new references.");
               setMove(null);setReload(value=>value+1);onChanged();
             }}/>}
+          <GroupButton label="Close receipt details" buttonRef={bottomClose} onPress={()=>closeReceipt(receipt.id)}/>
         </>}
       </View>;
     })}

@@ -1,5 +1,5 @@
-import {useEffect, useId, useRef, useState} from "react";
-import type {ReactNode} from "react";
+import {useEffect, useId, useImperativeHandle, useRef, useState} from "react";
+import type {ReactNode, Ref} from "react";
 import {apiBase, request, tokenLabel} from "../../lib/schedule-api";
 import type {Booking} from "../../lib/schedule-api";
 import styles from "./reservation-lookup.module.css";
@@ -15,8 +15,10 @@ type Lookup = {phase:"idle"|"editing"|"loading"|"failed"|"timedOut"}|{phase:"rea
 
 export const reservationReferenceInputId="reservation-reference-input";
 
-export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boardAvailable,initialReference}:{
-  bookings:Booking[];renderBooking:(row:Booking,readOnly:boolean)=>ReactNode;tenant:string;sessionRef?:string;boardAvailable:boolean;initialReference?:number;
+export type ReservationLookupHandle={revealVerifiedRow:(row:Booking)=>void};
+
+export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boardAvailable,initialReference,ref}:{
+  ref?:Ref<ReservationLookupHandle>;bookings:Booking[];renderBooking:(row:Booking,readOnly:boolean)=>ReactNode;tenant:string;sessionRef?:string;boardAvailable:boolean;initialReference?:number;
 }){
   const help=useId();
   const readOnlyHelp=useId();
@@ -30,11 +32,23 @@ export function ReservationLookup({bookings,renderBooking,tenant,sessionRef,boar
   const submit=useRef<HTMLButtonElement>(null);
   const resultHeading=useRef<HTMLHeadingElement>(null);
   const focusFrom=useRef<Element|null>(null);
+  const revealFocus=useRef(false);
+  useImperativeHandle(ref,()=>({revealVerifiedRow(row){
+    activeRequest.current?.abort();
+    activeRequest.current=null;
+    focusFrom.current=null;
+    revealFocus.current=true;
+    setDraft(tokenLabel(row.token_number));
+    setInvalid(false);
+    setLookup({phase:"ready",booking:row});
+  }}),[]);
   useEffect(()=>()=>{activeRequest.current?.abort();activeRequest.current=null;},[]);
   useEffect(()=>{
     const origin=focusFrom.current;
     focusFrom.current=null;
-    if(lookup.phase==="ready"&&lookup.booking&&origin&&document.activeElement===origin)
+    const reveal=revealFocus.current;
+    revealFocus.current=false;
+    if(lookup.phase==="ready"&&lookup.booking&&(reveal||origin&&document.activeElement===origin))
       resultHeading.current?.focus();
   },[lookup]);
   const found=lookup.phase==="ready"?lookup.booking:null;

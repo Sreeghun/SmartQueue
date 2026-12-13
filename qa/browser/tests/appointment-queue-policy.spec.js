@@ -23,7 +23,9 @@ async function fixture(page,role,onPolicy){
   await expect(page.getByLabel('Active business')).toHaveValue(tenant.id);
 }
 
-test('manager revises grace by version, recovers from stale settings, and switches tenant safely',async({page},info)=>{
+for(const [width,text] of [[320,200],[390,175]])test(`manager revises grace by version and leaves no unsaved business draft at ${width}px`,async({page},info)=>{
+  await page.setViewportSize({width,height:850});
+  let savedPrimary;
   const calls=[];
   await page.emulateMedia({reducedMotion:'reduce'});
   await fixture(page,'manager',async(route,req)=>{
@@ -32,7 +34,7 @@ test('manager revises grace by version, recovers from stale settings, and switch
     calls.push({method:req.method(),scope});
     if(req.method()==='GET'){
       const reads=calls.filter(x=>x.method==='GET'&&x.scope===scope);
-      return route.fulfill({json:scope===tenant.id?(reads.length===1?policy(10,10,1):policy(20,30,2)):policy(35,45,1)});
+      return route.fulfill({json:scope===tenant.id?(savedPrimary??(reads.length===1?policy(10,10,1):policy(20,30,2))):policy(35,45,1)});
     }
     const writes=calls.filter(x=>x.method==='PUT');
     expect(scope).toBe(tenant.id);
@@ -42,8 +44,10 @@ test('manager revises grace by version, recovers from stale settings, and switch
       return route.fulfill({status:409,json:{code:'STALE_VERSION',message:'Refresh'}});
     }
     expect(body).toEqual({arrival_grace_minutes:25,business_recovery_grace_minutes:35,expected_version:2});
-    return route.fulfill({json:policy(25,35,3)});
+    savedPrimary=policy(25,35,3);
+    return route.fulfill({json:savedPrimary});
   });
+  await page.addStyleTag({content:`html{font-size:${text}%!important}`});
   const title=page.getByText('Appointment no-show grace',{exact:true});
   await expect(title).toBeVisible();
   expect(calls).toEqual([]);
@@ -78,6 +82,22 @@ test('manager revises grace by version, recovers from stale settings, and switch
   await expect(a).toHaveValue('35');
   await expect(b).toHaveValue('45');
   expect(calls.map(x=>x.method)).toEqual(['GET','PUT','GET','PUT','GET']);
+  await a.fill('40');
+  await expect(save).toBeEnabled();
+  await page.getByLabel('Active business').selectOption(tenant.id);
+  await expect(a).toBeHidden();
+  await title.press('Enter');
+  await expect(a).toHaveValue('25');
+  await expect(b).toHaveValue('35');
+  await expect(save).toBeDisabled();
+  await page.getByLabel('Active business').selectOption('other-queue-policy-tenant');
+  await expect(a).toBeHidden();
+  await title.press('Enter');
+  await expect(a).toHaveValue('35');
+  await expect(b).toHaveValue('45');
+  await expect(save).toBeDisabled();
+  expect(calls.slice(5)).toEqual([{method:'GET',scope:tenant.id},{method:'GET',scope:'other-queue-policy-tenant'}]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 
 test('receptionist cannot view or call the configuration form',async({page})=>{

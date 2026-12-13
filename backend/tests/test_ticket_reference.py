@@ -17,8 +17,9 @@ schedule_client = booking_fixture
 PUBLIC = "/api/v1/ticket-status"
 
 
+@pytest.mark.parametrize("transfer", [False, True], ids=["single-counter", "held-counter-transfer"])
 def test_ticket_reference_follows_counter_and_stays_private(
-    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch, transfer: bool,
 ) -> None:
     c = schedule_client
     now = datetime.now(UTC)
@@ -90,6 +91,27 @@ def test_ticket_reference_follows_counter_and_stays_private(
     expect("called")
     change = "/api/v1/schedule/reception-bookings/" + called["id"]
 
+    version = called["version"]
+    if transfer:
+        relief = created(queue + "/counters", {"name": "Relief desk", "service_id": ids["service_id"]})
+        assigned = c.put(f"{queue}/counters/{relief['id']}/assignments/{member.json()[0]['user_id']}",
+                         headers=owner, json={"assigned": True})
+        assert assigned.status_code == 200, assigned.text
+        for action, status, extra in (
+            ("hold_call", "held", {}),
+            ("transfer_call", "held", {"target_counter_id": relief["id"]}),
+            ("resume_call", "called", {}),
+        ):
+            update = c.patch(change, headers=owner, json={"action": action, "expected_version": version, **extra})
+            assert update.status_code == 200, update.text
+            current = update.json()
+            version = current["version"]
+            assert (current["id"], current["slot"]["id"], current["token_number"]) == (
+                called["id"], slot["id"], token["token_number"],
+            )
+            expect(status)
+        assert current["counter_id"] == relief["id"]
+
     class ShiftClock(datetime):
         stamp: datetime
 
@@ -100,10 +122,10 @@ def test_ticket_reference_follows_counter_and_stays_private(
     with monkeypatch.context() as scoped:
         ShiftClock.stamp = now + timedelta(minutes=21)
         scoped.setattr(schedule_api, "datetime", ShiftClock)
-        result = c.patch(change, headers=owner, json={"action": "start", "expected_version": 1})
+        result = c.patch(change, headers=owner, json={"action": "start", "expected_version": version})
         assert result.status_code == 200, result.text
         expect("serving")
-        result = c.patch(change, headers=owner, json={"action": "complete", "expected_version": 2})
+        result = c.patch(change, headers=owner, json={"action": "complete", "expected_version": result.json()["version"]})
         assert result.status_code == 200, result.text
         expect("completed")
     with monkeypatch.context() as scoped:

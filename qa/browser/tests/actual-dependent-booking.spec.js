@@ -5,7 +5,7 @@ const web={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 
 test('real dependent booking stays private and archiving does not cancel it',async({page,playwright})=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
-  test.setTimeout(60000);
+  test.setTimeout(120000);
   const apis=[];
   async function call(api,path,method='GET',headers={},data,expected=200){
     const res=await api.fetch(base+path,{method,headers,maxRedirects:0,...(data===undefined?{}:{data})});
@@ -81,6 +81,14 @@ test('real dependent booking stays private and archiving does not cancel it',asy
     const staff=(await call(owner.api,'/schedule/reception-bookings','GET',scope)).find(row=>row.id===booking.id);
     expect(staff.status).toBe('confirmed');
     expect(staff).not.toHaveProperty('dependent');
+    const siblingName='Synthetic sibling '+run;
+    const sibling=await create(customer,'/account/dependents',{name:siblingName,confirm_authority:true});
+    const later=await create(owner,'/schedule/slots',{service_id:service.id,professional_id:stylist.id,
+      starts_at:new Date(Date.parse(start)+60*60000).toISOString(),buffer_min:0,allocation:'appointment',published:true},scope);
+    const siblingBooking=await create(customer,'/schedule/bookings',{slot_id:later.id,dependent_id:sibling.id});
+    const siblingSnapshot=(await call(customer.api,'/schedule/bookings','GET',customer.auth)).find(row=>row.id===siblingBooking.id);
+    expect(siblingSnapshot).toMatchObject({dependent:sibling,status:'confirmed'});
+
     await page.goto('/account#dependents');
     await page.addStyleTag({content:'html{font-size:150%}'});
     await page.getByText('Dependent profiles',{exact:true}).click();
@@ -93,18 +101,31 @@ test('real dependent booking stays private and archiving does not cancel it',asy
     expect(box.x+box.width).toBeLessThanOrEqual(321);
     await confirm.click();
     await expect(page.getByText('Profile archived. Existing appointments were not changed.',{exact:true})).toBeVisible();
-    expect(await call(customer.api,'/account/dependents','GET',customer.auth)).toEqual({items:[]});
+    expect(await call(customer.api,'/account/dependents','GET',customer.auth)).toEqual({items:[sibling]});
     expect((await call(customer.api,'/schedule/bookings','GET',customer.auth)).find(row=>row.id===booking.id))
       .toMatchObject({dependent:profile,status:'confirmed'});
     await page.goto('/book#my-bookings');
     const history=page.locator('#my-bookings');
-    const booked=history.getByRole('article').filter({hasText:serviceName});
+    const booked=history.getByRole('article').filter({has:page.getByText('Booked for '+dependentName,{exact:true})});
+    const siblingCard=history.getByRole('article').filter({has:page.getByText('Booked for '+siblingName,{exact:true})});
+    await expect(siblingCard.getByText('Confirmed',{exact:true})).toBeVisible();
     await booked.getByRole('button',{name:'Cancel booking',exact:true}).press('Enter');
-    const cancel=booked.getByRole('button',{name:'Confirm cancellation',exact:true});
+    const review=booked.getByRole('region',{name:'Review cancellation'});
+    await expect(review.getByText('Booked for '+dependentName,{exact:true})).toBeVisible();
+    await expect(siblingCard.getByRole('region',{name:'Review cancellation'})).toHaveCount(0);
+    const cancel=review.getByRole('button',{name:'Confirm cancellation',exact:true});
     await cancel.press('Enter');
     await expect(history.getByRole('heading',{name:'My bookings',exact:true})).toBeFocused();
     await expect(page.getByRole('status').filter({hasText:/Appointment WF-.* cancelled/})).toBeVisible();
-    expect((await call(customer.api,'/schedule/bookings','GET',customer.auth)).find(row=>row.id===booking.id))
+    const after=await call(customer.api,'/schedule/bookings','GET',customer.auth);
+    expect(after.find(row=>row.id===booking.id))
       .toMatchObject({dependent:profile,status:'cancelled',version:booking.version+1});
-  }finally{await Promise.all(apis.map(api=>api.dispose()));}
+    const {ahead:beforeAhead,...otherBefore}=siblingSnapshot;
+    const {ahead:afterAhead,...otherAfter}=after.find(row=>row.id===siblingBooking.id);
+    expect(otherAfter).toEqual(otherBefore);
+    await expect(siblingCard.getByText('Confirmed',{exact:true})).toBeVisible();
+  }finally{
+    await page.unrouteAll({behavior:'wait'});
+    await Promise.all(apis.map(api=>api.dispose()));
+  }
 });

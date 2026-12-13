@@ -289,3 +289,104 @@ def test_rolling_shared_room_respects_prior_day_buffer_without_affecting_next_ro
     assert unrelated_visit.status_code == 201, unrelated_visit.text
     assert c.get(bookings, headers=previous_customer).json() == [previous_visit.json()]
     assert c.get(bookings, headers=next_customer).json() == [unrelated_visit.json()]
+
+
+def test_split_hours_generation_is_atomic_around_booked_equipment(schedule_client: TestClient) -> None:
+    from test_customer_reschedule import book, slot
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    patient, new_customer = login(c), login(c)
+    branch = _branch(c, owner, "Split-hours practice")
+    shared = _resource(c, owner, branch["id"], "Shared treatment room")
+    equipped = assign(branch, shared)
+    other = fields | professional(c, owner, "Independent shift clinician")
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    day = start.date().isoformat()
+    existing_slot = slot(c, owner, other | equipped, start + timedelta(minutes=90))
+    reserved = book(c, patient, existing_slot)
+    payload = fields | equipped | {
+        "first_date": day, "last_date": day, "opens": "09:00", "closes": "12:00",
+        "weekdays": [start.weekday()], "buffer_min": 0, "break_start": "10:00", "break_end": "10:30",
+    }
+
+    def calendar() -> dict[str, dict]:
+        reply = c.get(SLOTS, headers=owner, params={"day": day})
+        assert reply.status_code == 200, reply.text
+        return {row["id"]: row for row in reply.json()}
+
+    before = calendar()
+    rejected = c.post(SLOTS + "/generate", headers=owner, json=payload)
+    assert (rejected.status_code, rejected.json()["code"]) == (409, "OVERLAPPING_SLOT"), rejected.text
+    assert calendar() == before  # The morning rows scheduled before the conflict did not commit.
+
+    selected = payload | {"break_end": "11:00"}
+    generated = c.post(SLOTS + "/generate", headers=owner, json=selected)
+    assert generated.status_code == 201, generated.text
+    assert generated.json() == {"created": 4, "existing": 0, "skipped_past": 0}
+    after = calendar()
+    assert after[existing_slot] == before[existing_slot]
+    new = [row for id_, row in after.items() if id_ != existing_slot]
+    assert [datetime.fromisoformat(row["starts_at"]) for row in new] == [
+        start + timedelta(minutes=i) for i in (0, 30, 120, 150)
+    ]
+    replay = c.post(SLOTS + "/generate", headers=owner, json=selected)
+    assert replay.status_code == 201 and replay.json() == {"created": 0, "existing": 4, "skipped_past": 0}, replay.text
+    assert calendar() == after
+    following = book(c, new_customer, new[2]["id"])
+    assert datetime.fromisoformat(following["slot"]["starts_at"]) == datetime.fromisoformat(reserved["slot"]["ends_at"])
+    assert c.get(SCHEDULE + "/bookings", headers=patient).json() == [reserved]
+
+
+def test_rolling_resume_needs_explicit_healthy_equipment_without_moving_booked_visit(schedule_client: TestClient) -> None:
+    from test_customer_reschedule import book, slot
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    patient, adjacent, new_customer = (login(c) for _ in range(3))
+    branch = _branch(c, owner, "Synthetic radiation clinic")
+    primary, replacement = [_resource(c, owner, branch["id"], name) for name in ("Original equipment", "Backup equipment")]
+    day_start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    day = day_start.date().isoformat()
+    rules = SCHEDULE + "/recurring"
+    policy = {"first_date": day, "opens": "09:00", "closes": "10:00",
+              "weekdays": [day_start.weekday()], "horizon_days": 7, "buffer_min": 0}
+    created = c.post(rules, headers=owner, json=fields | assign(branch, primary) | policy)
+    assert created.status_code == 201 and created.json()["created"] == 2, created.text
+    path = f"{rules}/{created.json()['id']}"
+
+    def available() -> list[dict]:
+        response = c.get(SCHEDULE + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": day})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    original, spare = available()
+    kept = book(c, patient, original["id"])
+    independent = fields | professional(c, owner, "Independent clinician")
+    neighbor = book(c, adjacent, slot(c, owner, independent, day_start + timedelta(hours=2)))
+    assert c.post(path + "/stop", headers=owner).status_code == 200
+    archived = c.patch(f"/api/v1/resources/{primary['id']}", headers=owner,
+                       json={"active": False, "expected_version": 1})
+    assert archived.status_code == 200, archived.text
+    assert available() == []
+    refused = c.post(path + "/resume", headers=owner)
+    assert refused.status_code == 404, refused.text
+    assert available() == []
+
+    revised = c.patch(path, headers=owner, json=policy | assign(branch, replacement) | {
+        "opens": "10:00", "closes": "10:30",
+    })
+    assert revised.status_code == 200 and not revised.json()["active"], revised.text
+    assert revised.json()["resource_id"] == replacement["id"] and available() == []
+    resumed = c.post(path + "/resume", headers=owner)
+    assert resumed.status_code == 200 and resumed.json()["created"] == 1, resumed.text
+    [new] = available()
+    assert new["id"] not in {original["id"], spare["id"]}
+    assert datetime.fromisoformat(new["starts_at"]) == day_start + timedelta(hours=1)
+    with Session(c.app.state.engine) as db:
+        generated = db.get(ScheduleSlot, UUID(new["id"]))
+        assert generated is not None and generated.resource_id == UUID(replacement["id"])
+    added = book(c, new_customer, new["id"])
+    assert added["token_number"] == neighbor["token_number"] + 1
+    assert c.get(SCHEDULE + "/bookings", headers=patient).json() == [kept]
+    assert c.get(SCHEDULE + "/bookings", headers=adjacent).json() == [neighbor]

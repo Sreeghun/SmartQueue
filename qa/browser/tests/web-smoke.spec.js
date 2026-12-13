@@ -103,7 +103,8 @@ test.describe('narrow viewport with reduced motion', () => {
 });
 
 test('customer date navigation fetches selected business-local day and clears previous slots', async ({ page }) => {
-  const now = new Date();
+  const now = new Date("2030-01-07T09:00:00Z");
+  await page.clock.setFixedTime(now);
   const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(now);
   const get = type => parts.find(p=>p.type===type).value;
   const first = new Date(`${get('year')}-${get('month')}-${get('day')}T12:00:00Z`);
@@ -117,14 +118,19 @@ test('customer date navigation fetches selected business-local day and clears pr
   await page.getByRole('button',{name:'Explore availability'}).click();
   await expect(page.getByRole('button',{name:/Fixture stylist · Fixture haircut/})).toBeVisible();
   await page.locator('.wf-date-panel input[type=date]').fill(day(2));
-  await expect(page.getByText('No available time in this selection.',{exact:false})).toBeVisible();
-  await expect(page.getByRole('button',{name:/Fixture stylist · Fixture haircut/})).toHaveCount(0);
+  const sheet=page.getByRole('dialog',{name:'Book your visit'});
+  await expect(sheet.getByRole('status').filter({hasText:'No appointments are available to book on this date.'})).toBeVisible();
+  await expect(sheet.getByRole('button',{name:'Choose another date',exact:true})).toBeVisible();
+  await expect(sheet.getByLabel('Jump to date')).toHaveValue(day(2));
+  await expect(sheet.getByRole('button',{name:/Fixture stylist · Fixture haircut/})).toHaveCount(0);
 });
 
 test('premium booking calendar month navigation does not change chosen date until explicit selection', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({width: 390, height: 844});
-  const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const now = new Date("2030-01-07T09:00:00Z");
+  await page.clock.setFixedTime(now);
+  const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
   const get = type => parts.find(p=>p.type===type).value;
   const day = `${get('year')}-${get('month')}-${get('day')}`;
   const slot = {id:'premium-slot',tenant_id:'premium-tenant',professional_id:'professional',service_id:'service',business:'Illustration fixture',category:'salon',timezone:'Asia/Kolkata',professional:'Fixture stylist',specialty:'Styling',service:'Fixture service',starts_at:`${day}T10:00:00Z`,ends_at:`${day}T10:30:00Z`,duration_min:30,buffer_min:0,allocation:'appointment',available:true,published:true,estimated_start:`${day}T10:00:00Z`,estimated_finish:`${day}T10:30:00Z`,upper_finish:`${day}T10:30:00Z`};
@@ -146,8 +152,10 @@ test('premium booking calendar month navigation does not change chosen date unti
   expect(requested.every(d=>d===day)).toBe(true);
   await dialog.getByRole('button',{name:'Previous month'}).click();
   await dialog.getByRole('button',{name:/Fixture stylist · Fixture service/}).click();
-  await expect(dialog.locator('aside[aria-label="Appointment summary"]')).toBeVisible();
-  await expect(dialog.getByText('Reserve your time',{exact:true})).toBeVisible();
+  const summary=dialog.getByRole('complementary',{name:'Appointment summary'});
+  await expect(summary.getByText('Review · Not booked yet',{exact:true})).toBeVisible();
+  await expect(summary.getByText('Selected appointment start',{exact:true})).toBeVisible();
+  await expect(summary.getByRole('heading',{name:'Fixture service',exact:true})).toBeVisible();
   expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
 });
 

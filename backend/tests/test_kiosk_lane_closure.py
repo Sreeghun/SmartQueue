@@ -150,3 +150,78 @@ def test_kiosk_device_replacement_keeps_existing_ticket_and_manual_queue_open(
     assert status(first)["status"] == "called" and status(last)["status"] == "waiting"
     assert c.get(path + "/tokens", headers=owner).json() == initial[1:]
     assert c.get(schedule + "/bookings", headers=customer).json() == [appointment]
+
+
+def test_kiosk_pause_preserves_ticket_and_resumes_behind_manual_intake(schedule_client: TestClient, monkeypatch) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from app import kiosk_api
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="Pacific/Honolulu")
+    service = c.post("/api/v1/services", headers=owner, json={
+        "name": "Independent intake lane", "duration_min": 30, "capacity": 1,
+    })
+    assert service.status_code == 201, service.text
+    sessions = "/api/v1/queue/sessions"
+    kiosk = "/api/v1/kiosk"
+    check_in = kiosk + "/check-in"
+
+    class Clock(datetime):
+        stamp = datetime.now(UTC)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    monkeypatch.setattr(kiosk_api, "datetime", Clock)
+
+    def open_lane(service_id: str) -> tuple[str, dict, dict]:
+        opened = c.post(sessions, headers=owner, json={"service_id": service_id})
+        assert opened.status_code == 201, opened.text
+        path = f"{sessions}/{opened.json()['id']}"
+        enabled = c.post(path + "/kiosk", headers=owner)
+        assert enabled.status_code == 200, enabled.text
+        return path, opened.json(), {"Authorization": "Kiosk " + enabled.json()["kiosk_key"]}
+
+    first_path, first_lane, first_device = open_lane(fields["service_id"])
+    second_path, _, second_device = open_lane(service.json()["id"])
+
+    def issued(device: dict) -> tuple[dict, dict]:
+        headers = device | {"Idempotency-Key": str(uuid4())}
+        response = c.post(check_in, headers=headers, json={})
+        assert response.status_code == 201, response.text
+        return headers, response.json()
+
+    def wait_numbers(path: str) -> list[int]:
+        response = c.get(path + "/tokens", headers=owner)
+        assert response.status_code == 200, response.text
+        return [row["token_number"] for row in response.json()]
+
+    prior_headers, prior = issued(first_device)
+    paused = c.patch(first_path, headers=owner, json={"action": "pause", "expected_version": first_lane["version"]})
+    assert paused.status_code == 200 and paused.json()["status"] == "paused", paused.text
+    assert c.get(kiosk, headers=first_device).json() == {"accepting_walk_ins": False}
+    pending = first_device | {"Idempotency-Key": str(uuid4())}
+    denied = c.post(check_in, headers=pending, json={})
+    assert (denied.status_code, denied.json()["code"]) == (409, "KIOSK_PAUSED"), denied.text
+    assert c.post(check_in, headers=prior_headers, json={}).json() == prior
+    neighbor_headers, neighbor = issued(second_device)
+    manual = c.post(first_path + "/tokens", headers=owner | {"Idempotency-Key": uuid4().hex}, json={})
+    assert manual.status_code == 201, manual.text
+    assert wait_numbers(first_path) == [prior["token_number"], manual.json()["token_number"]]
+
+    Clock.stamp += timedelta(seconds=5)
+    resumed = c.patch(first_path, headers=owner, json={"action": "resume", "expected_version": paused.json()["version"]})
+    assert resumed.status_code == 200 and resumed.json()["status"] == "open", resumed.text
+    assert c.get(kiosk, headers=first_device).json() == {"accepting_walk_ins": True}
+    assert wait_numbers(first_path) == [prior["token_number"], manual.json()["token_number"]]
+    new = c.post(check_in, headers=pending, json={})
+    assert new.status_code == 201, new.text
+    assert new.json()["token_number"] == manual.json()["token_number"] + 1
+    assert c.post(check_in, headers=pending, json={}).json() == new.json()
+    assert wait_numbers(first_path) == [prior["token_number"], manual.json()["token_number"], new.json()["token_number"]]
+    assert wait_numbers(second_path) == [neighbor["token_number"]]
+    assert c.post(check_in, headers=neighbor_headers, json={}).json() == neighbor
+    status = c.get("/api/v1/ticket-status", headers={"Authorization": "Ticket " + prior["reference"]})
+    assert status.status_code == 200 and status.json()["status"] == "waiting", status.text

@@ -56,6 +56,15 @@ function Offers({session, onExpired, onAccepted}: Props) {
   const [reviewing, setReviewing] = useState("");
   const keepOffer = useRef<HTMLButtonElement>(null);
   const backToOffer = useRef<HTMLButtonElement>(null);
+  const refreshOffers = useRef<HTMLButtonElement>(null);
+  const recoverOfferFocus = useCallback((includeBrowsing = false) => {
+    const focused = document.activeElement;
+    const isReview = focused?.matches("[data-waitlist-offer-review-control]");
+    const isBrowsing = includeBrowsing && focused?.matches("[data-accept-review-trigger], [data-decline-trigger]");
+    if (focused && (isReview || isBrowsing) && details.current?.contains(focused)) {
+      refreshOffers.current?.focus();
+    }
+  }, []);
   const acceptTrigger = useRef<HTMLElement|null>(null);
   const restoreAccept = useRef(false);
   const declineTrigger = useRef<HTMLElement | null>(null);
@@ -86,6 +95,12 @@ function Offers({session, onExpired, onAccepted}: Props) {
   }
   const [uncertain, setUncertain] = useState<Attempt | null>(null);
   const [now, setNow] = useState(0);
+  const updateClock = useCallback((time: number) => {
+    const focused = document.activeElement;
+    const expiry = focused?.closest("article")?.querySelector<HTMLTimeElement>("[data-waitlist-offer-expiry]");
+    if (expiry && Date.parse(expiry.dateTime) <= time) recoverOfferFocus(true);
+    setNow(time);
+  }, [recoverOfferFocus]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [readUnavailable, setReadUnavailable] = useState(false);
@@ -99,29 +114,30 @@ function Offers({session, onExpired, onAccepted}: Props) {
   const nearestExpiry = Math.min(...active.map(offer => Date.parse(offer.expires_at)));
   useEffect(() => {
     if (!Number.isFinite(nearestExpiry)) return;
-    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(1, nearestExpiry-Date.now()));
+    const timer = window.setTimeout(() => updateClock(Date.now()), Math.max(1, nearestExpiry-Date.now()));
     return () => window.clearTimeout(timer);
-  }, [nearestExpiry]);
+  }, [nearestExpiry, updateClock]);
 
   const load = useCallback(async (signal: AbortSignal) => {
     try {
       const response = await request<unknown>(apiBase, endpoint, {sessionRef: session.session_id, signal});
       if (signal.aborted) return;
       const offers = parseOffers(response);
-      setNow(Date.now());
+      updateClock(Date.now());
       setItems(offers);
       setReadUnavailable(false);
       setReviewing(previous => offers.some(item => item.status === "offered" &&
         (signature(item) === previous || declineSignature(item) === previous)) ? previous : "");
     } catch (cause) {
       if (!signal.aborted) {
+        recoverOfferFocus();
         setItems(null);
         setReviewing("");
         setReadUnavailable(true);
       }
       throw cause;
     }
-  }, [session.session_id]);
+  }, [session.session_id, recoverOfferFocus, updateClock]);
 
   useEffect(() => {
     let timer: number | undefined;
@@ -146,6 +162,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
         if (!stopped && background.current === controller && !operation.current &&
             (!controller.signal.aborted || timedOut)) {
           // The banner should not advertise a stale offer after a failed refresh.
+          recoverOfferFocus();
           setItems(null);
           setReviewing("");
           setReadUnavailable(true);
@@ -166,7 +183,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
         background.current?.abort();
         background.current = null;
       } else {
-        setNow(Date.now());
+        updateClock(Date.now());
         schedule(Math.max(0,notBefore-Date.now()));
       }
     }
@@ -179,7 +196,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
       background.current?.abort();
       background.current = null;
     };
-  }, [load]);
+  }, [load, recoverOfferFocus, updateClock]);
 
   function report(cause: unknown) {
     if (cause instanceof ApiFailure && cause.status === 401) {
@@ -320,7 +337,7 @@ function Offers({session, onExpired, onAccepted}: Props) {
     <summary ref={summary}>Appointment offers</summary>
     <p>An offer is not a booking. To book, review its time and confirm before it expires.</p>
     <div className="sq-actions">
-      <button type="button" className="sq-outline" aria-disabled={busy} onClick={() => void reload()}>Refresh offers</button>
+      <button ref={refreshOffers} type="button" className="sq-outline" aria-disabled={busy} onClick={() => void reload()}>Refresh offers</button>
     </div>
     {notice && <p className="sq-positive" role="status">{notice}</p>}
     {error && <p className="sq-error" role="alert">{error}</p>}
@@ -349,20 +366,20 @@ function Offers({session, onExpired, onAccepted}: Props) {
           <div><h3>{offer.business} / {offer.service}</h3>
             {offer.branch_name && <p>{offer.branch_name}</p>}
             <p>Appointment: <time dateTime={offer.starts_at}>{localSlot}</time> ({offer.timezone})</p>
-            <p>Offer expires: <time dateTime={offer.expires_at}>{localExpiry}</time> ({offer.timezone})</p>
+            <p>Offer expires: <time data-waitlist-offer-expiry dateTime={offer.expires_at}>{localExpiry}</time> ({offer.timezone})</p>
             <p>{actualStatus}</p>
           </div>
           {open && <div className="sq-actions">
             {confirming ? <>
               <p>Confirm to book the {localSlot} appointment ({offer.timezone}).</p>
-              <button ref={backToOffer} type="button" className="sq-outline" style={{minHeight:44}} disabled={busy} onClick={goBack}>Go back</button>
+              <button data-waitlist-offer-review-control ref={backToOffer} type="button" className="sq-outline" style={{minHeight:44}} disabled={busy} onClick={goBack}>Go back</button>
               <button type="button" className="sq-primary" disabled={busy || Boolean(uncertain)}
-                onClick={() => accept(offer, Date.now())}>Confirm and book</button>
+                data-waitlist-offer-review-control onClick={() => accept(offer, Date.now())}>Confirm and book</button>
             </> : confirmingDecline ? <>
               <p>Declining releases this offer. No appointment will be booked.</p>
-              <button ref={keepOffer} type="button" className="sq-outline" disabled={busy} onClick={keep}>Keep offer</button>
+              <button data-waitlist-offer-review-control ref={keepOffer} type="button" className="sq-outline" disabled={busy} onClick={keep}>Keep offer</button>
               <button type="button" className="sq-outline" disabled={busy || Boolean(uncertain)}
-                onClick={() => decline(offer, Date.now())}>Confirm decline</button>
+                data-waitlist-offer-review-control onClick={() => decline(offer, Date.now())}>Confirm decline</button>
             </> : <>
               <button type="button" className="sq-primary" disabled={busy || Boolean(uncertain)}
                 data-accept-review-trigger onClick={event => {

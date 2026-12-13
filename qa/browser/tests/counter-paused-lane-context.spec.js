@@ -23,9 +23,13 @@ for(const [width,text] of [[320,200],[390,175]]) {
       const req=route.request(),p=new URL(req.url()).pathname.replace('/api/v1','');
       if(req.method()!=='GET'){
         writes.push({path:p,method:req.method(),body:req.postDataJSON()});
+        if(p==='/schedule/reception-bookings/active-east'&&req.postDataJSON().action==='extend'){
+          east.active={...east.active,version:5,expected_end:'2030-01-07T12:20:00Z'};
+          return route.fulfill({json:{status:'serving',version:5}});
+        }
         if(p==='/schedule/reception-bookings/active-east'&&req.postDataJSON().action==='complete'){
           east.active=null;
-          return route.fulfill({json:{status:'completed',version:5}});
+          return route.fulfill({json:{status:'completed',version:6}});
         }
         return route.fulfill({status:409,json:{code:'UNEXPECTED_WRITE'}});
       }
@@ -68,6 +72,19 @@ for(const [width,text] of [[320,200],[390,175]]) {
     };
     await checkFit();
 
+    await eastPanel.getByLabel('Minutes still needed').fill('20');
+    const update=eastPanel.getByRole('button',{name:'Update finish estimate'});
+    await update.focus();
+    await page.keyboard.press('Enter');
+    await expect(eastPanel.getByText(/Current estimated finish.*5:50 pm/)).toBeVisible();
+    await expect(eastPanel.getByText('1 waiting · Queue paused')).toBeVisible();
+    await expect(eastFind).toHaveCount(0);
+    await expect(westFind).toBeEnabled();
+    await expect(complete).toBeEnabled();
+    expect(reserveReads).toEqual([]);
+    expect(writes).toEqual([{path:'/schedule/reception-bookings/active-east',method:'PATCH',
+      body:{action:'extend',expected_version:4,remaining_min:20}}]);
+
     await complete.focus();
     await page.keyboard.press('Enter');
     await expect(complete).toHaveCount(0);
@@ -76,7 +93,10 @@ for(const [width,text] of [[320,200],[390,175]]) {
     await expect(eastPanel.getByText('1 waiting · Queue paused')).toBeVisible();
     await expect(eastFind).toHaveCount(0);
     await expect(westFind).toBeEnabled();
-    expect(writes).toEqual([{path:'/schedule/reception-bookings/active-east',method:'PATCH',body:{action:'complete',expected_version:4}}]);
+    expect(writes).toEqual([
+      {path:'/schedule/reception-bookings/active-east',method:'PATCH',body:{action:'extend',expected_version:4,remaining_min:20}},
+      {path:'/schedule/reception-bookings/active-east',method:'PATCH',body:{action:'complete',expected_version:5}},
+    ]);
     expect(reserveReads).toEqual([]);
 
     east.session_status='open';
@@ -87,7 +107,7 @@ for(const [width,text] of [[320,200],[390,175]]) {
     await expect(note).toHaveCount(0);
     await expect(eastPanel.getByText('WF-0033',{exact:true})).toBeVisible();
     await expect(refresh).toBeFocused();
-    expect(writes).toHaveLength(1);
+    expect(writes).toHaveLength(2);
     expect(reserveReads).toEqual([]);
     await checkFit();
   });

@@ -30,6 +30,28 @@ function FinishEstimate({ estimate, timezone }: { estimate: GroupEstimate; timez
   </div>;
 }
 
+function matchesGroupPreview(value:unknown,items:Selection[],deadline:string|null):value is GroupBookingPreview {
+  if(!value||typeof value!=="object")return false;
+  const preview=value as Partial<GroupBookingPreview>;
+  if(!Array.isArray(preview.slots)||preview.slots.length!==items.length||
+    typeof preview.estimated_finish!=="string"||typeof preview.upper_finish!=="string"||
+    !Number.isFinite(Date.parse(preview.estimated_finish))||!Number.isFinite(Date.parse(preview.upper_finish))||
+    Date.parse(preview.upper_finish)<Date.parse(preview.estimated_finish)||
+    (deadline===null?preview.deadline!==null:typeof preview.deadline!=="string"||Date.parse(preview.deadline)!==Date.parse(deadline))||
+    typeof preview.risk!=="string"||!receiptRisks.has(preview.risk))return false;
+  const expected=new Map(items.map(({slot})=>[slot.id,slot]));
+  for(const row of preview.slots){
+    if(!row||typeof row!=="object")return false;
+    const slot=expected.get(row.id);
+    if(!slot||row.tenant_id!==slot.tenant_id||row.service_id!==slot.service_id||
+      row.timezone!==slot.timezone||Date.parse(row.starts_at)!==Date.parse(slot.starts_at)||
+      typeof row.service!=="string"||typeof row.professional!=="string"||
+      (row.branch_name!=null&&typeof row.branch_name!=="string"))return false;
+    expected.delete(row.id);
+  }
+  return expected.size===0;
+}
+
 export function GroupCheckout({ session, candidate, busy, setBusy, onExpired, onConfirmed }: {
   session: Session;
   candidate: Selection | null;
@@ -76,9 +98,10 @@ export function GroupCheckout({ session, candidate, busy, setBusy, onExpired, on
         setPreview(null);
         setAcceptRisk(false);
         setRetry(false);
-        const result = await request<GroupBookingPreview>(apiBase, bookingGroupsPath + "/preview", {
+        const result = await request<unknown>(apiBase, bookingGroupsPath + "/preview", {
           method: "POST", sessionRef: session.session_id, body: payload,
         });
+        if(!matchesGroupPreview(result,items,payload.deadline??null))throw new Error("Could not verify every group appointment. Review the group again.");
         setPreview(result);
         return;
       }

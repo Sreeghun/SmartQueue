@@ -1,6 +1,6 @@
 import { useTheme } from "@react-navigation/native";
 import { useEffect, useRef, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiFailure, calendarDays, formatTime, localDate, request, tokenLabel } from "../../packages/schedule-client/index";
 import type { Booking, GroupBookingReceipt, Slot } from "../../packages/schedule-client/index";
@@ -10,16 +10,13 @@ import {
 } from "./lib/group-reschedule";
 import {latestDeadlineAnchor,localDeadline} from "./lib/local-deadline";
 import type { GroupMoveAttempt, GroupMovePreview, PickedSlots } from "./lib/group-reschedule";
+import { ActionButton } from "./ActionButton";
 
 function Action({label,onPress,disabled=false,selected,primary=false,busy=false,buttonRef}:{
   label:string;onPress:()=>void;disabled?:boolean;selected?:boolean;primary?:boolean;busy?:boolean;buttonRef?:React.Ref<View>;
 }){
-  const {colors}=useTheme();
-  return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityState={{disabled:disabled||busy,selected}} aria-busy={busy||undefined} disabled={disabled} onPress={()=>{if(!busy)onPress();}}
-    style={({pressed})=>[styles.button,{borderColor:selected?colors.primary:colors.border,
-      backgroundColor:primary?"#6846c4":colors.card,opacity:disabled||busy?.45:pressed?.78:1}]}>
-    <Text style={{color:primary?"white":colors.text,fontWeight:"600"}}>{label}</Text>
-  </Pressable>;
+  return <ActionButton buttonRef={buttonRef} onPress={onPress} disabled={disabled}
+    secondary={!primary} busy={busy} selected={selected} wrapLabel>{label}</ActionButton>;
 }
 
 const replacementReadTimeoutMs=10_000;
@@ -38,6 +35,7 @@ function GroupMemberChoice({member,base,index,disabled,selected,taken,choose}:{
   const [dateError,setDateError]=useState("");
   const [retryVisible,setRetryVisible]=useState(false);
   const [reload,setReload]=useState(0);
+  const dateInput=useRef<TextInput>(null);
   const today=localDate(new Date().toISOString(),original.timezone);
   const days=calendarDays(today,366);
   days.push(calendarDays(days[days.length-1],2)[1]);
@@ -72,7 +70,7 @@ function GroupMemberChoice({member,base,index,disabled,selected,taken,choose}:{
     <Text style={ink}>Current {tokenLabel(member.token_number)}: {formatTime(original.starts_at,original.timezone)} · {original.professional}</Text>
     {original.branch_name&&<Text style={ink}>Current branch: {original.branch_name}</Text>}
     <Text style={ink}>Replacement date ({original.timezone})</Text>
-    <TextInput accessibilityLabel={`Replacement date for appointment ${index+1}`} placeholder="YYYY-MM-DD"
+    <TextInput ref={dateInput} accessibilityLabel={`Replacement date for appointment ${index+1}`} placeholder="YYYY-MM-DD"
       value={input} onChangeText={value=>{setInput(value);setDateError("");}} editable={!disabled}
       autoCorrect={false} maxLength={10} style={[styles.button,ink,{borderColor:colors.border}]}/>
     <View style={styles.row}>
@@ -88,7 +86,16 @@ function GroupMemberChoice({member,base,index,disabled,selected,taken,choose}:{
     {loading?<Text accessibilityLiveRegion="polite" style={ink}>Loading replacement times.</Text>:error?null:options.length?options.map(slot=><Action key={slot.id}
       label={`Appointment ${index+1}: ${formatTime(slot.starts_at,slot.timezone)} · ${slot.professional}${slot.branch_name?" · "+slot.branch_name:""}`}
       disabled={disabled||taken.has(slot.id)} selected={selected?.id===slot.id} onPress={()=>choose(slot)}/>)
-      :<Text style={ink}>No matching replacement times on this date.</Text>}
+      :<>
+        <Text accessibilityLiveRegion="polite" style={ink}>No matching replacement times on this date.</Text>
+        <Action label={`Choose another date for appointment ${index+1}`} disabled={disabled} onPress={()=>{
+          if(Platform.OS==="web"){
+            const field=dateInput.current as unknown as HTMLElement|null;
+            field?.focus({preventScroll:true});
+            field?.scrollIntoView({block:"nearest",behavior:"instant"});
+          }else dateInput.current?.focus();
+        }}/>
+      </>}
   </View>;
 }
 

@@ -17,7 +17,7 @@ for(const [width,text] of [[320,200],[390,175]]) {
       created:0,existing:3,conflicts:0,skipped_days:0};
     const changed={...original,horizon_days:27,opens:'08:00:00',first_date:'2030-01-09',
       weekdays:[1,3],closed_dates:['2030-01-10']};
-    const neighbor={...original,id:'rule-b',professional_id:other.id,horizon_days:55};
+    const neighbor={...original,id:'rule-b',professional_id:other.id,horizon_days:55,active:false,opens:'11:00:00',closed_dates:['2030-01-15']};
     let rows=[original,neighbor],reads=0;
     const writes=[];
     await page.route('**/api/v1/**',async route=>{
@@ -90,6 +90,28 @@ for(const [width,text] of [[320,200],[390,175]]) {
     await expect(windowDays).toHaveValue('27');
     await expect(reload).toHaveCount(0);
     await expect(save).toBeDisabled();
+    expect(reads).toBe(3);
+    expect(writes).toEqual([]);
+
+    await editor.getByRole('button',{name:'Cancel edit'}).press('Enter');
+    await expect(panel.getByRole('heading',{name:'New recurring rule'})).toBeVisible();
+    const otherRow=panel.locator('article').filter({hasText:'Other clinician · Sample consultation'});
+    await otherRow.getByRole('button',{name:'Edit rule'}).press('Enter');
+    await expect(editor.getByText('Editing Other clinician · Sample consultation')).toBeVisible();
+    await expect(windowDays).toHaveValue('55');
+    await expect(opens).toHaveValue('11:00');
+    await expect(closures).toHaveValue('2030-01-15');
+    await expect(otherRow.getByText(/Stopped · existing intervals remain/)).toBeVisible();
+    const resume=otherRow.getByRole('button',{name:'Resume generation'});
+    await resume.press('Enter');
+    const keep=panel.getByRole('button',{name:'Keep current rule'});
+    await expect(keep).toBeFocused();
+    await expect(keep).toBeInViewport();
+    await expect(panel.getByRole('button',{name:'Confirm resume'})).toBeVisible();
+    await keep.press('Escape');
+    await expect(resume).toBeFocused();
+    await expect(panel.getByRole('button',{name:'Confirm resume'})).toHaveCount(0);
+    await expect(otherRow.getByText(/Stopped · existing intervals remain/)).toBeVisible();
     expect(reads).toBe(3);
     expect(writes).toEqual([]);
   });

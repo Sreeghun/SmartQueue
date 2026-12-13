@@ -238,3 +238,44 @@ for (const width of [320, 390]) test('Expo web reviews two attendees and recover
   await expect(page.getByRole('button', { name: 'Change appointment time' })).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Cancel booking' })).toHaveCount(2);
 });
+
+for(const width of [320,390])test(`${width}px Start group booking focuses the empty draft without reserving a time`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  await page.clock.setFixedTime(new Date("2026-12-10T10:00:00Z"));
+  const slot=fixtureSlot("start","Consultation","Sample professional","2026-12-12T08:00:00Z","2026-12-12T08:25:00Z","2026-12-12T08:30:00Z");
+  const writes=[];
+  await page.route("**/api/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture"}});
+    if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:{
+      access_token:"synthetic-group-focus-token",user_id:"fixture-account",expires_at:"2026-12-11T10:00:00Z",
+    }});
+    if(req.method()!=="GET")writes.push(path);
+    if(path.endsWith("/schedule/catalog"))return route.fulfill({json:[slot]});
+    if(path.endsWith("/account/dependents"))return route.fulfill({json:{items:[]}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Profile",exact:true}).press("Enter");
+  await page.getByRole("textbox",{name:"Email",exact:true}).fill("group@example.test");
+  await page.getByRole("button",{name:"Request code",exact:true}).press("Enter");
+  await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+  await page.getByRole("button",{name:"Verify",exact:true}).press("Enter");
+  await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"Explore",exact:true}).press("Enter");
+  await page.getByRole("button",{name:"Explore availability",exact:true}).press("Enter");
+  const dialog=page.getByRole("dialog");
+  await page.addStyleTag({content:'[role="dialog"] [dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+  const start=dialog.getByRole("button",{name:"Start group booking",exact:true});
+  await start.press("Enter");
+  const group=dialog.getByRole("heading",{name:"Group booking",exact:true});
+  await expect(group).toBeFocused();
+  await expect(group).toBeInViewport();
+  await expect(group).toHaveCSS("font-size","26px");
+  await expect(dialog.getByRole("button",{name:"Add selected appointment",exact:true})).toBeDisabled();
+  await expect(dialog.getByRole("button",{name:"Review group availability",exact:true})).toBeDisabled();
+  await expect(dialog.getByRole("button",{name:"Confirm all appointments",exact:true})).toHaveCount(0);
+  await expect(dialog.getByRole("button",{name:/Sample professional · Consultation/})).toHaveAttribute("aria-pressed","false");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(writes).toEqual([]);
+});

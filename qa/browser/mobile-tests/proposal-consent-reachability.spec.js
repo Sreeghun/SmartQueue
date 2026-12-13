@@ -373,3 +373,62 @@ for(const width of [320,390])test("Timed-out proposal refresh requires a deliber
     expect(writes).toEqual([]);
   }finally{release();}
 });
+
+for(const width of [320,390])test(`${width}px manual My Token refresh keeps focus when proposals become verified empty`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  await page.clock.setFixedTime(new Date("2026-12-10T10:00:00Z"));
+  const writes=[];
+  let reads=0,release;
+  const held=new Promise(resolve=>{release=resolve;});
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture-challenge"}});
+    if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:session});
+    if(path==="/api/v1/schedule/bookings")return route.fulfill({json:[booking]});
+    if(path===endpoint&&req.method()==="GET"){
+      if(++reads===1)return route.fulfill({json:[proposal]});
+      await held;
+      return route.fulfill({json:[]});
+    }
+    if(req.method()!=="GET")writes.push(path);
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Profile",exact:true}).press("Enter");
+  await page.getByRole("textbox",{name:"Email",exact:true}).fill("proposal@example.test");
+  await page.getByRole("button",{name:"Request code",exact:true}).press("Enter");
+  await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+  await page.getByRole("button",{name:"Verify",exact:true}).press("Enter");
+  await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"My Token",exact:true}).press("Enter");
+  await page.addStyleTag({content:'[dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+  await page.getByRole("button",{name:"Review proposed time",exact:true}).press("Enter");
+  const risk=page.getByRole("checkbox",{name:"I accept that this appointment may finish after my deadline",exact:true});
+  const accept=page.getByRole("button",{name:"Accept new time",exact:true});
+  await expect(accept).toBeDisabled();
+  await risk.press("Space");
+  await expect(accept).toBeEnabled();
+  const refresh=page.getByRole("button",{name:"Refresh proposed changes",exact:true});
+  const empty=page.getByText("No proposed appointment changes to review.",{exact:true});
+  try{
+    await refresh.press("Enter");
+    await expect.poll(()=>reads).toBe(2);
+    await expect(refresh).toBeFocused();
+    await expect(refresh).toHaveAttribute("aria-busy","true");
+    await expect(empty).toHaveCount(0);
+    await expect(accept).toBeDisabled();
+    await page.keyboard.press("Enter");
+    expect(reads).toBe(2);
+  }finally{release();}
+  await expect(empty).toBeVisible();
+  await expect(empty).toHaveAttribute("aria-live","polite");
+  await expect(empty).toHaveCSS("font-size","26px");
+  await expect(refresh).toBeFocused();
+  await expect(refresh).toBeInViewport();
+  await expect(accept).toHaveCount(0);
+  await expect(risk).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:service,exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(writes).toEqual([]);
+  expect(reads).toBe(2);
+});

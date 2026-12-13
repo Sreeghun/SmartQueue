@@ -37,7 +37,11 @@ for(const width of [320,390])test(`My Token distinguishes reception fallback fro
   await page.getByRole("tab",{name:"My Token",exact:true}).click();
   await page.addStyleTag({content:"html{zoom:1.25}"});
   const refresh=page.getByRole("button",{name:"Refresh appointments",exact:true});
-  await expect(page.getByText(appointmentHelp)).toBeVisible();
+  const manual=page.getByText(appointmentHelp);
+  await expect(manual).toBeVisible();
+  await expect(manual).toContainText("Show reference WF-0073 to reception for help.");
+  await expect(manual).not.toContainText("WF-0074");
+  await expect(manual).toHaveCSS("user-select","text");
   await expect(page.getByText(walkinHelp)).toBeVisible();
   await expect(page.getByRole("button",{name:"Show check-in QR",exact:true})).toHaveCount(1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -60,7 +64,8 @@ for(const width of [320,390])test(`My Token distinguishes reception fallback fro
   await expect(refresh).toBeFocused();
   fails=false;
   await page.keyboard.press("Space");
-  await expect(page.getByText(appointmentHelp)).toBeVisible();
+  await expect(manual).toContainText("Show reference WF-0073 to reception for help.");
+  await expect(manual).not.toContainText("WF-0074");
   await expect(page.getByText(walkinHelp)).toBeVisible();
   await expect(refresh).toBeFocused();
   expect(writes).toEqual([]);

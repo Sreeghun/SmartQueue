@@ -25,12 +25,16 @@ jobs:
           python scripts/test-check-physical-acceptance.py -v
           python scripts/test-check-source-bundle.py -v
           python scripts/test-check-logical-recovery-tools.py -v
+          python scripts/test-check-portable-fixture-inventory.py -v
+          python scripts/test-rehearse-local-media-scanner.py -v
+          python scripts/test-check-media-staging-record.py -v
+          python scripts/test-check-managed-recovery-record.py -v
           python scripts/test-rehearse-portable-tenant-recovery.py -v
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
-      - name: Verify synthetic benchmark accounting
-        run: node --test scripts/test-measure-local-phase1.mjs
+      - name: Verify offline timing and build evidence
+        run: node --test scripts/test-measure-local-phase1.mjs scripts/test-check-native-expo-export.mjs scripts/test-check-local-web-evidence.mjs scripts/test-check-local-timing-receipt.mjs
       - working-directory: packages/shared-types
         run: |
           npm ci
@@ -62,6 +66,8 @@ jobs:
           python -m pip check
           python -m ruff check .
           python -m mypy app
+      - name: Verify local opt-in launcher without a database
+        run: python scripts/test-verify-phase1-opt-in-local.py -v
       - working-directory: backend
         run: |
           export DATABASE_URL="$TEST_DATABASE_URL"

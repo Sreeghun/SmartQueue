@@ -56,3 +56,46 @@ test('Expo discovery finish-by is date-bound, conservative, read-only and recove
   await expect(results).toHaveCount(2);
   expect(writes).toEqual([]);
 });
+
+for(const width of [320,390])test(`${width}px empty finish-by results can clear only the cutoff and keep the chosen day and service`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  await page.clock.setFixedTime(new Date(day+"T00:00:00Z"));
+  const reads=[],writes=[];
+  await page.route("**/api/v1/**",route=>{
+    const req=route.request(),url=new URL(req.url()),params=url.searchParams;
+    if(req.method()!=="GET")writes.push(url.pathname);
+    if(url.pathname!=="/api/v1/schedule/catalog")return route.fulfill({json:[]});
+    reads.push({day:params.get("visit_day"),service:params.get("service"),finish:params.get("finish_by")});
+    return route.fulfill({json:params.has("finish_by")?[]:[match]});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Explore",exact:true}).press("Enter");
+  await page.addStyleTag({content:'[dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+  const service=page.getByRole("textbox",{name:"Search by service",exact:true});
+  const date=page.getByRole("textbox",{name:"Visit date (YYYY-MM-DD)",exact:true});
+  const finish=page.getByRole("textbox",{name:"Estimated finish by across businesses (HH:MM)",exact:true});
+  const result=page.getByRole("button",{name:"Explore availability",exact:true});
+  await service.fill("Haircut");
+  await page.getByRole("button",{name:"Find service",exact:true}).press("Enter");
+  await date.fill(day);
+  await page.getByRole("button",{name:"Apply visit date",exact:true}).press("Enter");
+  await expect.poll(()=>reads.at(-1)).toEqual({day,service:"Haircut",finish:null});
+  await expect(result).toHaveCount(1);
+  await finish.fill("10:00");
+  await page.getByRole("button",{name:"Apply discovery finish-by filter",exact:true}).press("Enter");
+  await expect(page.getByText("No available appointments found.",{exact:true})).toBeVisible();
+  await expect(result).toHaveCount(0);
+  const clear=page.getByRole("button",{name:"Clear only finish-by filter",exact:true});
+  await expect(clear).toBeVisible({timeout:2500});
+  const n=reads.length;
+  await clear.press("Enter");
+  await expect(finish).toBeFocused();
+  await expect(finish).toHaveValue("");
+  await expect(date).toHaveValue(day);
+  await expect(service).toHaveValue("Haircut");
+  await expect(page.getByText("Applied visit date: "+day,{exact:true})).toBeVisible();
+  await expect(result).toHaveCount(1);
+  await expect.poll(()=>reads.slice(n)).toEqual([{day,service:"Haircut",finish:null}]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(writes).toEqual([]);
+});

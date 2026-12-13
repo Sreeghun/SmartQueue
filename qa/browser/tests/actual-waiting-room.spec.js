@@ -7,7 +7,7 @@ const origin={Origin:'https://winterfell.test','X-Winterfell-Web':'1'};
 test('real counter repeats, holds and moves an anonymous call before resuming it',async({context,page,playwright},testInfo)=>{
   test.skip(process.env.SMARTQUEUE_ACTUAL_SHIFT!=='1','Requires the isolated loopback test API.');
   const demo=process.env.SMARTQUEUE_SHIFT_VISIBLE==='1';
-  test.setTimeout(demo?150000:80000);
+  test.setTimeout(demo?150000:115000);
   const api=await playwright.request.newContext();
   const counterApi=await playwright.request.newContext();
   const publicApi=await playwright.request.newContext();
@@ -41,8 +41,8 @@ test('real counter repeats, holds and moves an anonymous call before resuming it
     const lanePath='/queue/sessions/'+lane.id;
     const token=await create(lanePath+'/tokens',{});
     const reserve=await create('/schedule/slots',{service_id:service.id,professional_id:person.id,
-      allocation:'walk_in',buffer_min:0,starts_at:new Date(now.getTime()+45*60000).toISOString()});
-    await create(lanePath+'/call-next',{counter_id:counter.id,slot_id:reserve.id,
+      allocation:'walk_in',buffer_min:0,starts_at:new Date(Date.now()+(demo?45*60000:20_000)).toISOString()});
+    const dispatched=await create(lanePath+'/call-next',{counter_id:counter.id,slot_id:reserve.id,
       expected_token_id:token.id,expected_version:1});
 
     const address={channel:'email',identifier:'counter+'+randomUUID()+'@example.com'};
@@ -150,6 +150,26 @@ test('real counter repeats, holds and moves an anonymous call before resuming it
     await screen.bringToFront();
     await expect(screen.getByText('Called again',{exact:true})).toBeVisible({timeout:11000});
     await expect(ticket).toBeVisible();
+    if(!demo){
+      await station.bringToFront();
+      const start=second.getByRole('button',{name:'Start service',exact:true});
+      await expect(start).toBeEnabled({timeout:30000});
+      await start.press('Enter');
+      await expect(second.getByText(/In service/)).toBeVisible();
+      await screen.bringToFront();
+      await expect(screen.getByText('Serving',{exact:true})).toBeVisible({timeout:15000});
+      await expect(screen.getByText('Counter 2',{exact:true})).toBeVisible();
+      await expect(ticket).toBeVisible();
+      for(const privateLabel of ['Synthetic staff member','Staff-only front desk label','Second station']){
+        await expect(screen.getByText(privateLabel,{exact:true})).toHaveCount(0);
+      }
+      await station.bringToFront();
+      await second.getByRole('button',{name:'Complete service',exact:true}).press('Enter');
+      await expect(second.getByRole('button',{name:'Complete service',exact:true})).toHaveCount(0);
+      await screen.bringToFront();
+      await expect(screen.getByText('No tokens called yet.',{exact:true})).toBeVisible({timeout:15000});
+      await expect(ticket).toHaveCount(0);
+    }
     await station.close();
     if(demo){
       await expect(screen.getByRole('button',{name:'Skip intro'})).toBeHidden();
@@ -160,7 +180,8 @@ test('real counter repeats, holds and moves an anonymous call before resuming it
     await screen.bringToFront();
     await expect(ticket).toHaveCount(0,{timeout:11000});
     await expect(screen.getByText(/This display link is unavailable/)).toBeVisible();
-    expect((await call('/schedule/queue','GET',tenantHeaders)).some(b=>b.token_number===token.token_number)).toBe(true);
+    const final=(await call('/schedule/queue','GET',tenantHeaders)).find(b=>b.id===dispatched.id);
+    expect(final).toMatchObject({token_number:token.token_number,...(demo?{}:{status:'completed'})});
     if(demo)await new Promise(resolve=>setTimeout(resolve,15000));
   }finally{await context.unrouteAll({behavior:"wait"});await Promise.all([api.dispose(),counterApi.dispose(),publicApi.dispose()]);}
 });

@@ -261,7 +261,7 @@ export function DisruptionTracker({tenant,session,timezone,canManage,professiona
       }}/> Include resolved disruptions</label>
       {!snapshot&&!error&&<p role="status">Loading disruptions.</p>}
       {snapshot?.items.length===0&&<p>No disruptions on this page.</p>}
-      {!!snapshot?.items.length&&<ul className="sq-list">{snapshot.items.map(item=><li key={item.id}>
+      {!!snapshot?.items.length&&<ul className={`sq-list ${styles.trackedList}`}>{snapshot.items.map(item=><li key={item.id}>
         <strong>{reasons[item.cause]}{item.resolved_at?" · Resolved":""}</strong>
         <p>{item.blocks_appointments&&!item.resolved_at?"Blocks new appointments in this window":"Not blocking new appointments"}</p>
         <p>{item.subject_label} · {formatTime(item.start_at,timezone)} to {formatTime(item.end_at,timezone)}</p>

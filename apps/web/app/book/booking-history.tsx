@@ -44,7 +44,10 @@ export function BookingHistory({bookings,asOf,failure,refreshing,onBrowseAppoint
       <div className="sq-results">{section.items.map(booking=>renderBooking(booking,failure!==null))}</div>
     </section>)}
     {past.items.length>0&&<details className="sq-panel" onToggle={event=>{if(!event.currentTarget.open)setLimit(pastBatch);}}>
-      <summary ref={pastSummary}>Past appointments ({past.items.length})</summary>
+      <summary ref={pastSummary} onClick={event=>{
+        // Reset on native close activation before a rapid reopen can coalesce toggle events.
+        if(event.currentTarget.parentElement?.hasAttribute("open"))setLimit(pastBatch);
+      }}>Past appointments ({past.items.length})</summary>
       {past.items.length>pastBatch&&<div className="sq-form">
         <p role="status">Showing {Math.min(limit,past.items.length)} of {past.items.length} past appointments, newest first.</p>
         <div className="sq-actions">

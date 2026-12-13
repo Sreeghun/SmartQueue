@@ -46,13 +46,18 @@ function OfferButton({label, accessibleLabel, buttonRef, onPress, disabled = fal
   label: string; accessibleLabel?:string; buttonRef?:React.Ref<View>; onPress: () => void; disabled?: boolean; primary?: boolean;busy?:boolean;
 }) {
   const {colors} = useTheme();
-  // React Native Web maps Pressable's disabled prop to native disabled. Put the
-  // in-flight semantic on its single-control parent so focus is not removed.
-  return <View aria-disabled={Platform.OS==="web"&&busy?true:undefined}>
-    <Pressable ref={buttonRef} accessibilityRole="button" accessibilityLabel={accessibleLabel} accessibilityState={{disabled:disabled||busy}} aria-busy={busy||undefined} disabled={disabled} onPress={()=>{if(!busy)onPress();}}
-    style={({pressed}) => [styles.button, {borderColor: colors.border, backgroundColor: primary ? "#6846c4" : colors.background,
-      opacity: disabled||busy ? 0.5 : pressed ? 0.74 : 1}]}>
-    <Text style={{color: primary ? "white" : colors.text, fontWeight: "600",textAlign:"center"}}>{label}</Text>
+  const [pressed, setPressed] = useState(false);
+  const unavailable = disabled || busy;
+  // Keep the busy control focusable on web and give the native Views static styles.
+  return <View aria-disabled={Platform.OS==="web"&&busy?true:undefined}
+    style={[styles.buttonFrame, {borderColor: colors.border, backgroundColor: primary ? "#6846c4" : colors.background,
+      opacity: unavailable ? 0.5 : pressed ? 0.74 : 1}]}>
+    <Pressable ref={buttonRef} accessibilityRole="button" accessibilityLabel={accessibleLabel} accessibilityState={{disabled:unavailable}}
+      aria-busy={busy||undefined} disabled={disabled} onPressIn={()=>{if(!unavailable)setPressed(true);}}
+      onPressOut={()=>setPressed(false)} onPress={()=>{if(!busy)onPress();}}>
+      <View style={styles.buttonTarget}>
+        <Text style={{color: primary ? "white" : colors.text, fontWeight: "600",textAlign:"center"}}>{label}</Text>
+      </View>
     </Pressable>
   </View>;
 }
@@ -72,10 +77,15 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
   },[]);
   const [readError, setReadError] = useState("");
   const [compactChecked,setCompactChecked]=useState(false);
+  const [compactExpired,setCompactExpired]=useState(false);
+  const compactSee=useRef<View>(null);
+  const compactRefresh=useRef<View>(null);
+  const compactExpiryFocus=useRef<Element|null>(null);
   const [note, setNote] = useState("");
   const [declining,setDeclining]=useState("");
   const [declineNeedsCheck,setDeclineNeedsCheck]=useState(false);
   const refreshButton=useRef<View>(null);
+  const declineReviewCard=useRef<View>(null);
   const declineFocus=useRef<Element|null>(null);
   const acceptanceFocus=useRef<Element|null>(null);
   const checkAcceptance=useRef<View>(null);
@@ -114,6 +124,17 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
     if(document.activeElement===document.body||document.activeElement===from)checkAcceptance.current?.focus();
   },[focused,uncertain]);
 
+  useEffect(()=>{
+    const from=compactExpiryFocus.current;
+    if(!compactExpired||!from||Platform.OS!=="web")return;
+    compactExpiryFocus.current=null;
+    if(focused&&!expanded&&(document.activeElement===from||(!from.isConnected&&document.activeElement===document.body))){
+      const target=compactRefresh.current as unknown as HTMLElement|null;
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:"nearest",behavior:"instant"});
+    }
+  },[compactExpired,expanded,focused]);
+
   const replay = useRef<{id: string; version: number; key: string} | null>(null);
 
   const load = useCallback(async (signal: AbortSignal) => {
@@ -127,6 +148,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
     const received = Date.now();
     setNow(received);
     setOffers(data);
+    setCompactExpired(false);
     retryAtRef.current=0;setRetryAt(0);
     setReadError("");
     setDeclineNeedsCheck(false);
@@ -172,15 +194,42 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
     }
   }, []);
 
+  function refreshOffers(){
+    if(Date.now()<retryAtRef.current)return;
+    if(!expanded)setCompactChecked(true);
+    void run(load,()=>{
+      setOffers(null);
+      setReview(null);
+      setReadError(refreshFailure);
+    });
+  }
+
   useEffect(() => () => pending.current?.abort(), []);
 
   const active = offers?.filter(offer => available(offer, now)) ?? [];
   const nearestExpiry = Math.min(...active.map(offer => Date.parse(offer.expires_at)));
   useEffect(() => {
     if (!focused || !Number.isFinite(nearestExpiry)) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(1, nearestExpiry-Date.now()));
+    const timer = setTimeout(() => {
+      const checkedAt=Date.now();
+      if(Platform.OS==="web"&&!expanded&&!pending.current&&!offers?.some(item=>available(item,checkedAt))&&
+        document.activeElement===(compactSee.current as unknown as Element|null)){
+        compactExpiryFocus.current=document.activeElement;
+        setCompactChecked(true);
+        setCompactExpired(true);
+      }
+      if(review?.action==="decline"&&offers?.some(item=>item.id===review.id&&
+        item.version===review.version&&!available(item,checkedAt))){
+        if(Platform.OS==="web"&&expanded&&!pending.current&&
+          (declineReviewCard.current as unknown as HTMLElement|null)?.contains(document.activeElement)){
+          refreshButton.current?.focus();
+        }
+        setReview(null);
+      }
+      setNow(checkedAt);
+    }, Math.max(1, nearestExpiry-Date.now()));
     return () => clearTimeout(timer);
-  }, [focused, nearestExpiry]);
+  }, [expanded, focused, nearestExpiry, offers, review]);
 
   useEffect(() => {
     if (!focused) return;
@@ -333,7 +382,7 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
   }
 
   const copy = {color: colors.text};
-  const compactRecovery=!expanded&&!uncertain&&(!!readError||compactChecked);
+  const compactRecovery=!expanded&&!uncertain&&(!!readError||compactChecked||compactExpired);
   const compactReady=!readError&&!busy&&active.length>0;
   if (!focused || (!expanded && !active.length && !uncertain && !compactRecovery)) return null;
   return <View style={styles.section}>
@@ -344,14 +393,12 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
           <Text accessibilityLiveRegion="polite" style={[copy,styles.label]}>{active.length===1
             ? "You have an appointment offer." : `You have ${active.length} appointment offers.`}</Text>
           <Text style={copy}>Nothing is booked until you confirm.</Text>
-          <OfferButton label="See appointment offers" onPress={()=>onOpen(true)}/>
-        </>:compactChecked&&offers!==null?<Text accessibilityLiveRegion="polite" style={copy}>No active appointment offers.</Text>:null}
-      {compactRecovery&&readError!==signedOut&&<OfferButton label="Refresh appointment offers"
-        busy={busy||retryAt>Date.now()} onPress={()=>{
-          if(Date.now()<retryAtRef.current)return;
-          setCompactChecked(true);
-          void run(load);
-        }}/>}
+          <OfferButton label="See appointment offers" buttonRef={compactSee} onPress={()=>onOpen(true)}/>
+        </>:compactExpired?<Text accessibilityLiveRegion="polite" style={copy}>
+          The last active offer expired. Refresh to check for new offers.
+        </Text>:compactChecked&&offers!==null?<Text accessibilityLiveRegion="polite" style={copy}>No active appointment offers.</Text>:null}
+      {compactRecovery&&readError!==signedOut&&<OfferButton label="Refresh appointment offers" buttonRef={compactRefresh}
+        busy={busy||retryAt>Date.now()} onPress={refreshOffers}/>}
     </View>}
     {uncertain&&<View style={[styles.card,{borderColor:colors.border}]}>
       <Text style={copy}>The acceptance for {uncertain.service} still needs verification.</Text>
@@ -365,12 +412,12 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
     {declineNeedsCheck&&<Text accessibilityRole="alert" style={copy}>Could not confirm the decline. Refresh to check the latest status before deciding again.</Text>}
     {note ? <Text accessibilityLiveRegion="polite" style={copy}>{note}</Text> : null}
     {busy && <Text accessibilityLiveRegion="polite" style={copy}>Checking appointment offers…</Text>}
-    <OfferButton label="Refresh appointment offers" buttonRef={refreshButton} busy={busy||retryAt>Date.now()} onPress={() => {if(Date.now()>=retryAtRef.current)void run(load);}}/>
+    <OfferButton label="Refresh appointment offers" buttonRef={refreshButton} busy={busy||retryAt>Date.now()} onPress={refreshOffers}/>
     {offers?.length === 0 && <Text style={copy}>You have no appointment offers yet.</Text>}
     {offers?.map(offer => {
       const isActive = available(offer,now);
       const reviewing = review?.id === offer.id && review.version === offer.version ? review.action : null;
-      return <View key={offer.id} style={[styles.card, {borderColor: colors.border}]}>
+      return <View key={offer.id} ref={reviewing==="decline"?declineReviewCard:undefined} style={[styles.card, {borderColor: colors.border}]}>
         <Text style={[copy, styles.label]}>{offer.business} / {offer.service}</Text>
         {offer.branch_name && <Text style={copy}>{offer.branch_name}</Text>}
         <Text style={copy}>Appointment: {exactTime(offer.starts_at, offer.timezone)}</Text>
@@ -405,5 +452,6 @@ export function AppointmentOffers({base, token, expanded, onOpen, headingRef, on
 const styles = StyleSheet.create({
   section: {gap: 12}, heading: {fontSize: 20, fontWeight: "700"}, label: {fontWeight: "600"},
   card: {gap: 8,minWidth:0, borderWidth: 1, borderRadius: 12, padding: 12},
-  button: {minHeight: 48, justifyContent: "center", borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8},
+  buttonFrame: {borderWidth: 1, borderRadius: 12},
+  buttonTarget: {minHeight: 48, justifyContent: "center", paddingHorizontal: 14, paddingVertical: 8},
 });

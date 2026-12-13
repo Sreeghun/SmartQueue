@@ -75,3 +75,45 @@ for(const width of [320,390]){
     expect(writes).toEqual([]);
   });
 }
+
+for(const width of [320,390])test(`${width}px Show times for a scoped professional lands at the unselected time choices`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  await page.clock.setFixedTime(new Date("2026-12-10T09:00:00Z"));
+  const writes=[],queries=[];
+  await page.route("**/api/v1/**",route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(req.method()!=="GET"){writes.push(url.pathname);return route.fulfill({status:501});}
+    if(url.pathname.endsWith("/schedule/catalog")){
+      if(url.searchParams.get("day"))queries.push([url.searchParams.get("day"),url.searchParams.get("tenant_id")]);
+      return route.fulfill({json:[northEarly,northLate,south].map((row,index)=>({
+        ...row,professional_id:`41773db4-e390-4d0c-9b74-20bee9a960f${index}`,
+      }))});
+    }
+    return route.fulfill({status:404,json:{}});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Explore",exact:true}).press("Enter");
+  await page.getByRole("button",{name:"Explore availability",exact:true}).press("Enter");
+  const dialog=page.getByRole("dialog");
+  const north=dialog.getByRole("button",{name:"North Branch",exact:true});
+  await north.press("Enter");
+  await page.addStyleTag({content:'[role="dialog"] [dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+  await dialog.getByRole("button",{name:"View professional summaries",exact:true}).press("Enter");
+  await expect(dialog.getByRole("button",{name:"About South clinician",exact:true})).toHaveCount(0);
+  await dialog.getByRole("button",{name:"About North clinician",exact:true}).press("Enter");
+  const show=dialog.getByRole("button",{name:"Show times for North clinician",exact:true});
+  await expect(show.getByText("Show times for North clinician",{exact:true})).toHaveCSS("font-size","26px");
+  await show.press("Enter");
+  const heading=dialog.getByRole("heading",{name:"03 / Choose your time",exact:true});
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await expect(north).toHaveAttribute("aria-pressed","true");
+  await page.keyboard.press("Tab");
+  const first=dialog.getByRole("button",{name:/North clinician · Consultation · North Branch/});
+  await expect(first).toBeFocused();
+  await expect(first).toHaveAttribute("aria-pressed","false");
+  await expect(dialog.getByRole("button",{name:/Late clinician · Consultation · North Branch/})).toHaveCount(0);
+  await expect(dialog.getByText("Your reservation",{exact:true})).toHaveCount(0);
+  expect(queries).toEqual([[day,tenant]]);
+  expect(writes).toEqual([]);
+});

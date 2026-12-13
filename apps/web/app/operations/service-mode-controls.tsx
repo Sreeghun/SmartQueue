@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, request } from "../../lib/schedule-api";
 import type { Service, ServiceMode, Session, Tenant } from "../../lib/schedule-api";
+import styles from "./service-mode-controls.module.css";
 
 const labels: Record<ServiceMode, string> = {
   hybrid: "Appointments and walk-ins",
@@ -166,7 +167,7 @@ function ServiceModeRow({service,session,tenant,onChanged}: Omit<ServiceModeCont
     setError("");
   }
 
-  return <form className="sq-form" onSubmit={(event) => void save(event)} aria-label={service.name + " service mode"}>
+  return <form className={`sq-form ${styles.mode}`} onSubmit={(event) => void save(event)} aria-label={service.name + " service mode"}>
     <p><strong>{service.name}</strong> · {recovery ? "Current mode not confirmed" : "Current mode: " + labels[currentMode]}</p>
     {version === undefined ? <p>Mode settings are not available for this service yet.</p> : <>
       <label htmlFor={id}>Mode for {service.name}</label>

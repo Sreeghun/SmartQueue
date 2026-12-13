@@ -63,12 +63,15 @@ def test_shift_competing_counters_customer_booking_and_missed_call(schedule_clie
         db.execute(update(LiveQueueToken).where(LiveQueueToken.id == UUID(first["id"]))
                    .values(created_at=now-timedelta(minutes=10)))
 
-    def command(index: int, token: dict, slot: str):
-        return post(path+"/call-next", {"counter_id": counters[index], "slot_id": slot,
-            "expected_token_id": token["id"], "expected_version": token["version"]}, staff[index])
+    first_attempt_keys = [uuid4().hex for _ in range(2)]
+
+    def command(index: int, token: dict, slot: str, *, key: str | None = None):
+        return c.post(path + "/call-next", headers=staff[index] | {"Idempotency-Key": key or uuid4().hex},
+                      json={"counter_id": counters[index], "slot_id": slot, "expected_token_id": token["id"],
+                            "expected_version": token["version"]})
 
     with ThreadPoolExecutor(max_workers=3) as pool:
-        pending = [pool.submit(command, i, first, reserves[0]) for i in range(2)]
+        pending = [pool.submit(command, i, first, reserves[0], key=first_attempt_keys[i]) for i in range(2)]
         appt = pool.submit(post, "/api/v1/schedule/bookings", {"slot_id": reserves[1]}, customer)
         results = [p.result() for p in pending]
         appointment = appt.result()
@@ -164,6 +167,20 @@ def test_shift_competing_counters_customer_booking_and_missed_call(schedule_clie
     assert recalled.status_code == 201, recalled.text
     assert (recalled.json()["id"], recalled.json()["token_number"]) == (called["id"], first["token_number"])
     assert recalled.json()["version"] == 3 and recalled.json()["counter_id"] == counters[loser]
+
+    # A delayed exact retry from the first counter returns that command's
+    # original receipt, but cannot move the rejoined guest back to that counter.
+    original_retry = command(winner, first, reserves[0], key=first_attempt_keys[winner])
+    assert original_retry.status_code == 201 and original_retry.json() == called, original_retry.text
+    waiting = c.get(path + "/tokens", headers=owner)
+    assert waiting.status_code == 200 and waiting.json() == [], waiting.text
+    counter_visits = []
+    for operator in staff:
+        response = c.get(base + "/my-counters", headers=operator)
+        assert response.status_code == 200, response.text
+        counter_visits.append(response.json()[0]["active"]["id"])
+    assert counter_visits[winner] == following.json()["id"]
+    assert counter_visits[loser] == recalled.json()["id"]
     assert c.patch(change, headers=staff[winner], json=skip | {"expected_version": 3}).status_code == 403
 
     class ShiftClock(datetime):
@@ -511,7 +528,10 @@ def test_rejoin_and_disabling_policy_are_serialized(schedule_client: TestClient)
         assert returns == ([token_id] if accepted else [])
 
 
-def test_missed_ticket_rejoins_paused_queue_without_reserving_a_slot(schedule_client: TestClient) -> None:
+@pytest.mark.parametrize("resume_concurrently", [False, True], ids=["rejoin-while-paused", "rejoin-during-resume"])
+def test_missed_ticket_rejoins_paused_queue_without_reserving_a_slot(
+    schedule_client: TestClient, resume_concurrently: bool,
+) -> None:
     c = schedule_client
     now = datetime.now(UTC)
     owner, ids = setup(c, timezone="UTC" if now.hour < 20 else "Pacific/Honolulu")
@@ -554,20 +574,46 @@ def test_missed_ticket_rejoins_paused_queue_without_reserving_a_slot(schedule_cl
     [missed] = c.get(f"{path}/skipped-tokens", headers=receptionist).json()
     assert missed["rejoin_block"] is None and missed["id"] == target["id"]
 
-    rejoined = c.patch(f"{waiting}/{target['id']}/rejoin", headers=receptionist,
+    def rejoin():
+        return c.patch(f"{waiting}/{target['id']}/rejoin", headers=receptionist,
                        json={"expected_version": missed["version"]})
+
+    def resume():
+        return c.patch(path, headers=owner, json={"action": "resume", "expected_version": paused.json()["version"]})
+
+    dispatch = owner | {"Idempotency-Key": uuid4().hex}
+
+    def confirm_dispatch_blocked() -> None:
+        blocked = c.post(call, headers=dispatch, json=call_payload(existing))
+        assert (blocked.status_code, blocked.json()["code"]) == (409, "QUEUE_NOT_DISPATCHABLE"), blocked.text
+
+    if resume_concurrently:
+        from threading import Barrier
+
+        confirm_dispatch_blocked()
+        gate = Barrier(2, timeout=8)
+
+        def simultaneous(operation):
+            gate.wait()
+            return operation()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            returned, reopening = pool.submit(simultaneous, rejoin), pool.submit(simultaneous, resume)
+            rejoined, opened = returned.result(timeout=20), reopening.result(timeout=20)
+    else:
+        rejoined = rejoin()
+        assert rejoined.status_code == 200, rejoined.text
+        assert c.get(waiting, headers=owner).json() == [existing, rejoined.json()]
+        confirm_dispatch_blocked()
+        opened = resume()
+    assert opened.status_code == 200 and opened.json()["status"] == "open", opened.text
     assert rejoined.status_code == 200, rejoined.text
     joined = rejoined.json()
     assert (joined["id"], joined["token_number"]) == (target["id"], target["token_number"])
     assert c.get(waiting, headers=owner).json() == [existing, joined]
     assert c.get(f"{path}/skipped-tokens", headers=receptionist).json() == []
-
-    dispatch = owner | {"Idempotency-Key": uuid4().hex}
-    blocked = c.post(call, headers=dispatch, json=call_payload(existing))
-    assert blocked.status_code == 409 and blocked.json()["code"] == "QUEUE_NOT_DISPATCHABLE", blocked.text
-    opened = c.patch(path, headers=owner, json={"action": "resume", "expected_version": paused.json()["version"]})
-    assert opened.status_code == 200 and opened.json()["status"] == "open", opened.text
-    assert c.get(waiting, headers=owner).json() == [existing, joined]
+    [station] = c.get(base + "/my-counters", headers=owner).json()
+    assert station["active"] is None
     wrong_turn = c.post(call, headers=owner | {"Idempotency-Key": uuid4().hex}, json=call_payload(joined))
     assert wrong_turn.status_code == 409 and wrong_turn.json()["code"] == "QUEUE_CHANGED", wrong_turn.text
     next_call = c.post(call, headers=dispatch, json=call_payload(existing))
@@ -576,3 +622,92 @@ def test_missed_ticket_rejoins_paused_queue_without_reserving_a_slot(schedule_cl
         existing["token_number"], reserve["id"],
     )
     assert c.get(waiting, headers=owner).json() == [joined]
+
+
+def test_rejoined_ticket_waits_for_existing_guest_after_counter_staff_changes(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    desk = _member(c, owner, "receptionist")
+    relief = _member(c, owner, "counter_staff")
+    patient = login(c)
+    queue, schedule = "/api/v1/queue", "/api/v1/schedule"
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+
+    class Clock(datetime):
+        stamp = start - timedelta(minutes=10)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    for module in (live_queue_api, schedule_api):
+        monkeypatch.setattr(module, "datetime", Clock)
+
+    def create(path: str, body: dict, actor: dict = owner) -> dict:
+        response = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=body)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    service = {"service_id": fields["service_id"]}
+    counter = create(queue + "/counters", service | {"name": "Synthetic relief desk"})
+    roster = c.get(queue + "/counter-staff", headers=owner)
+    assert roster.status_code == 200, roster.text
+    ids = {row["role"]: row["user_id"] for row in roster.json()}
+
+    def assign(role: str, value: bool) -> None:
+        result = c.put(f"{queue}/counters/{counter['id']}/assignments/{ids[role]}",
+                       headers=owner, json={"assigned": value})
+        assert result.status_code == 200, result.text
+
+    assign("owner", True)
+    old_reserve, new_reserve, planned = [create(schedule + "/slots", fields | {
+        "starts_at": (start + timedelta(minutes=offset)).isoformat(), "allocation": allocation,
+        "published": allocation == "appointment", "buffer_min": 0,
+    }) for offset, allocation in ((0, "walk_in"), (45, "walk_in"), (90, "appointment"))]
+    kept = create(schedule + "/bookings", {"slot_id": planned["id"]}, patient)
+    lane = create(queue + "/sessions", service)
+    path = f"{queue}/sessions/{lane['id']}"
+    missed, waiting = [create(path + "/tokens", {}) for _ in range(2)]
+
+    def dispatch(ticket: dict, reserve: dict) -> dict:
+        return {"counter_id": counter["id"], "slot_id": reserve["id"],
+                "expected_token_id": ticket["id"], "expected_version": ticket["version"]}
+
+    original = create(path + "/call-next", dispatch(missed, old_reserve))
+    reception = schedule + "/reception-bookings"
+    skipped = c.patch(f"{reception}/{original['id']}", headers=owner, json={
+        "action": "skip", "expected_version": original["version"], "skip_reason": "not_present",
+    })
+    assert skipped.status_code == 200 and skipped.json()["status"] == "skipped", skipped.text
+    assign("owner", False)
+    [entry] = c.get(path + "/skipped-tokens", headers=desk).json()
+    joined = c.patch(f"{path}/tokens/{missed['id']}/rejoin", headers=desk,
+                     json={"expected_version": entry["version"]})
+    assert joined.status_code == 200 and joined.json()["token_number"] == missed["token_number"], joined.text
+    queue_view = c.get(path + "/tokens", headers=owner).json()
+    assert [{field: row[field] for field in waiting} for row in queue_view] == [waiting, joined.json()]
+
+    assign("counter_staff", True)
+    [station] = c.get(queue + "/my-counters", headers=relief).json()
+    assert station["active"] is None
+    head = create(path + "/call-next", dispatch(waiting, old_reserve), relief)
+    assert head["token_number"] == waiting["token_number"]
+    Clock.stamp = start
+    action = f"{reception}/{head['id']}"
+    active = c.patch(action, headers=relief, json={"action": "start", "expected_version": head["version"]})
+    assert active.status_code == 200, active.text
+    Clock.stamp += timedelta(minutes=30)
+    complete = c.patch(action, headers=relief, json={"action": "complete", "expected_version": active.json()["version"]})
+    assert complete.status_code == 200, complete.text
+    headers = relief | {"Idempotency-Key": uuid4().hex}
+    choice = dispatch(joined.json(), new_reserve)
+    returned = c.post(path + "/call-next", headers=headers, json=choice)
+    assert returned.status_code == 201, returned.text
+    assert (returned.json()["id"], returned.json()["token_number"], returned.json()["slot"]["id"]) == (
+        original["id"], missed["token_number"], new_reserve["id"],
+    )
+    assert c.post(path + "/call-next", headers=headers, json=choice).json() == returned.json()
+    assert c.get(path + "/tokens", headers=owner).json() == []
+    assert c.get(schedule + "/bookings", headers=patient).json() == [kept]

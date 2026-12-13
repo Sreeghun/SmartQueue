@@ -5,16 +5,18 @@ for(const width of [320,390])test('walk-in opening recovers from '+(width===320?
   const role='owner';
   await page.setViewportSize({width,height:820});
   await page.emulateMedia({reducedMotion:'reduce'});
+  await page.clock.setFixedTime(new Date('2026-12-15T12:00:00Z'));
   let release;
   const delayed=new Promise(resolve=>{release=resolve;});
   const business='6dcba23e-8728-4b7b-a37d-ae707aac9b21';
   const other='6dcba23e-8728-4b7b-a37d-ae707aac9b22';
   const service='f35e6541-c5a2-4abb-9608-a4ed3592da25';
   const lane='31f9faba-f3d9-4541-9107-e61f566830b7';
-  const day=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+  const day='2026-12-15';
+  const longZone='America/Argentina/ComodRivadavia';
   const writes=[],previews=[];
   const tenants=[
-    {id:business,name:'Sample Hanamkonda Studio',role,timezone:'Asia/Kolkata',status:'active'},
+    {id:business,name:'Sample Hanamkonda Studio',role,timezone:longZone,status:'active'},
     {id:other,name:'Other sample studio',role:'receptionist',timezone:'Asia/Kolkata',status:'active'},
   ];
   await page.route('**/api/v1/**',async route=>{
@@ -72,7 +74,7 @@ for(const width of [320,390])test('walk-in opening recovers from '+(width===320?
   await form.getByRole('button',{name:'Preview walk-in opening'}).click();
 
   await expect.poll(()=>previews.length).toBe(1);
-  await page.addStyleTag({content:'html { font-size: 125% !important; }'});
+  await page.addStyleTag({content:`html { font-size: ${width===320?200:175}% !important; }`});
   const buffer=form.getByLabel('Buffer minutes');
   await buffer.fill('15');
   if(width===320){
@@ -90,6 +92,13 @@ for(const width of [320,390])test('walk-in opening recovers from '+(width===320?
   await check.focus();
   await page.keyboard.press('Enter');
   await expect(form.getByText(/Possible opening:/)).toBeVisible();
+  const preview=form.getByText('Find a free opening',{exact:true}).locator('..');
+  await expect(preview.getByText(longZone,{exact:false})).toBeVisible();
+  const geometry=await preview.evaluate(node=>[
+    document.documentElement.scrollWidth, node.scrollWidth, node.clientWidth
+  ]);
+  expect(geometry[0]).toBeLessThanOrEqual(width);
+  expect(geometry[1]).toBeLessThanOrEqual(geometry[2]+1);
   const use=form.getByRole('button',{name:'Use suggested start'});
   const bb=await use.boundingBox();
   expect(bb.x).toBeGreaterThanOrEqual(0);

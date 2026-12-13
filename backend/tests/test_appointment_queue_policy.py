@@ -240,3 +240,63 @@ def test_delayed_provider_does_not_stop_other_attendee_in_parallel_group(
     assert completed.status_code == 200, completed.text
     assert members() == [(delayed["id"], "no_show", missed.json()["version"]),
                          (on_time["id"], "completed", completed.json()["version"])]
+
+
+def test_no_show_does_not_reassign_future_hold_or_following_confirmed_visit(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import appointment_offers
+    from test_appointment_offers import OFFERS, _issue, _join
+    from test_customer_reschedule import key
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    desk = staff_session(c, owner, "receptionist")
+    absent, confirmed, first, second = (login(c) for _ in range(4))
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    targets = [slot(c, owner, fields, start + timedelta(hours=i)) for i in range(3)]
+    old = book(c, absent, targets[0])
+    kept = book(c, confirmed, targets[2])
+    for actor in (first, second):
+        _join(c, actor, fields, start)
+
+    class Clock(datetime):
+        stamp = start
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    for module in (schedule_api, appointment_offers):
+        monkeypatch.setattr(module, "datetime", Clock)
+    issued = _issue(c, desk, targets[1])
+    assert issued.status_code == 201, issued.text
+    held = issued.json()
+    bookings = "/api/v1/schedule/bookings"
+    change = f"/api/v1/schedule/reception-bookings/{old['id']}"
+    body = {"action": "no_show", "expected_version": old["version"]}
+    grace = start + timedelta(minutes=10)
+    Clock.stamp = grace - timedelta(microseconds=1)
+    denied = c.patch(change, headers=desk, json=body)
+    assert (denied.status_code, denied.json()["code"]) == (409, "INVALID_TRANSITION"), denied.text
+    [still_confirmed] = c.get(bookings, headers=absent).json()
+    assert (still_confirmed["id"], still_confirmed["version"], still_confirmed["status"]) == (
+        old["id"], old["version"], "confirmed",
+    )
+
+    Clock.stamp = grace
+    no_show = c.patch(change, headers=desk, json=body)
+    assert no_show.status_code == 200 and no_show.json()["status"] == "no_show", no_show.text
+    assert no_show.json()["token_number"] == old["token_number"]
+    expired_slot = _issue(c, desk, targets[0])
+    assert (expired_slot.status_code, expired_slot.json()["code"]) == (409, "SLOT_UNAVAILABLE"), expired_slot.text
+    assert c.get(OFFERS, headers=first).json() == {"items": [held]}
+    assert c.get(OFFERS, headers=second).json() == {"items": []}
+    assert c.get(bookings, headers=first).json() == []
+    accepted = c.post(f"{OFFERS}/{held['id']}/accept", headers=key(first), json={"expected_version": held["version"]})
+    assert accepted.status_code == 201 and accepted.json()["slot"]["id"] == targets[1], accepted.text
+    assert accepted.json()["token_number"] == kept["token_number"] + 1
+    assert c.get(bookings, headers=confirmed).json() == [kept]
+    assert c.get(bookings, headers=second).json() == []
+    [past] = c.get(bookings, headers=absent).json()
+    assert (past["id"], past["status"], past["slot"]["id"]) == (old["id"], "no_show", targets[0])

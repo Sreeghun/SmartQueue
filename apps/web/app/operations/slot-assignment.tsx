@@ -32,6 +32,8 @@ export function SlotAssignmentFields({ sessionRef, tenant, initialBranch = "", i
   const [resources, setResources] = useState<{ branch: string; items: Location[] } | null>(null);
   const [branchError, setBranchError] = useState("");
   const [resourceError, setResourceError] = useState("");
+  const [resourceRetry, setResourceRetry] = useState(0);
+  const [retryPending, setRetryPending] = useState(false);
 
   useEffect(() => {
     const form = branchField.current?.form;
@@ -56,17 +58,24 @@ export function SlotAssignmentFields({ sessionRef, tenant, initialBranch = "", i
     const controller = new AbortController();
     void activeLocations("/resources?limit=100&branch_id=" + encodeURIComponent(branchId),
       sessionRef, tenant, controller.signal)
-      .then(items => { if (!controller.signal.aborted) setResources({ branch: branchId, items }); })
-      .catch(() => { if (!controller.signal.aborted) setResourceError("Could not load resources."); });
+      .then(items => {
+        if (controller.signal.aborted) return;
+        setResources({ branch: branchId, items });
+        setResourceError("");
+      })
+      .catch(() => { if (!controller.signal.aborted) setResourceError("Could not load resources."); })
+      .finally(() => { if (!controller.signal.aborted) setRetryPending(false); });
     return () => controller.abort();
-  }, [branchId, sessionRef, tenant]);
+  }, [branchId, sessionRef, tenant, resourceRetry]);
 
   const availableResources = resources?.branch === branchId ? resources.items : [];
   return <>
     <label>Branch (optional)
       <select ref={branchField} name="branch_id" value={branchId} onChange={event => {
         setBranchId(event.target.value);
+        setResourceRetry(0);
         setResourceId("");
+        setRetryPending(false);
         setResourceError("");
       }}>
         <option value="">No branch</option>
@@ -84,6 +93,16 @@ export function SlotAssignmentFields({ sessionRef, tenant, initialBranch = "", i
         {availableResources.map(resource => <option key={resource.id} value={resource.id}>{resource.name}</option>)}
       </select>
     </label>
-    {(branchError || resourceError) && <p role="alert" className="sq-error">{branchError || resourceError}</p>}
+    {branchError && <p role="alert" className="sq-error">{branchError}</p>}
+    {(resourceError || retryPending || resourceRetry > 0) && branchId && <div>
+      {(retryPending || resourceError) && <p role={retryPending ? "status" : "alert"} className={retryPending ? undefined : "sq-error"}>
+        {retryPending ? "Retrying resources for this branch." : resourceError}
+      </p>}
+      <button type="button" className="sq-outline" aria-disabled={retryPending} onClick={() => {
+        if (retryPending) return;
+        setRetryPending(true);
+        setResourceRetry(value => value + 1);
+      }}>{resourceError ? "Retry resources" : "Refresh resources"}</button>
+    </div>}
   </>;
 }

@@ -1,5 +1,5 @@
 import {useTheme} from "@react-navigation/native";
-import {useEffect,useMemo,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {AppState,Platform,Pressable,StyleSheet,Text,View} from "react-native";
 import {ApiFailure,request} from "../../packages/schedule-client/index";
 import {qrRuns,readCheckInCredential,watchAndroidQrFocus} from "./lib/appointment-check-in";
@@ -11,8 +11,8 @@ const retryPauseMs=30_000;
 const unconfirmed="Could not confirm a check-in code. Try again or check in at reception.";
 type PendingIssue={controller:AbortController;timer:ReturnType<typeof setTimeout>};
 
-export function AppointmentCheckIn({bookingId,base,token,onExpired,onRefreshStatus,mode,startsAt,timezone}:{
-  bookingId:string;base:string;token:string;onExpired:()=>void;onRefreshStatus:()=>void;mode:AppointmentQrMode;startsAt:string;timezone:string;
+export function AppointmentCheckIn({bookingId,base,token,onExpired,onRefreshStatus,mode,startsAt,timezone,referenceLabelId}:{
+  bookingId:string;base:string;token:string;onExpired:()=>void;onRefreshStatus:()=>void;mode:AppointmentQrMode;startsAt:string;timezone:string;referenceLabelId?:string;
 }){
   const {colors}=useTheme();
   const [contentWidth,setContentWidth]=useState(0);
@@ -26,12 +26,23 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,onRefreshStat
   const androidBlurred=useRef(false);
   const pending=useRef<PendingIssue|null>(null);
   const issueControl=useRef<View>(null);
+  const codeView=useRef<View>(null);
+  const revealFrom=useRef<Element|null>(null);
   const returnRetryFocus=useRef(false);
   const fresh=credential&&Date.parse(credential.expires_at)>Date.now()?credential:null;
   const qr=useMemo(()=>fresh?qrRuns(fresh.code):null,[fresh]);
   // Keep whole modules (including the quiet zone) within the measured card, not the device viewport.
   const cell=qr?Math.floor(Math.min(246,contentWidth)/qr.size):0;
   const displayable=qr!==null&&cell>=1;
+  useLayoutEffect(()=>{
+    if(Platform.OS!=="web"||!displayable||!revealFrom.current)return;
+    const origin=revealFrom.current;
+    revealFrom.current=null;
+    // The image appears above the issuing button. Reveal it without changing
+    // focus, but never move the screen after the user has chosen another control.
+    if(document.activeElement===origin)
+      (codeView.current as unknown as HTMLElement|null)?.scrollIntoView({block:"nearest",behavior:"instant"});
+  },[displayable]);
   useEffect(()=>{
     function stopPending(){
       const issue=pending.current;
@@ -40,6 +51,7 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,onRefreshStat
     }
     function clearPrivateCode(){
       stopPending();
+      revealFrom.current=null;
       setCredential(null);
       setNotice("");
       setRefreshRecommended(false);
@@ -101,6 +113,8 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,onRefreshStat
   },[retryUntil]);
   async function issue(){
     if(retryUntil>Date.now()||pending.current||pageHidden.current||androidBlurred.current||AppState.currentState!=="active")return;
+    revealFrom.current=Platform.OS==="web"&&document.activeElement===(issueControl.current as unknown as Element)
+      ?document.activeElement:null;
     const controller=new AbortController();
     const timer=setTimeout(()=>{
       if(pending.current?.controller!==controller)return;
@@ -149,7 +163,7 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,onRefreshStat
     {!qr&&<Text style={[styles.guidance,{color:colors.text}]}>
       Reception scans your appointment QR. You don’t need to scan anything yourself. If you can’t show the code, ask reception for help.
     </Text>}
-    {qr&&displayable&&<View accessibilityRole="image" accessibilityLabel="Appointment check-in QR code"
+    {qr&&displayable&&<View ref={codeView} accessibilityRole="image" accessibilityLabel="Appointment check-in QR code"
       style={[styles.code,{width:qr.size*cell,height:qr.size*cell}]}>
       {qr.runs.map(run=><View key={run.row*qr.size+run.column} accessible={false} pointerEvents="none"
         style={[styles.ink,{left:run.column*cell,top:run.row*cell,width:run.length*cell,height:cell}]}/>)}
@@ -164,6 +178,7 @@ export function AppointmentCheckIn({bookingId,base,token,onExpired,onRefreshStat
         :`Expires at ${safeAppointmentTime(fresh.expires_at,timezone)} (${timezone}).`}</Text>
     </View>}
     <Pressable ref={issueControl} disabled={retryBlocked} accessibilityRole="button" accessibilityState={{disabled:busy||retryBlocked,busy}} aria-busy={busy} aria-disabled={busy||retryBlocked}
+      {...(Platform.OS==="web"&&referenceLabelId?{"aria-describedby":referenceLabelId}:{})}
       onPress={()=>{if(!busy&&!retryBlocked){if(qr)setCredential(null);else void issue();}}} style={[styles.button,{borderColor:colors.border,opacity:busy||retryBlocked?.55:1}]}>
       <Text style={{color:colors.text,fontWeight:"600",textAlign:"center"}}>{qr?"Hide check-in QR":busy?"Generating code…":mode==="appointment-day"?"Get QR for appointment day":"Show check-in QR"}</Text>
     </Pressable>

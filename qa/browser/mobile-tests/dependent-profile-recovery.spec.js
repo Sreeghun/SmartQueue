@@ -289,7 +289,7 @@ for(const width of [320,390])test(`${width}px a nonmatching create receipt requi
   const checking=new Promise(resolve=>{release=resolve;});
   const fixture=await setup(page,n=>n===1?{json:{items:[dependent]}}:checking,()=>({status:201,json:receipt}));
   await signIn(page);
-  await page.addStyleTag({content:'[role="button"] > [dir],[role="checkbox"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  await page.addStyleTag({content:'[role="button"] > [dir],[role="checkbox"] > [dir],[aria-live="polite"]{font-size:26px!important;line-height:1.35!important}'});
   const name=page.getByRole("textbox",{name:"Dependent name",exact:true});
   const authority=page.getByRole("checkbox",{name:/I confirm I have permission/});
   const add=page.getByRole("button",{name:"Add dependent",exact:true});
@@ -302,7 +302,10 @@ for(const width of [320,390])test(`${width}px a nonmatching create receipt requi
   expect(box.x+box.width).toBeLessThanOrEqual(width+1);
   try{
     await add.press("Enter");
-    await expect(page.getByText(/The change was not confirmed/)).toBeVisible();
+    const warning=page.getByText("The change was not confirmed. Check the profile list before making it again.",{exact:true});
+    await expect(warning).toBeFocused();
+    await expect(warning).toBeInViewport();
+    await expect(warning).toHaveCSS("font-size","26px");
     await expect(page.getByText("Dependent profile added.",{exact:true})).toHaveCount(0);
     await expect.poll(()=>fixture.reads.length).toBe(2);
     await expect(add).toHaveCount(0);
@@ -314,4 +317,180 @@ for(const width of [320,390])test(`${width}px a nonmatching create receipt requi
   await expect(add).toBeDisabled();
   expect(fixture.writes).toHaveLength(1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+});
+
+for(const width of [320,390])test(`${width}px Profile wraps a long dependent name without crossing archive controls`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  const long={...dependent,name:"SyntheticHouseholdMemberWithAVeryLongUnbrokenDisplayNameForLayoutChecks"};
+  const f=await setup(page,()=>({json:{items:[long]}}));
+  await signIn(page);
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  const archive=page.getByRole("button",{name:"Archive "+long.name,exact:true});
+  const name=page.getByText(long.name,{exact:true});
+  await expect(archive).toBeVisible();
+  await name.evaluate(node=>{node.style.fontSize="26px";node.style.lineHeight="1.35";});
+  async function withinLines(control){
+    return control.evaluate(node=>{
+      const box=node.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(node);
+      return [...range.getClientRects()].every(r=>r.left>=box.left-1&&r.right<=box.right+1);
+    });
+  }
+  await archive.scrollIntoViewIfNeeded();
+  expect(await withinLines(name)).toBe(true);
+  expect(await withinLines(archive)).toBe(true);
+  const label=await name.boundingBox(), target=await archive.boundingBox();
+  expect(target.height).toBeGreaterThanOrEqual(44);
+  expect(target.y).toBeGreaterThanOrEqual(label.y+label.height);
+  await archive.press("Enter");
+  const keep=page.getByRole("button",{name:"Keep profile",exact:true});
+  const confirm=page.getByRole("button",{name:"Confirm archive",exact:true});
+  const explanation=page.getByText("Archive "+long.name+"? Existing appointments stay booked.",{exact:true});
+  await expect(keep).toBeFocused();
+  await explanation.evaluate(node=>{node.style.fontSize="26px";node.style.lineHeight="1.35";});
+  expect(await withinLines(explanation)).toBe(true);
+  const [summaryBox,keepBox,confirmBox]=await Promise.all([explanation.boundingBox(),keep.boundingBox(),confirm.boundingBox()]);
+  expect(summaryBox.y+summaryBox.height).toBeLessThanOrEqual(keepBox.y);
+  expect(keepBox.y+keepBox.height).toBeLessThanOrEqual(confirmBox.y);
+  expect(confirmBox.height).toBeGreaterThanOrEqual(44);
+  for(const box of [label,target,summaryBox,keepBox,confirmBox]){
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  }
+  await page.keyboard.press("Enter");
+  await expect(archive).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  expect(f.writes).toEqual([]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+});
+
+for(const width of [320,390])test(`${width}px Profile announces verified dependent list refresh without moving keyboard focus`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const fixture=await setup(page,n=>n===1?{json:{items:[]}}:pending);
+  await signIn(page);
+  const ready=page.getByText("No active dependent profiles.",{exact:true});
+  await expect(ready).toBeVisible();
+  await expect(ready).toHaveAttribute("aria-live","polite");
+  const heading=page.getByRole("heading",{name:"Dependent profiles",exact:true});
+  await expect(heading).toBeVisible();
+  const refresh=page.getByRole("button",{name:"Refresh profiles",exact:true});
+  await page.addStyleTag({content:'[dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+  await expect(ready).toHaveCSS("font-size","26px");
+  await ready.evaluate(node=>{node.dataset.fixtureMounted="yes";});
+  try{
+    await refresh.press("Enter");
+    await expect(refresh).toBeFocused();
+    await expect(refresh).toHaveAttribute("aria-busy","true");
+    await expect(ready).toHaveCount(0);
+    const checking=page.getByText("Loading dependent profiles.",{exact:true});
+    await expect(checking).toHaveAttribute("aria-live","polite");
+    await expect(checking).toHaveAttribute("data-fixture-mounted","yes");
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>fixture.reads.length).toBe(2);
+  }finally{release({json:{items:[dependent,{id:"sample-two",name:"Other synthetic dependent"}]}});}
+  const verified=page.getByText("2 active dependent profiles.",{exact:true});
+  await expect(verified).toHaveAttribute("aria-live","polite");
+  await expect(verified).toHaveAttribute("data-fixture-mounted","yes");
+  await expect(refresh).toBeFocused();
+  await expect(page.getByRole("button",{name:"Archive "+dependent.name,exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(fixture.writes).toEqual([]);
+});
+
+for(const width of [320,390])test(`${width}px Escape safely closes only the focused dependent archive review`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  const neighbor={id:"sample-other",name:"Another test profile"};
+  const fixture=await setup(page,()=>({json:{items:[neighbor,dependent]}}));
+  await signIn(page);
+  const archive=page.getByRole("button",{name:"Archive "+dependent.name,exact:true});
+  const otherArchive=page.getByRole("button",{name:"Archive "+neighbor.name,exact:true});
+  const keep=page.getByRole("button",{name:"Keep profile",exact:true});
+  const confirm=page.getByRole("button",{name:"Confirm archive",exact:true});
+  const draft=page.getByRole("textbox",{name:"Dependent name",exact:true});
+  await draft.fill("Unrelated draft");
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  await archive.press("Enter");
+  await expect(keep).toBeFocused();
+  await expect(keep.getByText("Keep profile",{exact:true})).toHaveCSS("font-size","26px");
+  await draft.press("Escape");
+  await expect(draft).toBeFocused();
+  await expect(confirm).toBeVisible();
+  await confirm.press("Escape");
+  await expect(confirm).toHaveCount(0);
+  await expect(archive).toBeFocused();
+  await expect(otherArchive).not.toBeFocused();
+  await expect(draft).toHaveValue("Unrelated draft");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(fixture.reads).toHaveLength(1);
+  expect(fixture.writes).toEqual([]);
+});
+
+for(const width of [320,390])test(`${width}px a verified dependent add retains keyboard context while the list refreshes`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  const added={id:"sample-receipt-new",name:"Synthetic household member"};
+  let release;
+  const checking=new Promise(resolve=>{release=resolve;});
+  const fixture=await setup(page,n=>n===1?{json:{items:[dependent]}}:checking,()=>({status:201,json:added}));
+  await signIn(page);
+  await page.addStyleTag({content:'[role="button"] > [dir],[role="checkbox"] > [dir],[aria-live="polite"]{font-size:26px!important;line-height:1.35!important}'});
+  const name=page.getByRole("textbox",{name:"Dependent name",exact:true});
+  const authority=page.getByRole("checkbox",{name:/I confirm I have permission/});
+  const add=page.getByRole("button",{name:"Add dependent",exact:true});
+  const receipt=page.getByText("Dependent profile added.",{exact:true});
+  await name.fill(added.name);
+  await authority.press("Space");
+  await expect(authority).toBeChecked();
+  try{
+    await add.press("Enter");
+    await expect(receipt).toBeFocused();
+    await expect(receipt).toBeInViewport();
+    await expect(receipt).toHaveCSS("font-size","26px");
+    await expect(add).toHaveCount(0);
+    await expect.poll(()=>fixture.reads.length).toBe(2);
+    expect(fixture.writes).toEqual([{method:"POST",body:{name:added.name,confirm_authority:true}}]);
+  }finally{release({json:{items:[dependent,added]}});}
+  await expect(page.getByRole("button",{name:"Archive "+added.name,exact:true})).toBeVisible();
+  await expect(receipt).toBeFocused();
+  await expect(name).toHaveValue("");
+  await expect(authority).not.toBeChecked();
+  await expect(add).toBeDisabled();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(fixture.writes).toHaveLength(1);
+});
+
+for(const width of [320,390])test(`${width}px a rejected dependent add focuses its explanation without clearing the form`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  let release;
+  const rejected=new Promise(resolve=>{release=resolve;});
+  const fixture=await setup(page,()=>({json:{items:[dependent]}}),()=>rejected);
+  await signIn(page);
+  await page.addStyleTag({content:'[aria-live="polite"],[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  const name=page.getByRole("textbox",{name:"Dependent name",exact:true});
+  const authority=page.getByRole("checkbox",{name:/I confirm I have permission/});
+  const add=page.getByRole("button",{name:"Add dependent",exact:true});
+  const error=page.getByText("This dependent name could not be accepted.",{exact:true});
+  const draft="Synthetic household member";
+  await name.fill(draft);
+  await authority.press("Space");
+  await expect(authority).toBeChecked();
+  const response={status:422,json:{message:"This dependent name could not be accepted."}};
+  try{
+    await add.press("Enter");
+    await expect.poll(()=>fixture.writes.length).toBe(1);
+    release(response);
+    await expect(error).toBeVisible();
+    await expect(error).toBeFocused({timeout:2500});
+    await expect(error).toBeInViewport();
+    await expect(error).toHaveCSS("font-size","26px");
+    await expect(name).toHaveValue(draft);
+    await expect(authority).toBeChecked();
+    await expect(add).toBeEnabled();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await name.fill(draft+" edited");
+    await expect(authority).not.toBeChecked();
+    await expect(add).toBeDisabled();
+    expect(fixture.reads).toHaveLength(1);
+    expect(fixture.writes).toEqual([{method:"POST",body:{name:draft,confirm_authority:true}}]);
+  }finally{release(response);}
 });

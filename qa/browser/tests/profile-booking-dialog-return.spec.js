@@ -11,7 +11,7 @@ const slot={id:"sample-slot",tenant_id:business,business:name,category:"salon",t
   duration_min:30,buffer_min:0,allocation:"appointment",available:true,published:true};
 
 for(const [width,zoom,closeAction] of [[320,200,"Escape"],[390,175,"Close"]]){
-  test(`profile booking closes to the Discover heading at ${width}px`,async({page})=>{
+  for(const reset of [false,true])test(`profile booking closes to the Discover heading at ${width}px${reset?" after background scroll reset":""}`,async({page},info)=>{
     await page.setViewportSize({width,height:844});
     await page.emulateMedia({reducedMotion:"reduce"});
     await page.clock.setFixedTime(new Date("2030-01-07T09:00:00Z"));
@@ -36,17 +36,33 @@ for(const [width,zoom,closeAction] of [[320,200,"Escape"],[390,175,"Close"]]){
     await link.press("Enter");
     const modal=page.getByRole("dialog",{name:"Book your visit"});
     await expect(modal).toBeVisible();
-    await page.addStyleTag({content:`html{font-size:${zoom}% !important;}`});
+    await page.evaluate(size=>document.documentElement.style.setProperty("font-size",size+"%","important"),zoom);
+    await expect.poll(()=>page.evaluate(()=>Number.parseFloat(getComputedStyle(document.documentElement).fontSize)))
+      .toBeGreaterThanOrEqual(16*zoom/100);
     await expect(modal.getByLabel("Jump to date")).toHaveValue(day);
     await expect(modal.getByRole("button",{name:/Sample stylist.*Sample consultation/})).toHaveAttribute("aria-pressed","false");
     const close=modal.getByRole("button",{name:"Close booking"});
     await expect(close).toBeFocused();
+    const heading=page.locator("#discover h2");
+    if(reset){
+      // Replicate background scroll restoration while the modal owns focus.
+      await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
+      await expect(heading).not.toBeInViewport();
+    }
     if(closeAction==="Escape")await page.keyboard.press("Escape");
     else await page.keyboard.press("Enter");
     await expect(modal).toBeHidden();
-    const heading=page.getByRole("heading",{name:"Find your next appointment",exact:true});
     await expect(heading).toBeFocused();
-    await expect(heading).toBeInViewport();
+    const readGeometry=()=>heading.evaluate(async el=>{
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const rect=el.getBoundingClientRect();
+      return {top:Math.round(rect.top),bottom:Math.round(rect.bottom),height:innerHeight,scroll:Math.round(scrollY)};
+    });
+    await expect.poll(async()=>{
+      const {top,bottom,height}=await readGeometry();
+      return top>=0&&bottom<=height;
+    }).toBe(true);
+    await info.attach("discover-return-geometry",{body:JSON.stringify(await readGeometry()),contentType:"application/json"});
     await page.keyboard.press("Tab");
     await expect(page.locator("#discover").getByRole("button",{name:"Refresh",exact:true})).toBeFocused();
     expect(reads.length).toBeGreaterThan(0);

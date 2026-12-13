@@ -1,11 +1,11 @@
 import {expect,test} from '@playwright/test';
 
-async function setup(page,{lost=false,invalidRead=null,firstReceipt,limitRead,thirdRead}={}){
+async function setup(page,{lost=false,invalidRead=null,firstReceipt,limitRead,thirdRead,expiresIn=40000}={}){
   const now=Date.now();
   await page.clock.install({time:new Date(now)});
   const session={access_token:'sample-mobile-offer-token',user_id:'customer',expires_at:new Date(now+3600000).toISOString()};
   const offer={id:'sample-offer',slot_id:'slot',service_id:'service',business:'Sample Studio',service:'Consultation',
-    starts_at:new Date(now+3600000).toISOString(),expires_at:new Date(now+40000).toISOString(),
+    starts_at:new Date(now+3600000).toISOString(),expires_at:new Date(now+expiresIn).toISOString(),
     timezone:'Asia/Kolkata',status:'offered',version:1};
   let reads=0;
   const writes=[],readTimes=[];
@@ -93,7 +93,8 @@ test('mobile Updates shows an eligible offer and opens Explore review without bo
   await expect(page.getByText('You have an appointment offer.')).toBeVisible();
   await page.screenshot({path:info.outputPath('mobile-updates-appointment-offer.png'),animations:'disabled'});
   await page.getByRole('button',{name:'See appointment offers'}).click();
-  await expect(page.getByText('Discover your next visit',{exact:true})).toBeVisible();
+  await expect(page.getByRole('tab',{name:'Explore',exact:true})).toHaveAttribute('aria-selected','true');
+  await expect(page.getByRole('heading',{name:'Discover your next visit',exact:true})).toBeVisible();
   const review=page.getByRole('button',{name:'Review offer for Consultation'});
   await review.click();
   await expect(page.getByRole('button',{name:'Confirm appointment for Consultation'})).toBeVisible();
@@ -235,5 +236,97 @@ for(const width of [320,390])test(`Unavailable collapsed Updates offers can be e
   }
   await expect(page.getByRole("button",{name:/Confirm appointment for/})).toHaveCount(0);
   expect(model.reads()).toBe(3);
+  expect(model.writes).toEqual([]);
+});
+
+for(const width of [320,390])test(`${width}px a stalled Updates offer refresh times out without losing retry focus`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  await page.clock.install({time:new Date("2026-12-11T08:00:00Z")});
+  const token="synthetic-retry-offer-session",auth=[],writes=[];
+  let release,settle;
+  const held=new Promise(resolve=>{release=resolve;});
+  const settled=new Promise(resolve=>{settle=resolve;});
+  const stale={id:"old-offer",slot_id:"slot",service_id:"service",business:"Synthetic Clinic",service:"Consultation",
+    starts_at:"2026-12-11T11:00:00Z",expires_at:"2026-12-11T10:00:00Z",timezone:"Asia/Kolkata",status:"offered",version:1};
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture-challenge"}});
+    if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:{access_token:token,user_id:"sample-user",expires_at:"2026-12-13T10:00:00Z"}});
+    if(req.method()!=="GET"){writes.push(path);return route.fulfill({status:501});}
+    if(path.endsWith("/appointment-waitlist/offers")){
+      auth.push(req.headers().authorization);
+      if(auth.length===1)return route.fulfill({status:503,json:{}});
+      if(auth.length===2){await held;return route.fulfill({json:{items:[stale]}}).catch(()=>{}).finally(settle);}
+      return route.fulfill({json:{items:[]}});
+    }
+    return route.fulfill({json:[]});
+  });
+  try{
+    await page.goto("/");
+    await page.getByRole("tab",{name:"Profile",exact:true}).click();
+    await page.getByRole("textbox",{name:"Email",exact:true}).fill("offers@example.test");
+    await page.getByRole("button",{name:"Request code",exact:true}).click();
+    await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+    await page.getByRole("button",{name:"Verify",exact:true}).click();
+    await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+    await page.getByRole("tab",{name:"Notifications",exact:true}).press("Enter");
+    const failed=page.getByRole("alert").filter({hasText:"Could not refresh your appointment offers."});
+    const retry=page.getByRole("button",{name:"Refresh appointment offers",exact:true});
+    const checking=page.getByText("Checking appointment offers…",{exact:true});
+    await expect(failed).toBeVisible();
+    await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+    await expect(retry.getByText("Refresh appointment offers",{exact:true})).toHaveCSS("font-size","26px");
+    await retry.press("Enter");
+    await expect(checking).toBeVisible();
+    await expect(retry).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>auth.length).toBe(2);
+    await page.clock.fastForward(8_100);
+    await expect(checking).toHaveCount(0);
+    await expect(failed).toBeVisible();
+    await expect(retry).toBeFocused();
+    expect(auth).toHaveLength(2);
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("No active appointment offers.",{exact:true})).toBeVisible();
+    await expect(retry).toBeFocused();
+    release();
+    await settled;
+    await expect(page.getByRole("button",{name:"See appointment offers",exact:true})).toHaveCount(0);
+    expect(auth).toEqual(Array(3).fill("Bearer "+token));
+    expect(writes).toEqual([]);
+  }finally{release();}
+});
+
+for(const width of [320,390])test(`${width}px Updates recovers keyboard focus when its last offer expires`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  const model=await setup(page,{expiresIn:12000});
+  const updates=page.getByRole("tab",{name:"Notifications",exact:true});
+  await updates.press("Enter");
+  const see=page.getByRole("button",{name:"See appointment offers",exact:true});
+  await page.addStyleTag({content:'[dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+  await see.focus();
+  await expect(see).toBeFocused();
+  const reads=model.reads();
+  await page.clock.fastForward(13_000);
+  await expect(see).toHaveCount(0);
+  const refresh=page.getByRole("button",{name:"Refresh appointment offers",exact:true});
+  await expect(refresh).toBeFocused();
+  await expect(refresh).toBeInViewport();
+  await expect(refresh.getByText("Refresh appointment offers",{exact:true})).toHaveCSS("font-size","26px");
+  await expect(page.getByText("The last active offer expired. Refresh to check for new offers.",{exact:true})).toBeVisible();
+  expect(model.reads()).toBe(reads);
+  if(width===390){
+    await page.clock.fastForward(8_000);
+    await expect.poll(()=>model.reads()).toBe(reads+1);
+    await expect(page.getByText("No active appointment offers.",{exact:true})).toBeVisible();
+    await expect(refresh).toBeFocused();
+  }
+  const beforeRefresh=model.reads();
+  await page.keyboard.press("Enter");
+  await expect.poll(()=>model.reads()).toBe(beforeRefresh+1);
+  await expect(page.getByText("No active appointment offers.",{exact:true})).toBeVisible();
+  await expect(refresh).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect(model.writes).toEqual([]);
 });

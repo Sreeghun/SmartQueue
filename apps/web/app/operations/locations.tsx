@@ -435,9 +435,9 @@ function Inventory({tenant, session, onExpired}: Props) {
           {item.name}{item.active ? "" : " (archived)"}
         </option>)}
       </select></label>
-      {branch && resourceLoading && <p role="status">Loading resources for {branch.name}.</p>}
+      {branch && resourceLoading && <p role="status" className={styles.resourceStatus}>Loading resources for {branch.name}.</p>}
       {branch && resourceFailed && <div>
-        {!resourceLoading && <p role="alert" className="sq-error">Could not load resources for {branch.name}.</p>}
+        {!resourceLoading && <p role="alert" className={`sq-error ${styles.resourceStatus}`}>Could not load resources for {branch.name}.</p>}
         <button type="button" className="sq-outline" ref={resourceRetry} disabled={inventoryLocked} onClick={() => {
           restoreResourceFocus.current = true;
           void loadResources(branch.id);

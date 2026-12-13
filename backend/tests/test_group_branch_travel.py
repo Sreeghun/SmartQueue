@@ -44,9 +44,22 @@ def test_group_checkout_requires_configured_direction_and_upper_finish_buffer(sc
     assert c.put(path, headers=owner, json=settings(version=1, minutes=20)).status_code == 200
     quote = c.post(GROUPS + "/preview", headers=customer, json=payload)
     assert quote.status_code == 200, quote.text
+    reviewed = quote.json()
+    public = c.get("/api/v1/schedule/catalog", params={"tenant_id": owner["X-Tenant-ID"]})
+    assert public.status_code == 200, public.text
+    by_id = {row["id"]: row for row in public.json()}
+    assert [row["id"] for row in reviewed["slots"]] == [east, west]
+    identifying_fields = ("id", "tenant_id", "service_id", "timezone", "starts_at")
+    for row in reviewed["slots"]:
+        assert {field: row[field] for field in identifying_fields} == {
+            field: by_id[row["id"]][field] for field in identifying_fields
+        }
+        assert all(isinstance(row[field], str) for field in ("service", "professional", "branch_name"))
+    assert reviewed["deadline"] is None and reviewed["risk"] == "none"
+    assert datetime.fromisoformat(reviewed["estimated_finish"]) <= datetime.fromisoformat(reviewed["upper_finish"])
     assert counts(c, owner) == (0, 0, 0)
     saved = group(c, customer, [east, west])
-    assert saved["estimated_finish"] == quote.json()["estimated_finish"]
+    assert saved["estimated_finish"] == reviewed["estimated_finish"]
 
 
 def test_independent_attendees_may_use_different_branches_without_routes(schedule_client: TestClient) -> None:
@@ -386,3 +399,68 @@ def test_group_move_waits_for_branch_reopening_and_restored_direction(
     repeated = c.post(action, headers=headers, json=body)
     assert repeated.status_code == 201 and repeated.json() == receipt
     assert counts(c, owner) == (4, 1, 4)
+
+
+def test_live_early_branch_overrun_requires_explicit_later_group_travel_choice(
+    schedule_client: TestClient, monkeypatch,
+) -> None:
+    from app import schedule_api
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    customer, earlier_customer, neighboring_customer = (login(c) for _ in range(3))
+    east, west = [_branch(c, owner, name)["id"] for name in ("Recovery east", "Recovery west")]
+    first = fields | {"branch_id": east}
+    second = fields | professional(c, owner, "West clinician") | {"branch_id": west}
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    advised_route = c.put(f"{TRAVEL}/{east}/{west}", headers=owner, json=settings(minutes=20))
+    assert advised_route.status_code == 200, advised_route.text
+    initial = group(c, customer, [slot(c, owner, first, start + timedelta(hours=5)),
+                                  slot(c, owner, first, start + timedelta(hours=6))])
+    earlier = book(c, earlier_customer, slot(c, owner, first, start))
+    east_target = slot(c, owner, first, start + timedelta(hours=1))
+    tight_west = slot(c, owner, second, start + timedelta(hours=2))
+    neighboring = book(c, neighboring_customer, slot(c, owner, second, start + timedelta(hours=2, minutes=30)))
+    safe_west = slot(c, owner, second, start + timedelta(hours=3, minutes=15))
+    root = f"{GROUPS}/{initial['id']}"
+    action = root + "/reschedule"
+
+    class Clock(datetime):
+        stamp = start
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    tight = move(initial, [east_target, tight_west])
+    preview = c.post(action + "/preview", headers=customer, json=tight)
+    assert preview.status_code == 200, preview.text
+    reception = f"/api/v1/schedule/reception-bookings/{earlier['id']}"
+    checked = c.patch(reception, headers=owner, json={"action": "check_in", "expected_version": earlier["version"]})
+    assert checked.status_code == 200, checked.text
+    serving = c.patch(reception, headers=owner, json={"action": "start", "expected_version": checked.json()["version"]})
+    assert serving.status_code == 200, serving.text
+    Clock.stamp = start + timedelta(minutes=20)
+    extended = c.patch(reception, headers=owner, json={
+        "action": "extend", "expected_version": serving.json()["version"], "remaining_min": 60,
+    })
+    assert extended.status_code == 200, extended.text
+
+    rejected = c.post(action, headers=key(customer), json=tight | {"accept_risk": True})
+    assert (rejected.status_code, rejected.json()["code"]) == (409, "GROUP_TRAVEL_TIME_CONFLICT"), rejected.text
+    assert [row["id"] for row in c.get(root, headers=customer).json()["items"]] == [
+        row["id"] for row in initial["items"]
+    ]
+    assert counts(c, owner) == (4, 1, 4)
+
+    reviewed_choice = move(initial, [east_target, safe_west])
+    assert c.post(action + "/preview", headers=customer, json=reviewed_choice).status_code == 200
+    headers = key(customer)
+    committed = c.post(action, headers=headers, json=reviewed_choice)
+    assert committed.status_code == 201, committed.text
+    receipt = committed.json()
+    assert [row["slot"]["id"] for row in receipt["items"]] == [east_target, safe_west]
+    assert c.post(action, headers=headers, json=reviewed_choice).json() == receipt
+    assert c.get(BOOKINGS, headers=neighboring_customer).json() == [neighboring]
+    assert counts(c, owner) == (6, 1, 6)

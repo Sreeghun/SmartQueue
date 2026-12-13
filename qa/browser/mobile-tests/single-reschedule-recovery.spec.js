@@ -1,7 +1,10 @@
 import {expect,test} from '@playwright/test';
 
+test.use({reducedMotion:'reduce'});
+
 for(const width of [320,390])test('Single move rejects wrong-date responses and recovers explicitly at '+width,async({page})=>{
   await page.setViewportSize({width,height:810});
+  await page.clock.install();
   const day=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
   const wrongDay=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
   const slot=(id,professional,date,hour)=>{
@@ -15,6 +18,7 @@ for(const width of [320,390])test('Single move rejects wrong-date responses and 
   const wrong=slot('wrong','Wrong date professional',wrongDay,'09');
   const claimed=slot('claimed','Already claimed professional',day,'09');
   const fresh=slot('fresh','Fresh professional',day,'10');
+  const retired=slot('retired','Retired delayed professional',day,'11');
   const booking={id:'original-booking',slot:original,status:'confirmed',source:'self',token_number:17,version:3};
   const session={access_token:'fixture-user-token',user_id:'fixture-user',expires_at:new Date(Date.now()+3600000).toISOString()};
   const writes=[],keys=[];
@@ -22,6 +26,8 @@ for(const width of [320,390])test('Single move rejects wrong-date responses and 
   let committed=false;
   let reads=0,release;
   const pending=new Promise(resolve=>{release=resolve;});
+  let releaseConflict;
+  const heldConflict=new Promise(resolve=>{releaseConflict=resolve;});
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(),url=new URL(req.url());
     switch(url.pathname){
@@ -33,12 +39,16 @@ for(const width of [320,390])test('Single move rejects wrong-date responses and 
         expect(url.searchParams.get('day')).toBe(day);
         reads++;
         if(reads===1)return route.fulfill({json:[wrong]});
-        if(reads===2){await pending;return route.fulfill({json:[claimed]});}
+        if(reads===2){await pending;return route.fulfill({json:[retired]}).catch(()=>undefined);}
+        if(reads===3)return route.fulfill({json:[claimed]});
         return route.fulfill({json:[fresh]});
       case '/api/v1/schedule/bookings/original-booking/reschedule':
         writes.push(req.postDataJSON());
         keys.push(req.headers()['idempotency-key']);
-        if(writes.length===1)return route.fulfill({status:409,json:{code:'SLOT_UNAVAILABLE',message:'This slot is no longer available.'}});
+        if(writes.length===1){
+          await heldConflict;
+          return route.fulfill({status:409,json:{code:'SLOT_UNAVAILABLE',message:'This slot is no longer available.'}});
+        }
         if(writes.length===2)return route.fulfill({status:201,json:{...moved,slot:wrong}});
         committed=true;
         return route.fulfill({status:201,json:moved});
@@ -55,7 +65,14 @@ for(const width of [320,390])test('Single move rejects wrong-date responses and 
   await expect(page.getByText('Signed in',{exact:true})).toBeVisible();
   await page.getByRole('tab',{name:'My Token'}).click();
   const begin=page.getByRole('button',{name:'Change appointment time',exact:true});
-  await begin.click();
+  await page.addStyleTag({content:'[role="dialog"] [dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+  await begin.press('Enter');
+  const dialog=page.getByRole('dialog',{name:'Change appointment time',exact:true});
+  await expect(dialog).toBeVisible({timeout:2500});
+  const context=dialog.getByText(/^Current booking WF-0017:/);
+  await expect(context).toHaveCSS('font-size','26px');
+  await expect(dialog).toHaveAccessibleDescription(/Consultation at Fixture Studio.*Current booking WF-0017:/);
+  expect(writes).toEqual([]);
   const confirm=page.getByRole('button',{name:'Confirm new time',exact:true});
   const retry=page.getByRole('button',{name:'Retry availability',exact:true});
   await expect(page.getByRole('button',{name:/Wrong date professional/})).toHaveCount(0);
@@ -71,18 +88,56 @@ for(const width of [320,390])test('Single move rejects wrong-date responses and 
     await expect(confirm).toBeDisabled();
     await page.keyboard.press('Enter');
     await expect.poll(()=>reads).toBe(2);
+    await page.clock.fastForward(11_000);
+    await expect(page.getByText('Could not load available times. Try again.',{exact:true})).toBeVisible();
+    await expect(retry).toBeFocused();
+    await expect(confirm).toBeDisabled();
+    expect(reads).toBe(2);
+    expect(writes).toEqual([]);
+    await page.keyboard.press('Enter');
+    await expect.poll(()=>reads).toBe(3);
   }finally{release();}
+  await expect(page.getByRole('button',{name:/Retired delayed professional/})).toHaveCount(0);
   await page.getByRole('button',{name:/Already claimed professional/}).click();
   expect(writes).toEqual([]);
-  await confirm.click();
+  const readsBeforeConflict=reads;
+  try{
+    await confirm.press('Enter');
+    const submitting=page.getByRole('button',{name:'Confirming...',exact:true});
+    await expect(submitting).toBeFocused();
+    await expect(submitting).toHaveAttribute('aria-busy','true');
+    await expect.poll(()=>writes.length).toBe(1);
+    await page.keyboard.press('Enter');
+    expect(writes).toHaveLength(1);
+  }finally{releaseConflict();}
   await expect(page.getByText(/Your original appointment is still booked/)).toBeVisible();
+  await expect(retry).toBeFocused();
+  await expect(retry).toBeInViewport();
+  expect(reads).toBe(readsBeforeConflict);
   await expect(page.getByRole('button',{name:/Already claimed professional/})).toHaveCount(0);
   await expect(confirm).toBeDisabled();
   expect(writes).toEqual([{slot_id:claimed.id,expected_version:booking.version,accept_risk:false}]);
   await retry.click();
   await expect(page.getByRole('button',{name:/Fresh professional/})).toBeVisible();
   await expect(confirm).toBeDisabled();
-  await page.getByRole('button',{name:'Close rescheduling',exact:true}).click();
+  const close=dialog.getByRole('button',{name:'Close rescheduling',exact:true});
+  // Exercise the ordinary pointer action after Retry without pre-centering Close.
+  await close.evaluate(node=>{
+    window.__rescheduleClosePointer=[];
+    for(const type of ["pointerdown","pointerup","click"]){
+      document.addEventListener(type,event=>{
+        window.__rescheduleClosePointer.push({type,inside:node.contains(event.target),
+          top:Math.round(node.getBoundingClientRect().top)});
+      },{capture:true,once:true});
+    }
+  });
+  await close.click();
+  const pointer=await page.evaluate(()=>window.__rescheduleClosePointer);
+  expect(pointer.map(({type,inside})=>[type,inside])).toEqual([
+    ["pointerdown",true],["pointerup",true],["click",true],
+  ]);
+  expect(Math.max(...pointer.map(e=>e.top))-Math.min(...pointer.map(e=>e.top))).toBeLessThanOrEqual(1);
+  await expect(dialog).toHaveCount(0);
   await expect(begin).toBeVisible();
   await expect(page.getByRole('heading',{name:'Upcoming appointments (1)',exact:true})).toBeVisible();
   await begin.click();
@@ -109,4 +164,19 @@ for(const width of [320,390])test('Single move rejects wrong-date responses and 
   expect(writes[2]).toEqual(writes[1]);
   expect(keys[1]).toBeTruthy();
   expect(keys[2]).toBe(keys[1]);
+
+  await page.setViewportSize({width,height:350});
+  await begin.press('Enter');
+  await expect(dialog).toBeVisible();
+  const shortClose=dialog.getByRole('button',{name:'Close rescheduling',exact:true});
+  await shortClose.focus();
+  await expect(shortClose).toBeInViewport();
+  const shortBox=await shortClose.boundingBox();
+  expect(shortBox.y).toBeGreaterThanOrEqual(0);
+  expect(shortBox.y+shortBox.height).toBeLessThanOrEqual(350);
+  expect(shortBox.height).toBeGreaterThanOrEqual(44);
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(/WF-0018/).first()).toBeVisible();
+  expect(writes).toHaveLength(3);
 });

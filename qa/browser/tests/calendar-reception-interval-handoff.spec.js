@@ -33,6 +33,21 @@ for(const [width,text] of [[320,200],[390,175],[768,150],[1280,125]]) {
     const form=page.locator('#reception-form form').filter({has:page.getByLabel('Reserved interval')});
     const picker=form.getByLabel('Reserved interval');
     const summary=form.locator('#reception-selected-interval');
+    const destination=page.locator('#operations-active-panel[data-operations-tab="reception"]');
+    await expect(destination).toBeFocused();
+    await expect(destination.getByRole('heading',{name:'Reception booking'})).toBeVisible();
+    for(let n=0;n<12 && !await picker.evaluate(el=>document.activeElement===el);n++){
+      await page.keyboard.press('Tab');
+      const stayed=await destination.evaluate(el=>el.contains(document.activeElement));
+      expect(stayed).toBe(true);
+    }
+    await expect(picker).toBeFocused();
+    await expect(picker).toBeInViewport();
+    expect(await picker.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return r.height>=44 && r.left>=0 && r.right<=innerWidth &&
+        el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    })).toBe(true);
     await expect(picker).toHaveValue(second.id);
     await expect(picker).toHaveAttribute('aria-describedby','reception-selected-interval');
     await expect(summary).toContainText(second.service);

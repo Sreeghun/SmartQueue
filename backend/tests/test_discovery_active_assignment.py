@@ -51,3 +51,70 @@ def test_catalog_ignores_archived_assignments_before_grouping(schedule_client: T
     assert restored.status_code == 200, restored.text
     assert [s["id"] for s in c.get(catalog, params=params).json()] == [str(inactive)]
     assert c.get("/api/v1/schedule/bookings", headers=customer).json()[0]["status"] == "confirmed"
+
+
+def test_archived_branch_keeps_confirmed_visit_serviceable_and_reactivation_restores_free_slots(
+    schedule_client: TestClient, monkeypatch,
+) -> None:
+    from app import schedule_api
+    from test_customer_reschedule import book, key
+    from test_service_modes import _member
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    desk = _member(c, owner, "receptionist")
+    patient, neighbor, first_new = (login(c) for _ in range(3))
+    east, west = [_branch(c, owner, label) for label in ("Original practice", "Independent practice")]
+    west_fields = fields | professional(c, owner, "Independent clinician") | {"branch_id": west["id"]}
+    east_fields = fields | {"branch_id": east["id"]}
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    reserved = str(_slot(c, owner, east_fields, start))
+    future = str(_slot(c, owner, east_fields, start + timedelta(hours=1)))
+    neighboring = str(_slot(c, owner, west_fields, start + timedelta(hours=1)))
+    original = book(c, patient, reserved)
+    kept = book(c, neighbor, neighboring)
+    bookings = "/api/v1/schedule/bookings"
+    inventory = f"/api/v1/branches/{east['id']}"
+    archived = c.patch(inventory, headers=owner, json={"active": False, "expected_version": 1})
+    assert archived.status_code == 200, archived.text
+    assert c.get(bookings, headers=patient).json() == [original]
+
+    def visible() -> set[str]:
+        response = c.get("/api/v1/schedule/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": start.date()})
+        assert response.status_code == 200, response.text
+        return {row["id"] for row in response.json()}
+
+    assert visible() == set()
+    attempt = key(first_new)
+    denied = c.post(bookings, headers=attempt, json={"slot_id": future})
+    assert (denied.status_code, denied.json()["code"]) == (409, "SLOT_UNAVAILABLE"), denied.text
+
+    class Clock(datetime):
+        stamp = start
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    path = f"/api/v1/schedule/reception-bookings/{original['id']}"
+    version = original["version"]
+    for action, status in (("check_in", "checked_in"), ("start", "serving"), ("complete", "completed")):
+        if action == "complete":
+            Clock.stamp += timedelta(minutes=30)
+        response = c.patch(path, headers=desk, json={"action": action, "expected_version": version})
+        assert response.status_code == 200 and response.json()["status"] == status, response.text
+        version = response.json()["version"]
+        assert (response.json()["slot"]["id"], response.json()["token_number"]) == (reserved, original["token_number"])
+    assert visible() == set()
+
+    reopened = c.patch(inventory, headers=owner, json={"active": True, "expected_version": archived.json()["version"]})
+    assert reopened.status_code == 200, reopened.text
+    assert visible() == {future}
+    confirmed = c.post(bookings, headers=attempt, json={"slot_id": future})
+    assert confirmed.status_code == 201 and confirmed.json()["slot"]["id"] == future, confirmed.text
+    assert confirmed.json()["token_number"] == kept["token_number"] + 1
+    [completed] = c.get(bookings, headers=patient).json()
+    assert (completed["id"], completed["status"], completed["version"]) == (original["id"], "completed", version)
+    assert c.get(bookings, headers=neighbor).json() == [kept]

@@ -28,3 +28,18 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+@media (max-width:480px) {
+  .roster:global(.sq-list) {
+    grid-template-columns:minmax(0,1fr);
+  }
+
+  .roster > article {
+    overflow-wrap:anywhere;
+  }
+
+  .roster > article > * {
+    min-inline-size:0;
+    max-inline-size:100%;
+  }
+}

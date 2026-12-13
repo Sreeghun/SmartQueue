@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { apiBase, ApiFailure, localDate, request } from "../../lib/schedule-api";
 import type { Service, Session, Tenant } from "../../lib/schedule-api";
+import styles from "./appointment-waitlist-staff.module.css";
 
 const staffReadLimit = 100;
 const countTimeoutMs = 10_000;
@@ -84,7 +85,7 @@ export function AppointmentWaitlistStaff({services, session, tenant, onExpired}:
       }
     }
   }
-  return <section className="sq-panel" aria-labelledby="staff-waitlist-title">
+  return <section className={`sq-panel ${styles.panel}`} aria-labelledby="staff-waitlist-title">
     <h2 id="staff-waitlist-title">Appointment waitlist</h2>
     <p>Look up how many customers are waiting for a service and date. Joining the waitlist does not reserve a slot.</p>
     <form className="sq-form" onSubmit={submit}>

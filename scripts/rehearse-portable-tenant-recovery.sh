@@ -5,14 +5,24 @@ shopt -s inherit_errexit
 umask 077
 
 usage() {
-    printf '%s\n' 'Usage: rehearse-portable-tenant-recovery.sh --preflight-only|--run-disposable /absolute/trusted-pg-bin /absolute/venv/bin/python [/absolute/trusted-server-bin]' >&2
+    printf '%s\n' 'Usage: rehearse-portable-tenant-recovery.sh --preflight-only|--run-disposable /absolute/trusted-pg-bin /absolute/venv/bin/python [/absolute/trusted-server-bin] [--expected-version 17.MINOR]' >&2
     exit 2
 }
-[[ $# -eq 3 || $# -eq 4 ]] || usage
+[[ $# -ge 3 ]] || usage
 mode=$1
 pg_bin=$2
 python=$3
-server_bin=${4:-$pg_bin}
+shift 3
+server_bin=$pg_bin
+if [[ "${1-}" == /* ]]; then
+    server_bin=$1
+    shift
+fi
+exact_version=''
+if (( $# != 0 )); then
+    [[ $# -eq 2 && "$1" == --expected-version && "$2" =~ ^17\.[0-9]+$ ]] || usage
+    exact_version=$2
+fi
 [[ "$mode" == --preflight-only || "$mode" == --run-disposable ]] || usage
 [[ "$pg_bin" = /* && -d "$pg_bin" && "$server_bin" = /* && -d "$server_bin" && "$python" = /* && -f "$python" && -x "$python" ]] || usage
 [[ "${SMARTQUEUE_ENV:-test}" == test ]] || { printf '%s\n' 'Refusing a non-test runtime.' >&2; exit 2; }
@@ -30,17 +40,36 @@ server_env=("${base_env[@]}")
 if [[ -d "$server_bin/../lib" ]]; then
     server_env+=(LD_LIBRARY_PATH="$(cd -- "$server_bin/../lib" && pwd -P)")
 fi
-"${base_env[@]}" "$python" "$repo/scripts/check-logical-recovery-tools.py" --pg-bin "$pg_bin" --expected-major 17
+client_options=(--pg-bin "$pg_bin" --expected-major 17)
+if [[ -n "$exact_version" ]]; then client_options+=(--expected-version "$exact_version"); fi
+"${base_env[@]}" "$python" "$repo/scripts/check-logical-recovery-tools.py" "${client_options[@]}"
 for binary in postgres initdb pg_ctl; do
     binary_path="$server_bin/$binary"
     [[ -f "$binary_path" && -x "$binary_path" ]] ||
         { printf '%s\n' "$binary: missing executable; no database was opened." >&2; exit 1; }
-    version="$("${server_env[@]}" "$binary_path" --version 2>/dev/null)" ||
-        { printf '%s\n' "$binary: version check failed; no database was opened." >&2; exit 1; }
-    expected="^${binary} \(PostgreSQL\) 17\.[0-9]+( \([^[:cntrl:]]+\))?$"
+    if version="$("${server_env[@]}" /usr/bin/timeout -k 1 5 "$binary_path" --version </dev/null 2>/dev/null)"; then
+        :
+    else
+        status=$?
+        if [[ "$status" == 124 || "$status" == 137 ]]; then
+            printf '%s\n' "$binary: version check timed out; no database was opened." >&2
+        else
+            printf '%s\n' "$binary: version check failed; no database was opened." >&2
+        fi
+        exit 1
+    fi
+    expected="^${binary} \(PostgreSQL\) (17\.[0-9]+)( \([^[:cntrl:]]+\))?$"
     [[ "$version" =~ $expected ]] ||
         { printf '%s\n' "$binary: expected PostgreSQL 17; no database was opened." >&2; exit 1; }
+    observed="${BASH_REMATCH[1]}"
+    if [[ -n "$exact_version" && "$observed" != "$exact_version" ]]; then
+        printf '%s: expected version %s, got %s; no database was opened.\n'             "$binary" "$exact_version" "$observed" >&2
+        exit 1
+    fi
 done
+if [[ -n "$exact_version" ]]; then
+    printf 'Exact PostgreSQL client and server versions: %s.\n' "$exact_version"
+fi
 if [[ "$mode" == --preflight-only ]]; then
     printf '%s\n' 'PostgreSQL 17 server-tool checks passed. No database was opened.'
     exit 0
@@ -278,11 +307,7 @@ archive_bytes="$(stat -c '%s' "$archive")"
 read -r archive_hash _ <<< "$(sha256sum -- "$archive")"
 [[ "$archive_hash" =~ ^[0-9a-f]{64}$ && "$archive_bytes" =~ ^[1-9][0-9]*$ ]]
 "${base_env[@]}" "$pg_bin/pg_restore" --list "$archive" > "$work/archive.toc" 2> "$work/toc.log"
-[[ "$(grep -Ec '^;[[:space:]]+dbname: wf_source[[:space:]]*$' "$work/archive.toc")" == 1 ]]
-grep -Eq '[[:space:]]TABLE DATA public wf_portable_source_marker[[:space:]]' "$work/archive.toc"
-if grep -Eq 'wf_portable_(neighbor|platform)_marker|platform_monthly_invoices|[[:space:]](DEFAULT )?ACL[[:space:]]' "$work/archive.toc"; then
-    exit 1
-fi
+"${base_env[@]}" "$python" "$repo/scripts/check-portable-fixture-inventory.py" "$work/archive.toc"
 
 stage='restore into blank cluster'
 "${base_env[@]}" PGPASSWORD="$restored_password" PGCONNECT_TIMEOUT=4 "$pg_bin/pg_restore" \

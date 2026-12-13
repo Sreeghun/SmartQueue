@@ -160,6 +160,10 @@ for(const width of [320,390])test("stalled Explore search waits for retry with t
     await page.clock.fastForward(21000);
     expect(filtered).toEqual(["Consultation"]);
     await expect(alert).toBeVisible();
+    await page.getByRole("tab",{name:"Home",exact:true}).press("Enter");
+    await page.getByRole("tab",{name:"Explore",exact:true}).press("Enter");
+    await expect(alert).toBeVisible();
+    expect(filtered).toEqual(["Consultation"]);
     if(width===390)await alert.locator("..").screenshot({path:testInfo.outputPath("winterfell-mobile-search-retry.png")});
     await retry.press("Enter");
     await expect.poll(()=>filtered).toEqual(["Consultation","Consultation"]);
@@ -168,4 +172,107 @@ for(const width of [320,390])test("stalled Explore search waits for retry with t
     expect(writes).toEqual([]);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }finally{release();}
+});
+
+for(const width of [320,390])test(`${width}px Explore only checks its scoped service search while visible`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  await page.clock.install({time:new Date("2026-12-10T09:00:00Z")});
+  const filtered=[],writes=[];
+  let releaseLate,settleLate,releaseCurrent;
+  const late=new Promise(resolve=>{releaseLate=resolve;});
+  const lateSettled=new Promise(resolve=>{settleLate=resolve;});
+  const current=new Promise(resolve=>{releaseCurrent=resolve;});
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(req.method()!=="GET")writes.push(url.pathname);
+    if(!url.pathname.endsWith("/schedule/catalog"))return route.fulfill({status:404,json:{}});
+    if(!url.searchParams.has("service"))return route.fulfill({json:[]});
+    filtered.push(url.searchParams.get("service"));
+    if(filtered.length===1){
+      await late;return route.fulfill({status:503,json:{}}).catch(()=>{}).finally(settleLate);
+    }
+    await current;
+    return route.fulfill({json:[]}).catch(()=>{});
+  });
+  try{
+    await page.goto("/");
+    const explore=page.getByRole("tab",{name:"Explore",exact:true});
+    const home=page.getByRole("tab",{name:"Home",exact:true});
+    await explore.press("Enter");
+    const field=page.getByRole("textbox",{name:"Search by service",exact:true});
+    await field.fill("Consultation");
+    const find=page.getByRole("button",{name:"Find service",exact:true});
+    await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+    await expect(find.getByText("Find service",{exact:true})).toHaveCSS("font-size","26px");
+    await find.press("Enter");
+    await expect.poll(()=>filtered).toEqual(["Consultation"]);
+    await home.press("Enter");
+    releaseLate();
+    await lateSettled;
+    await page.clock.fastForward(21_000);
+    await expect(home).toBeFocused();
+    expect(filtered, "No filter requests issued off Explore").toEqual(["Consultation"]);
+    await explore.press("Enter");
+    await expect(field).toHaveValue("Consultation");
+    await expect(page.getByText("Finding matching appointments.",{exact:true})).toBeVisible();
+    await expect(page.getByText(/Could not (?:refresh|load).*appointment/)).toHaveCount(0);
+    await expect.poll(()=>filtered).toEqual(["Consultation","Consultation"]);
+    releaseCurrent();
+    await expect(page.getByText("No available appointments found.",{exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(writes).toEqual([]);
+  }finally{releaseLate();releaseCurrent();}
+});
+
+for(const width of [320,390])test(`${width}px Explore no-match can clear only category and reveal existing service results`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  await page.clock.setFixedTime(new Date("2026-12-10T09:00:00Z"));
+  const start="2026-12-12T08:00:00Z",end="2026-12-12T08:30:00Z";
+  const hair={id:"salon-slot",tenant_id:"one-salon",service_id:"haircut",professional_id:"stylist",
+    business:"Fixture Salon",category:"salon",timezone:"UTC",branch_name:"Studio Branch",service:"Haircut",
+    professional:"Sample stylist",specialty:"Styling",starts_at:start,ends_at:end,estimated_start:start,
+    estimated_finish:end,upper_finish:end,duration_min:30,buffer_min:0,allocation:"appointment",available:true,published:true};
+  const health={...hair,id:"clinic-slot",tenant_id:"one-clinic",business:"Fixture Clinic",category:"clinic",service:"Consultation"};
+  const reads=[],writes=[];
+  await page.route("**/api/v1/**",route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(req.method()!=="GET")writes.push(url.pathname);
+    if(!url.pathname.endsWith("/schedule/catalog"))return route.fulfill({status:404,json:{}});
+    const service=url.searchParams.get("service");
+    reads.push(service);
+    return route.fulfill({json:service==="Haircut"?[hair]:[hair,health]});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Explore",exact:true}).press("Enter");
+  const business=page.getByRole("textbox",{name:"Search",exact:true});
+  const service=page.getByRole("textbox",{name:"Search by service",exact:true});
+  const clinic=page.getByRole("button",{name:"clinic",exact:true});
+  const all=page.getByRole("button",{name:"All",exact:true});
+  const sort=page.getByRole("radio",{name:"Lowest listed service price",exact:true});
+  await business.fill("Fixture");
+  await clinic.press("Enter");
+  await sort.press("Space");
+  await service.fill("Haircut");
+  await page.getByRole("button",{name:"Find service",exact:true}).press("Enter");
+  await page.addStyleTag({content:'[dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+  await expect(page.getByText("No available appointments found.",{exact:true})).toBeVisible();
+  const reset=page.getByRole("button",{name:"Show all categories",exact:true});
+  await expect(reset).toBeVisible();
+  await expect(reset.getByText("Show all categories",{exact:true})).toHaveCSS("font-size","26px");
+  expect((await reset.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  const before=reads.slice();
+  await reset.press("Enter");
+  await expect(all).toBeFocused();
+  await expect(all).toBeInViewport();
+  await expect(all).toHaveAttribute("aria-pressed","true");
+  await expect(clinic).toHaveAttribute("aria-pressed","false");
+  await expect(sort).toBeChecked();
+  await expect(business).toHaveValue("Fixture");
+  await expect(service).toHaveValue("Haircut");
+  const result=page.getByRole("button",{name:"Explore availability",exact:true});
+  await expect(result.locator("..").getByText("Fixture Salon",{exact:true})).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(reads).toEqual(before);
+  expect(writes).toEqual([]);
 });

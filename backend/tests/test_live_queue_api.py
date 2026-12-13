@@ -300,3 +300,232 @@ def test_paused_service_keeps_reception_intake_retry_safe_and_neighbor_open(sche
     listed = c.get(root, headers=owner)
     assert listed.status_code == 200, listed.text
     assert next(lane for lane in listed.json() if lane["id"] == neighbor["id"]) == neighbor
+
+
+def test_local_midnight_keeps_serving_visit_until_explicit_new_shift(schedule_client: TestClient, monkeypatch) -> None:
+    from zoneinfo import ZoneInfo
+
+    from app import schedule_api
+
+    c = schedule_client
+    zone = ZoneInfo("Asia/Kolkata")
+    owner, fields = setup(c, timezone=zone.key)
+    customer = login(c)
+    queue, schedule = "/api/v1/queue", "/api/v1/schedule"
+    midnight = (datetime.now(zone) + timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+    class Clock(datetime):
+        stamp = midnight - timedelta(minutes=20)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    for module in (live_queue_api, schedule_api):
+        monkeypatch.setattr(module, "datetime", Clock)
+
+    def post(path: str, body: dict, actor: dict = owner) -> dict:
+        response = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=body)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    service = {"service_id": fields["service_id"]}
+    counter = post(queue + "/counters", service | {"name": "Overnight reception"})
+    roster = c.get(queue + "/counter-staff", headers=owner)
+    assert roster.status_code == 200, roster.text
+    owner_id = next(row["user_id"] for row in roster.json() if row["role"] == "owner")
+    assert c.put(f"{queue}/counters/{counter['id']}/assignments/{owner_id}",
+                 headers=owner, json={"assigned": True}).status_code == 200
+    walk_in, next_reserve, reserved = [
+        post(schedule + "/slots", fields | {"starts_at": (midnight + timedelta(minutes=offset)).isoformat(),
+             "allocation": allocation, "published": allocation == "appointment", "buffer_min": 0})
+        for offset, allocation in ((-10, "walk_in"), (35, "walk_in"), (90, "appointment"))
+    ]
+    bookings = schedule + "/bookings"
+    appointment = post(bookings, {"slot_id": reserved["id"]}, customer)
+    sessions = queue + "/sessions"
+    old = post(sessions, service)
+    old_path = f"{sessions}/{old['id']}"
+    first = post(old_path + "/tokens", {})
+
+    def call(path: str, token: dict, slot: dict) -> dict:
+        return post(path + "/call-next", {"slot_id": slot["id"], "counter_id": counter["id"],
+                    "expected_token_id": token["id"], "expected_version": token["version"]})
+
+    called = call(old_path, first, walk_in)
+    Clock.stamp = midnight - timedelta(minutes=10)
+    visit = f"{schedule}/reception-bookings/{called['id']}"
+    serving = c.patch(visit, headers=owner, json={"action": "start", "expected_version": called["version"]})
+    assert serving.status_code == 200 and serving.json()["status"] == "serving", serving.text
+
+    Clock.stamp = midnight + timedelta(minutes=20)
+    assert Clock.stamp.astimezone(UTC).date() == (midnight - timedelta(minutes=10)).astimezone(UTC).date()
+    close = {"action": "close", "expected_version": old["version"]}
+    denied = c.patch(old_path, headers=owner, json=close)
+    assert (denied.status_code, denied.json()["code"]) == (409, "QUEUE_HAS_WAITING_TOKENS"), denied.text
+    denied = c.post(sessions, headers=owner, json=service)
+    assert (denied.status_code, denied.json()["code"]) == (409, "QUEUE_SESSION_EXISTS"), denied.text
+    [counter_state] = c.get(queue + "/my-counters", headers=owner).json()
+    assert counter_state["active"]["id"] == called["id"] and counter_state["active"]["status"] == "serving"
+
+    completed = c.patch(visit, headers=owner, json={"action": "complete", "expected_version": serving.json()["version"]})
+    assert completed.status_code == 200 and completed.json()["status"] == "completed", completed.text
+    assert completed.json()["token_number"] == first["token_number"]
+    assert c.patch(old_path, headers=owner, json=close).status_code == 200
+    new = post(sessions, service)
+    assert new["id"] != old["id"] and new["business_date"] == midnight.date().isoformat()
+    path = f"{sessions}/{new['id']}"
+    assert c.get(path + "/tokens", headers=owner).json() == []
+    [counter_state] = c.get(queue + "/my-counters", headers=owner).json()
+    assert counter_state["active"] is None
+    next_ticket = post(path + "/tokens", {})
+    assert next_ticket["token_number"] == first["token_number"] + 1
+    next_visit = call(path, next_ticket, next_reserve)
+    assert next_visit["id"] != called["id"] and next_visit["token_number"] == next_ticket["token_number"]
+    assert c.get(bookings, headers=customer).json() == [appointment]
+
+
+def test_new_local_day_queue_leaves_overnight_appointment_serving(schedule_client: TestClient, monkeypatch) -> None:
+    from app import schedule_api
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    zone = ZoneInfo("Asia/Kolkata")
+    owner, fields = setup(c, timezone=zone.key)
+    patient = login(c)
+    relief = fields | professional(c, owner, "Independent overnight clinician")
+    midnight = (datetime.now(zone) + timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0)
+    queue, schedule = "/api/v1/queue", "/api/v1/schedule"
+
+    class Clock(datetime):
+        stamp = midnight - timedelta(minutes=20)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    for module in (live_queue_api, schedule_api):
+        monkeypatch.setattr(module, "datetime", Clock)
+
+    def create(path: str, body: dict, actor: dict = owner) -> dict:
+        response = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=body)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    original = create(schedule + "/slots", fields | {
+        "starts_at": (midnight - timedelta(minutes=10)).isoformat(), "published": True, "buffer_min": 0,
+    })
+    reserve = create(schedule + "/slots", relief | {
+        "starts_at": (midnight + timedelta(minutes=15)).isoformat(), "allocation": "walk_in", "buffer_min": 0,
+    })
+    bookings = schedule + "/bookings"
+    receipt = create(bookings, {"slot_id": original["id"]}, patient)
+    service = {"service_id": fields["service_id"]}
+    counter = create(queue + "/counters", service | {"name": "New day reception"})
+    roster = c.get(queue + "/counter-staff", headers=owner)
+    assert roster.status_code == 200, roster.text
+    owner_id = next(row["user_id"] for row in roster.json() if row["role"] == "owner")
+    assert c.put(f"{queue}/counters/{counter['id']}/assignments/{owner_id}",
+                 headers=owner, json={"assigned": True}).status_code == 200
+    sessions = queue + "/sessions"
+    prior = create(sessions, service)
+    old_path = f"{sessions}/{prior['id']}"
+    Clock.stamp = midnight - timedelta(minutes=10)
+    visit = f"{schedule}/reception-bookings/{receipt['id']}"
+    checked = c.patch(visit, headers=owner, json={"action": "check_in", "expected_version": receipt["version"]})
+    assert checked.status_code == 200, checked.text
+    started = c.patch(visit, headers=owner, json={"action": "start", "expected_version": checked.json()["version"]})
+    assert started.status_code == 200 and started.json()["status"] == "serving", started.text
+
+    Clock.stamp = midnight
+    assert Clock.stamp.astimezone(UTC).date() == (midnight - timedelta(minutes=10)).astimezone(UTC).date()
+    existing = c.post(sessions, headers=owner, json=service)
+    assert (existing.status_code, existing.json()["code"]) == (409, "QUEUE_SESSION_EXISTS"), existing.text
+    closed = c.patch(old_path, headers=owner, json={"action": "close", "expected_version": prior["version"]})
+    assert closed.status_code == 200, closed.text
+    today = create(sessions, service)
+    assert (prior["business_date"], today["business_date"]) == (
+        (midnight - timedelta(days=1)).date().isoformat(), midnight.date().isoformat(),
+    )
+    path = f"{sessions}/{today['id']}"
+    assert c.get(path + "/tokens", headers=owner).json() == []
+    [station] = c.get(queue + "/my-counters", headers=owner).json()
+    assert station["active"] is None
+    ticket = create(path + "/tokens", {})
+    called = create(path + "/call-next", {
+        "counter_id": counter["id"], "slot_id": reserve["id"],
+        "expected_token_id": ticket["id"], "expected_version": ticket["version"],
+    })
+    assert called["token_number"] == receipt["token_number"] + 1
+    [retained] = c.get(bookings, headers=patient).json()
+    assert (retained["id"], retained["slot"]["id"], retained["version"], retained["status"], retained["token_number"]) == (
+        receipt["id"], original["id"], started.json()["version"], "serving", receipt["token_number"],
+    )
+
+
+def test_paused_walk_in_queue_keeps_same_service_waitlist_hold_bookable(schedule_client: TestClient, monkeypatch) -> None:
+    from app import appointment_offers, schedule_api
+    from test_appointment_offers import OFFERS, _issue, _join, _slot
+    from test_customer_reschedule import book, key
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    first, second, neighbor = (login(c) for _ in range(3))
+    at = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    reserve = _slot(c, owner, fields, at + timedelta(minutes=10), published=False, allocation="walk_in")
+    held = _slot(c, owner, fields, at + timedelta(hours=1))
+    kept = book(c, neighbor, _slot(c, owner, fields, at + timedelta(hours=2)))
+    for actor in (first, second):
+        _join(c, actor, fields, at)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz)
+
+    for module in (live_queue_api, schedule_api, appointment_offers):
+        monkeypatch.setattr(module, "datetime", Clock)
+
+    def create(path: str, body: dict) -> dict:
+        response = c.post(path, headers=key(owner), json=body)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    base = "/api/v1/queue"
+    scope = {"service_id": fields["service_id"]}
+    counter = create(base + "/counters", scope | {"name": "Synthetic hybrid desk"})
+    roster = c.get(base + "/counter-staff", headers=owner)
+    assert roster.status_code == 200, roster.text
+    owner_id = next(row["user_id"] for row in roster.json() if row["role"] == "owner")
+    assert c.put(f"{base}/counters/{counter['id']}/assignments/{owner_id}",
+                 headers=owner, json={"assigned": True}).status_code == 200
+    lane = create(base + "/sessions", scope)
+    path = f"{base}/sessions/{lane['id']}"
+    ticket = create(path + "/tokens", {})
+    issued = _issue(c, owner, held)
+    assert issued.status_code == 201, issued.text
+    offer = issued.json()
+
+    paused = c.patch(path, headers=owner, json={"action": "pause", "expected_version": lane["version"]})
+    assert paused.status_code == 200, paused.text
+    dispatch = {"counter_id": counter["id"], "slot_id": reserve, "expected_token_id": ticket["id"],
+                "expected_version": ticket["version"]}
+    dispatch_key = key(owner)
+    denied = c.post(path + "/call-next", headers=dispatch_key, json=dispatch)
+    assert (denied.status_code, denied.json()["code"]) == (409, "QUEUE_NOT_DISPATCHABLE"), denied.text
+    assert c.get(OFFERS, headers=first).json() == {"items": [offer]}
+    assert c.get(OFFERS, headers=second).json() == {"items": []}
+    acceptance = f"{OFFERS}/{offer['id']}/accept"
+    accept_key, body = key(first), {"expected_version": offer["version"]}
+    accepted = c.post(acceptance, headers=accept_key, json=body)
+    assert accepted.status_code == 201 and accepted.json()["slot"]["id"] == held, accepted.text
+    assert accepted.json()["token_number"] == ticket["token_number"] + 1
+
+    resumed = c.patch(path, headers=owner, json={"action": "resume", "expected_version": paused.json()["version"]})
+    assert resumed.status_code == 200, resumed.text
+    assert c.get(base + "/my-counters", headers=owner).json()[0]["active"] is None
+    called = c.post(path + "/call-next", headers=dispatch_key, json=dispatch)
+    assert called.status_code == 201 and called.json()["token_number"] == ticket["token_number"], called.text
+    assert c.get(path + "/tokens", headers=owner).json() == []
+    assert c.post(acceptance, headers=accept_key, json=body).json() == accepted.json()
+    assert c.get("/api/v1/schedule/bookings", headers=neighbor).json() == [kept]

@@ -11,7 +11,7 @@ from app.subscription_billing_policy import VerifiedBillingMembership
 from app.subscription_receipt_read import DisposableSubscriptionReceiptReader, InconsistentSubscriptionReceipt
 from app.subscription_reconciliation import SettlementDecision
 from app.subscription_settlement_ledger import audit, captures
-from test_subscription_settlement_ledger import END, ledger as ledger_fixture, seed
+from test_subscription_settlement_ledger import END, ledger as ledger_fixture, seed, snapshot
 
 ledger = ledger_fixture
 FLAG = "SMARTQUEUE_ENABLE_SUBSCRIPTION_RECEIPT_READ_TEST"
@@ -186,3 +186,57 @@ def test_renewal_audit_rollback_keeps_original_receipt_and_pending_renewal(ledge
     assert read(reader, owner, renewal) == renewed
     assert read(reader, owner, original) == original_receipt
     assert read(reader, neighbor_owner, neighbor) == neighbor_receipt
+
+
+def test_delayed_prior_capture_retry_does_not_rewind_committed_renewal(ledger, monkeypatch):
+    engine, repository = ledger
+    monkeypatch.setenv(FLAG, "true")
+    original = seed(engine, expected=None)
+    neighbor = seed(engine, expected=None)
+    assert repository.settle(original) is SettlementDecision.ACCEPT
+    assert repository.settle(neighbor) is SettlementDecision.ACCEPT
+    owner, neighbor_owner = member(original.tenant_id), member(neighbor.tenant_id)
+    reader = DisposableSubscriptionReceiptReader(engine)
+    old_receipt = read(reader, owner, original)
+    neighbor_receipt = read(reader, neighbor_owner, neighbor)
+    neighbor_state = snapshot(engine, neighbor)
+    assert old_receipt is not None and old_receipt.settled
+    assert neighbor_receipt is not None and neighbor_receipt.settled
+
+    term = END + timedelta(days=30)
+    renewal = seed(engine, original.tenant_id, expected=END, next_term=term)
+    pending = read(reader, owner, renewal)
+    assert pending is not None and not pending.settled
+    wrote, release = Event(), Event()
+
+    def hold_renewal(_connection, _cursor, statement, *_):
+        if statement.startswith("INSERT INTO platform_settlement_audit "):
+            wrote.set()
+            assert release.wait(timeout=5), "Synthetic renewal commit was not released"
+
+    event.listen(engine, "after_cursor_execute", hold_renewal)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            renewing = pool.submit(repository.settle, renewal)
+            try:
+                assert wrote.wait(timeout=5)
+                delayed = pool.submit(repository.settle, original)
+                assert delayed.result(timeout=3) is SettlementDecision.ALREADY_RECORDED
+                assert read(reader, owner, original) == old_receipt
+                assert read(reader, owner, renewal) == pending
+                assert read(reader, neighbor_owner, neighbor) == neighbor_receipt
+            finally:
+                release.set()
+            assert renewing.result(timeout=5) is SettlementDecision.ACCEPT
+    finally:
+        event.remove(engine, "after_cursor_execute", hold_renewal)
+
+    new_receipt = read(reader, owner, renewal)
+    assert new_receipt is not None and new_receipt.settled and new_receipt.paid_through == term
+    assert repository.settle(original) is SettlementDecision.ALREADY_RECORDED
+    assert read(reader, owner, original) == old_receipt
+    assert read(reader, owner, renewal) == new_receipt
+    assert snapshot(engine, original) == (term, 1, [(None, END)])
+    assert snapshot(engine, renewal) == (term, 1, [(END, term)])
+    assert read(reader, neighbor_owner, neighbor) == neighbor_receipt
+    assert snapshot(engine, neighbor) == neighbor_state

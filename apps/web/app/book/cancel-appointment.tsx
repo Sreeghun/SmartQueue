@@ -62,7 +62,7 @@ export function CancelAppointment({booking,sessionRef,snapshotAt,checkingStatus,
   return <div className="sq-form">
     <button ref={openButton} type="button" className="sq-outline" aria-expanded={open}
       aria-controls={open?panel:undefined} disabled={busy} onClick={()=>setOpen(true)}>Cancel booking</button>
-    {open&&<section id={panel} aria-label="Review cancellation" className="sq-panel sq-form" style={{paddingInline:"clamp(10px, 3vw, 24px)",gap:".6rem"}}>
+    {open&&<section id={panel} aria-label="Review cancellation" data-cancellation-booking={booking.id} data-cancellation-version={booking.version} className="sq-panel sq-form" style={{paddingInline:"clamp(10px, 3vw, 24px)",gap:".6rem"}}>
       <strong>Cancel this visit?</strong>
       <p>{booking.slot.service} · {tokenLabel(booking.token_number)} · {safeAppointmentTime(booking.slot.starts_at,booking.slot.timezone)??"Time unavailable"}</p>
       {booking.dependent&&<p>Booked for {booking.dependent.name}</p>}

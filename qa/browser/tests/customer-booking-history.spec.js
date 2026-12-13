@@ -119,6 +119,19 @@ for(const width of [320,390])test(`past appointment batches stay keyboard-access
   await expect(past).not.toHaveAttribute('open','');
   await page.keyboard.press('Enter');
   await expect(visible).toHaveCount(5);
+  await page.keyboard.press('Tab');
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(summary).toBeFocused();
+  await expect(visible).toHaveCount(8);
+  await summary.evaluate(node=>{
+    // Model native close/reopen before the browser delivers the queued toggle.
+    node.click();
+    node.click();
+  });
+  await expect(past).toHaveAttribute('open','');
+  await expect(summary).toBeFocused();
+  await expect(visible).toHaveText([8,7,6,5,4].map(i=>`Synthetic visit ${i}`));
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   expect(historyReads).toBe(baselineReads);
   expect(writes).toEqual([]);

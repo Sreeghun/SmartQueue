@@ -1,6 +1,7 @@
 import {expect,test} from '@playwright/test';
 
-for(const [width,zoom] of [[320,200],[390,175],[1280,150]])test(`server-rejected slot cannot return through a stale refresh at ${width}px`,async({page},info)=>{
+for(const [width,zoom,reopen=false] of [[320,200],[390,175],[1280,150],[320,200,true],[390,175,true]])test(
+  `${reopen?'a reopened sheet can present the original slot without selecting it':'server-rejected slot cannot return through a stale refresh'} at ${width}px`,async({page},info)=>{
   await page.setViewportSize({width,height:844});
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.clock.install({time:new Date('2026-12-11T10:00:00Z')});
@@ -38,6 +39,7 @@ for(const [width,zoom] of [[320,200],[390,175],[1280,150]])test(`server-rejected
   await page.goto('/book');
   await page.addStyleTag({content:`html{font-size:${zoom}% !important}`});
   await page.getByRole('button',{name:'Explore availability'}).click();
+  await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.documentElement).fontSize)).toBe(16*zoom/100+'px');
   const dialog=page.getByRole('dialog',{name:'Book your visit'});
   const review=dialog.getByRole('complementary',{name:'Appointment summary'});
   const first=dialog.getByRole('button',{name:/Sample stylist.*Haircut/});
@@ -63,7 +65,7 @@ for(const [width,zoom] of [[320,200],[390,175],[1280,150]])test(`server-rejected
     return r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth+1&&node.contains(hit);
   })).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  if(width===390)await page.screenshot({path:info.outputPath('booking-slot-conflict.png')});
+  if(width===390&&!reopen)await page.screenshot({path:info.outputPath('booking-slot-conflict.png')});
   await retry.press('Enter');
   const check=dialog.getByRole('button',{name:'Check this date again'});
   await expect(check).toBeFocused();
@@ -72,6 +74,20 @@ for(const [width,zoom] of [[320,200],[390,175],[1280,150]])test(`server-rejected
   await expect(first).toHaveCount(0);
   await expect(second).toHaveAttribute('aria-pressed','false');
   expect(writes).toHaveLength(1);
+  if(reopen){
+    await page.keyboard.press('Escape');
+    await expect(dialog).not.toBeVisible();
+    const opener=page.getByRole('button',{name:'Explore availability'});
+    await expect(opener).toBeFocused();
+    const beforeReopen=dayReads;
+    await opener.press('Enter');
+    await expect.poll(()=>dayReads).toBeGreaterThan(beforeReopen);
+    await expect(first).toHaveAttribute('aria-pressed','false');
+    await expect(second).toHaveAttribute('aria-pressed','false');
+    await expect(confirm).toHaveCount(0);
+    expect(writes).toHaveLength(1);
+    return;
+  }
   await second.press('Enter');
   await expect(deadline).toHaveValue('');
   await expect(error).toHaveCount(0);

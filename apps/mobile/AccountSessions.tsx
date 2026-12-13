@@ -1,11 +1,11 @@
 import {useTheme} from "@react-navigation/native";
-import {useCallback,useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useId,useRef,useState} from "react";
 import {AppState,Platform,Pressable,StyleSheet,Text,View} from "react-native";
 import {ApiFailure,formatTime} from "../../packages/schedule-client/index";
 import {listAccountSessions,revokeAccountSession} from "./lib/account-sessions";
 import type {AccountSession} from "./lib/account-sessions";
 
-type Props={base:string;token:string;focused:boolean;onExpired:()=>void};
+type Props={base:string;token:string;focused:boolean;onExpired:(restoreFocus:boolean)=>void};
 type Snapshot={rows:AccountSession[];expiresAt:number;notice?:string};
 type Review={snapshot:Snapshot;id:string};
 const unverifiedRevocation="Revocation could not be verified. Check sessions again.";
@@ -17,6 +17,7 @@ export function AccountSessions(props:Props){
 
 function ScopedSessions({base,token,focused,onExpired}:Props){
   const {colors}=useTheme();
+  const sessionTimingPrefix=useId();
   const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
   const [review,setReview]=useState<Review|null>(null);
   const [busy,setBusy]=useState(false);
@@ -166,7 +167,15 @@ function ScopedSessions({base,token,focused,onExpired}:Props){
       setSnapshot({rows:updated,expiresAt,notice:accepted?"Session revoked. Active sessions refreshed.":undefined});
     }catch(cause){
       if(pending.current!==controller)return;
-      if(cause instanceof ApiFailure&&cause.status===401){onExpired();return;}
+      if(cause instanceof ApiFailure&&cause.status===401){
+        const active=Platform.OS==="web"?document.activeElement:null;
+        const restoreFocus=!!active&&(
+          Boolean((panel.current as unknown as HTMLElement|null)?.contains(active))||
+          (restoreRefresh.current&&active===document.body)
+        );
+        onExpired(restoreFocus);
+        return;
+      }
       setError(acceptedRevocation.current?unverifiedRevocation:target
         ?"Revocation not confirmed. Check sessions before trying again.":"Session list unavailable. Check again.");
     }finally{
@@ -192,24 +201,28 @@ function ScopedSessions({base,token,focused,onExpired}:Props){
     {!!error&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
     {!!snapshot?.notice&&<Text accessibilityLiveRegion="polite" style={text}>{snapshot.notice}</Text>}
     {snapshot?.rows.length===1&&<Text style={text}>This is your only active session.</Text>}
-    {snapshot?.rows.map(row=><View key={row.session_id}
-      {...(Platform.OS==="web"&&review?.id===row.session_id?{onKeyDown:reviewKey}:{})}
-      style={[styles.entry,{borderColor:colors.border}]}>
-      <Text style={[text,{fontWeight:"700"}]}>{row.current?"This session":"Other session"}</Text>
-      <Text style={text}>Started {formatTime(row.created_at)} · Expires {formatTime(row.expires_at)}</Text>
-      {!row.current&&(review?.id===row.session_id?<>
-        <Text accessibilityLiveRegion="polite" style={text}>Only this other session will be signed out.</Text>
-        <Pressable ref={keepButton} accessibilityRole="button" onPress={keep} style={controls}>
-          <Text style={[text,styles.buttonLabel]}>Keep session</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={()=>void run(row)} style={controls}>
-          <Text style={[text,styles.buttonLabel]}>Confirm revocation</Text>
-        </Pressable>
-      </>:<Pressable ref={node=>{if(node)reviewButtons.current.set(row.session_id,node);else reviewButtons.current.delete(row.session_id);}}
-        accessibilityRole="button" onPress={()=>reviewOther(row.session_id)} style={controls}>
-        <Text style={[text,styles.buttonLabel]}>Review revocation</Text>
-      </Pressable>)}
-    </View>)}
+    {snapshot?.rows.map((row,index)=>{
+      const timingId=sessionTimingPrefix+"-session-"+index;
+      const timingReference=Platform.OS==="web"?{"aria-describedby":timingId}:{};
+      return <View key={row.session_id}
+        {...(Platform.OS==="web"&&review?.id===row.session_id?{onKeyDown:reviewKey}:{})}
+        style={[styles.entry,{borderColor:colors.border}]}>
+        <Text style={[text,{fontWeight:"700"}]}>{row.current?"This session":"Other session"}</Text>
+        <Text nativeID={Platform.OS==="web"?timingId:undefined} style={text}>Started {formatTime(row.created_at)} · Expires {formatTime(row.expires_at)}</Text>
+        {!row.current&&(review?.id===row.session_id?<>
+          <Text accessibilityLiveRegion="polite" style={text}>Only this other session will be signed out.</Text>
+          <Pressable ref={keepButton} {...timingReference} accessibilityRole="button" onPress={keep} style={controls}>
+            <Text style={[text,styles.buttonLabel]}>Keep session</Text>
+          </Pressable>
+          <Pressable {...timingReference} accessibilityRole="button" onPress={()=>void run(row)} style={controls}>
+            <Text style={[text,styles.buttonLabel]}>Confirm revocation</Text>
+          </Pressable>
+        </>:<Pressable ref={node=>{if(node)reviewButtons.current.set(row.session_id,node);else reviewButtons.current.delete(row.session_id);}}
+          {...timingReference} accessibilityRole="button" onPress={()=>reviewOther(row.session_id)} style={controls}>
+          <Text style={[text,styles.buttonLabel]}>Review revocation</Text>
+        </Pressable>)}
+      </View>;
+    })}
   </View>;
 }
 const styles=StyleSheet.create({

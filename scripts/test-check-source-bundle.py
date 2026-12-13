@@ -115,6 +115,26 @@ class SourceBundleTest(unittest.TestCase):
         self.assertFalse((self.base / "fixture.txt").exists())
         self.assertEqual(self.git(self.base, "status", "--porcelain"), "")
 
+    def test_receipt_preflight_does_not_certify_an_incomplete_pack(self):
+        # Simulate a handoff assembled from an already incomplete local copy.
+        # A receipt computed afterward agrees with those bytes and their intact header.
+        payload = self.bundle.read_bytes()[:-20]
+        self.bundle.write_bytes(payload)
+        result = self.run_check(bytes=len(payload), sha256=hashlib.sha256(payload).hexdigest())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("No bundle was imported", result.stdout)
+
+        refs = self.git(self.base, "show-ref")
+        head = self.git(self.base, "rev-parse", "HEAD")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git(self.base, "-c", "protocol.file.allow=always", "fetch",
+                     "--no-tags", "--no-write-fetch-head", str(self.bundle),
+                     f"refs/heads/main:{RECOVERY_REF}")
+        self.assertEqual(self.git(self.base, "show-ref"), refs)
+        self.assertEqual(self.git(self.base, "rev-parse", "HEAD"), head)
+        self.assertEqual(self.git(self.base, "status", "--porcelain"), "")
+        self.assertFalse((self.base / "fixture.txt").exists())
+
     def test_v3_bundle_checks_the_same_exact_prerequisite(self):
         self.bundle = self.bundle.with_name("source-v3.bundle")
         self.git(self.source, "bundle", "create", "--version=3", str(self.bundle), "main", "^base")

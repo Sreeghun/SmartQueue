@@ -81,3 +81,35 @@ for(const width of [320,390]){
     expect(fixture.permissionRequests()).toBe(0);
   });
 }
+
+for(const width of [320,390])test(`${width}px signed-out Updates hands keyboard focus to the existing sign-in draft once`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  const authenticated=[];
+  await page.route("**/api/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path.startsWith("/api/v1/auth/")||path.startsWith("/api/v1/account/")||req.method()!=="GET")
+      authenticated.push([req.method(),path]);
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  const profile=page.getByRole("tab",{name:"Profile",exact:true});
+  const updates=page.getByRole("tab",{name:"Notifications",exact:true});
+  await profile.press("Enter");
+  const email=page.getByRole("textbox",{name:"Email",exact:true});
+  await email.fill("draft@example.test");
+  await updates.press("Enter");
+  const signIn=page.getByRole("button",{name:"Go to sign in",exact:true});
+  await page.addStyleTag({content:'[dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+  await expect(signIn.getByText("Go to sign in",{exact:true})).toHaveCSS("font-size","26px");
+  await signIn.press("Enter");
+  await expect(profile).toHaveAttribute("aria-selected","true");
+  await expect(email).toBeFocused();
+  await expect(email).toBeInViewport();
+  await expect(email).toHaveValue("draft@example.test");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await updates.press("Enter");
+  await profile.press("Enter");
+  await expect(email).not.toBeFocused();
+  await expect(email).toHaveValue("draft@example.test");
+  expect(authenticated).toEqual([]);
+});

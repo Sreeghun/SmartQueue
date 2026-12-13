@@ -329,3 +329,110 @@ for(const width of [320,390])test("Leaving Profile preserves accepted revocation
   expect(f.reads).toHaveLength(4);
   expect(f.writes).toEqual([auth+"/"+other.session_id+"/revoke"]);
 });
+
+for(const width of [320,390])test(`${width}px an expired session check returns to sign-in without losing keyboard context`,async({page})=>{
+  await page.setViewportSize({width,height:810});
+  let release,releaseLate;
+  const stale=new Promise(resolve=>{releaseLate=resolve;});
+  const pending=new Promise(resolve=>{release=resolve;});
+  const f=await setup(page,n=>n===1?stale:pending,undefined,true);
+  const action=page.getByRole("button",{name:"Review active sessions",exact:true});
+  const retry=page.getByRole("button",{name:"Check sessions again",exact:true});
+  const email=page.getByRole("textbox",{name:"Email",exact:true});
+  const profile=page.getByRole("tab",{name:"Profile",exact:true});
+  await page.addStyleTag({content:'[role="button"] > [dir], [role="alert"]{font-size:26px!important;line-height:1.35!important}'});
+  await action.press("Enter");
+  await expect.poll(()=>f.reads.length).toBe(1);
+  try{
+    await page.clock.fastForward(11_000);
+    await expect(retry).toBeFocused();
+    await expect(page.getByText("Session list unavailable. Check again.",{exact:true})).toBeVisible();
+    expect((await retry.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await retry.press("Enter");
+    await expect.poll(()=>f.reads.length).toBe(2);
+    await expect(page.getByRole("button",{name:"Checking sessions…",exact:true})).toBeFocused();
+    if(width===390)await profile.focus();
+    releaseLate({json:[current,other]});
+    await expect(page.getByText("Other session",{exact:true})).toHaveCount(0);
+    release({status:401,json:{code:"INVALID_SESSION"}});
+    await expect(page.getByRole("alert").filter({hasText:"Your sign-in ended. Sign in again to review active sessions."})).toBeVisible();
+    await expect(email).toBeVisible();
+    await expect(width===320?email:profile).toBeFocused();
+    await expect(page.getByRole("button",{name:/revocation/})).toHaveCount(0);
+    await expect(page.getByText("Other session",{exact:true})).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect(f.reads).toHaveLength(2);
+    expect(f.writes).toEqual([]);
+  }finally{
+    releaseLate({json:[current,other]});
+    release({status:401,json:{code:"INVALID_SESSION"}});
+  }
+});
+
+for(const width of [320,390])test(`${width}px each session review names the exact sign-in context without requiring a revocation`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  const third={...other,session_id:"33333333-3333-4333-8333-333333333333",created_at:"2026-12-10T09:00:00Z"};
+  const f=await setup(page,()=>({json:[current,other,third]}));
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  await page.getByRole("button",{name:"Review active sessions",exact:true}).press("Enter");
+  const reviews=page.getByRole("button",{name:"Review revocation",exact:true});
+  const timestamps=page.getByText(/^Started .*Expires /);
+  await expect(reviews).toHaveCount(2);
+  const firstDescription=await timestamps.nth(1).innerText();
+  const secondDescription=await timestamps.nth(2).innerText();
+  expect(firstDescription).not.toEqual(secondDescription);
+  await expect(reviews.first()).toHaveAccessibleDescription(firstDescription);
+  await expect(reviews.last()).toHaveAccessibleDescription(secondDescription);
+  await reviews.last().press("Enter");
+  const keep=page.getByRole("button",{name:"Keep session",exact:true});
+  await expect(keep).toBeFocused();
+  await expect(keep).toHaveAccessibleDescription(secondDescription);
+  const revoke=page.getByRole("button",{name:"Confirm revocation",exact:true});
+  await expect(revoke).toHaveAccessibleDescription(secondDescription);
+  expect((await revoke.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await keep.press("Escape");
+  await expect(reviews.last()).toBeFocused();
+  expect(f.reads).toHaveLength(1);
+  expect(f.writes).toEqual([]);
+});
+
+for(const width of [320,390])test(`${width}px Profile announces verified sign-in without moving focus to sign-out`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  await page.clock.setFixedTime(new Date("2026-12-10T10:00:00Z"));
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const writes=[],sessionReads=[];
+  await page.route("**/api/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=="GET")writes.push(path);
+    if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture"}});
+    if(path.endsWith("/auth/verify-otp")){
+      await pending;
+      return route.fulfill({json:session});
+    }
+    if(path.startsWith(auth))sessionReads.push(path);
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Profile",exact:true}).press("Enter");
+  await page.getByRole("textbox",{name:"Email",exact:true}).fill("example@example.test");
+  await page.getByRole("button",{name:"Request code",exact:true}).press("Enter");
+  await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+  await page.addStyleTag({content:'[dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+  try{
+    await page.getByRole("button",{name:"Verify",exact:true}).press("Enter");
+    await expect(page.getByRole("button",{name:"Verifying code…",exact:true})).toBeFocused();
+    await expect(page.getByText("Signed in",{exact:true})).toHaveCount(0);
+  }finally{release();}
+  const signedIn=page.getByText("Signed in",{exact:true});
+  await expect(signedIn).toBeFocused();
+  await expect(signedIn).toBeInViewport();
+  await expect(signedIn).toHaveCSS("font-size","26px");
+  await expect(page.getByRole("button",{name:"Sign out",exact:true})).not.toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeFocused();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(writes).toEqual(["/api/v1/auth/login","/api/v1/auth/verify-otp"]);
+  expect(sessionReads).toEqual([]);
+});

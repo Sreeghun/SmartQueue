@@ -125,16 +125,55 @@ def test_expiry_changes_and_manual_fallback(schedule_client: TestClient, monkeyp
     assert c.post(REDEEM, headers=staff, json=code).status_code == 409
 
 
-def test_reschedule_invalidates_old_code(schedule_client: TestClient) -> None:
+def test_reschedule_invalidates_old_code(schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from test_locations import _branch
+    from test_slot_assignments import professional
+
     c = schedule_client
     staff, ids, customer, booking, path = appointment(c)
     code = {"code": issue(c, customer, path)["code"]}
-    new_slot = slot(c, staff, ids, datetime.now(UTC) + timedelta(days=1))
+    desk = staff_session(c, staff, "receptionist")
+    neighbor = login(c)
+    branch = _branch(c, staff, "Synthetic replacement branch")
+    alternate = ids | professional(c, staff, "Synthetic replacement clinician") | {"branch_id": branch["id"]}
+    next_start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=16, minute=0, second=0, microsecond=0)
+    new_slot = slot(c, staff, alternate, next_start)
+    neighboring_slot = slot(c, staff, alternate, next_start + timedelta(hours=1))
+    untouched = book(c, neighbor, neighboring_slot)
     move = c.post(f"{SCHEDULE}/bookings/{booking['id']}/reschedule", headers=key(customer),
                   json={"slot_id": new_slot, "expected_version": booking["version"]})
     assert move.status_code == 201, move.text
     assert c.post(REDEEM, headers=staff, json=code).status_code == 409
     assert c.post(path, headers=customer).status_code == 409
+
+    # At the new visit, reception previews the newly issued exact slot and
+    # then explicitly checks in and starts only that replacement.
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return next_start.astimezone(tz)
+
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    replacement = move.json()
+    bookings = SCHEDULE + "/bookings"
+    new_code = issue(c, customer, f"{bookings}/{replacement['id']}/check-in-code")
+    preview = c.post(REDEEM + "/preview", headers=desk, json={"code": new_code["code"]})
+    assert preview.status_code == 200, preview.text
+    assert (preview.json()["token_number"], datetime.fromisoformat(preview.json()["starts_at"])) == (
+        replacement["token_number"], next_start,
+    )
+    history = {row["id"]: row for row in c.get(bookings, headers=customer).json()}
+    assert history[booking["id"]]["status"] == "cancelled"
+    assert history[replacement["id"]]["status"] == "confirmed"
+    checked = c.post(REDEEM, headers=desk, json={"code": new_code["code"]})
+    assert checked.status_code == 200 and checked.json()["status"] == "checked_in", checked.text
+    started = c.patch(f"{SCHEDULE}/reception-bookings/{replacement['id']}", headers=desk,
+                      json={"action": "start", "expected_version": checked.json()["version"]})
+    assert started.status_code == 200 and started.json()["status"] == "serving", started.text
+    assert (started.json()["slot"]["id"], started.json()["slot"]["branch_name"], started.json()["token_number"]) == (
+        new_slot, branch["name"], replacement["token_number"],
+    )
+    assert c.get(bookings, headers=neighbor).json() == [untouched]
 
 
 def test_future_appointment_cannot_issue_code(schedule_client: TestClient) -> None:
@@ -410,3 +449,51 @@ def test_late_arrival_check_in_is_independent_of_another_providers_no_show(
     )
     assert datetime.fromisoformat(started.json()["actual_start"]) == Clock.at
     assert [stable(row) for row in c.get(bookings, headers=absent).json()] == [stable(decision.json())]
+
+
+def test_two_dependent_check_ins_keep_independent_status_and_original_slots(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from test_booking_groups import dependent
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    desk = staff_session(c, owner, "receptionist")
+    customer = login(c)
+    profiles = [dependent(c, customer), dependent(c, customer)]
+    other = fields | professional(c, owner, "Independent clinician")
+    at = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    bookings = SCHEDULE + "/bookings"
+    receipts = []
+    for scope, profile in zip((fields, other), profiles, strict=True):
+        target = slot(c, owner, scope, at)
+        result = c.post(bookings, headers=key(customer), json={"slot_id": target, "dependent_id": profile["id"]})
+        assert result.status_code == 201, result.text
+        receipts.append(result.json())
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz)
+
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    by_id = {row["id"]: row for row in c.get(bookings, headers=customer).json()}
+    codes = [issue(c, customer, f"{bookings}/{receipt['id']}/check-in-code")["code"] for receipt in receipts]
+    assert len(set(codes)) == 2
+    for index in (1, 0):
+        receipt = receipts[index]
+        preview = c.post(REDEEM + "/preview", headers=desk, json={"code": codes[index]})
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["token_number"] == receipt["token_number"]
+        assert {row["id"]: row for row in c.get(bookings, headers=customer).json()} == by_id
+        updated = c.post(REDEEM, headers=desk, json={"code": codes[index]})
+        assert updated.status_code == 200 and updated.json()["status"] == "checked_in", updated.text
+        fresh = {row["id"]: row for row in c.get(bookings, headers=customer).json()}
+        assert fresh[receipts[1 - index]["id"]] == by_id[receipts[1 - index]["id"]]
+        assert (fresh[receipt["id"]]["status"], fresh[receipt["id"]]["version"]) == (
+            "checked_in", receipt["version"] + 1,
+        )
+        assert fresh[receipt["id"]]["slot"]["id"] == receipt["slot"]["id"]
+        assert fresh[receipt["id"]]["dependent"] == profiles[index]
+        by_id = fresh

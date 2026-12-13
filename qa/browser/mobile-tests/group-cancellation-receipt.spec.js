@@ -20,11 +20,15 @@ test.use({reducedMotion:"reduce",hasTouch:true});
 for(const width of [320,390]){
   test(`${width}px mobile group cancellation only confirms an exact receipt and never auto-replays`,async({page},info)=>{
     await page.setViewportSize({width,height:790});
-    await page.clock.setFixedTime(new Date("2026-12-11T08:00:00Z"));
+    const timedOut=width===320;
+    const clock=new Date("2026-12-11T08:00:00Z");
+    if(timedOut)await page.clock.install({time:clock});
+    else await page.clock.setFixedTime(clock);
     const writes=[];
     const session={access_token:"synthetic-family-session",user_id:"fixture-customer",expires_at:"2026-12-13T10:00:00Z"};
-    let release;
+    let release,releaseLate;
     const refresh=new Promise(resolve=>{release=resolve;});
+    const late=new Promise(resolve=>{releaseLate=resolve;});
     await page.route("**/api/v1/**",async route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
       if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture-challenge"}});
@@ -32,6 +36,7 @@ for(const width of [320,390]){
       if(path.endsWith("/booking-groups/"+groupId+"/cancel")){
         expect(req.headers().authorization).toBe("Bearer "+session.access_token);
         writes.push({method:req.method(),body:req.postDataJSON()});
+        if(timedOut&&writes.length===1){await late;return route.fulfill({json:receipt});}
         return route.fulfill({json:writes.length===1?{...receipt,items:[receipt.items[0]]}:receipt});
       }
       if(path.endsWith("/schedule/booking-groups")){
@@ -71,6 +76,15 @@ for(const width of [320,390]){
     await page.getByRole("button",{name:"Confirm group cancellation",exact:true}).click();
     const failure=page.getByText(/We couldn’t verify that every appointment was cancelled/);
     const success=page.getByText("All appointments in this group were cancelled.",{exact:true});
+    if(timedOut){
+      await expect.poll(()=>writes.length).toBe(1);
+      await expect(page.getByRole("button",{name:"Cancelling…",exact:true})).toBeDisabled();
+      await expect(individualChanges).toHaveCount(1);
+      await page.clock.fastForward(13_000);
+      await expect(failure).toBeVisible();
+      await expect(success).toHaveCount(0);
+      releaseLate();
+    }
     await expect(failure).toBeVisible();
     await expect(reschedule).toHaveCount(0);
     await expect(individualChanges).toHaveCount(1);
@@ -108,3 +122,70 @@ for(const width of [320,390]){
     }finally{release();}
   });
 }
+
+for(const width of [320,390])test(`${width}px closing a group receipt discards its unsent cancellation review`,async({page})=>{
+  await page.setViewportSize({width,height:790});
+  await page.clock.setFixedTime(new Date("2026-12-11T08:00:00Z"));
+  const writes=[];
+  const token="synthetic-family-reopen";
+  await page.route("**/api/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path.endsWith("/auth/login"))return route.fulfill({json:{challenge_id:"fixture-challenge"}});
+    if(path.endsWith("/auth/verify-otp"))return route.fulfill({json:{access_token:token,user_id:"fixture-user",expires_at:"2026-12-13T10:00:00Z"}});
+    if(req.method()!=="GET"){writes.push(path);return route.fulfill({status:501});}
+    if(path.endsWith("/schedule/booking-groups")){
+      expect(req.headers().authorization).toBe("Bearer "+token);
+      return route.fulfill({json:[confirmed]});
+    }
+    if(path.endsWith("/schedule/bookings"))return route.fulfill({json:[...members,other]});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Profile",exact:true}).click();
+  await page.getByRole("textbox",{name:"Email",exact:true}).fill("group@example.test");
+  await page.getByRole("button",{name:"Request code",exact:true}).click();
+  await page.getByRole("textbox",{name:"Six-digit verification code",exact:true}).fill("123456");
+  await page.getByRole("button",{name:"Verify",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"My Token",exact:true}).press("Enter");
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  const show=page.getByRole("button",{name:/View receipt for Synthetic Family Clinic/});
+  const hide=page.getByRole("button",{name:/Hide receipt for Synthetic Family Clinic/});
+  const cancel=page.getByRole("button",{name:"Cancel entire group",exact:true});
+  const keep=page.getByRole("button",{name:"Keep appointments",exact:true});
+  const confirm=page.getByRole("button",{name:"Confirm group cancellation",exact:true});
+  await show.press("Enter");
+  await cancel.press("Enter");
+  await expect(keep).toBeFocused();
+  await expect(keep.getByText("Keep appointments",{exact:true})).toHaveCSS("font-size","26px");
+  await expect(keep).toBeInViewport();
+  await expect(confirm).toBeVisible();
+  const [keepBox,confirmBox]=await Promise.all([keep.boundingBox(),confirm.boundingBox()]);
+  expect(keepBox.y+keepBox.height).toBeLessThanOrEqual(confirmBox.y);
+  for(const box of [keepBox,confirmBox]){
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  }
+  await page.keyboard.press("Tab");
+  await expect(confirm).toBeFocused();
+  await expect(confirm).toBeInViewport();
+  await page.keyboard.press("Shift+Tab");
+  await expect(keep).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(cancel).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await cancel.press("Enter");
+  await expect(keep).toBeFocused();
+  await hide.press("Enter");
+  await expect(show).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  await show.press("Enter");
+  await expect(hide).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  await expect(cancel).toBeVisible();
+  await expect(page.getByText("2 confirmed",{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(writes).toEqual([]);
+});

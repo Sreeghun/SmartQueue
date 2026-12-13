@@ -1,6 +1,6 @@
 import {useTheme} from "@react-navigation/native";
-import {useEffect,useRef,useState} from "react";
-import {Modal,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from "react-native";
+import {useEffect,useId,useRef,useState} from "react";
+import {Modal,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {ApiFailure,calendarDays,catalogDayPath,formatTime,localDate,request,serviceKey,tokenLabel} from "../../packages/schedule-client/index";
 import type {Booking,Slot} from "../../packages/schedule-client/index";
@@ -8,11 +8,17 @@ import {mobileRescheduleRequest,readMobileRescheduleReceipt} from "./lib/resched
 import {localDeadline} from "./lib/local-deadline";
 import {readMobileCatalog} from "./lib/availability-response";
 
+const availabilityDeadlineMs=10_000;
+const unavailableTimes="Could not load available times. Try again.";
+
 type Props={booking:Booking;base:string;token:string;reduced:boolean;onClose:()=>void;onExpired:()=>void;onChanged:(next:Booking)=>void};
 
-function Choice({label,onPress,disabled=false,selected=false,primary=false}:{label:string;onPress:()=>void;disabled?:boolean;selected?:boolean;primary?:boolean}){
+function Choice({label,onPress,disabled=false,selected=false,primary=false,busy=false,buttonRef}:{
+  label:string;onPress:()=>void;disabled?:boolean;selected?:boolean;primary?:boolean;busy?:boolean;buttonRef?:React.Ref<View>;
+}){
   const {colors}=useTheme();
-  return <Pressable accessibilityRole="button" accessibilityState={{disabled,selected}} disabled={disabled} onPress={onPress}
+  return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityState={{disabled,selected,busy}}
+    aria-busy={busy||undefined} disabled={disabled&&(!busy||Platform.OS!=="web")} onPress={()=>{if(!disabled)onPress();}}
     style={[styles.button,{borderColor:selected?colors.primary:colors.border,backgroundColor:primary?"#6846c4":colors.card,opacity:disabled?.48:1}]}>
     <Text style={{color:primary?"white":colors.text,fontWeight:"600"}}>{label}</Text>
   </Pressable>;
@@ -20,6 +26,10 @@ function Choice({label,onPress,disabled=false,selected=false,primary=false}:{lab
 
 export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,onChanged}:Props){
   const {colors}=useTheme();
+  const prefix=useId();
+  const headingId=prefix+"-heading";
+  const serviceId=prefix+"-service";
+  const currentId=prefix+"-current";
   const original=booking.slot;
   const [days]=useState(()=>calendarDays(localDate(new Date().toISOString(),original.timezone),366));
   const [day,setDay]=useState(()=>localDate(original.starts_at,original.timezone));
@@ -37,18 +47,37 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
   const [deadlineChoice,setDeadlineChoice]=useState<"keep"|"clear"|{date:string;clock:string}>("keep");
   const [acceptRisk,setAcceptRisk]=useState(false);
   const pending=useRef<AbortController|null>(null);
+  const confirmButton=useRef<View>(null);
+  const retryButton=useRef<View>(null);
+  const focusRetry=useRef<Element|null>(null);
+  useEffect(()=>{
+    const origin=focusRetry.current;
+    if(!loadError||!origin||Platform.OS!=="web")return;
+    focusRetry.current=null;
+    if(document.activeElement===origin||document.activeElement===document.body){
+      const target=retryButton.current as unknown as HTMLElement|null;
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:"nearest",behavior:"instant"});
+    }
+  },[loadError]);
   const replay=useRef<{payload:string;key:string}|null>(null);
   useEffect(()=>()=>pending.current?.abort(),[]);
   useEffect(()=>{
     const ctrl=new AbortController();
+    const rejectRead=()=>{setSlots([]);setSlotId("");setLoadError(unavailableTimes);setLoading(false);};
+    const timer=setTimeout(()=>{
+      if(ctrl.signal.aborted)return;
+      ctrl.abort();
+      rejectRead();
+    },availabilityDeadlineMs);
     void request<unknown>(base,catalogDayPath(original.tenant_id,day),{signal:ctrl.signal}).then(payload=>{
       if(ctrl.signal.aborted)return;
       const rows=readMobileCatalog(payload,{business:original.tenant_id,day});
       setSlots(rows.filter(s=>s.id!==original.id&&s.available&&Date.parse(s.starts_at)>Date.now()&&serviceKey(s)===serviceKey(original)));
     }).catch(()=>{
-      if(!ctrl.signal.aborted){setSlots([]);setSlotId("");setLoadError("Could not load available times. Try again.");}
-    }).finally(()=>{if(!ctrl.signal.aborted)setLoading(false);});
-    return ()=>ctrl.abort();
+      if(!ctrl.signal.aborted)rejectRead();
+    }).finally(()=>{clearTimeout(timer);if(!ctrl.signal.aborted)setLoading(false);});
+    return ()=>{clearTimeout(timer);ctrl.abort();};
   },[day,reload,base,original]);
   const selected=!loadError?slots.find(s=>s.id===slotId):undefined;
   const timezone=selected?.timezone??original.timezone;
@@ -69,6 +98,8 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
     setSlots([]);setSlotId("");setLoading(true);setLoadError("");setReload(n=>n+1);
   }
   function invalidateSelection(){
+    if(Platform.OS==="web"&&document.activeElement===(confirmButton.current as unknown as Element|null))
+      focusRetry.current=document.activeElement;
     setSlots([]);setSlotId("");chooseDeadline("keep");
     setLoadError("That time is no longer available. Your original appointment is still booked. Check for other times.");
   }
@@ -100,14 +131,18 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
   }
   const text={color:colors.text};
   const deadline=booking.deadline?formatTime(booking.deadline,timezone):null;
-  return <Modal animationType={reduced?"none":"slide"} onRequestClose={()=>{if(!busy)onClose();}}>
+  return <Modal animationType={reduced?"none":"slide"} onRequestClose={()=>{if(!busy)onClose();}}
+    {...(Platform.OS==="web"?{"aria-labelledby":headingId,"aria-describedby":serviceId+" "+currentId}:{})}>
     <SafeAreaView style={{flex:1,backgroundColor:colors.background}}>
-      <ScrollView contentContainerStyle={styles.screen}>
-        <Text accessibilityRole="header" style={[text,styles.heading]}>Change appointment time</Text>
-        <Text style={text}>{original.service} at {original.business}</Text>
-        <Text style={text}>Current booking {tokenLabel(booking.token_number)}: {formatTime(original.starts_at,original.timezone)}</Text>
-        <Text style={text}>Your current appointment stays booked unless the new time is confirmed. A successful change gives you a new booking reference.</Text>
+      {Platform.OS==="web"&&<View style={styles.closeBar}>
         <Choice label="Close rescheduling" disabled={busy} onPress={onClose}/>
+      </View>}
+      <ScrollView contentContainerStyle={styles.screen}>
+        <Text nativeID={Platform.OS==="web"?headingId:undefined} accessibilityRole="header" style={[text,styles.heading]}>Change appointment time</Text>
+        <Text nativeID={Platform.OS==="web"?serviceId:undefined} style={text}>{original.service} at {original.business}</Text>
+        <Text nativeID={Platform.OS==="web"?currentId:undefined} style={text}>Current booking {tokenLabel(booking.token_number)}: {formatTime(original.starts_at,original.timezone)}</Text>
+        <Text style={text}>Your current appointment stays booked unless the new time is confirmed. A successful change gives you a new booking reference.</Text>
+        {Platform.OS!=="web"&&<Choice label="Close rescheduling" disabled={busy} onPress={onClose}/>}
         <Text accessibilityRole="header" style={text}>New appointment date · {original.timezone}</Text>
         <View style={styles.row}>
           <Choice label="Previous date" disabled={editingLocked||dayIndex<=0} onPress={()=>moveDate(days[dayIndex-1])}/>
@@ -116,7 +151,7 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
         <Text accessibilityLiveRegion="polite" style={text}>{day}</Text>
         {loading&&<Text accessibilityLiveRegion="polite" style={text}>Loading available times.</Text>}
         {loadError!==""&&<Text accessibilityRole="alert" style={text}>{loadError}</Text>}
-        {(!!loadError||retryFocused)&&<Pressable accessibilityRole="button" aria-busy={loading}
+        {(!!loadError||retryFocused)&&<Pressable ref={retryButton} accessibilityRole="button" aria-busy={loading}
           onFocus={()=>setRetryFocused(true)} onBlur={()=>setRetryFocused(false)} onPress={retryAvailability}
           style={[styles.button,{backgroundColor:colors.card,borderColor:colors.border}]}>
           <Text style={[text,{fontWeight:"600"}]}>Retry availability</Text>
@@ -149,12 +184,13 @@ export function RescheduleBooking({booking,base,token,reduced,onClose,onExpired,
             disabled={editingLocked} onPress={()=>{setAcceptRisk(v=>!v);setError("");}}/>}
         </>}
         {error!==""&&<Text accessibilityRole="alert" style={text}>{error}</Text>}
-        <Choice label={busy?"Confirming...":unverified?"Retry same change":"Confirm new time"} disabled={!selected||busy||loading||!!loadError||keptTooEarly||!!(edited&&!edited.ok)} primary onPress={()=>void confirm()}/>
+        <Choice buttonRef={confirmButton} busy={busy} label={busy?"Confirming...":unverified?"Retry same change":"Confirm new time"} disabled={!selected||busy||loading||!!loadError||keptTooEarly||!!(edited&&!edited.ok)} primary onPress={()=>void confirm()}/>
       </ScrollView>
     </SafeAreaView>
   </Modal>;
 }
 const styles=StyleSheet.create({
+  closeBar:{paddingHorizontal:20,paddingTop:12,paddingBottom:4},
   screen:{padding:20,gap:12},
   heading:{fontSize:26,fontWeight:"700"},
   row:{flexDirection:"row",gap:8,flexWrap:"wrap"},

@@ -470,3 +470,50 @@ def test_multiservice_group_waits_for_both_staff_and_equipment_recovery(schedule
     replay = c.post(GROUPS, headers=checkout, json=body)
     assert replay.status_code == 201 and replay.json() == receipt
     assert counts(c, owner) == (2, 1, 2)
+
+
+def test_stopping_rolling_rule_preserves_group_and_already_published_adjacent_slot(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    customer, adjacent = login(c), login(c)
+    day = datetime.now(UTC).date() + timedelta(days=2)
+    rules = SCHEDULE + "/recurring"
+    policy = {"first_date": day.isoformat(), "opens": "09:00", "closes": "10:30",
+              "weekdays": [day.weekday()], "horizon_days": 7, "buffer_min": 0}
+
+    def catalog() -> list[str]:
+        response = c.get(SCHEDULE + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": day.isoformat()})
+        assert response.status_code == 200, response.text
+        return [row["id"] for row in response.json()]
+
+    made = c.post(rules, headers=owner, json=fields | policy)
+    assert made.status_code == 201 and made.json()["created"] == 3, made.text
+    path = f"{rules}/{made.json()['id']}"
+    first, second, third = catalog()
+    payload = items(first, second)
+    headers = key(customer)
+    result = c.post(GROUPS, headers=headers, json=payload)
+    assert result.status_code == 201, result.text
+    receipt = result.json()
+    group_path = f"{GROUPS}/{receipt['id']}"
+    assert catalog() == [third]
+
+    stopped = c.post(path + "/stop", headers=owner)
+    assert stopped.status_code == 200 and not stopped.json()["active"], stopped.text
+    revised = c.patch(path, headers=owner, json=policy | {"opens": "10:30", "closes": "11:00"})
+    assert revised.status_code == 200 and not revised.json()["active"], revised.text
+    assert catalog() == [third]  # Stop does not unpublish existing slots.
+    assert c.get(group_path, headers=customer).json() == receipt
+    assert c.post(GROUPS, headers=headers, json=payload).json() == receipt
+    assert counts(c, owner) == (2, 1, 2)
+
+    added = c.post(BOOKINGS, headers=key(adjacent), json={"slot_id": third})
+    assert added.status_code == 201 and added.json()["token_number"] == 3, added.text
+    assert catalog() == []
+    resumed = c.post(path + "/resume", headers=owner)
+    assert resumed.status_code == 200 and resumed.json()["created"] == 1, resumed.text
+    [new_slot] = catalog()
+    assert new_slot not in {first, second, third}
+    assert c.get(group_path, headers=customer).json() == receipt
+    assert c.get(BOOKINGS, headers=adjacent).json() == [added.json()]
+    assert counts(c, owner) == (3, 1, 3)

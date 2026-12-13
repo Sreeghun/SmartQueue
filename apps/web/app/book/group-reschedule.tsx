@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {apiBase,ApiFailure,bookingGroupsPath,catalogDayPath,formatTime,localDate,request} from "../../lib/schedule-api";
 import type {GroupBookingPreview,GroupBookingReceipt,Slot} from "../../lib/schedule-api";
 import {deadlineFieldValue,resolveBookingDeadline} from "./business-local-deadline";
@@ -86,14 +86,21 @@ export function GroupRescheduleAction({group,sessionRef,onMoved,onExpired,onChec
 }){
   const [asOf]=useState(Date.now);
   const [open,setOpen]=useState(false);
+  const opener=useRef<HTMLButtonElement>(null);
+  const returnFocus=useRef(false);
+  useLayoutEffect(()=>{
+    if(open||!returnFocus.current)return;
+    returnFocus.current=false;
+    if(document.activeElement===document.body)opener.current?.focus();
+  },[open]);
   if(group.items.length<2||group.items.some(row=>row.status!=="confirmed"||Date.parse(row.slot.starts_at)<=asOf||!row.slot.service_id))return null;
   return open?<MoveGroup key={group.items.map(item=>item.id+":"+item.version).join("|")} group={group} sessionRef={sessionRef}
-    onMoved={receipt=>{setOpen(false);onMoved(receipt);}} onExpired={onExpired} onCheckReceipt={onCheckReceipt} onClose={()=>setOpen(false)}/>
-    :<button type="button" className="sq-outline" onClick={()=>setOpen(true)}>Change all appointment times</button>;
+    onMoved={receipt=>{setOpen(false);onMoved(receipt);}} onExpired={onExpired} onCheckReceipt={onCheckReceipt} onClose={restore=>{returnFocus.current=restore;setOpen(false);}}/>
+    :<button ref={opener} type="button" className="sq-outline" onClick={()=>setOpen(true)}>Change all appointment times</button>;
 }
 
 function MoveGroup({group,sessionRef,onMoved,onExpired,onClose,onCheckReceipt}:{
-  group:GroupBookingReceipt;sessionRef:string;onMoved:(receipt:GroupBookingReceipt)=>void;onExpired:()=>void;onClose:()=>void;onCheckReceipt:()=>void;
+  group:GroupBookingReceipt;sessionRef:string;onMoved:(receipt:GroupBookingReceipt)=>void;onExpired:()=>void;onClose:(restore:boolean)=>void;onCheckReceipt:()=>void;
 }){
   const tenant=group.items[0].slot.tenant_id;
   const [days,setDays]=useState<Record<string,string>>(()=>Object.fromEntries(group.items.map(item=>
@@ -237,6 +244,6 @@ function MoveGroup({group,sessionRef,onMoved,onExpired,onClose,onCheckReceipt}:{
     {!quote&&<button type="button" className="sq-outline" disabled={!valid||busy||loading||!!availabilityError}
       onClick={()=>void submit("preview")}>{busy?"Checking times…":"Review group changes"}</button>}
     {uncertain?<button type="button" className="sq-outline" disabled={busy} onClick={onCheckReceipt}>Close and check group receipt</button>
-      :<button type="button" className="sq-outline" disabled={busy} onClick={onClose}>Keep current appointments</button>}
+      :<button type="button" className="sq-outline" disabled={busy} onClick={event=>onClose(document.activeElement===event.currentTarget)}>Keep current appointments</button>}
   </section>;
 }

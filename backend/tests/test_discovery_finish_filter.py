@@ -137,3 +137,74 @@ def test_buffer_exact_cutoff_matches_but_one_microsecond_late_does_not(
     assert risk.status_code == 409 and risk.json()["code"] == "DEADLINE_RISK", risk.text
     assert c.get(bookings, headers=other).json() == []
     assert c.get(bookings, headers=customer).json() == [accepted.json()]
+
+
+def test_live_professional_delay_preserves_exact_finish_by_backup_choice(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import schedule_api
+    from test_customer_reschedule import book, key
+    from test_locations import _branch
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="Asia/Kolkata")
+    existing, searching = login(c), login(c)
+    east, west = [_branch(c, owner, name) for name in ("Synthetic east", "Synthetic west")]
+    alternate = fields | professional(c, owner, "Independent western clinician")
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=3, minute=30, second=0, microsecond=0)
+    ending = start + timedelta(hours=1, minutes=45)  # 10:45 in Kolkata.
+    earlier = book(c, existing, str(_slot(c, owner, fields | {"branch_id": east["id"]}, start)))
+    east_slot = str(_slot(c, owner, fields | {"branch_id": east["id"]}, start + timedelta(hours=1), buffer=5))
+    west_slot = str(_slot(c, owner, alternate | {"branch_id": west["id"]},
+                         ending - timedelta(minutes=35), buffer=5))
+
+    class Clock(datetime):
+        stamp = start
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    monkeypatch.setattr(schedule_api, "datetime", Clock)
+    root = "/api/v1/schedule"
+    params = {"tenant_id": owner["X-Tenant-ID"], "visit_day": start.date().isoformat(), "finish_by": "10:45"}
+
+    def matches() -> dict[str, dict]:
+        response = c.get(PATH, params=params)
+        assert response.status_code == 200, response.text
+        return {row["id"]: row for row in response.json()}
+
+    assert set(matches()) == {east_slot, west_slot}
+    reception = f"{root}/reception-bookings/{earlier['id']}"
+    current = earlier
+    for action in ("check_in", "start"):
+        updated = c.patch(reception, headers=owner, json={"action": action, "expected_version": current["version"]})
+        assert updated.status_code == 200, updated.text
+        current = updated.json()
+    Clock.stamp += timedelta(minutes=20)
+    extended = c.patch(reception, headers=owner, json={
+        "action": "extend", "expected_version": current["version"], "remaining_min": 60,
+    })
+    assert extended.status_code == 200, extended.text
+    only = matches()
+    assert set(only) == {west_slot}
+    assert datetime.fromisoformat(only[west_slot]["upper_finish"]) == ending
+    bookings = root + "/bookings"
+    assert c.get(bookings, headers=searching).json() == []
+    selected = c.post(bookings, headers=key(searching), json={"slot_id": west_slot, "deadline": ending.isoformat()})
+    assert selected.status_code == 201, selected.text
+    assert selected.json()["slot"]["branch_name"] == west["name"]
+    assert selected.json()["risk"] == "on_track"
+
+    Clock.stamp = start + timedelta(minutes=45)
+    done = c.patch(reception, headers=owner, json={
+        "action": "complete", "expected_version": extended.json()["version"],
+    })
+    assert done.status_code == 200 and done.json()["status"] == "completed", done.text
+    assert set(matches()) == {east_slot}
+    assert c.get(bookings, headers=searching).json() == [selected.json()]
+    [retained] = c.get(bookings, headers=existing).json()
+    assert (retained["id"], retained["token_number"], retained["status"]) == (
+        earlier["id"], earlier["token_number"], "completed",
+    )

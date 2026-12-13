@@ -8,6 +8,7 @@ export TEST_DATABASE_URL MFA_TEST_DATABASE_URL
 import os
 
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 contracts = {
     "TEST_DATABASE_URL": ("smartqueue_test", None),
@@ -17,9 +18,12 @@ for name, (database, port) in contracts.items():
     raw = os.environ.get(name)
     if not raw:
         raise SystemExit(f"{name} must point to an already migrated disposable local PostgreSQL database.")
-    url = make_url(raw)
+    try:
+        url = make_url(raw)
+    except (ArgumentError, ValueError):
+        raise SystemExit(f"Invalid PostgreSQL URL in {name}. Check its format.") from None
     if (url.drivername != "postgresql+psycopg" or url.host != "127.0.0.1"
-            or url.database != database or url.query or url.port is None
+            or url.database != database or url.query or not 1 <= (url.port or 0) <= 65535
             or (port is not None and url.port != port)):
         raise SystemExit(f"Refusing to run against the database configured in {name}.")
     if name == "TEST_DATABASE_URL" and url.port == 55463:

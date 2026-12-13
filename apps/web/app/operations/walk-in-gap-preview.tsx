@@ -3,6 +3,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {MouseEvent} from "react";
 import {apiBase,ApiFailure,deviceDateTime,formatTime,request} from "../../lib/schedule-api";
+import styles from "./walk-in-gap-preview.module.css";
 
 type Gap={state:"candidate"|"no_fit"|"active_service"|"unavailable";starts_at:string|null;ends_at:string|null};
 type Review={signature:string;gap:Gap};
@@ -114,7 +115,7 @@ export function WalkInGapPreview({service,tenant,sessionRef,timezone,disabled,ca
       field.focus();setReview(null);setError("");
     }
   }
-  return <details className="sq-panel">
+  return <details className={`sq-panel ${styles.panel}`}>
     <summary>Find a free opening</summary>
     <div className="sq-form">
       <p>Enter a window when the professional can work. A preview does not hold or create a slot.</p>

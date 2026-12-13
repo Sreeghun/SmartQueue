@@ -28,12 +28,13 @@ async function setup(page,width,variant="timeout"){
         await held;
         return route.fulfill({json:[{...booking,status:"checked_in",version:2}]});
       }
-      if(variant==="429-context")return route.fulfill({json:[booking,{...booking,id:"other-advance",token_number:12,
+      if(variant==="429-context"||variant==="appointment-context")return route.fulfill({json:[booking,{...booking,id:"other-advance",token_number:12,
         slot:{...booking.slot,id:"other-slot",service:"Independent consultation"}}]});
       return route.fulfill({json:[variant==="today"?{...booking,slot:{...booking.slot,timezone:"Asia/Kolkata"}}:booking]});
     }
     if(path==="/api/v1/schedule/bookings/"+booking.id+"/check-in-code"){
       writes.push({method:req.method(),bearer:req.headers().authorization,query:url.search});
+      if(variant==="appointment-context")return route.fulfill({status:501,json:{}});
       if(variant==="status-changed")return route.fulfill({status:409,json:{code:"CHECK_IN_UNAVAILABLE"}});
       if(variant==="429-context")return route.fulfill({status:429,json:{code:"RATE_LIMITED"}});
       if(typeof variant==="number"&&writes.length===1)return route.fulfill({
@@ -51,9 +52,9 @@ async function setup(page,width,variant="timeout"){
       }
       return route.fulfill({json:credential});
     }
-    if(variant==="429-context"&&path==="/api/v1/schedule/bookings/other-advance/check-in-code"){
+    if((variant==="429-context"||variant==="appointment-context")&&path==="/api/v1/schedule/bookings/other-advance/check-in-code"){
       writes.push({method:req.method(),bearer:req.headers().authorization,query:url.search});
-      return route.fulfill({json:credential});
+      return variant==="appointment-context"?route.fulfill({status:501,json:{}}):route.fulfill({json:credential});
     }
     if(path.startsWith("/api/v1/appointment-waitlist"))return route.fulfill({json:{items:[]}});
     return route.fulfill({json:[]});
@@ -246,4 +247,25 @@ test("QR retry pause belongs to its appointment and does not block another card"
   await expect(card("Independent consultation").getByLabel("Appointment check-in QR code")).toBeVisible();
   await expect(card(booking.slot.service).getByLabel("Appointment check-in QR code")).toHaveCount(0);
   expect(f.writes).toHaveLength(2);
+});
+
+for(const width of [320,390])test(`${width}px QR disclosure names its own appointment reference before any request`,async({page})=>{
+  const model=await setup(page,width,"appointment-context");
+  await page.addStyleTag({content:'[role="button"] > [dir]{font-size:26px!important;line-height:1.35!important}'});
+  const requestButtons=page.getByRole("button",{name:"Get QR for appointment day",exact:true});
+  const first=page.getByRole("heading",{name:"Synthetic clinic consultation",exact:true}).locator("..")
+    .getByRole("button",{name:"Get QR for appointment day",exact:true});
+  const second=page.getByRole("heading",{name:"Independent consultation",exact:true}).locator("..")
+    .getByRole("button",{name:"Get QR for appointment day",exact:true});
+  await expect(requestButtons).toHaveCount(2);
+  await expect(first).toHaveAccessibleDescription("WF-0011");
+  await expect(second).toHaveAccessibleDescription("WF-0012");
+  await expect(second.locator("[dir]").first()).toHaveCSS("font-size","26px");
+  await second.focus();
+  await expect(second).toBeFocused();
+  await expect(second).toBeInViewport();
+  expect((await second.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await expect(page.getByRole("img",{name:"Appointment check-in QR code",exact:true})).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(model.writes).toEqual([]);
 });

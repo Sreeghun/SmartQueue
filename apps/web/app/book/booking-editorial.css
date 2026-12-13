@@ -242,3 +242,41 @@ dialog.wf-booking-sheet[open] {
     position:static;
   }
 }
+
+/* Keep the seven-column visit calendar within the sheet under enlarged text. */
+@media (max-width: 400px) {
+  dialog.wf-booking-sheet.wf-premium-sheet[open] {
+    /* Override the native dialog's em-based maximum width at phone widths. */
+    inline-size: 100%;
+    max-inline-size: 100%;
+  }
+
+  .wf-booking-sheet .wf-booking-body {
+    padding-inline: clamp(8px, 2.5vw, 12px);
+  }
+
+  .wf-booking-sheet .wf-month-panel {
+    padding-inline: clamp(6px, 2vw, 10px);
+  }
+
+  .wf-booking-sheet .wf-month-grid {
+    gap: clamp(2px, .6vw, 4px);
+  }
+
+  .wf-booking-sheet .wf-month-day {
+    min-block-size: 44px;
+    font-size: .9rem;
+  }
+}
+
+.wf-booking-sheet .wf-month-toolbar .sq-icon[aria-disabled=true] {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.wf-booking-sheet .wf-professionals .wf-option { min-inline-size: 0; }
+.wf-booking-sheet .wf-professionals .wf-option strong,
+.wf-booking-sheet .wf-professionals .wf-option small {
+  display: block;
+  overflow-wrap: anywhere;
+}

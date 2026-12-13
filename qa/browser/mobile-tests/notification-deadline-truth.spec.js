@@ -124,3 +124,48 @@ for(const width of [320,390]){
     expect(fixture.writes).toEqual([]);
   });
 }
+
+for(const width of [320,390])test(`${width}px Updates shows each finish preference next to its estimate`,async({page})=>{
+  const tight={...warning,id:"tight-visit",token_number:3,risk:"tight",deadline:"2026-12-12T10:33:00Z",
+    slot:{...slot,id:"tight-slot",service:"Other synthetic service"}};
+  const fixture=await setup(page,width,()=>({json:[warning,tight,stable]}));
+  await page.addStyleTag({content:'[dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+  const card=(id)=>page.getByRole("button",{name:"View appointment WF-000"+id,exact:true}).locator("..");
+  for(const [id,heading,clock] of [[2,"Deadline may be at risk","10:12"],[3,"Deadline is tight","10:33"]]){
+    const warningCard=card(id);
+    const preference=warningCard.getByText(new RegExp("^Finish-by preference: .*"+clock+" .* · UTC$"));
+    await expect(preference).toBeVisible();
+    await expect(warningCard.getByText(heading,{exact:true})).toBeVisible();
+    await expect(warningCard.getByText(/Estimated finish .*not guaranteed/)).toBeVisible();
+    await expect(preference).toHaveCSS("font-size","26px");
+    expect(await preference.evaluate(node=>{
+      const range=document.createRange();range.selectNodeContents(node);
+      return [...range.getClientRects()].every(rect=>rect.left>=0&&rect.right<=innerWidth+1);
+    })).toBe(true);
+  }
+  expect(fixture.writes).toEqual([]);
+});
+
+for(const width of [320,390])test(`${width}px Updates keeps context when the last deadline warning clears after a verified read`,async({page})=>{
+  const onTrack={...warning,version:2,risk:"on_track",deadline:"2026-12-12T10:45:00Z"};
+  const fixture=await setup(page,width,n=>({json:[stable,n===1?warning:onTrack]}));
+  await page.addStyleTag({content:'[dir="auto"]{font-size:26px!important;line-height:1.35!important}'});
+  const view=page.getByRole("button",{name:"View appointment WF-0002",exact:true});
+  await view.focus();
+  await expect(view).toBeFocused();
+  const before=fixture.reads();
+  await page.clock.fastForward(21_000);
+  const empty=page.getByText("No active deadline warnings.",{exact:true});
+  await expect(empty).toBeFocused();
+  await expect(empty).toBeInViewport();
+  await expect(empty).toHaveCSS("font-size","26px");
+  await expect(empty).toHaveAttribute("aria-live","polite");
+  await expect(view).toHaveCount(0);
+  await expect(page.getByText(service+" · "+slot.business,{exact:true})).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button",{name:"Check deadline warnings",exact:true})).toBeFocused();
+  await expect(page.getByRole("tab",{name:"Notifications",exact:true})).toHaveAttribute("aria-selected","true");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(fixture.reads()).toBe(before+1);
+  expect(fixture.writes).toEqual([]);
+});

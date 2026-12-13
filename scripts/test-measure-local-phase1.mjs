@@ -1,8 +1,11 @@
+import {pairedAdmissionStats} from "./measure-local-phase1.mjs";
+import {slowAttemptDiagnostics} from "./measure-local-phase1.mjs";
+import {comparisonEvidence} from "./measure-local-phase1.mjs";
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import test from "node:test";
-import {benchmarkProfile, runTimedJobs, timedJobs, bookingIntegrity, catalogExpectations, checkCatalogWarmup, classifyResults, measureResponse, phaseStats, readServerTiming, serverPhaseStats} from "./measure-local-phase1.mjs";
+import {benchmarkProfile, runTimedJobs, timedJobs, bookingIntegrity, catalogExpectations, checkCatalogWarmup, classifyResults, measureResponse, phaseStats, readServerTiming, serverPhaseStats, unattributedHeaderStats} from "./measure-local-phase1.mjs";
 
 function booking(body, status = 201) {
   return {kind: "bookings", status, expected: 201, tenant: "expected-tenant", slotId: "expected-slot", body, ms: 60};
@@ -61,15 +64,34 @@ test("counts malformed or mismatched timed reads as unexpected despite HTTP 200"
     expected: 200, tenant: "tenant-a", body});
   const queue = body => ({...catalog(body), route: "staff_queue"});
   const slot = {id: "slot-a", tenant_id: "tenant-a"};
+  const bookingRow = {id: id(1), token_number: 1, slot};
   const malformed = [catalog(null), catalog({}), catalog([null]), queue([{id: "booking"}]),
     catalog([{...slot, tenant_id: "tenant-b"}]),
-    queue([{id: "booking", slot: {...slot, tenant_id: "tenant-b"}}])];
+    queue([{...bookingRow, slot: {...slot, tenant_id: "tenant-b"}}])];
   const results = classifyResults([
-    catalog([]), catalog([slot]), queue([]), queue([{id: "booking", slot}]), ...malformed,
+    catalog([]), catalog([slot]), queue([]), queue([bookingRow]), ...malformed,
   ]);
   assert.deepEqual(results.invalidReads, malformed);
   assert.deepEqual(results.unexpected, malformed);
   assert.deepEqual(results.invalidReceipts, []);
+});
+
+test("staff boards reject repeated booking IDs, token numbers and unseeded inventory", () => {
+  const slot = {id: "slot-a", tenant_id: "tenant-a"};
+  const first = {id: id(1), token_number: 1, slot};
+  const second = {id: id(2), token_number: 2, slot};
+  const row = body => ({kind:"reads",route:"staff_queue",status:200,expected:200,tenant:"tenant-a",body});
+  const expected = catalogExpectations([{tenant:"tenant-a",slots:[slot]}], [], "serial-by-route");
+  const invalid = [
+    row([first, {...second,id:first.id}]),
+    row([first, {...second,token_number:first.token_number}]),
+    row([{...first,slot:{...slot,id:"unseeded"}}]),
+    row([{...first,token_number:0}]),
+    row([{...first,id:"missing-booking-id"}]),
+  ];
+  const {unexpected, invalidReads} = classifyResults([row([]), row([first,second]), ...invalid], expected);
+  assert.deepEqual(unexpected, invalid);
+  assert.deepEqual(invalidReads, invalid);
 });
 
 test("catalog integrity distinguishes missing quiet slots and legitimately exhausted burst slots", () => {
@@ -270,6 +292,28 @@ test("booking-only timings preserve independent coverage and meaningful zero", (
   assert.ok(!Object.hasOwn(serverPhaseStats(rows),"wf_booking_locked_commit"));
 });
 
+test("unattributed time to headers uses matching complete attempts, not separate percentiles", () => {
+  const timing = (wf_admission, wf_app) => ({wf_admission, wf_app, wf_sql: 999, wf_db_acquire: 400,
+    wf_booking_tenant_acquire: 300, wf_booking_locked_commit: 100});
+  const rows = [
+    {headers_ms: 100, server_timing: timing(60, 35)}, // 5 ms, despite large nested/overlapping timings.
+    {headers_ms: 80, server_timing: timing(10, 20)},  // 50 ms.
+    {headers_ms: 60, server_timing: timing(40, 20)},  // Measured zero.
+    {headers_ms: 23, server_timing: timing(20, 3.001)}, // Invalid, never rounded into observed zero.
+    {headers_ms: 50, server_timing: {wf_admission: 7}}, // A rejected request has no app interval.
+    {headers_ms: 50, server_timing: timing(null, 3)}, // Invalid header member.
+    {headers_ms: null}, // Missing client header boundary.
+    {headers_ms: 50, server_timing: timing(-1, 3)},
+    {headers_ms: 50, server_timing: timing(Number.MAX_VALUE, Number.MAX_VALUE)},
+  ];
+  assert.deepEqual(unattributedHeaderStats(rows), {
+    count: 3, p50_ms: 5, p95_ms: 50, missing_count: 2, invalid_count: 4,
+  });
+  assert.deepEqual(unattributedHeaderStats(rows.slice(3)), {
+    count: 0, p50_ms: null, p95_ms: null, missing_count: 2, invalid_count: 4,
+  });
+});
+
 test("CLI with in-memory fixture responses reports new phases only under bookings", async () => {
   const {spawnSync}=await import("node:child_process");
   const {fileURLToPath}=await import("node:url");
@@ -325,14 +369,21 @@ test("CLI with in-memory fixture responses reports new phases only under booking
     {count:19,p50_ms:0,p95_ms:0,invalid_count:0,missing_count:1});
   assert.deepEqual(report.bookings.server_phases.wf_booking_locked_commit,
     {count:19,p50_ms:2.5,p95_ms:2.5,invalid_count:1,missing_count:0});
-  assert.ok(!Object.hasOwn(execute("no").bookings,"server_phases"));
+  const residual=report.bookings.client_phases.unattributed_to_headers;
+  assert.equal(residual.count+residual.missing_count+residual.invalid_count,20);
+  assert.ok(residual.missing_count>=1);
+  const offlineTiming=execute("no").bookings;
+  assert.ok(!Object.hasOwn(offlineTiming,"server_phases"));
+  assert.ok(!Object.hasOwn(offlineTiming.client_phases,"unattributed_to_headers"));
 });
 
 // Run the real script entry point with fetch replaced before user code starts.
 // No fallback to the native implementation, listening server or database.
 function installLayoutCliFetch() {
   const calls=[], timed=[], tenants=[], slots=new Map(), actors=[];
-  let warm=false, pending=0, maxPending=0;
+  let warm=false, pending=0, maxPending=0, fixtureTime=0, attemptedBookings=0;
+  const mixedOutcome=process.env.CLI_FIXTURE_MIXED_OUTCOME==="yes";
+  if(mixedOutcome)Object.defineProperty(performance,"now",{value:()=>fixtureTime});
   const counters={};
   process.on("exit",()=>console.error("CLI_FIXTURE "+JSON.stringify({calls,timed,maxPending,tenants,actors,slots:[...slots.values()]})));
   globalThis.fetch=async (raw,options)=>{
@@ -342,7 +393,10 @@ function installLayoutCliFetch() {
     const path=url.pathname.slice("/api/v1".length);
     const {method,headers}=options;
     const request=options.body ? JSON.parse(options.body):{};
-    const reply=(status,body)=>({status,json:async()=>body});
+    const reply=(status,body,serverTiming)=>({status,
+      headers:{get:name=>name==="server-timing"?serverTiming:undefined},
+      json:async()=>{if(mixedOutcome)fixtureTime++;return body;},
+    });
     calls.push(path);
     if(path==="/auth/register"){
       counters.actor=(counters.actor??0)+1;
@@ -368,7 +422,10 @@ function installLayoutCliFetch() {
     }
     if(path==="/schedule/catalog"&&url.searchParams.get("one_per_business")==="true"&&!warm){
       warm=true;
-      return reply(200,tenants.map(({tenant})=>slots.get(tenant+"-slot-0")));
+      const sample=tenants.map(({tenant})=>slots.get(tenant+"-slot-0"));
+      if(process.env.CLI_FIXTURE_BAD_WARMUP==="unavailable")return reply(503,{code:"SYNTHETIC_UNAVAILABLE"});
+      if(process.env.CLI_FIXTURE_BAD_WARMUP==="duplicate_business")return reply(200,[sample[0],sample[0]]);
+      return reply(200,sample);
     }
     if(!warm)throw new Error("Timed request before fixture warmup");
     const index=timed.length;
@@ -385,8 +442,24 @@ function installLayoutCliFetch() {
       const missing=process.env.CLI_FIXTURE_MISSING_CATALOG==="yes" && tenant==="tenant-2";
       return reply(200,missing?own.slice(0,-1):own);
     }
-    if(path==="/schedule/queue")return reply(200,index%2?[{slot:slots.get(scoped+"-slot-0")}]:[]);
+    if(path==="/schedule/queue"){
+      const item={id:"00000000-0000-4000-8000-000000000001",token_number:1,slot:slots.get(scoped+"-slot-0")};
+      if(process.env.CLI_FIXTURE_DUPLICATE_QUEUE==="yes"&&index===30)return reply(200,[item,item]);
+      return reply(200,index%2?[item]:[]);
+    }
     if(path==="/schedule/bookings"){
+      if(mixedOutcome){
+        attemptedBookings++;
+        if(attemptedBookings===1){
+          fixtureTime+=50;
+          return reply(503,{code:"SERVER_BUSY"},"wf_admission;dur=45");
+        }
+        if(attemptedBookings===2){
+          fixtureTime+=80;
+          throw new Error("Synthetic transport closed before headers");
+        }
+        fixtureTime+=2;
+      }
       const slot=slots.get(request.slot_id);
       const token=(counters[slot.tenant_id]??0)+1;
       counters[slot.tenant_id]=token;
@@ -395,21 +468,27 @@ function installLayoutCliFetch() {
         status:"confirmed",token_number:token,
         slot:process.env.CLI_FIXTURE_CROSS_TENANT==="yes"&&token===1&&slot.tenant_id==="tenant-1"
           ? {...slot,tenant_id:"tenant-2"} : slot,
-      });
+      },mixedOutcome?"wf_admission;dur=1, wf_app;dur=1":undefined);
     }
     throw new Error("Unexpected fixture route");
   };
 }
 
-function runLayoutCli({layout,profile,crossTenant,missingCatalog}={}) {
-  const env={...process.env,WINTERFELL_BENCH_DISPOSABLE_TEST:"yes",SMARTQUEUE_MOCK_OTP_CODE:"123456"};
+function runLayoutCli({
+  layout,profile,crossTenant,missingCatalog,mixedOutcome,serverTiming,badWarmup,duplicateQueue,disposable="yes",mockOtp="123456",
+}={}) {
+  const env={...process.env,WINTERFELL_BENCH_DISPOSABLE_TEST:disposable,SMARTQUEUE_MOCK_OTP_CODE:mockOtp};
   for(const [key,value] of Object.entries({
-    WINTERFELL_BENCH_PROFILE:profile, WINTERFELL_BENCH_TENANT_LAYOUT:layout, CLI_FIXTURE_CROSS_TENANT:crossTenant, CLI_FIXTURE_MISSING_CATALOG:missingCatalog,
+    WINTERFELL_BENCH_PROFILE:profile, WINTERFELL_BENCH_TENANT_LAYOUT:layout, CLI_FIXTURE_CROSS_TENANT:crossTenant,
+    CLI_FIXTURE_MISSING_CATALOG:missingCatalog, CLI_FIXTURE_MIXED_OUTCOME:mixedOutcome,
+    WINTERFELL_BENCH_SERVER_TIMING:serverTiming, CLI_FIXTURE_BAD_WARMUP:badWarmup,
+    CLI_FIXTURE_DUPLICATE_QUEUE:duplicateQueue,
   })){
     if(value===undefined)delete env[key];
     else env[key]=value;
   }
-  const hook="data:text/javascript,"+encodeURIComponent("("+installLayoutCliFetch.toString()+")()");
+  const hook="data:text/javascript,"+encodeURIComponent(
+    "import {performance} from 'node:perf_hooks';("+installLayoutCliFetch.toString()+")()");
   const entry=fileURLToPath(new URL("./measure-local-phase1.mjs",import.meta.url));
   const {stdout,stderr,status,error}=spawnSync(process.execPath,["--import",hook,entry],{env,encoding:"utf8",timeout:6000});
   assert.ifError(error);
@@ -467,6 +546,9 @@ for(const [layout,firstCount,secondCount] of [
     assert.equal(report.bookings.duplicate_booking_ids,0);
     assert.equal(report.bookings.duplicate_tokens,0);
     assert.equal(report.unexpected_errors,0);
+    assert.deepEqual(report.comparison_evidence,{
+      usable_for_matched_local_comparison:true,reasons:[],production_slo_evidence:false,
+    });
   });
 }
 
@@ -508,4 +590,132 @@ test("CLI does not accept omitted untouched inventory as a faster successful run
   assert.equal(report.reads.catalog.count,60);
   assert.equal(report.reads.invalid_responses,30);
   assert.equal(report.unexpected_errors,30);
+});
+
+test("CLI keeps failed attempts in end-to-end p95 without inventing phase coverage",()=>{
+  // Serial synthetic transport advances a deterministic clock; these numbers
+  // verify reporting only and are not a measured workload.
+  const {status,report,trace}=runLayoutCli({profile:"serial-by-route",mixedOutcome:"yes",serverTiming:"yes"});
+  assert.equal(status,1);
+  assert.equal(trace.timed.length,100);
+  assert.equal(report.unexpected_errors,2);
+  assert.deepEqual(report.unexpected_statuses,[503,0]);
+  assert.equal(report.unexpected_error_pct,2);
+  assert.equal(report.bookings.count,20);
+  assert.equal(report.bookings.confirmed,18);
+  assert.equal(report.bookings.invalid_receipts,0);
+  assert.equal(report.bookings.p50_ms,3);
+  assert.equal(report.bookings.p95_ms,51); // Nearest-rank p95 includes overload, not only confirmed rows.
+  assert.deepEqual(report.bookings.paired_admission,{
+    paired:18,missing:2,invalid:0,admission_longer:0,application_longer:0,equal:18,
+    admission_majority_of_header_time:0,
+  });
+  const tail=report.bookings.slow_attempts;
+  assert.equal(tail.attempts,1);
+  assert.equal(tail.unexpected_statuses,1);
+  assert.equal(tail.headers.count,0);
+  assert.equal(tail.same_attempt_server_phases.wf_app.missing_count,1);
+  const {client_phases:client,server_phases:server}=report.bookings;
+  assert.deepEqual(client.headers,{count:19,p50_ms:2,p95_ms:50});
+  assert.deepEqual(client.body_json,{count:19,p50_ms:1,p95_ms:1});
+  assert.deepEqual(client.unattributed_to_headers,
+    {count:18,p50_ms:0,p95_ms:0,missing_count:2,invalid_count:0});
+  assert.deepEqual(server.wf_admission,{count:19,p50_ms:1,p95_ms:45,missing_count:1,invalid_count:0});
+  assert.deepEqual(server.wf_app,{count:18,p50_ms:1,p95_ms:1,missing_count:2,invalid_count:0});
+  assert.deepEqual(server.wf_booking_locked_commit,{count:0,p50_ms:null,p95_ms:null,missing_count:20,invalid_count:0});
+});
+
+test("CLI stops before seed requests without explicit disposable opt-in and configured synthetic OTP",()=>{
+  for(const [overrides,expected] of [
+    [{disposable:"no"},/Run only against the dedicated disposable WINTERFELL API launcher/],
+    [{mockOtp:"not-a-synthetic-code"},/Synthetic OTP not configured/],
+  ]){
+    const {status,stderr,report,trace}=runLayoutCli(overrides);
+    assert.equal(status,1);
+    assert.match(stderr,expected);
+    assert.equal(report,undefined);
+    assert.deepEqual(trace.calls,[]);
+    assert.deepEqual(trace.timed,[]);
+    assert.doesNotMatch(stderr,/not-a-synthetic-code/);
+  }
+});
+
+for(const [badWarmup,expected] of [
+  ["unavailable",/Catalog warm-up failed \(HTTP status 503\)/],
+  ["duplicate_business",/Catalog warm-up did not match the disposable fixtures/],
+]){
+  test(`CLI rejects ${badWarmup} warm-up before reporting or starting timed jobs`,()=>{
+    const {status,stderr,report,trace}=runLayoutCli({layout:"spread",profile:"burst",serverTiming:"yes",badWarmup});
+    assert.equal(status,1);
+    assert.match(stderr,expected);
+    assert.match(stderr,/timed workload not started/);
+    assert.equal(report,undefined);
+    assert.equal(trace.slots.length,40);
+    assert.equal(trace.calls.at(-1),"/schedule/catalog");
+    assert.equal(trace.calls.filter(path=>path==="/schedule/catalog").length,1);
+    assert.ok(!trace.calls.includes("/schedule/queue") && !trace.calls.includes("/schedule/bookings"));
+    assert.deepEqual(trace.timed,[]);
+    assert.equal(trace.maxPending,0);
+  });
+}
+
+test("local comparison requires a full planned cohort and nonduplicated confirmations",()=>{
+  const catalog = Array.from({length:60},()=>({route:"catalog",kind:"reads"}));
+  const queue = Array.from({length:20},()=>({route:"staff_queue",kind:"reads"}));
+  const bookings = Array.from({length:20},()=>({kind:"bookings"}));
+  const rows = [...catalog,...queue,...bookings];
+  const integrity = {duplicate_booking_ids:0,duplicate_tokens:0};
+  assert.deepEqual(comparisonEvidence(rows,{unexpected:[],bookings},integrity),{
+    usable_for_matched_local_comparison:true,reasons:[],production_slo_evidence:false,
+  });
+  const wrongMix = [...rows.slice(1),queue[0]];
+  assert.deepEqual(comparisonEvidence(wrongMix,{unexpected:[queue[0]],bookings:bookings.slice(1)},
+    {...integrity,duplicate_tokens:1}),{
+    usable_for_matched_local_comparison:false,
+    reasons:["unexpected_workload_mix","request_or_response_failure","incomplete_booking_confirmations","duplicate_booking_receipts"],
+    production_slo_evidence:false,
+  });
+});
+
+test("CLI does not count a duplicate staff-board receipt as a successful read",()=>{
+  const {status,report,trace}=runLayoutCli({layout:"spread",profile:"burst",duplicateQueue:"yes"});
+  assert.equal(status,1);
+  assert.equal(trace.timed.length,100);
+  assert.equal(report.reads.staff_queue.count,20);
+  assert.equal(report.reads.invalid_responses,1);
+  assert.deepEqual(report.read_response_rows.staff_queue,{count:19,min:0,max:1,total:10});
+  assert.equal(report.bookings.confirmed,20);
+  assert.equal(report.unexpected_errors,1);
+  assert.deepEqual(report.comparison_evidence,{
+    usable_for_matched_local_comparison:false,reasons:["request_or_response_failure"],production_slo_evidence:false,
+  });
+  assert.deepEqual(report.unexpected_statuses,[200]);
+});
+
+test("slow-attempt diagnostics pair phases with actual slow attempts, including failures and ties",()=>{
+  const typical = Array.from({length:18},()=>({ms:10,headers_ms:9,status:201,expected:201,
+    server_timing:{wf_admission:8,wf_app:1,wf_booking_locked_commit:1}}));
+  const failed={ms:100,status:0,expected:201,headers_ms:null};
+  const slow={ms:100,status:201,expected:201,headers_ms:95,
+    server_timing:{wf_admission:5,wf_app:90,wf_booking_locked_commit:80}};
+  const result=slowAttemptDiagnostics([...typical,failed,slow],{booking:true});
+  assert.equal(result.attempts,2);
+  assert.equal(result.unexpected_statuses,1);
+  assert.deepEqual(result.end_to_end,{count:2,p50_ms:100,p95_ms:100});
+  assert.deepEqual(result.headers,{count:1,p50_ms:95,p95_ms:95});
+  assert.deepEqual(result.same_attempt_server_phases.wf_admission,
+    {count:1,p50_ms:5,p95_ms:5,invalid_count:0,missing_count:1});
+  assert.equal(result.same_attempt_server_phases.wf_booking_locked_commit.p95_ms,80);
+  const empty=slowAttemptDiagnostics([]);
+  assert.equal(empty.attempts,0);
+  assert.equal(empty.end_to_end.p95_ms,null);
+});
+
+test("paired whole-cohort counts separate admission, app and unobserved attempts",()=>{
+  const measured = (headers_ms,wf_admission,wf_app)=>({headers_ms,server_timing:{wf_admission,wf_app}});
+  assert.deepEqual(pairedAdmissionStats([
+    measured(100,80,15),measured(100,30,10),measured(100,15,80),measured(100,40,40),
+    measured(10,8,5),measured(100,null,5),measured(100,75,undefined),{headers_ms:null},
+  ]),{paired:4,missing:2,invalid:2,admission_longer:2,application_longer:1,equal:1,
+    admission_majority_of_header_time:1});
 });

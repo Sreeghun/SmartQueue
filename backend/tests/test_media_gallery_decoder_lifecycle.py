@@ -175,6 +175,27 @@ def test_owner_gallery_serves_only_the_reviewed_sanitized_png_and_honors_withdra
         assert served.headers["Cache-Control"] == "no-store"
         assert served.headers["X-Content-Type-Options"] == "nosniff"
 
+    # A separate synthetic business goes through ordinary review and
+    # publication too. Its same-origin routes must survive this withdrawal.
+    neighbor = outsider
+    neighbor_manager = _member(c, neighbor, "manager")
+    neighbor_public = _gallery(c, neighbor)
+    neighbor_upload = c.post("/api/v1/business-media?purpose=gallery",
+                             headers=neighbor | {"Content-Type": "image/jpeg"}, content=source)
+    assert neighbor_upload.status_code == 201, neighbor_upload.text
+    neighbor_media = UUID(neighbor_upload.json()["id"])
+    assert neighbor_media != media
+    neighbor_png = _process_synthetic_jpeg(c, neighbor, gallery_stores, split, source)
+    assert _approved(c, neighbor_manager, neighbor_media) == neighbor_png
+    assert c.put(_OWNER, headers=neighbor, json=_payload(neighbor_media)).status_code == 200
+
+    def assert_neighbor_published() -> None:
+        assert c.get(neighbor_public).json() == [{"media_id": str(neighbor_media)}]
+        origin = c.get(f"{neighbor_public}/{neighbor_media}")
+        assert origin.status_code == 200 and origin.content == neighbor_png
+        assert origin.headers["Cache-Control"] == "no-store"
+
+    assert_neighbor_published()
     withdrawn = c.post(_path(media) + "/withdraw", headers=owner, json={"confirmed": True})
     assert withdrawn.status_code == 200, withdrawn.text
     assert c.get(listing).json() == []
@@ -182,7 +203,8 @@ def test_owner_gallery_serves_only_the_reviewed_sanitized_png_and_honors_withdra
     assert c.get(f"{public}/{media}").status_code == 404
     assert c.get(_path(media) + "/preview", headers=owner).status_code == 404
     original_derivatives = {path.name: path.read_bytes() for path in gallery_stores[1].iterdir()}
-    assert list(original_derivatives.values()) == [png]
+    assert sorted(original_derivatives.values()) == sorted([png, neighbor_png])
+    assert_neighbor_published()
 
     repeated = c.post("/api/v1/business-media?purpose=gallery",
                       headers=owner | {"Content-Type": "image/jpeg"}, content=source)
@@ -213,3 +235,4 @@ def test_owner_gallery_serves_only_the_reviewed_sanitized_png_and_honors_withdra
         assert c.get(f"{route}/{media}").status_code == 404
         served = c.get(f"{route}/{replacement}")
         assert served.status_code == 200 and served.content == new_png
+    assert_neighbor_published()

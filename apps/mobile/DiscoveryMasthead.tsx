@@ -1,12 +1,13 @@
 import { useTheme } from "@react-navigation/native";
 import { editorialTypeface, useEditorialPalette } from "./PremiumHeading";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 type Props = { onExplore?: () => void; reduced: boolean };
 
 export function DiscoveryMasthead({ onExplore, reduced }: Props) {
-  const { colors } = useTheme();
+  const { colors, dark } = useTheme();
+  const [pressed, setPressed] = useState(false);
   const rise = useRef(new Animated.Value(0)).current;
   const hasEntered = useRef(false);
   useEffect(() => {
@@ -26,6 +27,9 @@ export function DiscoveryMasthead({ onExplore, reduced }: Props) {
     };
   }, [reduced, rise]);
   const { gold: accent, tint: surface, edge, supporting } = useEditorialPalette();
+  const action = dark
+    ? { fill: "#BFA5FF", pressed: "#AA8BFA", label: "#221237" }
+    : { fill: "#503293", pressed: "#402572", label: "#FFFFFF" };
   return (
     <Animated.View style={[styles.masthead, { backgroundColor: surface, borderColor: edge, transform: [{ translateY: rise }] }]}>
       <View style={styles.signature}>
@@ -41,13 +45,18 @@ export function DiscoveryMasthead({ onExplore, reduced }: Props) {
           : "Browse by business or narrow your search by service, area, or price."}
       </Text>
       {onExplore && (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onExplore}
-          style={({ pressed }) => [styles.primary, { backgroundColor: pressed ? "#503293" : "#5E3BAB" }]}
-        >
-          <Text style={styles.primaryText}>Explore appointments</Text>
-        </Pressable>
+        <View style={[styles.primaryFrame, { backgroundColor: pressed ? action.pressed : action.fill }]}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onExplore}
+            onPressIn={() => setPressed(true)}
+            onPressOut={() => setPressed(false)}
+          >
+            <View style={styles.primary}>
+              <Text style={[styles.primaryText, { color: action.label }]}>Explore appointments</Text>
+            </View>
+          </Pressable>
+        </View>
       )}
     </Animated.View>
   );
@@ -70,14 +79,12 @@ const styles = StyleSheet.create({
     letterSpacing: -0.8,
   },
   subtitle: { fontSize: 15, lineHeight: 23, maxWidth: 400 },
+  primaryFrame: { alignSelf: "stretch", maxWidth: "100%", borderRadius: 12, marginTop: 6 },
   primary: {
-    alignSelf: "flex-start",
     minHeight: 48,
     justifyContent: "center",
     paddingHorizontal: 18,
     paddingVertical: 12,
-    borderRadius: 12,
-    marginTop: 6,
   },
-  primaryText: { color: "#FFF", fontSize: 15, fontWeight: "700", textAlign: "center" },
+  primaryText: { flexShrink: 1, fontSize: 15, fontWeight: "700", textAlign: "center" },
 });

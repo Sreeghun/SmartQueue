@@ -1,0 +1,18 @@
+.panel {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.panel > div {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.panel :is(label, input, button) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.panel button {
+  min-block-size: 44px;
+  white-space: normal;
+}

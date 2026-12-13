@@ -234,3 +234,189 @@ def test_overlapping_responses_isolate_database_timings_and_release_cancelled_pe
         asyncio.run(check())
     finally:
         pool.dispose()
+
+
+def test_queue_cancellation_and_streaming_body_do_not_misattribute_wait(monkeypatch):
+    monkeypatch.setenv("SMARTQUEUE_ENV", "test")
+    monkeypatch.setenv("WINTERFELL_PHASE1_TIMINGS", "1")
+    current = 1.0
+    monkeypatch.setattr(timing, "perf_counter", lambda: current)
+    gate = timing.DatabaseAdmission(active=1, waiting=1)
+    entered = []
+    responses = {}
+
+    async def check():
+        nonlocal current
+        first_headers = asyncio.Event()
+        finish_body = asyncio.Event()
+
+        async def handler(scope, receive, send):
+            request_id = scope["state"]["request_id"]
+            entered.append(request_id)
+            await send({"type": "http.response.start", "status": 200})
+            if request_id == "active":
+                first_headers.set()
+                await finish_body.wait()
+            await send({"type": "http.response.body", "body": b"fixture"})
+
+        middleware = timing.DatabaseAdmissionMiddleware(handler, prefix="/api/v1")
+
+        async def request(request_id):
+            async def send(message):
+                if message["type"] == "http.response.start":
+                    responses[request_id] = (message["status"], dict(message["headers"]))
+
+            await middleware(scope_for(gate, state={"request_id": request_id}), receive, send)
+
+        active = asyncio.create_task(request("active"))
+        await asyncio.wait_for(first_headers.wait(), timeout=2)
+        assert responses["active"][1][b"server-timing"] == b"wf_admission;dur=0.000, wf_app;dur=0.000"
+
+        cancelled = asyncio.create_task(request("cancelled_waiter"))
+        await asyncio.sleep(0)
+        assert gate.admitted == 2 and entered == ["active"]
+        cancelled.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await cancelled
+        assert gate.admitted == 1  # Only the queued reservation was released.
+        assert "cancelled_waiter" not in responses
+
+        current = 2.0
+        waiting = asyncio.create_task(request("replacement_waiter"))
+        await asyncio.sleep(0)
+        assert gate.admitted == 2 and entered == ["active"]
+        await request("overload")
+        assert responses["overload"][0] == 503
+        assert responses["overload"][1][b"retry-after"] == b"2"
+        assert responses["overload"][1][b"server-timing"] == b"wf_admission;dur=0.000"
+        assert entered == ["active"]
+
+        current = 3.0
+        finish_body.set()
+        await asyncio.wait_for(asyncio.gather(active, waiting), timeout=2)
+        assert responses["replacement_waiter"][0] == 200
+        assert responses["replacement_waiter"][1][b"server-timing"] == (
+            b"wf_admission;dur=1000.000, wf_app;dur=0.000"
+        )
+        assert entered == ["active", "replacement_waiter"]
+        assert gate.admitted == 0
+
+    asyncio.run(check())
+
+
+def test_response_end_does_not_release_admission_permit_before_app_cleanup(monkeypatch):
+    monkeypatch.setenv("SMARTQUEUE_ENV", "test")
+    monkeypatch.setenv("WINTERFELL_PHASE1_TIMINGS", "1")
+    now = 1.0
+    monkeypatch.setattr(timing, "perf_counter", lambda: now)
+    gate = timing.DatabaseAdmission(active=1, waiting=1)
+
+    async def check():
+        nonlocal now
+        body_delivered = asyncio.Event()
+        cleanup_can_finish = asyncio.Event()
+        sent = {"first": [], "second": []}
+        entered = []
+        completed_cleanup = []
+
+        async def handler(scope, receive, send):
+            nonlocal now
+            request = scope["state"]["request_id"]
+            entered.append(request)
+            if request == "first":
+                now = 1.25
+            await send({"type": "http.response.start", "status": 200})
+            await send({"type": "http.response.body", "body": b"fixture", "more_body": False})
+            if request == "first":
+                body_delivered.set()
+                # The final body has already been sent when app cleanup starts.
+                await cleanup_can_finish.wait()
+                completed_cleanup.append(request)
+
+        middleware = timing.DatabaseAdmissionMiddleware(handler, prefix="/api/v1")
+
+        async def request(name):
+            async def collect(message):
+                sent[name].append(message)
+
+            await middleware(scope_for(gate, state={"request_id": name}), receive, collect)
+
+        first = asyncio.create_task(request("first"))
+        await asyncio.wait_for(body_delivered.wait(), timeout=2)
+        assert sent["first"][1] == {"type": "http.response.body", "body": b"fixture", "more_body": False}
+        assert dict(sent["first"][0]["headers"])[b"server-timing"] == b"wf_admission;dur=0.000, wf_app;dur=250.000"
+        assert gate.admitted == 1 and not first.done()
+
+        now = 2.0
+        second = asyncio.create_task(request("second"))
+        await asyncio.sleep(0)
+        assert gate.admitted == 2 and entered == ["first"] and sent["second"] == []
+        assert completed_cleanup == []
+
+        now = 3.5
+        cleanup_can_finish.set()
+        await asyncio.wait_for(asyncio.gather(first, second), timeout=2)
+        assert completed_cleanup == ["first"] and entered == ["first", "second"]
+        assert dict(sent["second"][0]["headers"])[b"server-timing"] == b"wf_admission;dur=1500.000, wf_app;dur=0.000"
+        assert gate.admitted == 0
+
+    asyncio.run(check())
+
+
+def test_queued_timeout_reports_only_admission_and_later_retry_can_complete(monkeypatch):
+    monkeypatch.setenv("SMARTQUEUE_ENV", "test")
+    monkeypatch.setenv("WINTERFELL_PHASE1_TIMINGS", "1")
+    now = 1.0
+    monkeypatch.setattr(timing, "perf_counter", lambda: now)
+    gate = timing.DatabaseAdmission(active=1, waiting=1, timeout=0.05)
+
+    async def check():
+        nonlocal now
+        first_started = asyncio.Event()
+        finish_first = asyncio.Event()
+        entered = []
+        messages = {"first": [], "expired": [], "retry": []}
+
+        async def handler(scope, receive, send):
+            name = scope["state"]["request_id"]
+            entered.append(name)
+            await send({"type": "http.response.start", "status": 200})
+            if name == "first":
+                first_started.set()
+                await finish_first.wait()
+            await send({"type": "http.response.body", "body": b"fixture", "more_body": False})
+
+        middleware = timing.DatabaseAdmissionMiddleware(handler, prefix="/api/v1")
+
+        async def send_request(name):
+            async def collect(message):
+                messages[name].append(message)
+
+            await middleware(scope_for(gate, state={"request_id": name}), receive, collect)
+
+        first = asyncio.create_task(send_request("first"))
+        await asyncio.wait_for(first_started.wait(), timeout=2)
+        now = 2.0
+        expired = asyncio.create_task(send_request("expired"))
+        await asyncio.sleep(0)
+        assert gate.admitted == 2 and messages["expired"] == []
+        # Only the telemetry clock is synthetic; the queue timeout is real.
+        now = 2.05
+        await asyncio.wait_for(expired, timeout=2)
+        assert messages["expired"][0]["status"] == 503
+        headers = dict(messages["expired"][0]["headers"])
+        assert headers[b"retry-after"] == b"2"
+        assert headers[b"server-timing"] == b"wf_admission;dur=50.000"
+        assert entered == ["first"] and gate.admitted == 1
+
+        finish_first.set()
+        await asyncio.wait_for(first, timeout=2)
+        assert gate.admitted == 0 and not messages["first"][-1]["more_body"]
+        await send_request("retry")
+        assert messages["retry"][0]["status"] == 200
+        assert dict(messages["retry"][0]["headers"])[b"server-timing"] == (
+            b"wf_admission;dur=0.000, wf_app;dur=0.000"
+        )
+        assert entered == ["first", "retry"] and gate.admitted == 0
+
+    asyncio.run(check())

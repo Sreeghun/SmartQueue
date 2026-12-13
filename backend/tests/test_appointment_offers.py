@@ -902,3 +902,325 @@ def test_reopening_appointment_day_does_not_renew_waitlist_hold_that_expired(
     assert accepted.json()["token_number"] == kept["token_number"] + 1
     assert c.get(bookings, headers=first).json() == []
     assert c.get(bookings, headers=existing).json() == [kept]
+
+
+def test_closed_day_decline_reoffers_to_next_available_customer_after_reopening(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    neighbor, neighbor_fields = setup(c, timezone="UTC")
+    first, conflicting, available = (login(c) for _ in range(3))
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    target = _slot(c, owner, fields, start)
+    neighboring_slot = _slot(c, neighbor, neighbor_fields, start + timedelta(minutes=20))
+    bookings = "/api/v1/schedule/bookings"
+    closures = "/api/v1/schedule/appointment-closures"
+    day = start.date().isoformat()
+
+    for actor in (first, conflicting, available):
+        _join(c, actor, fields, start)
+    issued = _issue(c, owner, target)
+    assert issued.status_code == 201, issued.text
+    original = issued.json()
+    assert c.get(OFFERS, headers=first).json() == {"items": [original]}
+
+    assert c.put(closures, headers=owner, json={"day": day}).status_code == 200
+    neighboring_visit = c.post(bookings, headers=conflicting | {"Idempotency-Key": uuid4().hex},
+                               json={"slot_id": neighboring_slot})
+    assert neighboring_visit.status_code == 201, neighboring_visit.text
+
+    declined = c.patch(f"{OFFERS}/{original['id']}/decline", headers=first, json={
+        "expected_version": original["version"],
+    })
+    assert declined.status_code == 200 and declined.json()["status"] == "declined", declined.text
+    unavailable = _issue(c, owner, target)
+    assert (unavailable.status_code, unavailable.json()["code"]) == (409, "SLOT_UNAVAILABLE"), unavailable.text
+    for actor in (conflicting, available):
+        assert c.get(OFFERS, headers=actor).json() == {"items": []}
+
+    assert c.delete(f"{closures}/{day}", headers=owner).status_code == 200
+    new_key = uuid4().hex
+    replacement = _issue(c, owner, target, new_key)
+    assert replacement.status_code == 201, replacement.text
+    hold = replacement.json()
+    assert hold["id"] != original["id"] and hold["slot_id"] == target
+    assert _issue(c, owner, target, new_key).json() == hold
+    assert c.get(OFFERS, headers=conflicting).json() == {"items": []}
+    assert c.get(OFFERS, headers=available).json() == {"items": [hold]}
+    assert c.get(bookings, headers=available).json() == []
+
+    accepted = c.post(f"{OFFERS}/{hold['id']}/accept", headers=available | {"Idempotency-Key": uuid4().hex},
+                      json={"expected_version": hold["version"]})
+    assert accepted.status_code == 201 and accepted.json()["slot"]["id"] == target, accepted.text
+    assert c.get(bookings, headers=available).json() == [accepted.json()]
+    assert c.get(bookings, headers=conflicting).json() == [neighboring_visit.json()]
+    assert c.get(bookings, headers=first).json() == []
+
+
+def test_declining_one_service_offer_preserves_customer_hold_for_another_service(schedule_client: TestClient) -> None:
+    c = schedule_client
+    owner, primary = setup(c, timezone="UTC")
+    manager = _member(c, owner, "manager")
+    first, next_primary, next_secondary = (login(c) for _ in range(3))
+    service = c.post("/api/v1/services", headers=owner, json={
+        "name": "Independent follow-up service", "duration_min": 30, "capacity": 1,
+    })
+    assert service.status_code == 201, service.text
+    secondary = primary | {"service_id": service.json()["id"]}
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    later = start + timedelta(hours=1)
+    primary_slot = _slot(c, owner, primary, start)
+    secondary_slot = _slot(c, owner, secondary, later)
+    for actor, scope, at in ((first, primary, start), (first, secondary, later),
+                             (next_primary, primary, start), (next_secondary, secondary, later)):
+        _join(c, actor, scope, at)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(_issue, c, manager, target) for target in (primary_slot, secondary_slot)]
+        main, other = [request.result(timeout=15) for request in requests]
+    assert main.status_code == other.status_code == 201, (main.text, other.text)
+    main_hold, other_hold = main.json(), other.json()
+    assert {row["id"]: row for row in c.get(OFFERS, headers=first).json()["items"]} == {
+        main_hold["id"]: main_hold, other_hold["id"]: other_hold,
+    }
+    bookings = "/api/v1/schedule/bookings"
+    for actor in (first, next_primary, next_secondary):
+        assert c.get(bookings, headers=actor).json() == []
+
+    declined = c.patch(f"{OFFERS}/{main_hold['id']}/decline", headers=first,
+                       json={"expected_version": main_hold["version"]})
+    assert declined.status_code == 200 and declined.json()["status"] == "declined", declined.text
+    reissued = _issue(c, manager, primary_slot)
+    assert reissued.status_code == 201, reissued.text
+    assert c.get(OFFERS, headers=next_primary).json() == {"items": [reissued.json()]}
+    assert c.get(OFFERS, headers=next_secondary).json() == {"items": []}
+    assert {row["id"]: row for row in c.get(OFFERS, headers=first).json()["items"]}[other_hold["id"]] == other_hold
+    busy = _issue(c, manager, secondary_slot)
+    assert (busy.status_code, busy.json()["code"]) == (409, "SLOT_UNAVAILABLE"), busy.text
+
+    for token, actor, hold in ((1, next_primary, reissued.json()), (2, first, other_hold)):
+        payload = {"expected_version": hold["version"]}
+        url = f"{OFFERS}/{hold['id']}/accept"
+        key = actor | {"Idempotency-Key": uuid4().hex}
+        booking = c.post(url, headers=key, json=payload)
+        assert booking.status_code == 201, booking.text
+        assert (booking.json()["token_number"], booking.json()["slot"]["id"]) == (token, hold["slot_id"])
+        assert c.post(url, headers=key, json=payload).json() == booking.json()
+        assert c.get(bookings, headers=actor).json() == [booking.json()]
+    assert c.get(OFFERS, headers=next_secondary).json() == {"items": []}
+    assert c.get(bookings, headers=next_secondary).json() == []
+
+
+def test_reoffer_sweep_reissues_expired_hold_but_keeps_near_expiry_accepted_booking(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import appointment_reoffer_worker, schedule_api
+    from test_customer_reschedule import key
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    first, second, third = (login(c) for _ in range(3))
+    now = datetime.now(UTC)
+    tomorrow = now + timedelta(days=2)
+    targets = [_slot(c, owner, fields, tomorrow + timedelta(hours=i)) for i in range(2)]
+    for actor in (first, second, third):
+        _join(c, actor, fields, tomorrow)
+
+    class Clock(datetime):
+        stamp: datetime
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    Clock.stamp = now
+    for module in (appointment_offers, appointment_reoffer_worker, schedule_api):
+        monkeypatch.setattr(module, "datetime", Clock)
+    holds = []
+    for target in targets:
+        made = c.post(STAFF, headers=key(owner), json={"slot_id": target, "auto_reoffer": True})
+        assert made.status_code == 201, made.text
+        holds.append(made.json())
+    assert c.get(OFFERS, headers=first).json() == {"items": [holds[0]]}
+    assert c.get(OFFERS, headers=second).json() == {"items": [holds[1]]}
+    assert holds[0]["expires_at"] == holds[1]["expires_at"]
+    cutoff = datetime.fromisoformat(holds[0]["expires_at"])
+    Clock.stamp = cutoff - timedelta(microseconds=1)
+    acceptance = f"{OFFERS}/{holds[0]['id']}/accept"
+    headers = key(first)
+    body = {"expected_version": holds[0]["version"]}
+    accepted = c.post(acceptance, headers=headers, json=body)
+    assert accepted.status_code == 201, accepted.text
+
+    Clock.stamp = cutoff
+    cursor = UUID(int=min(UUID(hold["id"]).int for hold in holds) - 1)
+    for _ in range(2):
+        appointment_reoffer_worker.sweep_due_reoffers(c.app.state.engine, cursor)
+    assert c.get(f"{STAFF}/{holds[0]['id']}/status", headers=owner).json() == {"status": "accepted"}
+    assert c.get(f"{STAFF}/{holds[1]['id']}/status", headers=owner).json() == {
+        "status": "expired", "replacement_status": "offered",
+    }
+    [replacement] = c.get(OFFERS, headers=third).json()["items"]
+    assert replacement["slot_id"] == targets[1]
+    assert replacement["id"] not in {hold["id"] for hold in holds}
+    repeated = c.post(acceptance, headers=headers, json=body)
+    assert repeated.status_code == 201 and repeated.json() == accepted.json(), repeated.text
+    bookings = "/api/v1/schedule/bookings"
+    assert c.get(bookings, headers=first).json() == [accepted.json()]
+    assert c.get(bookings, headers=second).json() == []
+    assert c.get(bookings, headers=third).json() == []
+    next_booking = c.post(f"{OFFERS}/{replacement['id']}/accept", headers=key(third),
+                          json={"expected_version": replacement["version"]})
+    assert next_booking.status_code == 201, next_booking.text
+    assert (next_booking.json()["slot"]["id"], next_booking.json()["token_number"]) == (targets[1], 2)
+
+
+def test_provider_absence_keeps_hold_and_allows_offer_at_exact_return_boundary(schedule_client: TestClient) -> None:
+    from test_customer_reschedule import key
+    from test_service_modes import _member
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    desk = _member(c, owner, "receptionist")
+    first, second = login(c), login(c)
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    return_at = start + timedelta(minutes=30)
+    affected = _slot(c, owner, fields, start)
+    boundary = _slot(c, owner, fields, return_at)
+    tomorrow = _slot(c, owner, fields, start + timedelta(days=1))
+    reception = "/api/v1/schedule/reception-bookings"
+    already_confirmed = c.post(reception, headers=key(desk), json={"slot_id": tomorrow})
+    assert already_confirmed.status_code == 201, already_confirmed.text
+    before = already_confirmed.json()
+    for actor in (first, second):
+        _join(c, actor, fields, start)
+    issued = _issue(c, desk, affected)
+    assert issued.status_code == 201, issued.text
+    hold = issued.json()
+
+    incident = f"/api/v1/schedule/disruptions/{uuid4()}"
+    reported = c.put(incident, headers=owner, json={
+        "cause": "staff_absence", "professional_id": fields["professional_id"], "blocks_appointments": True,
+        "start_at": start.isoformat(), "end_at": return_at.isoformat(),
+    })
+    assert reported.status_code == 200, reported.text
+    old_path = f"{OFFERS}/{hold['id']}/accept"
+    headers = key(first)
+    body = {"expected_version": hold["version"]}
+    blocked = c.post(old_path, headers=headers, json=body)
+    assert (blocked.status_code, blocked.json()["code"]) == (409, "SLOT_UNAVAILABLE"), blocked.text
+    assert c.get(OFFERS, headers=first).json() == {"items": [hold]}
+
+    elsewhere = _issue(c, desk, boundary)
+    assert elsewhere.status_code == 201, elsewhere.text
+    assert c.get(OFFERS, headers=second).json() == {"items": [elsewhere.json()]}
+    later = c.post(f"{OFFERS}/{elsewhere.json()['id']}/accept", headers=key(second),
+                   json={"expected_version": elsewhere.json()["version"]})
+    assert later.status_code == 201 and later.json()["slot"]["id"] == boundary, later.text
+    assert datetime.fromisoformat(later.json()["slot"]["starts_at"]) == return_at
+    assert later.json()["token_number"] == before["token_number"] + 1
+    assert next(row for row in c.get(reception, headers=desk).json() if row["id"] == before["id"]) == before
+
+    assert c.put(incident + "/resolve", headers=owner).status_code == 200
+    bookings = "/api/v1/schedule/bookings"
+    assert c.get(bookings, headers=first).json() == []
+    accepted = c.post(old_path, headers=headers, json=body)
+    assert accepted.status_code == 201 and accepted.json()["slot"]["id"] == affected, accepted.text
+    assert accepted.json()["token_number"] == later.json()["token_number"] + 1
+    assert c.post(old_path, headers=headers, json=body).json() == accepted.json()
+    assert c.get(bookings, headers=second).json() == [later.json()]
+    assert next(row for row in c.get(reception, headers=desk).json() if row["id"] == before["id"]) == before
+
+
+def test_manager_withdrawal_releases_one_equipped_slot_without_stealing_adjacent_hold(schedule_client: TestClient) -> None:
+    from test_customer_reschedule import book, key
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    manager = _member(c, owner, "manager")
+    first, second, third, neighbor = (login(c) for _ in range(4))
+    branch = _branch(c, owner, "Equipped offer practice")
+    machine = _resource(c, owner, branch["id"], "Shared treatment machine")
+    assignment = fields | {"branch_id": branch["id"], "resource_id": machine["id"]}
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    first_slot, second_slot, reserved = [_slot(c, owner, assignment, start + timedelta(minutes=i * 30)) for i in range(3)]
+    kept = book(c, neighbor, reserved)
+    for actor in (first, second, third):
+        _join(c, actor, fields, start)
+    offers = [_issue(c, manager, target) for target in (first_slot, second_slot)]
+    assert [response.status_code for response in offers] == [201, 201], [response.text for response in offers]
+    first_hold, retained_hold = [response.json() for response in offers]
+    assert c.get(OFFERS, headers=first).json() == {"items": [first_hold]}
+    assert c.get(OFFERS, headers=second).json() == {"items": [retained_hold]}
+
+    withdrawn = c.patch(f"{STAFF}/{first_hold['id']}/withdraw", headers=manager,
+                        json={"expected_version": first_hold["version"]})
+    assert withdrawn.status_code == 200 and withdrawn.json() == {"status": "revoked"}, withdrawn.text
+    assert c.get(OFFERS, headers=second).json() == {"items": [retained_hold]}
+    assert c.get(OFFERS, headers=third).json() == {"items": []}
+    catalog = c.get("/api/v1/schedule/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": start.date()})
+    assert catalog.status_code == 200, catalog.text
+    assert [row["id"] for row in catalog.json()] == [first_slot]
+
+    replacement = _issue(c, manager, first_slot)
+    assert replacement.status_code == 201, replacement.text
+    assert c.get(OFFERS, headers=third).json() == {"items": [replacement.json()]}
+    bookings = "/api/v1/schedule/bookings"
+    for token, actor, offer in ((2, second, retained_hold), (3, third, replacement.json())):
+        assert c.get(bookings, headers=actor).json() == []
+        path = f"{OFFERS}/{offer['id']}/accept"
+        headers = key(actor)
+        payload = {"expected_version": offer["version"]}
+        booked = c.post(path, headers=headers, json=payload)
+        assert booked.status_code == 201, booked.text
+        assert (booked.json()["slot"]["id"], booked.json()["token_number"]) == (offer["slot_id"], token)
+        assert c.post(path, headers=headers, json=payload).json() == booked.json()
+    assert c.get(bookings, headers=first).json() == []
+    assert c.get(bookings, headers=neighbor).json() == [kept]
+
+
+def test_offer_expiring_at_slot_start_keeps_later_hold_and_allows_fresh_later_choice(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import schedule_api
+    from test_customer_reschedule import key
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    first, second = login(c), login(c)
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=9, minute=0, second=0, microsecond=0)
+    early, held, free = [_slot(c, owner, fields, start + timedelta(hours=i)) for i in range(3)]
+    for actor in (first, second):
+        _join(c, actor, fields, start)
+
+    class Clock(datetime):
+        stamp = start - timedelta(minutes=5)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.stamp.astimezone(tz)
+
+    for module in (appointment_offers, schedule_api):
+        monkeypatch.setattr(module, "datetime", Clock)
+    first_offer, second_offer = [_issue(c, owner, target) for target in (early, held)]
+    assert first_offer.status_code == second_offer.status_code == 201
+    expires, retained = first_offer.json(), second_offer.json()
+    assert datetime.fromisoformat(expires["expires_at"]) == start
+    Clock.stamp = start
+    failed = c.post(f"{OFFERS}/{expires['id']}/accept", headers=key(first),
+                    json={"expected_version": expires["version"]})
+    assert (failed.status_code, failed.json()["code"]) == (409, "OFFER_EXPIRED"), failed.text
+    assert c.get(OFFERS, headers=second).json() == {"items": [retained]}
+    unavailable = _issue(c, owner, early)
+    assert (unavailable.status_code, unavailable.json()["code"]) == (409, "SLOT_UNAVAILABLE"), unavailable.text
+    offered_later = _issue(c, owner, free)
+    assert offered_later.status_code == 201, offered_later.text
+    assert {row["id"]: row["status"] for row in c.get(OFFERS, headers=first).json()["items"]} == {
+        expires["id"]: "expired", offered_later.json()["id"]: "offered",
+    }
+    bookings = "/api/v1/schedule/bookings"
+    for actor, offer in ((first, offered_later.json()), (second, retained)):
+        assert c.get(bookings, headers=actor).json() == []
+        accepted = c.post(f"{OFFERS}/{offer['id']}/accept", headers=key(actor),
+                          json={"expected_version": offer["version"]})
+        assert accepted.status_code == 201 and accepted.json()["slot"]["id"] == offer["slot_id"], accepted.text
+        assert c.get(bookings, headers=actor).json() == [accepted.json()]

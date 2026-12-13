@@ -415,3 +415,336 @@ def test_rolling_room_skips_repeated_dst_hour_without_moving_neighboring_booking
     assert [row["id"] for row in catalog(after)] == [right[1]["id"]]
     for customer, existing in preserved:
         assert c.get(bookings, headers=customer).json() == [existing]
+
+
+def test_staff_absence_hides_only_affected_rolling_slots_and_keeps_existing_visit(
+    schedule_client: TestClient,
+) -> None:
+    c = schedule_client
+    owner, primary = setup(c, timezone="UTC")
+    original_customer, alternate_customer = login(c), login(c)
+    root = "/api/v1/schedule"
+    day = datetime.now(UTC).date() + timedelta(days=2)
+    start = datetime.combine(day, time(9), UTC)
+    other = c.post(root + "/professionals", headers=owner, json={
+        "name": "Relief professional", "specialty": "Synthetic service",
+    })
+    assert other.status_code == 201, other.text
+    relief = primary | {"professional_id": other.json()["id"]}
+    for fields in (primary, relief):
+        rule = c.post(root + "/recurring", headers=owner, json=fields | {
+            "first_date": day.isoformat(), "opens": "09:00", "closes": "10:00",
+            "weekdays": [day.weekday()], "horizon_days": 7, "buffer_min": 0,
+        })
+        assert rule.status_code == 201 and rule.json()["created"] == 2, rule.text
+
+    def catalog() -> dict[tuple[str, datetime], str]:
+        response = c.get(root + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": day.isoformat()})
+        assert response.status_code == 200, response.text
+        return {(row["professional_id"], datetime.fromisoformat(row["starts_at"])): row["id"]
+                for row in response.json()}
+
+    def book(customer: dict, slot_id: str):
+        return c.post(root + "/bookings", headers=customer | {"Idempotency-Key": uuid4().hex},
+                      json={"slot_id": slot_id})
+
+    expected = catalog()
+    assert len(expected) == 4
+    original = expected[primary["professional_id"], start]
+    withheld = expected[primary["professional_id"], start + timedelta(minutes=30)]
+    alternative = expected[relief["professional_id"], start]
+    first = book(original_customer, original)
+    assert first.status_code == 201, first.text
+
+    fault = f"{root}/disruptions/{uuid4()}"
+    reported = c.put(fault, headers=owner, json={
+        "cause": "staff_absence", "professional_id": primary["professional_id"],
+        "start_at": start.isoformat(), "end_at": (start + timedelta(hours=1)).isoformat(),
+        "blocks_appointments": True,
+    })
+    assert reported.status_code == 200, reported.text
+    assert catalog() == {key: val for key, val in expected.items() if key[0] == relief["professional_id"]}
+    rejected = book(alternate_customer, withheld)
+    assert (rejected.status_code, rejected.json()["code"]) == (409, "SLOT_UNAVAILABLE"), rejected.text
+    alternate = book(alternate_customer, alternative)
+    assert alternate.status_code == 201, alternate.text
+
+    restored = c.put(fault + "/resolve", headers=owner)
+    assert restored.status_code == 200, restored.text
+    assert catalog() == {key: val for key, val in expected.items() if val not in (original, alternative)}
+    for customer, reservation in ((original_customer, first), (alternate_customer, alternate)):
+        history = c.get(root + "/bookings", headers=customer)
+        assert history.status_code == 200 and history.json() == [reservation.json()], history.text
+
+
+def test_rolling_revision_keeps_midnight_booking_and_offer_while_adding_capacity(schedule_client: TestClient) -> None:
+    from test_appointment_offers import OFFERS, _issue, _join
+
+    c = schedule_client
+    zone = ZoneInfo("Asia/Kolkata")
+    owner, fields = setup(c, timezone=zone.key)
+    original_customer, waiting_customer, fresh_customer = (login(c) for _ in range(3))
+    start = datetime.combine(datetime.now(zone).date() + timedelta(days=2), time.min, zone)
+    day = start.date()
+    assert start.astimezone(UTC).date() < day
+    root = "/api/v1/schedule"
+    bookings = root + "/bookings"
+    policy = {"first_date": day.isoformat(), "opens": "00:00", "closes": "01:00",
+              "weekdays": [day.weekday()], "horizon_days": 7, "buffer_min": 0}
+
+    def catalog() -> dict[datetime, str]:
+        response = c.get(root + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": day.isoformat()})
+        assert response.status_code == 200, response.text
+        return {datetime.fromisoformat(row["starts_at"]).astimezone(zone): row["id"] for row in response.json()}
+
+    def book(actor: dict, slot_id: str) -> dict:
+        response = c.post(bookings, headers=actor | {"Idempotency-Key": uuid4().hex}, json={"slot_id": slot_id})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    created = c.post(root + "/recurring", headers=owner, json=fields | policy)
+    assert created.status_code == 201, created.text
+    before = catalog()
+    assert set(before) == {start, start + timedelta(minutes=30)}
+    preserved = book(original_customer, before[start])
+    _join(c, waiting_customer, fields, start)
+    issued = _issue(c, owner, before[start + timedelta(minutes=30)])
+    assert issued.status_code == 201, issued.text
+    offer = issued.json()
+
+    rule = f"{root}/recurring/{created.json()['id']}"
+    stopped = c.post(rule + "/stop", headers=owner)
+    assert stopped.status_code == 200 and not stopped.json()["active"], stopped.text
+    revised = c.patch(rule, headers=owner, json=policy | {"closes": "01:30"})
+    assert revised.status_code == 200 and not revised.json()["active"], revised.text
+    assert not catalog()
+
+    resumed = c.post(rule + "/resume", headers=owner)
+    assert resumed.status_code == 200 and resumed.json()["created"] == 1, resumed.text
+    after = catalog()
+    assert set(after) == {start + timedelta(hours=1)}
+    assert c.post(rule + "/resume", headers=owner).status_code == 200
+    assert catalog() == after
+    assert c.get(OFFERS, headers=waiting_customer).json() == {"items": [offer]}
+    assert c.get(bookings, headers=waiting_customer).json() == []
+
+    fresh = book(fresh_customer, next(iter(after.values())))
+    accepted = c.post(f"{OFFERS}/{offer['id']}/accept",
+                      headers=waiting_customer | {"Idempotency-Key": uuid4().hex},
+                      json={"expected_version": offer["version"]})
+    assert accepted.status_code == 201 and accepted.json()["slot"]["id"] == before[start + timedelta(minutes=30)], accepted.text
+    assert not catalog()
+    for actor, receipt in ((original_customer, preserved), (fresh_customer, fresh), (waiting_customer, accepted.json())):
+        assert c.get(bookings, headers=actor).json() == [receipt]
+
+
+def test_rule_only_holiday_reopens_on_explicit_resume_without_touching_adjacent_provider(
+    schedule_client: TestClient,
+) -> None:
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    zone = ZoneInfo("Asia/Kolkata")
+    owner, fields = setup(c, timezone=zone.key)
+    neighbor_fields = fields | professional(c, owner, "Independent holiday provider")
+    day = datetime.now(zone).date() + timedelta(days=2)
+    holiday = day + timedelta(days=1)
+    root = "/api/v1/schedule"
+    bookings = root + "/bookings"
+    policy = {"first_date": day.isoformat(), "opens": "00:00", "closes": "01:30",
+              "weekdays": [day.weekday(), holiday.weekday()], "horizon_days": 7,
+              "buffer_min": 0, "walk_in_every": 2}
+
+    def create(fields: dict, closed_dates: list[str]) -> dict:
+        response = c.post(root + "/recurring", headers=owner, json=fields | policy | {"closed_dates": closed_dates})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    def capacity(provider: dict, date, path: str = "/slots") -> list[dict]:
+        response = c.get(root + path, headers=owner if path == "/slots" else {},
+                         params={"tenant_id": owner["X-Tenant-ID"], "day": date.isoformat()})
+        assert response.status_code == 200, response.text
+        return [row for row in response.json() if row["professional_id"] == provider["professional_id"]]
+
+    rule = create(fields, [holiday.isoformat()])
+    create(neighbor_fields, [])
+    assert rule["created"] == 3 and rule["closed_dates"] == [holiday.isoformat()]
+    assert capacity(fields, holiday) == []
+    appointments = capacity(neighbor_fields, holiday, "/catalog")
+    assert len(appointments) == 2
+    first = next(row for row in appointments if datetime.fromisoformat(row["starts_at"]).astimezone(zone).time() == time.min)
+    assert datetime.fromisoformat(first["starts_at"]).astimezone(UTC).date() < holiday
+    customer = login(c)
+    booked = c.post(bookings, headers=customer | {"Idempotency-Key": uuid4().hex}, json={"slot_id": first["id"]})
+    assert booked.status_code == 201, booked.text
+    independent = capacity(neighbor_fields, holiday)
+    existing = capacity(fields, day)
+
+    path = f"{root}/recurring/{rule['id']}"
+    stopped = c.post(path + "/stop", headers=owner)
+    assert stopped.status_code == 200 and not stopped.json()["active"], stopped.text
+    revised = c.patch(path, headers=owner, json=policy | {"closed_dates": []})
+    assert revised.status_code == 200 and not revised.json()["active"], revised.text
+    assert capacity(fields, holiday) == []
+    resumed = c.post(path + "/resume", headers=owner)
+    assert resumed.status_code == 200 and resumed.json()["created"] == 3, resumed.text
+    materialized = capacity(fields, holiday)
+    assert len(materialized) == 3
+    [reserve] = [row for row in materialized if row["allocation"] == "walk_in"]
+    assert not reserve["published"]
+    public = capacity(fields, holiday, "/catalog")
+    assert len(public) == 2 and reserve["id"] not in {row["id"] for row in public}
+    assert c.post(path + "/resume", headers=owner).status_code == 200
+    assert capacity(fields, holiday) == materialized
+    assert capacity(fields, day) == existing
+    assert capacity(neighbor_fields, holiday) == independent
+    assert c.get(bookings, headers=customer).json() == [booked.json()]
+
+
+def test_rolling_hours_extension_keeps_dispatched_walk_in_and_separate_public_capacity(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import live_queue_api, schedule_api
+
+    c = schedule_client
+    owner, fields = setup(c, timezone="UTC")
+    customer, new_customer = login(c), login(c)
+    day = datetime.now(UTC).date() + timedelta(days=2)
+    queue, schedule = "/api/v1/queue", "/api/v1/schedule"
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.combine(day, time(8), UTC).astimezone(tz)
+
+    for module in (live_queue_api, schedule_api, recurring):
+        monkeypatch.setattr(module, "datetime", Clock)
+
+    def post(path: str, body: dict, headers: dict = owner) -> dict:
+        result = c.post(path, headers=headers | {"Idempotency-Key": uuid4().hex}, json=body)
+        assert result.status_code == 201, result.text
+        return result.json()
+
+    def slots() -> dict[time, dict]:
+        response = c.get(schedule + "/slots", headers=owner, params={"day": day})
+        assert response.status_code == 200, response.text
+        return {datetime.fromisoformat(row["starts_at"]).time(): row for row in response.json()}
+
+    policy = {"first_date": day.isoformat(), "opens": "09:00", "closes": "10:00",
+              "weekdays": [day.weekday()], "horizon_days": 7, "buffer_min": 0, "walk_in_every": 2}
+    rule = post(schedule + "/recurring", fields | policy)
+    original = slots()
+    assert set(original) == {time(9), time(9, 30)}
+    assert original[time(9)]["published"] and not original[time(9, 30)]["published"]
+    bookings = schedule + "/bookings"
+    reserved = post(bookings, {"slot_id": original[time(9)]["id"]}, customer)
+    counter = post(queue + "/counters", {"name": "Rolling appointment desk", "service_id": fields["service_id"]})
+    roster = c.get(queue + "/counter-staff", headers=owner)
+    assert roster.status_code == 200, roster.text
+    owner_id = next(row["user_id"] for row in roster.json() if row["role"] == "owner")
+    assigned = c.put(f"{queue}/counters/{counter['id']}/assignments/{owner_id}", headers=owner, json={"assigned": True})
+    assert assigned.status_code == 200, assigned.text
+    lane = post(queue + "/sessions", {"service_id": fields["service_id"]})
+    lane_path = f"{queue}/sessions/{lane['id']}"
+    ticket, waiting = [post(lane_path + "/tokens", {}) for _ in range(2)]
+    called = post(lane_path + "/call-next", {
+        "slot_id": original[time(9, 30)]["id"], "counter_id": counter["id"],
+        "expected_token_id": ticket["id"], "expected_version": ticket["version"],
+    })
+    path = f"{schedule}/recurring/{rule['id']}"
+    before = slots()
+    assert c.post(path + "/stop", headers=owner).status_code == 200
+    revised = c.patch(path, headers=owner, json=policy | {"closes": "11:00"})
+    assert revised.status_code == 200 and not revised.json()["active"], revised.text
+    assert slots() == before
+
+    resumed = c.post(path + "/resume", headers=owner)
+    assert resumed.status_code == 200 and resumed.json()["created"] == 2, resumed.text
+    after = slots()
+    assert set(after) == {time(9), time(9, 30), time(10), time(10, 30)}
+    assert all(after[at] == before[at] for at in before)
+    catalog = c.get(schedule + "/catalog", params={"tenant_id": owner["X-Tenant-ID"], "day": day})
+    assert catalog.status_code == 200, catalog.text
+    assert [item["id"] for item in catalog.json()] == [after[time(10)]["id"]]
+    assert after[time(10, 30)]["allocation"] == "walk_in" and not after[time(10, 30)]["published"]
+    post(bookings, {"slot_id": after[time(10)]["id"]}, new_customer)
+    [station] = c.get(queue + "/my-counters", headers=owner).json()
+    assert station["active"]["id"] == called["id"] and station["active"]["version"] == called["version"]
+    [still_waiting] = c.get(lane_path + "/tokens", headers=owner).json()
+    assert {name: still_waiting[name] for name in waiting} == waiting
+    assert c.get(bookings, headers=customer).json() == [reserved]
+
+
+def test_paused_rolling_branch_revision_preserves_confirmed_original_and_other_provider(
+    schedule_client: TestClient,
+) -> None:
+    from test_locations import _branch, _resource
+    from test_slot_assignments import professional
+
+    c = schedule_client
+    owner, primary = setup(c, timezone="UTC")
+    other_provider = primary | professional(c, owner, "Independent synthetic clinician")
+    original_customer, neighbor, new_customer = (login(c) for _ in range(3))
+    east, west = [_branch(c, owner, label) for label in ("Original practice", "New practice")]
+    original_room = _resource(c, owner, east["id"], "Original room")
+    day = datetime.now(UTC).date() + timedelta(days=2)
+    root = "/api/v1/schedule"
+    bookings = root + "/bookings"
+    policy = {"first_date": day.isoformat(), "opens": "09:00", "closes": "09:30",
+              "weekdays": [day.weekday()], "horizon_days": 7, "buffer_min": 0}
+
+    def create(path: str, body: dict, actor: dict = owner) -> dict:
+        response = c.post(path, headers=actor | {"Idempotency-Key": uuid4().hex}, json=body)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    def calendar() -> dict[tuple[str, time], dict]:
+        response = c.get(root + "/slots", headers=owner, params={"day": day})
+        assert response.status_code == 200, response.text
+        return {(row["professional_id"], datetime.fromisoformat(row["starts_at"]).time()): row
+                for row in response.json()}
+
+    recurring_path = root + "/recurring"
+    original_rule = create(recurring_path, primary | policy | {
+        "branch_id": east["id"], "resource_id": original_room["id"],
+    })
+    neighbor_rule = create(recurring_path, other_provider | policy | {"branch_id": west["id"]})
+    first = calendar()
+    original_slot = first[primary["professional_id"], time(9)]
+    neighbor_slot = first[other_provider["professional_id"], time(9)]
+    reserved = create(bookings, {"slot_id": original_slot["id"]}, original_customer)
+    kept = create(bookings, {"slot_id": neighbor_slot["id"]}, neighbor)
+    before = calendar()
+    path = f"{recurring_path}/{original_rule['id']}"
+
+    stopped = c.post(path + "/stop", headers=owner)
+    assert stopped.status_code == 200 and not stopped.json()["active"], stopped.text
+    revised = c.patch(path, headers=owner, json=policy | {
+        "branch_id": west["id"], "opens": "10:00", "closes": "10:30",
+    })
+    assert revised.status_code == 200 and not revised.json()["active"], revised.text
+    assert (revised.json()["branch_id"], revised.json()["resource_id"]) == (west["id"], None)
+    assert calendar() == before
+
+    resumed = c.post(path + "/resume", headers=owner)
+    assert resumed.status_code == 200 and resumed.json()["created"] == 1, resumed.text
+    after = calendar()
+    assert all(after[stamp] == previous for stamp, previous in before.items())
+    [added] = set(after) - set(before)
+    assert added == (primary["professional_id"], time(10))
+    assert after[added]["branch_name"] == west["name"]
+    second_resume = c.post(path + "/resume", headers=owner)
+    assert second_resume.status_code == 200, second_resume.text
+    assert calendar() == after
+    listed = c.get(recurring_path, headers=owner)
+    assert listed.status_code == 200, listed.text
+    untouched = next(rule for rule in listed.json() if rule["id"] == neighbor_rule["id"])
+    assert datetime.fromisoformat(untouched.pop("next_refresh_at")) == datetime.fromisoformat(
+        neighbor_rule.pop("next_refresh_at")
+    )
+    assert untouched == neighbor_rule
+
+    new = create(bookings, {"slot_id": after[added]["id"]}, new_customer)
+    assert new["slot"]["branch_name"] == west["name"]
+    assert c.get(bookings, headers=original_customer).json() == [reserved]
+    assert c.get(bookings, headers=neighbor).json() == [kept]

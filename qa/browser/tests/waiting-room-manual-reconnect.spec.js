@@ -44,7 +44,11 @@ for(const [width,textSize] of [[320,200],[390,150],[1280,125]]){
     await page.keyboard.press("Space");
     await expect(status).toHaveText("Live queue display");
     await expect(status).toBeFocused();
-    await expect(page.getByText("WF-0077")).toBeVisible();
+    // The spoken call intentionally repeats the visible card's token number.
+    await expect(page.getByText("WF-0077", { exact: true })).toBeVisible();
+    await expect(page.locator(".wf-display-announcements").getByText(
+      "WF-0077: Called. Go to Counter 2.", { exact: true },
+    )).toHaveCount(1);
     await expect(page.getByText("Private fixture")).toHaveCount(0);
     expect(requests).toBe(3);
   });

@@ -137,3 +137,83 @@ def test_counter_assignment_grant_bound_and_atomic(
     assert c.put(put, headers=manager, json=remove).status_code == 200
     assert c.put(put, headers=signed, json=add).status_code == 403
     assert assigned() == []
+
+
+def test_expired_counter_grant_preserves_session_and_requires_fresh_approval(
+    schedule_client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import privileged_step_up
+
+    c = schedule_client
+    owner, ids = setup(c)
+    _member(c, owner, "receptionist")
+    roster = c.get("/api/v1/staff/members", headers=owner).json()
+    member = next(row["user_id"] for row in roster if row["role"] == "receptionist")
+    created = c.post(BASE, headers=owner, json={"service_id": ids["service_id"], "name": "Synthetic desk"})
+    assert created.status_code == 201
+    counter_id = created.json()["id"]
+    assign = f"{BASE}/{counter_id}/assignments/{member}"
+    period = "/api/v1/privileged-mfa"
+    identity_code = "178582"  # Synthetic test-only delivery.
+    for name, value in {
+        FLAG: "true",
+        "SMARTQUEUE_ENABLE_PRIVILEGED_MFA_TEST": "true",
+        "SMARTQUEUE_MFA_TEST_KEY": secrets.token_hex(32),
+        "SMARTQUEUE_MFA_TEST_STAFF_GRANT_KEY": secrets.token_hex(32),
+        "SMARTQUEUE_MFA_TEST_IDENTITY_CODE": identity_code,
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("SMARTQUEUE_MFA_TEST_BACKUP_KEY", raising=False)
+    challenge = c.post(period + "/challenges", headers=owner, json={"purpose": "enroll"})
+    assert challenge.status_code == 202
+    proof = {"challenge_id": challenge.json()["challenge_id"], "code": identity_code}
+    identity = c.post(period + "/identity", headers=owner, json=proof)
+    assert identity.status_code == 200
+    totp = pyotp.TOTP(identity.json()["setup_key"])
+    enrolled = c.post(period + "/confirm", headers=owner, json=proof | {"code": totp.now()})
+    assert enrolled.status_code == 200 and enrolled.json() == {"status": "enrolled"}
+
+    # Freeze only the grant service's clock; the ordinary session never ages
+    # out or needs to be edited to test the declared grant expiry boundary.
+    current = datetime.now(UTC) + timedelta(seconds=30)
+
+    class GrantClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return current.astimezone(tz) if tz is not None else current.replace(tzinfo=None)
+
+    monkeypatch.setattr(privileged_step_up, "datetime", GrantClock)
+
+    def issue():
+        response = c.post(assign + "/step-up", headers=owner, json={"code": totp.at(current)})
+        assert response.status_code == 200
+        return response.json()
+
+    def revision():
+        response = c.get("/api/v1/staff/audit", headers=owner)
+        assert response.status_code == 200
+        return response.json()
+
+    def assigned():
+        response = c.get(BASE, headers=owner)
+        assert response.status_code == 200
+        return next(row["assigned_user_ids"] for row in response.json() if row["id"] == counter_id)
+
+    old = issue()
+    sessions = c.get("/api/v1/auth/sessions", headers=owner)
+    assert sessions.status_code == 200
+    before = revision()
+    current = datetime.fromisoformat(old["expires_at"])
+    denied = c.put(assign, headers=owner | {HEADER: old["grant"]}, json={"assigned": True})
+    assert denied.status_code == 403 and denied.json()["code"] == "STAFF_STEP_UP_DENIED"
+    assert assigned() == []
+    assert revision() == before
+    live = c.get("/api/v1/auth/sessions", headers=owner)
+    assert live.status_code == 200 and live.json() == sessions.json()
+
+    fresh = issue()
+    granted = c.put(assign, headers=owner | {HEADER: fresh["grant"]}, json={"assigned": True})
+    assert granted.status_code == 200 and assigned() == [member]
+    audit = revision()
+    assert sum(row["action"] == "counter_assigned" for row in audit) == 1
+    assert sum(row["action"] == "privileged_step_up_used" for row in audit) == 1

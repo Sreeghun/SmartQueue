@@ -72,6 +72,12 @@ test('counter refresh requires a fresh review and identical retries keep their k
   await expect(call).toBeEnabled();
   await call.click();
   await expect.poll(()=>calls.length).toBe(1);
+  await expect(page.getByRole('heading',{name:'Counter action not confirmed'})).toBeFocused();
+  await expect(call).toHaveCount(0);
+  await refresh.press('Enter');
+  await expect(page.getByRole('status').filter({hasText:'Counter status refreshed'})).toBeVisible();
+  expect(calls).toHaveLength(1);
+  await choose();
   await expect(call).toBeEnabled();
   await call.click();
   await expect(page.getByText('WF-0082 called to Review counter.')).toBeVisible();

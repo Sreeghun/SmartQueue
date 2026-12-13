@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useId,useRef,useState} from "react";
 import {AppState,Linking,Platform,Pressable,Text,View} from "react-native";
 import {useTheme} from "@react-navigation/native";
 import {formatTime,request} from "../../packages/schedule-client/index";
@@ -6,18 +6,23 @@ import {publicAddressMapsUrl} from "../../packages/schedule-client/public-addres
 import {businessProfilePath} from "./lib/saved-paths";
 import {branchHintDeadline,branchOpeningHours,businessOpeningHours,openingIntervalLabel,weekdays,type PublishedHours} from "./lib/business-opening-hours";
 
+const hoursReadDeadlineMs=10_000;
+
 type Props={base:string;businessId:string;branchName?:string;onSeeTimes?:()=>void};
 export function BusinessOpeningHours({base,businessId,branchName,onSeeTimes}:Props){
   const [expanded,setExpanded]=useState(false);
+  const detailsId=useId();
   const {colors}=useTheme();
   if(!base)return null;
   const label=branchName?"branch details":"opening hours";
   return <View style={{borderWidth:1,borderColor:colors.border,borderRadius:14,paddingHorizontal:12}}>
-    <Pressable accessibilityRole="button" accessibilityState={{expanded}} onPress={()=>setExpanded(value=>!value)}
+    <Pressable accessibilityRole="button" accessibilityState={{expanded}}
+      {...(Platform.OS==="web"?{"aria-expanded":expanded,"aria-controls":expanded?detailsId:undefined}:{})}
+      onPress={()=>setExpanded(value=>!value)}
       style={{minHeight:48,justifyContent:"center"}}>
       <Text style={{color:colors.text,fontSize:17,fontWeight:"700"}}>{(expanded?"Hide ":"View ")+label}</Text>
     </Pressable>
-    {expanded&&<HoursList key={JSON.stringify([base,businessId,branchName])} base={base} businessId={businessId} branchName={branchName} onSeeTimes={onSeeTimes}/>}
+    {expanded&&<HoursList key={JSON.stringify([base,businessId,branchName])} base={base} businessId={businessId} branchName={branchName} onSeeTimes={onSeeTimes} detailsId={detailsId}/>}
   </View>;
 }
 function PublicAddress({address}:{address:string}){
@@ -47,7 +52,7 @@ function PublicAddress({address}:{address:string}){
     </>}
   </View>;
 }
-function HoursList({base,businessId,branchName,onSeeTimes}:Props){
+function HoursList({base,businessId,branchName,onSeeTimes,detailsId}:Props&{detailsId:string}){
   const {colors}=useTheme();
   const [result,setResult]=useState<{hours:PublishedHours;receivedAt:number}|"unavailable"|null>(null);
   const [busy,setBusy]=useState(false);
@@ -59,6 +64,13 @@ function HoursList({base,businessId,branchName,onSeeTimes}:Props){
     const controller=new AbortController();
     pending.current=controller;
     setBusy(true);
+    const timer=setTimeout(()=>{
+      if(pending.current!==controller)return;
+      pending.current=null;
+      controller.abort();
+      setResult("unavailable");
+      setBusy(false);
+    },hoursReadDeadlineMs);
     try{
       const path=branchName?"/businesses/"+encodeURIComponent(businessId)+"/branches?"+new URLSearchParams({name:branchName}):businessProfilePath(businessId);
       let data:unknown;
@@ -75,6 +87,7 @@ function HoursList({base,businessId,branchName,onSeeTimes}:Props){
     }catch{
       if(!controller.signal.aborted)setResult("unavailable");
     }finally{
+      clearTimeout(timer);
       if(pending.current===controller){pending.current=null;setBusy(false);}
     }
   },[base,businessId,branchName]);
@@ -93,7 +106,7 @@ function HoursList({base,businessId,branchName,onSeeTimes}:Props){
     return ()=>{clearTimeout(timer);subscription.remove();};
   },[deadline]);
   const copy={color:colors.text};
-  return <View style={{gap:8,paddingBottom:12}}>
+  return <View nativeID={Platform.OS==="web"?detailsId:undefined} style={{gap:8,paddingBottom:12}}>
     {(busy||result===null)&&<Text accessibilityLiveRegion="polite" style={copy}>Loading {branchName?"branch details":"opening hours"}.</Text>}
     {!busy&&result==="unavailable"&&<Text accessibilityRole="alert" style={copy}>Could not load {branchName?"branch ":""}opening hours. You can still check appointments.</Text>}
     {resultHours&&<>

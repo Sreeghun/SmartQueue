@@ -1,0 +1,12 @@
+.panel {
+  min-inline-size: 0;
+}
+
+.panel > div {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.panel > div > div > h3,
+.panel > div > div summary {
+  overflow-wrap: anywhere;
+}
